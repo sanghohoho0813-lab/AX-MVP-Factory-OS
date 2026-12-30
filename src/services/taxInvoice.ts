@@ -13,6 +13,9 @@
  *  - 부가가치세법 [시행 2026.1.2.] 제34조 ③ — 공급일이 속하는 달의 다음 달 10일까지(그날이 공휴일 · 토요일이면 바로 다음 영업일)
  *  - 제16조 ① 역무의 제공이 완료되는 때 · 시행령 [시행 2026.2.27.] 제29조 ① 계속적 공급 등은 대가의 각 부분을 받기로 한 때
  *  - 제17조 ① 공급시기 전에 대가를 받고 그 돈에 세금계산서를 발급하면 그때가 공급시기
+ * 수정 세금계산서(D-1050) — 국세청 「수정세금계산서 발급방법」 안내(2026-12-30 확인 · 법령 본문은 열지 못했다):
+ *  계약을 해제한 날(금액이 바뀐 것이면 그 사유가 생긴 날)을 작성일자로 · 음(-)의 금액으로 1장 · 비고에 처음 작성일 · 다음 달 10일까지.
+ *  우리는 돌려준 날만 안다 — 그날로 기한을 세되, 계약을 없앤 날이 다르면 그날로 적으라고 화면에 알린다.
  */
 import { bareFeeLabel, feeRoot } from './feeParts'
 import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
@@ -20,9 +23,11 @@ import { withActivity } from './clientOpsActivity'
 import { editClient, withFee } from './clientOpsService'
 import { autoMetOn, isConditional, workDoneOn } from './feeStatus'
 import { KR_PUBLIC_HOLIDAYS } from './krHolidays'
+import { keptOf, refundsOf } from './feeRefund'
 import type { InvoiceSettings } from './finance/financeCore'
 
 export const INVOICE_LAW = '부가가치세법 제34조 ③ · 2026.1.2. 시행 기준'
+export const REFUND_INVOICE_SOURCE = '국세청 「수정세금계산서 발급방법」 안내 · 2026-12-30 확인'
 export const HOMETAX_URL = 'https://hometax.go.kr'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -50,7 +55,7 @@ export function invoiceFrom(today: string): string {
   return invoiceDeadline(prev) >= today ? prev.slice(0, 7) : today.slice(0, 7)
 }
 
-export type InvoiceWhy = 'received' | 'done' | 'month'
+export type InvoiceWhy = 'received' | 'done' | 'month' | 'refund'
 
 export interface InvoiceRow {
   key: string
@@ -72,6 +77,10 @@ export interface InvoiceRow {
   check: boolean
   /** 이 돈에 부가세가 들어 있나 — 그 돈에 적은 값 · 없으면 설정 값 */
   vat: InvoiceSettings['vat']
+  /** D-1050 이미 발행한 돈을 돌려줬을 때 — 수정 세금계산서(금액은 음수) */
+  refundId?: string
+  /** 처음 세금계산서를 발행한 날(수정 세금계산서의 비고에 적는다) */
+  first?: string
 }
 
 /**
@@ -114,7 +123,32 @@ export function invoiceRows(records: readonly ClientOpsRecord[], settings: Invoi
   const out: InvoiceRow[] = []
   for (const r of records) {
     for (const f of r.fees ?? []) {
-      if (f.invoiceAt || !f.amount || f.amount <= 0) continue
+      // D-1050 이미 발행한 뒤에 돌려준 돈 — 수정 세금계산서(발행 전에 돌려준 돈은 남은 금액으로 발행하면 된다)
+      if (f.invoiceAt && DAY.test(f.invoiceAt)) {
+        for (const x of refundsOf(f)) {
+          if (x.invoiceAt || x.on < f.invoiceAt || x.on > today || x.on.slice(0, 7) < settings.from) continue
+          const deadline = invoiceDeadline(x.on)
+          out.push({
+            key: `${r.id}:${f.id}:${x.id}`,
+            clientId: r.id,
+            clientName: r.companyName || '(이름 없음)',
+            feeId: f.id,
+            label: `${bareFeeLabel(f.label) || '대금'} 돌려준 돈`,
+            amount: -x.amount,
+            base: x.on,
+            why: 'refund',
+            paid: true,
+            deadline,
+            late: deadline < today ? Math.round((Date.parse(today) - Date.parse(deadline)) / 86_400_000) : 0,
+            check: false,
+            vat: f.invoiceVat ?? settings.vat,
+            refundId: x.id,
+            first: f.invoiceAt,
+          })
+        }
+      }
+      const kept = keptOf(f)
+      if (f.invoiceAt || !kept || kept <= 0) continue
       // 보관한 업체도 이미 받은 돈은 발행해야 한다(매출에 세는 것과 같은 규칙) · 안 받은 돈만 빼고
       if (r.archivedAt && !f.receivedAt) continue
       const b = baseOf(r, f, today, settings.from)
@@ -126,7 +160,7 @@ export function invoiceRows(records: readonly ClientOpsRecord[], settings: Invoi
         clientName: r.companyName || '(이름 없음)',
         feeId: f.id,
         label: bareFeeLabel(f.label) || '대금',
-        amount: f.amount,
+        amount: kept,
         base: b.base,
         why: b.why,
         paid: !!f.receivedAt,
@@ -144,6 +178,7 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 
 /** '12/5 받음' · '12/5 일을 마침 · 아직 안 받음' */
 export function invoiceWhyText(r: Pick<InvoiceRow, 'why' | 'base' | 'paid'>): string {
+  if (r.why === 'refund') return `${md(r.base)} 돌려줌 · 수정 세금계산서`
   const what = r.why === 'received' ? '받음' : r.why === 'done' ? '일을 마침' : '받기로 한 날'
   return `${md(r.base)} ${what}${r.paid ? '' : ' · 아직 안 받음'}`
 }
@@ -200,6 +235,10 @@ export function invoiceBuyer(r: ClientOpsRecord): InvoiceBuyer {
 /** 공급가액 · 세액 — 적힌 금액에 부가세가 들어 있는지 사람이 고른 대로만 */
 export function invoiceSplit(amount: number, vat: InvoiceSettings['vat']): { supply: number; tax: number; total: number } | null {
   if (!vat) return null
+  if (amount < 0) {
+    const s = invoiceSplit(-amount, vat)
+    return s && { supply: -s.supply, tax: -s.tax, total: -s.total }
+  }
   if (vat === 'excl') {
     const tax = Math.floor(amount / 10)
     return { supply: amount, tax, total: amount + tax }
@@ -211,14 +250,17 @@ export function invoiceSplit(amount: number, vat: InvoiceSettings['vat']): { sup
 const wonText = (n: number) => `${n.toLocaleString('ko-KR')}원`
 
 /** 홈택스에 옮겨 적을 글 */
-export function invoiceCopyText(r: ClientOpsRecord, row: Pick<InvoiceRow, 'label' | 'amount' | 'base'>, vat: InvoiceSettings['vat']): string {
+export function invoiceCopyText(r: ClientOpsRecord, row: Pick<InvoiceRow, 'label' | 'amount' | 'base' | 'refundId' | 'first'>, vat: InvoiceSettings['vat']): string {
   const s = invoiceSplit(row.amount, vat)
   return [
     // 발행하는 날이 아니라 돈을 받은(일을 마친) 날 — 다음 달 10일까지 봐주는 것은 작성일자를 그 달로 적을 때다(제34조 ③)
+    ...(row.refundId ? ['종류: 수정 세금계산서'] : []),
     `작성일자: ${row.base}`,
     ...invoiceBuyer(r).rows.map((x) => `${x.label}: ${x.value}`),
     `품목: ${row.label}`,
-    ...(s ? [`공급가액: ${wonText(s.supply)}`, `세액: ${wonText(s.tax)}`, `합계: ${wonText(s.total)}`] : [`금액: ${wonText(row.amount)}`]),
+    ...(s ? [`공급가액: ${wonText(s.supply)}`, `세액: ${wonText(s.tax)}`, `합계: ${wonText(s.total)}`] 
+      : [`금액: ${wonText(row.amount)}`]),
+    ...(row.refundId && row.first ? [`비고: 처음 세금계산서 ${row.first}`] : []),
   ].join('\n')
 }
 
@@ -234,9 +276,15 @@ export function invoiceAskText(who: string, sender: string, missing: readonly st
 /* 발행했어요                                                            */
 /* ------------------------------------------------------------------ */
 
-/** 이 돈에 세금계산서를 발행했다고(또는 발행하지 않는다고) 적는다 — '' 이면 지운다 */
-export function withInvoice(record: ClientOpsRecord, feeId: string, at: string): ClientOpsRecord {
+/** 이 돈에 세금계산서를 발행했다고(또는 발행하지 않는다고) 적는다 — '' 이면 지운다. refundId 를 주면 돌려준 돈의 수정 세금계산서 */
+export function withInvoice(record: ClientOpsRecord, feeId: string, at: string, refundId = ''): ClientOpsRecord {
   const f = record.fees.find((x) => x.id === feeId)
+  if (refundId) {
+    const x = f?.refunds?.find((r) => r.id === refundId)
+    if (!f || !x || (x.invoiceAt ?? '') === at) return record
+    const next = withFee(record, feeId, { refunds: (f.refunds ?? []).map((r) => (r.id === refundId ? { ...r, invoiceAt: at || undefined } : r)) })
+    return withActivity(next, 'fee_added', `${at === 'none' ? '수정 세금계산서 발행 안 하는 돈으로' : at ? `수정 세금계산서 발행 ${md(at)}` : '수정 세금계산서 발행 표시 지움'} — ${bareFeeLabel(f.label) || '대금'} 돌려준 돈`)
+  }
   if (!f || (f.invoiceAt ?? '') === at) return record
   const next = withFee(record, feeId, { invoiceAt: at || undefined })
   const text = at === 'none' ? '세금계산서 발행 안 하는 돈으로' : at ? `세금계산서 발행 ${md(at)}` : '세금계산서 발행 표시 지움'
@@ -245,7 +293,7 @@ export function withInvoice(record: ClientOpsRecord, feeId: string, at: string):
 
 export interface InvoiceDone {
   records: ClientOpsRecord[]
-  wrote: { clientId: string; feeId: string; at: string; activityIds: string[] }[]
+  wrote: { clientId: string; feeId: string; refundId?: string; at: string; activityIds: string[] }[]
   /** 그 사이 이미 적혀 있던 것 */
   already: number
   failed: string[]
@@ -254,7 +302,7 @@ export interface InvoiceDone {
 type EditFn = typeof editClient
 
 /** 고른 것을 한 번에 — 업체마다 한 번 저장(누른 순간 저장된 기록 위에) */
-export async function markInvoiced(workspaceId: string | null, picks: readonly Pick<InvoiceRow, 'clientId' | 'clientName' | 'feeId'>[], at: string, edit: EditFn = editClient): Promise<InvoiceDone> {
+export async function markInvoiced(workspaceId: string | null, picks: readonly Pick<InvoiceRow, 'clientId' | 'clientName' | 'feeId' | 'refundId'>[], at: string, edit: EditFn = editClient): Promise<InvoiceDone> {
   const done: InvoiceDone = { records: [], wrote: [], already: 0, failed: [] }
   for (const clientId of new Set(picks.map((p) => p.clientId))) {
     const mine = picks.filter((p) => p.clientId === clientId)
@@ -267,13 +315,14 @@ export async function markInvoiced(workspaceId: string | null, picks: readonly P
         let next = fresh
         for (const p of mine) {
           const f = next.fees.find((x) => x.id === p.feeId)
-          if (!f || f.invoiceAt) {
+          const x = p.refundId ? f?.refunds?.find((r) => r.id === p.refundId) : undefined
+          if (!f || (p.refundId ? !x || x.invoiceAt : f.invoiceAt)) {
             already += 1
             continue
           }
           const had = new Set(next.activity.map((a) => a.id))
-          next = withInvoice(next, p.feeId, at)
-          wrote.push({ clientId, feeId: p.feeId, at, activityIds: next.activity.filter((a) => !had.has(a.id)).map((a) => a.id) })
+          next = withInvoice(next, p.feeId, at, p.refundId)
+          wrote.push({ clientId, feeId: p.feeId, ...(p.refundId ? { refundId: p.refundId } : {}), at, activityIds: next.activity.filter((a) => !had.has(a.id)).map((a) => a.id) })
         }
         return wrote.length ? next : null
       })
@@ -301,11 +350,12 @@ export async function undoInvoiced(workspaceId: string | null, d: Pick<InvoiceDo
     try {
       records.push(
         await edit(workspaceId, clientId, (fresh) => {
-          const back = mine.filter((w) => fresh.fees.some((f) => f.id === w.feeId && f.invoiceAt === w.at))
+          const back = mine.filter((w) => fresh.fees.some((f) => f.id === w.feeId && (w.refundId ? f.refunds?.some((r) => r.id === w.refundId && r.invoiceAt === w.at) : f.invoiceAt === w.at)))
           if (!back.length) return null
-          const ids = new Set(back.map((w) => w.feeId))
+          const ids = new Set(back.filter((w) => !w.refundId).map((w) => w.feeId))
+          const refundIds = new Set(back.flatMap((w) => w.refundId ?? []))
           const acts = new Set(back.flatMap((w) => w.activityIds))
-          return { ...fresh, fees: fresh.fees.map((f) => (ids.has(f.id) ? { ...f, invoiceAt: undefined } : f)), activity: fresh.activity.filter((a) => !acts.has(a.id)) }
+          return { ...fresh, fees: fresh.fees.map((f) => ({ ...f, ...(ids.has(f.id) ? { invoiceAt: undefined } : {}), ...(f.refunds?.some((r) => refundIds.has(r.id)) ? { refunds: f.refunds.map((r) => (refundIds.has(r.id) ? { ...r, invoiceAt: undefined } : r)) } : {}) })), activity: fresh.activity.filter((a) => !acts.has(a.id)) }
         }),
       )
     } catch {

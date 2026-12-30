@@ -11,6 +11,7 @@
  *  비용  정기 결제(매월 N일 · 해마다 N월 N일, 원 · 달러) + 그때그때 쓴 돈 + 영업자 수수료(준 날 기준).
  *        달러는 사람이 정한 환율로 원 환산한다(환율을 지어내지 않는다 — 기본값은 '가정' 으로 표시).
  */
+import { refundsOf } from '../feeRefund'
 import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
 import { feeStateOf, fundingFactsOf } from '../feeStatus'
 import { liveCash } from '../leftClient'
@@ -288,6 +289,8 @@ export interface RevenueLine {
   kind: RevenueKind
   /** 입금일 또는 받기로 한 날('' 이면 지금 청구할 수 있는 날짜 없는 돈) */
   date: string
+  /** D-1050 돌려준 돈 — 금액이 음수다 */
+  refund?: true
 }
 
 export interface MonthRevenue {
@@ -326,6 +329,8 @@ export function revenueInMonth(records: readonly ClientOpsRecord[], ym: string, 
       const base = { clientId: r.id, clientName: r.companyName, feeId: f.id, label: f.label, amount }
       if (f.receivedAt) {
         if (ymOf(f.receivedAt) === ym) lines.push({ ...base, kind: 'received', date: f.receivedAt })
+        // D-1050 돌려준 돈은 돌려준 달의 매출에서 뺀다(받은 달은 그대로)
+        for (const x of refundsOf(f)) if (ymOf(x.on) === ym) lines.push({ ...base, feeId: `${f.id}:${x.id}`, kind: 'received', refund: true, amount: -x.amount, date: x.on })
         continue
       }
       if (r.archivedAt) continue // 보관한 업체의 못 받은 돈은 예상에 넣지 않는다

@@ -8,6 +8,7 @@
  *   - 안 받은 돈이 여럿이면 고르게 한다. 지우기 · 금액 고치기는 말로 하지 않는다.
  * 규칙만 쓴다(AI 0). 영업자 이름 · 수수료는 결과에 싣지 않는다.
  */
+import { keptOf } from '../feeRefund'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { clientIsSubject } from '../homeAsk/todoEdit'
@@ -71,7 +72,27 @@ export function feeCommand(text: string, clients: readonly NamedClient[] = [], a
   return { clientId: ids[0], words, amount, ...(month ? { month } : {}), sure, heard: `${name} ${words[0] ?? '돈'} 입금 확인` }
 }
 
-const hasWord = (fee: FeeItem, word: string): boolean => {
+/**
+ * D-1050 '○○ 계약금 환불해 줬어 · ○○에 50만 원 돌려줬어' — 받은 돈을 돌려준 말. 저절로 적지 않고 수금 탭의 [돌려준 것으로 적기] 칸을 채워 연다.
+ * '돌려 달래 · 환불해야 해 · 돌려받았어' 는 돌려준 말이 아니다.
+ */
+const REFUNDED = /(?:환불|반환)\s*(?:해\s*)?(?:줬|주었|드렸|했|처리\s*(?:했|해\s*줘|해줘|완료))|돌려\s*(?:줬|주었|드렸|보냈)/
+export function refundSaid(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): { clientId: string; word: string; amount: number | null } | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length > 60 || !REFUNDED.test(t) || /(\?|지원금|보조금|서류|전화|안\s*돌려|안\s*(?:환불|반환)|언제|얼마|달래|달라|해야|할까|받았)/.test(t)) return null
+  const ids = findClients(t, clients, aliases)
+  if (ids.length !== 1) return null
+  return { clientId: ids[0], word: FEE_WORDS.find(([, re]) => re.test(t))?.[0] ?? '', amount: spokenWon(t)?.won ?? null }
+}
+
+/** 돌려준 돈이 어느 줄인가 — 하나로 정해질 때만(아니면 null) */
+export function refundTarget(fees: readonly FeeItem[], word: string, amount: number | null): FeeItem | null {
+  const got = fees.filter((f) => (keptOf(f) ?? 0) > 0 && !!f.receivedAt && (amount === null || (keptOf(f) ?? 0) >= amount))
+  const byWord = word ? got.filter((f) => hasWord(f, word)) : got
+  return byWord.length === 1 ? byWord[0] : null
+}
+
+export const hasWord = (fee: FeeItem, word: string): boolean => {
   const w = FEE_WORDS.find(([k]) => k === word)
   if (!w) return false
   return w[1].test(fee.label) || (!fee.monthly && !FEE_WORDS.some(([, re]) => re.test(fee.label)) && w[2].includes(fee.kind))

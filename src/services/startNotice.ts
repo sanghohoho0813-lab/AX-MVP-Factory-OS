@@ -7,6 +7,7 @@
  *  - 금액 · 받을 날은 지금 수금 탭의 줄 그대로(고쳤으면 고친 값 · 지웠으면 빠짐 · 이미 받았으면 '입금 확인했습니다').
  *  - 영업자 수수료 · 내부 메모 · 다음 할 일 · 보험 · 예상 금액 · 결과 약속은 넣지 않는다.
  */
+import { keptOf } from './feeRefund'
 import { feeRoot, feeSayName } from './feeParts'
 import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
 import { contractStageOf } from '../types/clientOps'
@@ -101,6 +102,8 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
       // 이름이 겹쳐 붙은 번호('계약금 (2)')는 우리끼리 쓰는 표시다
       const label = feeSayName(f.label).replace(/\s*\(\d+\)$/, '').trim() || '대금'
       const amount = f.amount && f.amount > 0 ? ` ${money(f.amount)}` : ''
+      // D-1050 다 돌려드린 돈을 '입금 확인했습니다' 라고 쓰지 않는다
+      if (f.receivedAt && f.amount && keptOf(f) === 0) return []
       if (f.receivedAt) return [`${label}${amount} · ${friendlyDate(f.receivedAt)} 입금 확인했습니다`]
       const when = whenText(f, today, f.conditionMetAt ? '' : autoMetOn(f.conditionKind, record.fundingApplications))
       return amount || when ? [`${label}${amount}${when ? ` · ${when}` : ''}`] : []

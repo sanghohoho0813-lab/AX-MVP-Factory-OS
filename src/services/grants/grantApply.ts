@@ -13,6 +13,7 @@
  * 규칙 계산이다 — 외부 호출 · LLM 0. 서류 파일을 열지 않고 서류함 기록(받음 · 발급일 · 유효기간)만 본다.
  */
 
+import { keptOf } from '../feeRefund'
 import { feeFamily } from '../feeParts'
 import type { ApplyDoc, ClientOpsRecord, DocumentKey, FundingApplication } from '../../types/clientOps'
 import { isGrantBookmark } from '../../types/clientOps'
@@ -580,7 +581,7 @@ export function grantYearStats(records: readonly ClientOpsRecord[], year: number
         for (const fee of feeFamily(r.fees, a.successFeeId)) {
           if (!fee.amount) continue
           s.feeTotal += fee.amount
-          if (fee.receivedAt) s.feeReceived += fee.amount
+          if (fee.receivedAt) s.feeReceived += keptOf(fee) ?? 0
         }
       } else if (a.status === 'rejected') s.rejected += 1
     }

@@ -15,6 +15,7 @@
  * 정책자금 조건은 **실제 입금(실행)액** 으로만 자동 판정한다. 선정 · 확정만으로는 충족으로 보지 않는다.
  */
 import { feeRoot } from './feeParts'
+import { refundedOf } from './feeRefund'
 import { liveCash } from './leftClient'
 import type { ClientOpsRecord, FeeConditionKind, FeeItem, FundingApplication } from '../types/clientOps'
 import { FEE_CONDITION_LABEL } from '../types/clientOps'
@@ -272,7 +273,10 @@ export interface MoneyPlan {
   planned: number
   /** 계약금액 중 아직 수금 항목으로 안 나눈 돈(음수면 항목이 더 많다) */
   unplanned: number
+  /** 받은 돈 — 돌려준 돈은 뺀다 */
   received: number
+  /** D-1050 고객에게 돌려준 돈 */
+  refunded: number
   /** 지금 받을 돈 = 청구 가능 + 미수금 */
   now: number
   overdue: number
@@ -294,6 +298,7 @@ export function moneyPlanOf(record: Pick<ClientOpsRecord, 'status' | 'fees' | 'c
   const byState: Record<FeeState, number> = { received: 0, waiting: 0, scheduled: 0, claimable: 0, overdue: 0, undated: 0 }
   let planned = 0
   let agent = 0
+  let refunded = 0
   let unknownCount = 0
   for (const fee of record.fees) {
     // feeMath 를 부르지 않는다(feeMath 가 이 파일을 쓰므로 — 서로 부르지 않게)
@@ -304,7 +309,8 @@ export function moneyPlanOf(record: Pick<ClientOpsRecord, 'status' | 'fees' | 'c
       continue
     }
     planned += gross
-    byState[feeStateOf(fee, today, f)] += gross
+    byState[feeStateOf(fee, today, f)] += gross - refundedOf(fee)
+    refunded += refundedOf(fee)
   }
   // 계약금액이 수금 항목보다 작으면(나중에 성공보수를 더 적은 예전 기록) 큰 쪽 — 받을 돈을 계약보다 작게 보이지 않게
   const contract = Math.max(liveCash(record), planned)
@@ -313,6 +319,7 @@ export function moneyPlanOf(record: Pick<ClientOpsRecord, 'status' | 'fees' | 'c
     planned,
     unplanned: contract - planned,
     received: byState.received,
+    refunded,
     now: byState.claimable + byState.overdue,
     overdue: byState.overdue,
     later: byState.waiting + byState.scheduled + byState.undated,

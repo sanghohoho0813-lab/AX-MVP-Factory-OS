@@ -14,6 +14,7 @@ import { splitPaste } from './clientBulkPaste'
 import { tableDate } from './clientBulkMore'
 import { costInMonth, daysBetween, ymOf, type CostCategory, type Expense, type FinanceSettings, type Income, type IncomeCategory, type Subscription } from './finance/financeCore'
 import { payersIn } from './payerNote'
+import { keptOf, refundsOf } from './feeRefund'
 import { costCategoryOf, incomeCategoryOf } from './finance/moneyWords'
 
 export interface BankRow {
@@ -691,6 +692,11 @@ export function matchOuts(rows: readonly BankRow[], input: BankInput): BankOut[]
     const other = l.source === 'subscription' && l.krw !== row.amount ? `(적어 둔 금액 ${wonText(l.krw)})` : ''
     out.set(row.key, { row, kind: 'done', why: `${SAY[l.source]} — ${l.name}${other}`, doubt: false, category: catOf(row) })
   }
+  const refunds = input.records.flatMap((r) => r.fees.flatMap((f) => refundsOf(f).map((x) => ({ key: `refund:${x.id}`, on: x.on, amount: x.amount, names: namesOf(r), label: `${r.companyName} ${f.label}` }))))
+  const payers = input.records.flatMap((r) => {
+    const most = r.fees.reduce((n, f) => n + (f.receivedAt ? (keptOf(f) ?? 0) : 0), 0)
+    return most > 0 ? [{ name: r.companyName, names: namesOf(r), most }] : []
+  })
   const byId = new Map(lines.map((l) => [l.id, l]))
   for (const row of outs) {
     const l = byId.get(`exp:${bankId('exp', input.workspaceId, row)}`)
@@ -722,14 +728,33 @@ export function matchOuts(rows: readonly BankRow[], input: BankInput): BankOut[]
     if (out.has(row.key)) continue
     const category = catOf(row)
     const text = `${row.who} ${row.note}`
+    // D-1050 고객에게 돌려준 돈은 비용이 아니다 — 이미 [돌려줬어요] 로 적었으면 끝난 줄
+    const back = refunds.filter((x) => !used.has(x.key) && x.amount === row.amount && Math.abs(daysBetween(x.on, row.date)) <= 3).sort((a, b) => nameFit(b.names, row.who, row.note).level - nameFit(a.names, row.who, row.note).level || Math.abs(daysBetween(a.on, row.date)) - Math.abs(daysBetween(b.on, row.date)))[0]
+    if (back && nameFit(back.names, row.who, row.note).level >= 2) {
+      used.add(back.key)
+      out.set(row.key, { row, kind: 'done', why: `돌려준 돈으로 이미 적었어요 — ${back.label}`, doubt: false, category })
+      continue
+    }
     if (ownHit(input.own, row.who)) out.set(row.key, { row, kind: 'own', why: '내 이름으로 보낸 돈 — 내 계좌끼리 옮긴 돈이면 비용이 아니에요', doubt: false, category })
     else if (!row.byCard && !/체크카드/.test(text) && CARD_BILL.test(row.who || text)) out.set(row.key, { row, kind: 'card', why: '카드값이에요 — 카드로 쓴 것을 따로 적었다면 두 번 세게 돼요', doubt: false, category })
     else {
       // 통장에서 이미 적은 체크카드 줄을 카드 내역으로 또 넣는 일이 많다 — 같은 날 같은 금액이면 알린다
       const l = nearest(row, (v) => v.krw === row.amount && (!fromBank(v) || v.date === row.date))
       if (l) used.add(key(l))
+      if (back) used.add(back.key)
+      // 이름이 고객 이름 그대로이고 그 고객에게 받은 돈이 이만큼 있으면 — 돌려준 돈일 수 있다
+      const paidBy = l || back ? undefined : payers.find((x) => x.most >= row.amount && nameFit(x.names, row.who, row.note).level === 3)
       const WHERE = { subscription: '정기 결제', expense: '비용에 적은', agent: '' } as const
-      out.set(row.key, { row, kind: 'cost', why: l ? `${[WHERE[l.source], `'${l.name}'`].filter(Boolean).join(' ')}(${mdText(l.date)}) 돈일 수 있어요 — 다른 돈이면 켜 주세요` : '', doubt: !!l, category })
+      out.set(row.key, { row, kind: 'cost', why: l
+          ? `${[WHERE[l.source], `'${l.name}'`].filter(Boolean).join(' ')}(${mdText(l.date)}) 돈일 수 있어요 — 다른 돈이면 켜 주세요`
+          : back
+            ? `돌려준 돈(${back.label})일 수 있어요 — 다른 돈이면 켜 주세요`
+            : paidBy
+              ? `고객 이름이에요 — 돌려준 돈이면 켜지 말고 ${paidBy.name} 수금 탭에서 [돌려줬어요] 로 적어 주세요`
+              : '',
+        doubt: !!(l || back || paidBy),
+        category,
+      })
     }
   }
   return outs.map((r) => out.get(r.key) as BankOut)

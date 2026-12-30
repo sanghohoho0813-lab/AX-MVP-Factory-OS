@@ -8,6 +8,7 @@
  * 같아야 하므로, 저장 함수(withService·withFee …)를 상세 화면과 똑같이 쓴다.
  */
 
+import { refundedOf } from '../../services/feeRefund'
 import { useState } from 'react'
 import { Check, Plus } from 'lucide-react'
 import type { ClientOpsRecord, FeeKind, ServiceKey, ServiceStatus } from '../../types/clientOps'
@@ -177,6 +178,8 @@ export function ClientMoneySheet({
                     <input
                       type="checkbox"
                       checked={fee.receivedAt !== null}
+                      // D-1050 돌려준 기록이 있는 돈은 여기서 한 번에 풀지 않는다(돌려준 기록까지 사라진다 — 수금 탭에서)
+                      disabled={refundedOf(fee) > 0}
                       onChange={(e) => onSave(withFee(record, fee.id, { receivedAt: e.target.checked ? today : null }))}
                       className="size-5 accent-brand-600"
                     />
@@ -185,7 +188,11 @@ export function ClientMoneySheet({
                   <span className="t-body min-w-0 flex-1 truncate font-semibold text-slate-900">{fee.label}</span>
                   {overdue && <span className="t-meta shrink-0 font-bold text-danger-700">{dueText(left)}</span>}
                   {isConditional(fee) && !fee.receivedAt && <FeeStateBadge state={feeStateOf(fee, today, funding)} />}
-                  {fee.receivedAt && <span className="t-meta shrink-0 text-success-700">{fee.receivedAt} 입금</span>}
+                  {fee.receivedAt && (
+                    <span className="t-meta shrink-0 text-success-700">
+                      {fee.receivedAt} 입금{refundedOf(fee) > 0 && <span className="text-slate-600"> · {formatKrw(refundedOf(fee))} 돌려줌</span>}
+                    </span>
+                  )}
                   {/* D-122: 한 번에 지우지 않는다 — 그 줄에서 한 번 더 묻는다 */}
                   <InlineConfirm question={`${fee.label} 지울까요?`} onConfirm={() => onSave(withoutFee(record, fee.id))} />
                 </div>

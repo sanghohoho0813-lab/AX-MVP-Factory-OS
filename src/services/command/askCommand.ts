@@ -258,7 +258,7 @@ export function incomeAsk(text: string, today: string): IncomeAsk | null {
 }
 
 /** D-872 짧은 기간의 들어온 · 들어올 돈 한 장 — lines = 그 기간에 걸친 달들의 매출 줄(매출 · 비용 화면과 같은 줄) */
-export function incomeResult(ask: IncomeAsk, lines: readonly { kind: 'received' | 'expected' | 'overdue'; date: string; clientName: string; label: string; amount: number }[]): CommandResult {
+export function incomeResult(ask: IncomeAsk, lines: readonly { kind: 'received' | 'expected' | 'overdue'; date: string; clientName: string; label: string; amount: number; refund?: true }[]): CommandResult {
   const want = ask.due ? 'expected' : 'received'
   const seen = new Set<string>()
   const hit = lines
@@ -273,11 +273,12 @@ export function incomeResult(ask: IncomeAsk, lines: readonly { kind: 'received' 
     .sort((a, b) => (ask.due ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)))
   const sum = hit.reduce((acc, l) => acc + l.amount, 0)
   const what = ask.word ? `들어온 ${ask.word}` : ask.due ? '들어올 돈' : '들어온 돈'
-  const rows: CommandRow[] = hit.slice(0, 8).map((l) => ({ label: `${Number(l.date.slice(5, 7))}/${Number(l.date.slice(8))}`, value: `${[l.clientName, l.label].filter(Boolean).join(' ')} ${won(l.amount)}` }))
+  const rows: CommandRow[] = hit.slice(0, 8).map((l) => ({ label: `${Number(l.date.slice(5, 7))}/${Number(l.date.slice(8))}`, value: `${[l.clientName, l.label].filter(Boolean).join(' ')} ${l.refund ? `돌려줌 ${won(l.amount)}` : won(l.amount)}` }))
+  const back = hit.filter((l) => l.refund).length
   return {
     kind: 'money',
     ok: true,
-    title: hit.length ? `${ask.label} ${what} ${won(sum)} — ${hit.length}건` : ask.word ? `${ask.label} 들어온 ${ask.word}${particle(ask.word, '이/가')} 없어요` : ask.due ? `${ask.label} 들어올 예정인 돈이 없어요` : `${ask.label} 들어온 돈이 없어요`,
+    title: hit.length ? `${ask.label} ${what} ${won(sum)} — ${back ? `받은 것 ${hit.length - back}건 · 돌려준 것 ${back}건` : `${hit.length}건`}` : ask.word ? `${ask.label} 들어온 ${ask.word}${particle(ask.word, '이/가')} 없어요` : ask.due ? `${ask.label} 들어올 예정인 돈이 없어요` : `${ask.label} 들어온 돈이 없어요`,
     heard: [`${ask.label} ${what}`],
     rows,
     notes: [

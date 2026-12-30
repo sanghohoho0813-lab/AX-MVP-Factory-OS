@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { ChevronDown, ExternalLink } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { InvoiceSettings } from '../../services/finance/financeCore'
-import { HOMETAX_URL, INVOICE_LAW, invoiceAskText, invoiceBuyer, invoiceCopyText, invoiceFrom, invoiceMd as md, invoiceRows, invoiceSplit, invoiceWhenText, invoiceWhyText, markInvoiced, saveFeeVat, undoInvoiced, type InvoiceRow } from '../../services/taxInvoice'
+import { HOMETAX_URL, INVOICE_LAW, REFUND_INVOICE_SOURCE, invoiceAskText, invoiceBuyer, invoiceCopyText, invoiceFrom, invoiceMd as md, invoiceRows, invoiceSplit, invoiceWhenText, invoiceWhyText, markInvoiced, saveFeeVat, undoInvoiced, type InvoiceRow } from '../../services/taxInvoice'
 import { patchSettings } from '../../services/finance/financeStore'
 import { customerWho } from '../../services/customerWho'
 import { copyText } from '../../lib/copyText'
@@ -267,7 +267,13 @@ function InvoiceInfo({
           </div>
         ))}
       </dl>
-      <p className="t-sub break-keep text-slate-600">홈택스의 작성일자는 오늘이 아니라 {md(row.base)}로 적으세요.</p>
+      {row.refundId ? (
+        <p className="t-sub break-keep text-slate-600" title={REFUND_INVOICE_SOURCE} data-testid="invoice-refund-note">
+          홈택스의 [수정발급]에서 금액을 빼는(-) 계산서로 발행해요. 작성일자는 계약을 없앤 날(금액만 줄였으면 줄인 날)이에요 — 돌려준 날({md(row.base)})과 다르면 그날로 적으세요.
+        </p>
+      ) : (
+        <p className="t-sub break-keep text-slate-600">홈택스의 작성일자는 오늘이 아니라 {md(row.base)}로 적으세요.</p>
+      )}
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="이 돈의 부가세">
         <span className="t-sub w-full break-keep text-slate-600">이 돈에 적은 금액에 부가세가</span>
         {(['excl', 'incl'] as const).map((v) => (

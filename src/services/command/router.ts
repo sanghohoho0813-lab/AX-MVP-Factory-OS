@@ -35,7 +35,7 @@ import { cardAsk, registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, invoiceAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, wrapAsk, type MoneyAsk } from './askCommand'
 import { bestMonthAsk, compareAsk, monthsOf, periodMoneyAsk, topSpendAsk } from './moneyCompare'
-import { feeCommand, type FeeCommand } from './feeCommand'
+import { refundSaid, feeCommand, type FeeCommand } from './feeCommand'
 import { monthlyFeeCommand } from './monthlyCommand'
 import { clientEditCommand, factChangedSay, stageCommand, type ClientEditCommand, type StageCommand, serviceStatusCommand } from './clientEdit'
 import { calcCommand, type CalcCommand } from './calcCommand'
@@ -673,6 +673,13 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   if (!ctx.skip?.includes('doc-tick')) {
     const doc = docTick(scoped, ctx.clients, ctx.aliases ?? {})
     if (doc) return { kind: 'doc-tick', cmd: doc }
+  }
+  // D-1050 돌려준 돈 — 수금 탭의 그 줄을 채워 연다(적는 것은 사람이 확인하고)
+  const back = refundSaid(scoped, ctx.clients, ctx.aliases ?? {})
+  if (back) {
+    const nm = ctx.clients.find((c) => c.id === back.clientId)?.companyName ?? '업체'
+    const q = new URLSearchParams({ tab: 'fees', refund: String(back.amount ?? 1), ...(back.word ? { refund_of: back.word } : {}) })
+    return { kind: 'open', path: `/ops/clients/${encodeURIComponent(back.clientId)}?${q}`, label: `${nm} · 수금`, heard: `${nm} 돌려준 돈 적기`, toast: `${nm} 수금 탭이에요 — 돌려준 금액 · 날을 확인하고 적어 주세요` }
   }
   // 1° 수금 확인(D-771) — '○○ 잔금 받았어' · '○○ 계약금 입금 처리해 줘'(할 일 끝내기의 '입금했어' 보다 먼저 · 안 받은 돈이 없으면 부르는 쪽이 보통 물음으로)
   const fee = feeCommand(scoped, ctx.clients, ctx.aliases ?? {})

@@ -7,6 +7,9 @@
  * 입력 칸은 '고치기' 를 눌렀을 때만. 입금은 한 번 더 묻고(오늘 N원 입금으로 처리할까요?), 되돌릴 수 있다.
  * 영업자 수수료는 값이 있을 때만 한 줄로 — 핵심 숫자와 다투지 않게.
  */
+import { refundTarget } from '../../services/command/feeCommand'
+import { leftAs } from '../../services/leftClient'
+import { keptOf, refundProblem, refundsOf, withoutRefund, withRefund } from '../../services/feeRefund'
 import { canSplit, withPartialFee } from '../../services/partialFee'
 import { useMoneyWords } from './useMoneyWords'
 import { useState } from 'react'
@@ -68,6 +71,14 @@ function ConditionChips({ value, onChange, labelPrefix }: { value: FeeConditionK
   )
 }
 
+/** 돌려준 돈을 아직 적을 수 없는 까닭(없으면 '' → 적을 글) */
+const BACK_SAY: Record<string, string | undefined> = {
+  'not-received': '받은 금액부터 적어 주세요',
+  amount: '돌려준 금액을 적어 주세요',
+  'too-much': '받은 돈보다 많아요 — 금액을 다시 봐 주세요',
+  day: '받은 날부터 오늘까지 가운데 돌려준 날을 골라 주세요',
+}
+
 function FeeLine({
   fee,
   record,
@@ -76,6 +87,7 @@ function FeeLine({
   funding,
   detail = true,
   ready: readyProp = false,
+  refundAsk = null,
 }: {
   fee: FeeItem
   record: ClientOpsRecord
@@ -86,6 +98,8 @@ function FeeLine({
   detail?: boolean
   /** D-985 업무를 끝내 받을 때가 된 것 같은 돈(doneClaimsOf) */
   ready?: boolean
+  /** D-1050 말로 '돌려줬어' 라고 한 돈이면 칸을 채워 연다(1 = 금액을 안 말함) */
+  refundAsk?: number | null
 }) {
   const state = feeStateOf(fee, today, funding)
   const [confirm, setConfirm] = useState<'in' | 'undo' | null>(null)
@@ -93,6 +107,15 @@ function FeeLine({
   /** D-1039 일부만 받았을 때 — 받은 금액 · 나머지를 받기로 한 날 */
   const [part, setPart] = useState<{ got: string; due: string } | null>(null)
   const partGot = part ? parseAmount(part.got) : 0
+  /** D-1050 받은 돈을 고객에게 돌려줬을 때 — 돌려준 금액 · 날 */
+  const [back, setBack] = useState<{ amount: string; on: string } | null>(() => (refundAsk ? { amount: (refundAsk > 1 ? refundAsk : (keptOf(fee) ?? 0)).toLocaleString('ko-KR'), on: today } : null))
+  const backAmount = back ? parseAmount(back.amount) : 0
+  const refunds = refundsOf(fee)
+  const kept = keptOf(fee) ?? 0
+  const openBack = () => {
+    setConfirm(null)
+    setBack({ amount: kept.toLocaleString('ko-KR'), on: today })
+  }
   const left = fee.dueDate ? daysLeftFrom(today, fee.dueDate) : null
   const cond = conditionText(fee)
   const m = feeMathOf(fee)
@@ -185,7 +208,7 @@ function FeeLine({
       ) : (
         <div role="alertdialog" aria-label={confirm === 'in' ? '입금 확인' : '입금 되돌리기'} className="flex flex-wrap items-center gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2.5" data-testid="fee-confirm">
           <span className="t-body min-w-0 break-keep font-semibold text-slate-900">
-            {confirm === 'in' ? `오늘(${md(today)}) ${fee.amount === null ? '' : `${formatKrw(fee.amount)} `}입금으로 처리할까요?` : '입금 표시를 지울까요? (아직 안 들어온 돈이 됩니다)'}
+            {confirm === 'in' ? `오늘(${md(today)}) ${fee.amount === null ? '' : `${formatKrw(fee.amount)} `}입금으로 처리할까요?` : `입금 표시를 지울까요? (아직 안 들어온 돈이 됩니다${refunds.length ? ' · 돌려준 기록도 지워져요' : ''})`}
           </span>
           <span className="ml-auto flex gap-2">
             <Button
@@ -213,6 +236,12 @@ function FeeLine({
               data-testid="fee-part-open"
             >
               일부만 받았어요
+            </button>
+          )}
+          {/* D-1050 받았다가 돌려준 돈을 '입금 되돌리기' 로 지우면 받은 달 매출이 사라지고 다시 돈 달라는 안내가 뜬다 */}
+          {confirm === 'undo' && kept > 0 && (
+            <button type="button" onClick={openBack} className="tap t-sub min-h-10 w-full text-left font-semibold text-brand-700 hover:underline" data-testid="fee-back-open">
+              받았다가 고객에게 돌려줬어요
             </button>
           )}
         </div>
@@ -258,6 +287,68 @@ function FeeLine({
               이만큼 받은 것으로 적기
             </Button>
             <Button type="button" size="sm" onClick={() => setPart(null)}>
+              취소
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {refunds.map((x) => (
+        <div key={x.id} className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="fee-refund">
+          <span className="t-sub break-keep text-slate-700">
+            {md(x.on)}에 <b className="font-semibold text-slate-900 tabular-nums">{formatKrw(x.amount)}</b> 돌려줌
+          </span>
+          <InlineConfirm className="ml-auto" question="돌려준 기록을 지울까요?" onConfirm={() => void onChange(withoutRefund(record, fee.id, x.id))} testId="fee-refund-undo" />
+        </div>
+      ))}
+      {refunds.length > 0 && fee.amount !== null && (
+        <p className="t-sub text-slate-600" data-testid="fee-kept">
+          돌려주고 남은 돈 <b className="font-semibold text-slate-900 tabular-nums">{formatKrw(kept)}</b>
+        </p>
+      )}
+
+      {back && state === 'received' && (
+        <form
+          className="flex flex-col gap-2.5 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-3"
+          data-testid="fee-back"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const out = withRefund(record, fee.id, backAmount, back.on, today)
+            if (!out) return
+            setBack(null)
+            setEdit(false)
+            void onChange(out.record)
+          }}
+        >
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="t-sub font-medium text-slate-700">
+              돌려준 금액
+              <input
+                autoFocus
+                inputMode="numeric"
+                value={back.amount}
+                onChange={(e) => {
+                  const n = parseAmount(e.target.value)
+                  setBack({ ...back, amount: n > 0 ? n.toLocaleString('ko-KR') : '' })
+                }}
+                className="t-body mt-1 block h-11 w-36 rounded-(--radius-control) border border-slate-300 bg-white px-3 text-right font-semibold tabular-nums"
+                data-testid="fee-back-amount"
+              />
+            </label>
+            <label className="t-sub font-medium text-slate-700">
+              돌려준 날
+              <input type="date" value={back.on} min={fee.receivedAt ?? undefined} max={today} onChange={(e) => setBack({ ...back, on: e.target.value })} className="t-body mt-1 block h-11 rounded-(--radius-control) border border-slate-300 bg-white px-3" data-testid="fee-back-on" />
+            </label>
+          </div>
+          <p className="t-sub break-keep text-slate-700" data-testid="fee-back-say">
+            {BACK_SAY[refundProblem(fee, backAmount, back.on, today)] ?? `받은 기록은 그대로 두고 ${Number(back.on.slice(5, 7))}월 매출에서 ${formatKrw(backAmount)}을 빼요`}
+            {(fee.agentFee ?? 0) > 0 && ` · 영업자 수수료 ${formatKrw(fee.agentFee as number)}은 그대로예요 — 달라지면 고쳐 주세요`}
+          </p>
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" size="sm" disabled={refundProblem(fee, backAmount, back.on, today) !== ''} data-testid="fee-back-save">
+              돌려준 것으로 적기
+            </Button>
+            <Button type="button" size="sm" onClick={() => setBack(null)}>
               취소
             </Button>
           </div>
@@ -324,6 +415,11 @@ function FeeLine({
               />
             </label>
           )}
+          {fee.receivedAt && kept > 0 && !back && (
+            <button type="button" onClick={openBack} className="tap t-sub min-h-10 self-start font-semibold text-brand-700 hover:underline" data-testid="fee-back-edit">
+              고객에게 돌려줬어요
+            </button>
+          )}
           {/* D-1029 세금계산서 — 받기 전에 먼저 발행했거나 날짜를 고칠 때 */}
           <InvoiceDay key={fee.invoiceAt ?? ''} label={fee.label} at={fee.invoiceAt ?? ''} onSave={(at) => void onChange(withInvoice(record, fee.id, at))} />
           {/* 영업자 — 이 항목에서 나갈 수수료 */}
@@ -383,13 +479,18 @@ export function FeesPanel({
   onChange,
   today,
   onSaved,
+  refund = null,
 }: {
   record: ClientOpsRecord
   onChange: (next: ClientOpsRecord) => void | boolean | Promise<boolean>
   today: string
   /** 창에서 이미 저장한 기록을 화면에 받아들인다(D-1029 세금계산서 창) */
   onSaved?: (saved: ClientOpsRecord) => void
+  /** D-1050 말로 '○○ 계약금 돌려줬어' — 그 줄의 칸을 채워 연다 */
+  refund?: { amount: number; word: string } | null
 }) {
+  // 처음 열 때 정한 줄 그대로(적고 나서 다른 줄이 열리지 않게)
+  const [refundId] = useState(() => (refund ? (refundTarget(record.fees, refund.word, refund.amount > 1 ? refund.amount : null)?.id ?? '') : ''))
   const moneyWords = useMoneyWords()
   const navigate = useNavigate()
   const pilot = useIsPilot()
@@ -509,7 +610,7 @@ export function FeesPanel({
             </div>
             <div className="flex flex-col divide-y divide-slate-100 border-t border-slate-100">
               <FeeRow tile="contract" label="계약금액" value={krwTile(m.contract)} hint={m.unknownCount > 0 ? `금액 미정 ${m.unknownCount}건` : undefined} />
-              <FeeRow tile="received" label="입금 완료" value={krwTile(m.received)} tone={m.received > 0 ? 'success' : 'neutral'} />
+              <FeeRow tile="received" label="입금 완료" value={krwTile(m.received)} tone={m.received > 0 ? 'success' : 'neutral'} hint={m.refunded > 0 ? `돌려준 돈 ${krwTile(m.refunded)} 뺌` : undefined} />
               {(feesDetail || m.later > 0) && (
                 <FeeRow
                   tile="later"
@@ -541,12 +642,17 @@ export function FeesPanel({
             </p>
           )}
 
+          {((leftAs(record) && m.received > 0 && m.refunded === 0) || (refund && !refundId)) && (
+            <p className="t-sub break-keep text-slate-600" data-testid="fees-left-hint">
+              받은 돈을 돌려줬으면 그 줄의 고치기(연필)에서 [고객에게 돌려줬어요]
+            </p>
+          )}
           {onSaved && <ClientInvoiceLine record={record} today={today} onSaved={onSaved} />}
 
           {once.length > 0 && (
             <ul className="divide-y divide-slate-100 rounded-(--radius-panel) border border-slate-200 bg-white">
-              {(feesAll ? once : once.slice(0, 5)).map((fee) => (
-                <FeeLine key={fee.id} fee={fee} record={record} onChange={onChange} today={today} funding={funding} detail={feesDetail} ready={readyIds.has(fee.id)} />
+              {(feesAll || once.findIndex((f) => f.id === refundId) >= 5 ? once : once.slice(0, 5)).map((fee) => (
+                <FeeLine key={fee.id} fee={fee} record={record} onChange={onChange} today={today} funding={funding} detail={feesDetail} ready={readyIds.has(fee.id)} refundAsk={refund && fee.id === refundId ? refund.amount : null} />
               ))}
             </ul>
           )}

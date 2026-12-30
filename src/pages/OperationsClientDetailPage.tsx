@@ -546,6 +546,19 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   })
   const { open: openKakao } = kakao
   const [journalTick, setJournalTick] = useState(0)
+  // D-1050 말로 '○○ 계약금 돌려줬어' — 수금 탭에서 그 돈의 칸을 채워 연다(주소 값은 한 번만)
+  const refundParam = searchParams.get('refund')
+  const [refundSay, setRefundSay] = useState<{ clientId: string; amount: number; word: string; at: number } | null>(null)
+  // 다른 업체로 옮기면 그 업체의 돈에 이어지지 않게
+  const refundAsk = refundSay?.clientId === clientId ? refundSay : null
+  useEffect(() => {
+    if (!refundParam) return
+    setRefundSay({ clientId, amount: Number(refundParam) || 1, word: searchParams.get('refund_of') ?? '', at: Date.now() })
+    const next = new URLSearchParams(searchParams)
+    next.delete('refund')
+    next.delete('refund_of')
+    setSearchParams(next, { replace: true })
+  }, [refundParam, clientId, searchParams, setSearchParams])
   const kakaoParam = searchParams.get('kakao') === '1'
   useEffect(() => {
     if (!kakaoParam || !recordName) return
@@ -2782,7 +2795,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
 
       {tab === 'consulting' && <ClientConsultingTab record={record} workspaceId={workspaceId} />}
 
-      {tab === 'fees' && <FeesPanel record={record} onChange={commit} today={today} onSaved={adoptSaved} />}
+      {tab === 'fees' && <FeesPanel key={refundAsk ? `refund:${refundAsk.at}` : 'fees'} record={record} onChange={commit} today={today} onSaved={adoptSaved} refund={refundAsk} />}
 
       {tab === 'ai' && (
         <Suspense fallback={<p className="t-sub text-slate-500">AI 전략실을 여는 중…</p>}>

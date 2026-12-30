@@ -224,6 +224,18 @@ export interface FeeItem {
   partOf?: string
   /** D-1040 이 돈을 적은 때(ISO) — 이탈 · 되돌린 뒤 새로 적은 돈인지 가른다. 예전 기록에는 없다 */
   addedAt?: string
+  /** D-1050 고객에게 돌려준 돈(환불) — 받은 돈일 때만 뜻이 있다(services/feeRefund 가 읽는다) */
+  refunds?: FeeRefund[]
+}
+
+/** 돌려준 돈 한 번 */
+export interface FeeRefund {
+  id: string
+  /** 돌려준 날(YYYY-MM-DD) */
+  on: string
+  amount: number
+  /** 수정 세금계산서를 발행한 날 · 'none' = 발행하지 않는 돈. 없으면 아직 */
+  invoiceAt?: string
 }
 
 /**

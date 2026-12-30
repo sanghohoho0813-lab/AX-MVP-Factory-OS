@@ -12,6 +12,7 @@
  * 근거(2026-12-30 확인) — 국세청 '부가가치세 · 신고납부기한': 1기 확정(1.1~6.30) 7.25 · 2기 확정(7.1~12.31) 다음 해 1.25
  *  https://www.nts.go.kr/nts/cm/cntnts/cntntsView.do?mi=2273&cntntsId=7693
  */
+import { refundsOf } from './feeRefund'
 import { closed, invoiceSplit } from './taxInvoice'
 import { bareFeeLabel } from './feeParts'
 import { feeStateOf, fundingFactsOf } from './feeStatus'
@@ -100,6 +101,8 @@ export interface SaleRow {
   kind: string
   amount: number
   vat: 'excl' | 'incl' | ''
+  /** D-1050 고객에게 돌려준 돈 — 금액이 음수다 */
+  refund?: true
 }
 export interface OwedRow {
   due: string
@@ -139,6 +142,10 @@ export function buildTaxPack(input: TaxInput, term: TaxTerm, today: string): Tax
       if (!f.amount || f.amount <= 0) continue
       const what = bareFeeLabel(f.label) || '대금'
       const bizNo = r.businessNumber ?? ''
+      // D-1050 이 기간에 돌려준 돈 — 받은 기간의 줄은 그대로 두고 돌려준 기간에서 뺀다
+      for (const x of refundsOf(f)) {
+        if (inTerm(x.on)) sales.push({ paidOn: x.on, invoiceOn: x.invoiceAt ?? '', client: name(r), bizNo, what: `${what} 돌려줌`, kind: '환불', amount: -x.amount, vat: f.invoiceVat ?? input.settings.invoice?.vat ?? '', refund: true })
+      }
       // 이 기간에 받았거나, 이 기간에 계산서를 발행한 돈(발행만 하고 아직 못 받은 돈도 이번 매출일 수 있다)
       if (inTerm(f.receivedAt) || inTerm(f.invoiceAt)) {
         sales.push({ paidOn: f.receivedAt && f.receivedAt <= today ? f.receivedAt : '', invoiceOn: f.invoiceAt ?? '', client: name(r), bizNo, what, kind: '계약', amount: f.amount, vat: f.invoiceVat ?? input.settings.invoice?.vat ?? '' })
@@ -176,8 +183,12 @@ const sum = <T,>(l: readonly T[], f: (x: T) => number) => l.reduce((n, x) => n +
 export const packEmpty = (p: TaxPack): boolean => !p.sales.length && !p.costs.length && !p.agents.length && !p.owed.length
 
 export interface TaxTotals {
+  /** 들어온 돈 — 돌려준 돈은 따로(refund) */
   received: number
   receivedCount: number
+  /** D-1050 이 기간에 돌려준 돈(양수) */
+  refund: number
+  refundCount: number
   /** 계산서는 이 기간에 발행했고 이 기간에 받지는 않은 돈 */
   billedOnly: number
   billedOnlyCount: number
@@ -187,9 +198,10 @@ export interface TaxTotals {
 }
 export function taxTotals(p: TaxPack): TaxTotals {
   const got = (s: SaleRow) => !!s.paidOn && s.paidOn >= p.term.from && s.paidOn <= p.until
-  const paid = p.sales.filter(got)
-  const billed = p.sales.filter((s) => !got(s))
-  return { received: sum(paid, (s) => s.amount), receivedCount: paid.length, billedOnly: sum(billed, (s) => s.amount), billedOnlyCount: billed.length, cost: sum(p.costs, (c) => c.krw), agent: sum(p.agents, (a) => a.amount), owed: sum(p.owed, (o) => o.amount) }
+  const back = p.sales.filter((s) => s.refund)
+  const paid = p.sales.filter((s) => !s.refund && got(s))
+  const billed = p.sales.filter((s) => !s.refund && !got(s))
+  return { refund: -sum(back, (s) => s.amount), refundCount: back.length, received: sum(paid, (s) => s.amount), receivedCount: paid.length, billedOnly: sum(billed, (s) => s.amount), billedOnlyCount: billed.length, cost: sum(p.costs, (c) => c.krw), agent: sum(p.agents, (a) => a.amount), owed: sum(p.owed, (o) => o.amount) }
 }
 
 /* ------------------------------------------------------------------ */
@@ -197,7 +209,7 @@ export function taxTotals(p: TaxPack): TaxTotals {
 /* ------------------------------------------------------------------ */
 
 export interface TaxCheck {
-  key: 'invoice' | 'cross' | 'owed' | 'pay' | 'subs' | 'agent' | 'empty-cost'
+  key: 'invoice' | 'refund' | 'cross' | 'owed' | 'pay' | 'subs' | 'agent' | 'empty-cost'
   /** 화면 한 줄 */
   text: string
   /** 세무사에게 보낼 글의 한 줄 */
@@ -208,7 +220,7 @@ export interface TaxCheck {
 
 export function taxChecks(p: TaxPack, settings: FinanceSettings): TaxCheck[] {
   const out: TaxCheck[] = []
-  const bare = p.sales.filter((s) => s.paidOn && !s.invoiceOn)
+  const bare = p.sales.filter((s) => !s.refund && s.paidOn && !s.invoiceOn)
   if (bare.length)
     out.push({
       key: 'invoice',
@@ -216,9 +228,14 @@ export function taxChecks(p: TaxPack, settings: FinanceSettings): TaxCheck[] {
       say: `세금계산서를 발행했다고 표시하지 않은 돈이 ${bare.length}건(${won(sum(bare, (s) => s.amount))}) 있습니다. 표에 '표시 없음' 으로 적어 두었습니다.`,
       ...(settings.invoice?.on ? { path: '/money?invoice=1', cta: '챙기기' } : {}),
     })
+  const back = p.sales.filter((s) => s.refund)
+  if (back.length) {
+    const krw = won(-sum(back, (s) => s.amount))
+    out.push({ key: 'refund', text: `고객에게 돌려준 돈 ${back.length}건 · ${krw} — 계산서를 발행했던 돈이면 수정 세금계산서 확인`, say: `고객에게 돌려준 돈이 ${back.length}건(${krw}) 있습니다. 매출 표에 음수로 적어 두었습니다. 수정 세금계산서가 필요한지 봐 주세요.` })
+  }
   // 받은 날과 발행한 날이 다른 신고 기간인 돈 — 앞뒤 자료에 한 번씩 나오므로 두 번 신고되지 않게 짚는다
   const inTerm = (d: string) => d >= p.term.from && d <= p.term.to
-  const cross = p.sales.filter((s) => s.paidOn && DAY.test(s.invoiceOn) && inTerm(s.paidOn) !== inTerm(s.invoiceOn))
+  const cross = p.sales.filter((s) => !s.refund && s.paidOn && DAY.test(s.invoiceOn) && inTerm(s.paidOn) !== inTerm(s.invoiceOn))
   if (cross.length) out.push({ key: 'cross', text: `받은 날과 계산서를 발행한 날이 다른 기간인 돈 ${cross.length}건`, say: `받은 날과 계산서를 발행한 날이 서로 다른 기간인 돈이 ${cross.length}건 있습니다. 앞뒤 기간 자료에도 나오니 두 번 들어가지 않게 봐 주세요.` })
   if (p.owed.length)
     out.push({ key: 'owed', text: `받을 날이 지났는데 아직 못 받은 돈 ${p.owed.length}건 · ${won(sum(p.owed, (o) => o.amount))}`, say: `아직 못 받은 돈이 ${p.owed.length}건(${won(sum(p.owed, (o) => o.amount))}) 있습니다. 이번 신고에 넣어야 하는지 봐 주세요.` })
@@ -245,6 +262,7 @@ export function taxPackText(p: TaxPack, checks: readonly TaxCheck[], sender: str
     `안녕하세요. ${sender}입니다.`,
     `${p.term.label} 매출 · 비용 자료를 보내드립니다${open ? `(${taxMd(p.until)}까지)` : ''}.`,
     `- 들어온 돈 ${t.receivedCount}건 ${won(t.received)}`,
+    ...(t.refund ? [`- 돌려준 돈 ${t.refundCount}건 ${won(t.refund)}`] : []),
     ...(t.billedOnly ? [`- 계산서는 발행했고 이 기간에 받지 않은 돈 ${t.billedOnlyCount}건 ${won(t.billedOnly)}`] : []),
     `- 쓴 돈 ${p.costs.length}건 ${won(t.cost)}`,
     ...(checks.some((c) => c.say) ? ['', '확인 부탁드릴 것', ...checks.flatMap((c) => (c.say ? [`- ${c.say}`] : []))] : []),
@@ -280,6 +298,7 @@ export function taxPackSheets(p: TaxPack, checks: readonly TaxCheck[], me: TaxMe
     [],
     ['구분', '건수', '금액(원)'],
     ['들어온 돈', t.receivedCount, t.received],
+    ...(t.refund ? [['고객에게 돌려준 돈', t.refundCount, -t.refund] as XCell[]] : []),
     ...(t.billedOnly ? [['계산서만 발행(이 기간에 안 받음)', t.billedOnlyCount, t.billedOnly] as XCell[]] : []),
     ...(p.owed.length ? [['받을 날이 지났고 아직 못 받음', p.owed.length, t.owed] as XCell[]] : []),
     ['쓴 돈', p.costs.length, t.cost],
@@ -302,7 +321,7 @@ export function taxPackSheets(p: TaxPack, checks: readonly TaxCheck[], me: TaxMe
         ['받은 날', '계산서 발행', '업체', '사업자등록번호', '내용', '구분', '적어 둔 금액', '부가세', '공급가액', '세액', '합계'],
         ...p.sales.map((s) => {
           const x = s.vat ? invoiceSplit(s.amount, s.vat) : null
-          return [s.paidOn || '아직', s.kind === '계약' ? invoiceWord(s.invoiceOn) : '표시 없음', s.client, s.bizNo, s.what, s.kind, s.amount, VAT_WORD[s.vat], x?.supply ?? null, x?.tax ?? null, x?.total ?? null] as XCell[]
+          return [s.paidOn || '아직', s.kind === '계약' || s.refund ? invoiceWord(s.invoiceOn) : '표시 없음', s.client, s.bizNo, s.what, s.kind, s.amount, VAT_WORD[s.vat], x?.supply ?? null, x?.tax ?? null, x?.total ?? null] as XCell[]
         }),
         ...(p.sales.length ? [[t.billedOnly ? '합계(안 받은 돈 포함)' : '합계', null, null, null, null, null, sum(p.sales, (s) => s.amount)] as XCell[]] : []),
       ],

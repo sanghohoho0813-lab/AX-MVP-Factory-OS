@@ -366,8 +366,8 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                     {sum.revenue.lines.map((l) => {
                       const inc = l.source === 'manual' ? incomes.find((x) => x.id === l.incomeId) : undefined
                       const badge = (
-                        <span className={`t-meta rounded-full px-2 py-0.5 font-semibold ${l.kind === 'received' ? 'bg-success-50 text-success-700' : l.kind === 'overdue' ? 'bg-danger-50 text-danger-700' : 'bg-brand-50 text-brand-700'}`}>
-                          {l.kind === 'received' ? '입금 완료' : l.kind === 'overdue' ? '미수금' : '받을 예정'}
+                        <span className={`t-meta rounded-full px-2 py-0.5 font-semibold ${l.refund ? 'bg-slate-100 text-slate-700' : l.kind === 'received' ? 'bg-success-50 text-success-700' : l.kind === 'overdue' ? 'bg-danger-50 text-danger-700' : 'bg-brand-50 text-brand-700'}`}>
+                          {l.refund ? '돌려줌' : l.kind === 'received' ? '입금 완료' : l.kind === 'overdue' ? '미수금' : '받을 예정'}
                         </span>
                       )
                       if (inc) {

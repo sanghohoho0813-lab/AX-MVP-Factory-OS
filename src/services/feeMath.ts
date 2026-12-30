@@ -14,6 +14,7 @@
 import type { FeeItem } from '../types/clientOps'
 import { isLaterMonth, isWaiting, NO_FUNDING, type FundingFacts } from './feeStatus'
 import { koCompare } from '../lib/koCompare'
+import { refundedOf } from './feeRefund'
 
 
 export interface FeeMath {
@@ -30,18 +31,20 @@ export interface FeeMath {
   marginPct: number | null
 }
 
+type FeeAmounts = Pick<FeeItem, 'amount' | 'agentFee'> & Partial<Pick<FeeItem, 'receivedAt' | 'refunds'>>
+
 /**
  * 항목 하나의 '내 몫' — 합계에 더할 때 쓴다.
  * 청구액이 미정이면 0 (세지 않는다). 화면 어디서든 돈을 더할 때는 이것을 쓴다 —
  * 청구액(`amount`)을 직접 더하면 영업자에게 나갈 돈까지 내 돈으로 센다.
  */
-export function netAmountOf(fee: Pick<FeeItem, 'amount' | 'agentFee'>): number {
+export function netAmountOf(fee: FeeAmounts): number {
   return feeMathOf(fee).net ?? 0
 }
 
-/** 한 항목의 계산 */
-export function feeMathOf(fee: Pick<FeeItem, 'amount' | 'agentFee'>): FeeMath {
-  const gross = typeof fee.amount === 'number' && Number.isFinite(fee.amount) ? fee.amount : null
+/** 한 항목의 계산 — 고객에게 돌려준 돈(D-1050)은 내 돈이 아니니 뺀다 */
+export function feeMathOf(fee: FeeAmounts): FeeMath {
+  const gross = typeof fee.amount === 'number' && Number.isFinite(fee.amount) ? fee.amount - refundedOf(fee) : null
   const agent = typeof fee.agentFee === 'number' && Number.isFinite(fee.agentFee) && fee.agentFee > 0 ? fee.agentFee : 0
   const net = gross === null ? null : gross - agent
   return { gross, agent, net, marginPct: marginPct(gross, agent) }

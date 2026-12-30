@@ -6,6 +6,7 @@
  * 자동으로 새 형식으로 승격한다. 기존에 입력한 내용은 사라지지 않는다.
  */
 
+import { cleanRefunds } from './feeRefund'
 import { answerLost, insertOnce, lookAgain, sameContent, sameSig } from './insertOnce'
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
@@ -357,6 +358,8 @@ function upgradeFees(raw: Partial<ClientOpsRecord> & LegacyShape): FeeItem[] {
       // D-1039 나눠 받은 돈의 원래 줄
       ...(typeof f.partOf === 'string' && f.partOf !== '' ? { partOf: f.partOf.slice(0, 80) } : {}),
       ...(typeof f.addedAt === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(f.addedAt) ? { addedAt: f.addedAt } : {}),
+      // D-1050 돌려준 돈
+      ...((refunds) => (refunds.length ? { refunds } : {}))(cleanRefunds(f.refunds)),
     }) as FeeItem)
   }
 
@@ -1540,6 +1543,8 @@ export function withFee(record: ClientOpsRecord, feeId: string, patch: Partial<F
     fees: record.fees.map((f) => (f.id === feeId ? withoutHiddenDue({ ...f, ...patch }) : f)),
   }
   // 입금 확인은 계약 이행의 증거라 반드시 남긴다(해제는 오기 정정으로 보고 남기지 않는다).
+  // D-1050 안 받은 돈이 되면 돌려준 기록도 지운다(다시 받았을 때 예전 돌려준 돈이 되살아나지 않게)
+  if (patch.receivedAt === null && prev?.refunds) out.fees = out.fees.map((f) => (f.id === feeId ? { ...f, refunds: undefined } : f))
   if (prev && patch.receivedAt !== undefined && patch.receivedAt && !prev.receivedAt) {
     return withActivity(out, 'fee_received', feeReceivedText(prev.label, patch.amount ?? prev.amount))
   }

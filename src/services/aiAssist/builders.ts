@@ -2,6 +2,7 @@
  * AI 도우미 — 화면마다 보낼 자료 묶음(D-239). 화면이 이미 계산해 둔 목록을 그대로 받아, 보이는 것과 같은 것을 보낸다.
  * 사람 이름 · 연락처는 빼고(context.ts 의 safeText · personNames), 줄마다 ref 로 화면 주소를 남긴다.
  */
+import { refundedOf } from '../feeRefund'
 import { isLaterMonth } from '../feeStatus'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { CustomerEvent, JournalEntry } from '../../types/bridge'
@@ -553,7 +554,7 @@ export function clientBundle(record: ClientOpsRecord, today: string, insights: r
         {
           name: '받을 돈',
           // D-1019 매달 받는 돈의 아직 안 온 달은 싣지 않는다 — 열두 줄이 다른 항목을 밀어내지 않게
-          rows: record.fees.filter((x) => !isLaterMonth(x, today)).slice(0, 20).map((x) => ({ ref, 항목: safeText(x.label, names, 60), 금액: wonText(x.amount), 받을날: x.dueDate, 받음: x.receivedAt ? x.receivedAt.slice(0, 10) : '아직', 조건: safeText(x.conditionText, [], 60) })),
+          rows: record.fees.filter((x) => !isLaterMonth(x, today)).slice(0, 20).map((x) => ({ ref, 항목: safeText(x.label, names, 60), 금액: wonText(x.amount), 받을날: x.dueDate, 받음: x.receivedAt ? x.receivedAt.slice(0, 10) : '아직', ...(refundedOf(x) > 0 ? { 돌려줌: wonText(refundedOf(x)) } : {}), 조건: safeText(x.conditionText, [], 60) })),
         },
         { name: '서류함', rows: docs.slice(0, 40).map((d) => ({ 서류: d })) },
       ],
