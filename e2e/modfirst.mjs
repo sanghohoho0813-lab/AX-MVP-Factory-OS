@@ -139,6 +139,13 @@ const spaGo = (url) => page.evaluate((u) => {
 
 /* ---- G 지원사업 지우기 실패 ---- */
 {
+  // D-702 공고가 하나도 없을 때는 진한 단추가 빈 칸의 [공고 넣기] 하나다 — 주 단추는 공고가 있는 화면에서 본다
+  const now = new Date().toISOString()
+  await page.evaluate((at) => {
+    const list = JSON.parse(localStorage.getItem('axmvp.module.grants.notices') || '[]')
+    list.push({ id: 'gn_modfirst', clientId: '', createdAt: at, updatedAt: at, data: { title: '시험 공고 — 지우기 실패', agency: '시험', operator: '', category: 'money', applyStart: '', applyEnd: '', deadlineKind: 'always', amountText: '', target: '', summary: '', url: '', rules: {}, source: 'manual', published: false } })
+    localStorage.setItem('axmvp.module.grants.notices', JSON.stringify(list))
+  }, now)
   // NX-4 주 단추 '맞는 업체 보기'(공고는 매일 저절로) — [공고 넣기] 는 옆에 그대로
   await page.goto(`${BASE}/grants`, { waitUntil: 'networkidle' })
   await page.getByTestId('grant-fit-open').waitFor({ timeout: 10000 })
@@ -146,12 +153,6 @@ const spaGo = (url) => page.evaluate((u) => {
   await page.getByTestId('grant-fit-open').click()
   await page.waitForTimeout(500)
   check('G0b 누르면 업체별 보기', page.url().includes('view=clients') && (await page.getByTestId('grant-view-clients').getAttribute('aria-selected')) === 'true')
-  const now = new Date().toISOString()
-  await page.evaluate((at) => {
-    const list = JSON.parse(localStorage.getItem('axmvp.module.grants.notices') || '[]')
-    list.push({ id: 'gn_modfirst', clientId: '', createdAt: at, updatedAt: at, data: { title: '시험 공고 — 지우기 실패', agency: '시험', operator: '', category: 'money', applyStart: '', applyEnd: '', deadlineKind: 'always', amountText: '', target: '', summary: '', url: '', rules: {}, source: 'manual', published: false } })
-    localStorage.setItem('axmvp.module.grants.notices', JSON.stringify(list))
-  }, now)
   await page.goto(`${BASE}/grants?open=gn_modfirst`, { waitUntil: 'networkidle' })
   await page.getByTestId('notice-delete').waitFor({ timeout: 10000 })
   await page.getByTestId('notice-delete').click()
