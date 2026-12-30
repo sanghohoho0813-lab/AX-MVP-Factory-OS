@@ -106,6 +106,11 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForTimeout(500)
   await page.getByTestId('docs-upload').click()
   await page.getByLabel('서류 파일 고르기').setInputFiles(LAB)
+  // D-1069 같은 파일이면 저절로 한 벌 더 넣지 않고 어느 칸에 있는지 알린다 — [그래도 올리기] 를 누른 것만 이어 간다
+  const there = page.getByTestId('bulk-known')
+  await there.waitFor({ timeout: 15000 })
+  check('같은 인정서 다시(D-1069): 저절로 넣지 않고 이미 있는 칸을 알린다', /이미 서류함에 있는 파일 1개/.test(await there.innerText()) && (await page.getByLabel('연구소인정서.txt 칸 고르기').count()) === 0, await there.innerText())
+  await page.getByTestId('bulk-known-again').click()
   const pick2 = page.getByLabel('연구소인정서.txt 칸 고르기')
   await pick2.waitFor({ timeout: 15000 })
   if ((await pick2.inputValue()) === '') await pick2.selectOption('__new__')

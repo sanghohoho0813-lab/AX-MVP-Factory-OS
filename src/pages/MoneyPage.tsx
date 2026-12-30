@@ -152,7 +152,10 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
   const sum = useMemo(() => monthSummary(input, ym, today), [input, ym, today])
   const ahead = useMemo(() => outlook(input, today, 6), [input, today])
   const undated = useMemo(() => undatedRevenue(records, today), [records, today])
-  const assistBuild = useCallback(async () => (await import('../services/aiAssist/builders')).moneyBundle({ today, ym, records, subscriptions: subs, expenses, settings, incomes }), [today, ym, records, subs, expenses, settings, incomes])
+  const assistBuild = useCallback(async () => {
+    if (!loaded) throw new Error('unread')
+    return (await import('../services/aiAssist/builders')).moneyBundle({ today, ym, records, subscriptions: subs, expenses, settings, incomes })
+  }, [loaded, today, ym, records, subs, expenses, settings, incomes])
   const clientName = useCallback((id: string) => records.find((r) => r.id === id)?.companyName ?? '', [records])
   // D-1019 받을 날이 된 돈 한 번에 확인 · 매달 들어오는 돈
   const due = useMemo(() => duePayments(records, today), [records, today])

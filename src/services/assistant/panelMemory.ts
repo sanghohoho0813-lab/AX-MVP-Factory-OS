@@ -90,7 +90,8 @@ async function load(ws: string | null, owner: string): Promise<{ memories: Memor
   const key = `${ws ?? ''}|${owner}`
   if (cache && cache.key === key && Date.now() - cache.at < 60_000) return cache
   const [{ loadMemories }, { listClients }] = await Promise.all([import('./store'), import('../clientOpsService')])
-  const [memories, clients] = await Promise.all([loadMemories(ws, owner), listClients(ws).catch(() => [] as ClientOpsRecord[])])
+  // D-1069 업체 목록을 못 읽으면 기억도 싣지 않는다 — 대표님 이름을 가릴 표가 없어 이름이 그대로 AI 로 갈 수 있다(부르는 쪽이 기억만 빼고 묻는다)
+  const [memories, clients] = await Promise.all([loadMemories(ws, owner), listClients(ws)])
   cache = { key, at: Date.now(), memories, clients }
   return cache
 }

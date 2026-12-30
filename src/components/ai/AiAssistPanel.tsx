@@ -269,7 +269,12 @@ export function AssistPanel({
       // NX-2 실패하면 이 번호 끝 6자리를 '문의 번호' 로 보여 준다(서버 함수 기록과 같은 번호)
       const requestId = newRequestId()
       try {
-        const bundle = await Promise.resolve(build())
+        // D-1069 화면 자료를 못 읽었으면 묻지 않는다 — 빈 자료로 물으면 '업체가 0곳' 이라는 답이 나온다
+        const bundle = await Promise.resolve()
+          .then(build)
+          .catch(() => {
+            throw new AssistError('data_unread', '이 화면의 자료를 지금은 읽지 못해 묻지 않았어요. 잠시 뒤 다시 눌러 주세요.')
+          })
         const hash = contextHash(JSON.stringify(bundle.context))
         setNowHash(hash)
         // D-626 직접 물어보기는 이어서 — 이 화면에서 방금 주고받은 것을 '앞선 대화' 로 같이 보낸다(단추 · 이어 쓰기는 그대로)
@@ -1349,7 +1354,7 @@ function ErrorBox({ error }: { error: { code: string; message: string; missing: 
       </>
     )
   // 번호 줄: 키 · 설정 문제(대표) · 이미 운영자에게 번호까지 간 것 · 계정 사정에는 필요 없다
-  const showRef = !!error.ref && !['setup_needed', 'db_setup_needed', 'login_required', 'forbidden', 'not_deployed'].includes(error.code) && !acctSide && !(opSide && told !== 'fail' && told !== 'off')
+  const showRef = !!error.ref && !['setup_needed', 'db_setup_needed', 'login_required', 'forbidden', 'not_deployed', 'data_unread'].includes(error.code) && !acctSide && !(opSide && told !== 'fail' && told !== 'off')
   return (
     <div role="alert" className="flex gap-2 rounded-(--radius-control) border border-amber-300 bg-amber-50 px-3 py-3" data-testid="ai-assist-error" data-code={error.code}>
       <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-700" />

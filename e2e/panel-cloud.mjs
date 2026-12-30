@@ -103,6 +103,10 @@ async function device(name, vp, mobile) {
     if (path.endsWith('/rest/v1/rpc/my_capabilities')) return route.fulfill(json(['can_use_owner_ai_workspace']))
     if (path.includes('/rest/v1/workspace_members')) return route.fulfill(json([{ workspace_id: WS, user_id: OWNER, role: 'owner', workspaces: { id: WS, name: '미래AI랩', owner_id: OWNER, created_at: '2026-01-01T00:00:00Z' } }]))
     if (path.includes('/rest/v1/workspaces')) return route.fulfill(json([{ id: WS, name: '미래AI랩', owner_id: OWNER, created_at: '2026-01-01T00:00:00Z' }]))
+    if (path.includes('/rest/v1/operations_clients')) {
+      if (cloud.clientsDown) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'upstream connect error' }) })
+      return route.fulfill(json(cloud.clients ?? []))
+    }
     if (path.includes('/rest/v1/module_data')) {
       const bucket = (url.searchParams.get('bucket') ?? '').replace(/^eq\./, '')
       const id = (url.searchParams.get('id') ?? '').replace(/^eq\./, '')
@@ -260,6 +264,39 @@ try {
   })
   await shot(phone.page, 'P7-phone')
   check('P7 휴대폰 390 — 📎 단추 40px 이상 · 칩 · 질문칸 옆 넘침 0 · 화면 옆 넘침 0', m.w >= 40 && m.h >= 40 && m.over <= 1 && m.page <= 1, m)
+  // P9 · P10 D-1069 업체 목록을 못 읽은 채로 — 빈 자료로 묻지 않는다 · 이름을 가릴 표가 없으면 기억도 싣지 않는다
+  {
+    const NAME = '김비밀'
+    cloud.clients = [{ id: 'c_secret', workspace_id: WS, company_name: '비밀정밀(주)', client_ops_status: 'active', payload: { representativeName: NAME, services: {} }, archived_at: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }]
+    cloud.rows.set('aim_1', { id: 'aim_1', workspace_id: WS, module_key: 'assistant', bucket: 'memory', client_id: '', payload: { v: 1, text: `${NAME} 대표님은 릴스 대본을 짧게 쓰는 것을 좋아한다`, clientId: '', owner: OWNER, kind: 'note', source: '직접', pinned: true, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' })
+    const at = async (path, q) => {
+      await pc.page.goto(`${BASE}${path}`, { waitUntil: 'networkidle' })
+      await pc.page.waitForTimeout(500)
+      if (!(await pc.page.getByTestId('ai-assist-panel').first().isVisible().catch(() => false))) {
+        // 마케팅 글 쓰기는 오른쪽 판(시작 카드 → [대화 시작]), 모듈 소개는 화면 안 단추
+        const start = pc.page.getByTestId('chat-start').first()
+        const open = pc.page.getByTestId('ai-assist-open').first()
+        await waitFor(async () => (await start.isVisible().catch(() => false)) || (await open.isVisible().catch(() => false)), 2500)
+        if (!(await start.isVisible().catch(() => false)) && !(await open.isVisible().catch(() => false))) await openTools(pc.page)
+        await ((await start.isVisible().catch(() => false)) ? start : open).click({ timeout: 8000 })
+      }
+      await pc.page.getByTestId('ai-assist-panel').first().waitFor({ timeout: 8000 })
+      const n = pc.ai.length
+      await pc.page.getByTestId('ai-assist-ask').fill(q)
+      await pc.page.getByTestId('ai-assist-ask-send').click()
+      await waitFor(async () => pc.ai.length > n || (await pc.page.getByTestId('ai-assist-error').count()) > 0, 10000)
+      await pc.page.waitForTimeout(300)
+      return pc.ai.slice(n)
+    }
+    const good = JSON.stringify(await at('/marketing/shorts', '릴스 대본 짧게 쓰는 법'))
+    cloud.clientsDown = true
+    const bad = JSON.stringify(await at('/marketing/shorts', '릴스 대본 짧게 쓰는 법 하나 더'))
+    check('P9 업체를 못 읽었으면 그 물음에 기억을 싣지 않음(이름을 가릴 표가 없다) · 읽었을 때는 이름을 가린 채 실음', good.includes('릴스 대본을 짧게') && !good.includes(NAME) && bad.length > 10 && !bad.includes(NAME) && !bad.includes('릴스 대본을 짧게'), { good: good.match(/.{30}릴스 대본을 짧게.{20}/)?.[0] ?? good.slice(0, 300), bad: bad.match(/.{0,40}김비밀.{20}/)?.[0] ?? '' })
+    const none = await at('/modules/growth', '이번 달 손 안 댄 업체는?').catch((e) => String(e))
+    const said = await pc.page.getByTestId('ai-assist-error').first().innerText().catch(() => '')
+    check("P10 업체를 못 읽은 화면에서 물으면 AI 를 부르지 않고 '지금은 읽지 못해 묻지 않았어요'", Array.isArray(none) && none.length === 0 && /지금은 읽지 못해 묻지 않았어요/.test(said) && !/문의 번호/.test(said), { none, said })
+    cloud.clientsDown = false
+  }
   check('P8 JS 오류 0(두 기기)', pc.errors.length === 0 && phone.errors.length === 0, [...pc.errors, ...phone.errors].slice(0, 3))
 } catch (e) {
   check('실행 중 오류', false, String(e?.stack ?? e).slice(0, 500))

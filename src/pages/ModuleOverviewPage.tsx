@@ -193,7 +193,7 @@ export function ModuleOverviewPage() {
 function ModuleAssist({ moduleName, moduleKey, features, workspaceId, usable }: { moduleName: string; moduleKey: string; features: string[]; workspaceId: string | null; usable: (key: string) => boolean }) {
   const key = features.join(',')
   const build = useCallback(async () => {
-    const records = await listClients(workspaceId).catch(() => [])
+    const records = await listClients(workspaceId)
     return moduleBundle({ today: todayLocalDate(), records, features: key.split(','), notices: [], usable, title: `${moduleName} 모듈 · 고객 전체` })
   }, [workspaceId, key, moduleName]) // eslint-disable-line react-hooks/exhaustive-deps
   if (features.length === 0) return null

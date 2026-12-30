@@ -1054,7 +1054,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
         {/* D-497 맨 위 대화창 — 처음엔 보이고, 화면 꾸미기로 숨길 수 있다(대표 · 팀장 — AI 도우미와 같은 자격) */}
         {assistOn(aiAccess) && (
           <ArrangeItem id="ask" label="무엇이든 물어보기(대화창)" hint="업체 이름과 함께 물으면 그 업체 판정 · 서류로 답해요">
-            <HomeAskGate onKakao={openKakao} clients={clients} suggestions={homeTips} canAI={assistOn(aiAccess)} prepare={homePrepare} autoAsk={autoAsk} onRecordTalk={recordTalk} onRecorded={() => void listJournal(workspaceId).then(setJournal).catch(() => undefined)} />
+            <HomeAskGate onKakao={openKakao} clients={clients} waiting={loading && clients.length === 0} suggestions={homeTips} canAI={assistOn(aiAccess)} prepare={homePrepare} autoAsk={autoAsk} onRecordTalk={recordTalk} onRecorded={() => void listJournal(workspaceId).then(setJournal).catch(() => undefined)} />
           </ArrangeItem>
         )}
         {phone && (

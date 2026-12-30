@@ -75,6 +75,8 @@ import { addAliases, askHome, clearHomeTurns, docsOfTurn, homeAliases, markDocsS
 
 export interface HomeAskProps {
   clients: readonly ClientOpsRecord[]
+  /** D-1069 업체 목록을 아직 읽는 중 — 보낸 말은 들고 있다가 다 읽히면 바로 답한다('업체 0곳' 이라고 먼저 답하지 않게) */
+  waiting?: boolean
   suggestions: readonly HomeSuggestion[]
   canAI: boolean
   /** docs — D-498 함께 올린 서류(읽기 끝난 것 · 없으면 빈 배열) */
@@ -95,7 +97,7 @@ export interface HomeAskProps {
 const STALE_MS = 3 * 60 * 60 * 1000
 const NO_TURNS: HomeTurn[] = []
 
-export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRecordTalk, autoAsk, onKakao, start = null }: HomeAskProps) {
+export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRecordTalk, autoAsk, onKakao, start = null, waiting: unread = false }: HomeAskProps) {
   // D-563 외부 구독 고객 계정 — 모듈 판정을 약속하는 말을 쓰지 않는다
   const customer = useCustomerAudience()
   // D-730 AI 비서 기억 창고를 같이 쓴다(대표 · 내부 팀장 — 구독 고객 · 대표가 팀장 화면으로 볼 때는 0)
@@ -202,7 +204,12 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const reading = docs.some((d) => d.status === 'reading')
   const readyDocs = docs.filter((d) => d.status === 'done')
 
+  const [held, setHeld] = useState<{ said: string; clientId?: string; keepNext?: boolean; say: boolean } | null>(null)
   const send = (raw: string, forceClient?: string) => {
+    if (unread) {
+      if (raw.trim() || readyDocs.length) setHeld({ said: raw, clientId: forceClient, say: false })
+      return
+    }
     // 서류만 넣고 보내면 — 서류 종류로 묻는 말을 대신 만든다
     const q = raw.trim() || (readyDocs.length ? defaultDocQuestion(readyDocs.map((d) => d.label)) : '')
     if (!q || busy || reading) return
@@ -532,6 +539,10 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     }
   }
   const submit = (said: string, keepNext = false) => {
+    if (unread) {
+      if (said.trim() || readyDocs.length) setHeld({ said, keepNext, say: true })
+      return
+    }
     // D-770 답을 소리로 듣는 중이면 — 누른 이 순간에 소리 길을 열어 둔다(휴대폰은 누른 순간에만 열린다)
     primeSpeech()
     // D-884 올린 서류를 '서류함에 넣어 줘 · 올려 줘 · 이 서류로 업체 등록해 줘' — AI 답을 기다리지 않고 답 아래 [서류함에 넣기] 단추와 같은 길로(AI 0)
@@ -605,6 +616,13 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   submitRef.current = submit
   const sendRef = useRef(send)
   sendRef.current = send
+  // D-1069 읽는 동안 보낸 말 — 다 읽히면 그 말 그대로 한 번
+  useEffect(() => {
+    if (unread || !held) return
+    setHeld(null)
+    if (held.say) submitRef.current(held.said, held.keepNext)
+    else sendRef.current(held.said, held.clientId)
+  }, [unread, held])
   // D-899 AI 가 알아들은 '시킬 말' — 방금 온 AI 답(맨 끝 줄)에서 한 번만 길잡이로 읽어 본다(AI 비서와 같은 함수).
   //   읽기만 하는 한 장은 그 자리에서 바로(적던 글은 그대로 · 10분 안의 답만) · 쓰는 일 · 화면 이동은 답 아래 [바로 하기] 한 번 · 안 읽히면 버린다.
   //   서류를 같이 올린 줄은 답 아래 단추([서류함에 넣기])가 그 일을 한다 — 여기서 읽지 않는다.
@@ -927,10 +945,15 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             {listening ? <Check aria-hidden="true" className="size-5" /> : <Mic aria-hidden="true" className="size-5" />}
           </button>
         )}
-        <button type="submit" aria-label="보내기" disabled={busy || reading || (!liveText.trim() && readyDocs.length === 0)} className="tap flex size-10 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white hover:bg-violet-700 disabled:bg-slate-200 disabled:text-slate-400" data-testid="home-ask-send">
-          {busy ? <Loader2 aria-hidden="true" className="size-5 animate-spin" /> : <ArrowUp aria-hidden="true" className="size-5" />}
+        <button type="submit" aria-label="보내기" disabled={busy || reading || !!held || (!liveText.trim() && readyDocs.length === 0)} className="tap flex size-10 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white hover:bg-violet-700 disabled:bg-slate-200 disabled:text-slate-400" data-testid="home-ask-send">
+          {busy || held ? <Loader2 aria-hidden="true" className="size-5 animate-spin" /> : <ArrowUp aria-hidden="true" className="size-5" />}
         </button>
       </form>
+      {held && (
+        <p role="status" className="t-sub mx-auto mt-2 w-full max-w-3xl px-1 break-keep text-slate-600" data-testid="home-ask-held">
+          업체 기록을 읽는 중이에요 — 다 읽으면 바로 답할게요.
+        </p>
+      )}
 
       {/* D-638 화면 · 기능 이름을 치면 바로 가기 — 누르면 그 화면(묻지 않아도 된다) */}
       {jumps.length > 0 && (

@@ -637,7 +637,7 @@ export function AssistantPage() {
       }
     }
     // D-1069 업체 목록을 못 읽은 채면 여기서 한 번 더 — 그래도 못 읽으면 적은 말은 그대로 두고 멈춘다('맞는 업체 0곳' 이라고 답하지 않는다)
-    if (loaded && !clientsRead.current) {
+    if (!clientsRead.current) {
       if (rereading.current) return
       rereading.current = true
       const again = await listClients(ws).catch(() => null)
