@@ -15,6 +15,7 @@
  * 모두 규칙 계산이다(LLM 호출 없음). 'AX 1차 미팅 체크리스트'(/sales/first-meeting) 자리와는 따로다.
  */
 
+import { LoadFailed } from '../../components/ui/LoadFailed'
 import { useCustomerAudience } from '../../config/customerAudience'
 import { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -901,7 +902,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
       />
       <SalesTabs />
 
-      {error && (
+      {error && live.length > 0 && (
         <p role="alert" className="rounded-(--radius-control) border border-slate-200 bg-white px-4 py-3 text-[0.9375rem] text-danger-700">
           {error}
         </p>
@@ -909,6 +910,9 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
 
       {loading ? (
         <p className="t-sub text-slate-500">불러오는 중…</p>
+      ) : error && live.length === 0 ? (
+        // D-1068 못 읽은 것을 '업체가 없습니다' 라고 하지 않는다
+        <LoadFailed onRetry={() => void load()} />
       ) : live.length === 0 ? (
         <div className="rounded-(--radius-panel) border border-slate-200 bg-white px-5 py-12 text-center">
           <Presentation aria-hidden="true" className="mx-auto size-9 text-brand-400" />

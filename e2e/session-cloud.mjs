@@ -171,8 +171,8 @@ try {
 
   /* ---------- 1b 처음 읽기에 실패한 화면 — '업체가 없습니다 · 0원' 이라고 하지 않는다(D-1068) ---------- */
   {
-    const EMPTY = /등록된 업체가 없습니다|첫 업체 등록|아직 영업 중인 업체가 없습니다|지금 확인할 것이 없습니다|새 고객 요청이 없습니다|기록된 업무가 없습니다|남는 돈|업체를 찾을 수 없습니다|삭제된 업체/
-    const PAGES = [['/', '오늘'], ['/ops/clients', '고객 관리'], ['/sales/board', '영업 관리'], ['/money', '매출 · 비용'], ['/ops/decide', '확인할 것'], ['/ops/inbox', '잠재고객 상담신청'], ['/journal', '업무 일기'], [`/ops/clients/${C1}`, '업체 화면']]
+    const EMPTY = /등록된 업체가 없습니다|첫 업체 등록|아직 영업 중인 업체가 없습니다|지금 확인할 것이 없습니다|새 고객 요청이 없습니다|기록된 업무가 없습니다|남는 돈|업체를 찾을 수 없습니다|삭제된 업체|미팅을 준비할 업체가 없습니다|제안할 업체가 없습니다/
+    const PAGES = [['/', '오늘'], ['/ops/clients', '고객 관리'], ['/sales/board', '영업 관리'], ['/money', '매출 · 비용'], ['/ops/decide', '확인할 것'], ['/ops/inbox', '잠재고객 상담신청'], ['/journal', '업무 일기'], ['/sales/meeting', '미팅 준비'], ['/sales/proposal', '상품 · 제안'], [`/ops/clients/${C1}`, '업체 화면']]
     for (const [path, name] of PAGES) {
       const o = { ws: WS, accessDown: false, dataDown: true, clients: [clientRow()] }
       const { ctx, page, errors } = await open(o)

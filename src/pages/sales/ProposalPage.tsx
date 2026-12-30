@@ -8,6 +8,7 @@
  * 모두 규칙 계산 · 문구 틀이다(LLM 호출 없음). 문구 · 가격 · 기준 값은 원본 그대로.
  */
 
+import { LoadFailed } from '../../components/ui/LoadFailed'
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
@@ -757,7 +758,7 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
         ))}
       </div>
 
-      {error && (
+      {error && (live.length > 0 || view === 'catalog') && (
         <p role="alert" className="rounded-(--radius-control) border border-slate-200 bg-white px-4 py-3 text-[0.9375rem] text-danger-700">
           {error}
         </p>
@@ -775,6 +776,9 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
         <p className="t-sub text-slate-500">불러오는 중…</p>
       ) : view === 'catalog' ? (
         <CatalogView catalog={catalog} prices={prices} kinds={kinds} onSavePrice={(id, fee) => void savePrice(id, fee)} onSaveKind={(id, k) => void saveKind(id, k)} />
+      ) : error && live.length === 0 ? (
+        // D-1068 못 읽은 것을 '업체가 없습니다' 라고 하지 않는다
+        <LoadFailed onRetry={() => void load()} />
       ) : live.length === 0 ? (
         <div className="rounded-(--radius-panel) border border-slate-200 bg-white px-5 py-12 text-center">
           <PackageSearch aria-hidden="true" className="mx-auto size-9 text-brand-400" />
