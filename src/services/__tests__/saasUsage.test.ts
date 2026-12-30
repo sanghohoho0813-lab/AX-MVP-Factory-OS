@@ -10,7 +10,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { nextToasts } from '../../components/ui/toastContext'
 import { NEXT_TIME_OPTIONS, joinNextTime, splitNextTime } from '../clientOpsNextAction'
-import { OTHER_UPLOAD_LABEL, UPLOAD_ACCEPT, isUploadMissing, parseUploadState, uploadErrorText, uploadFileProblem, uploadRequestText, uploadSlugFromPath, uploadUrl } from '../uploadLink'
+import { OTHER_UPLOAD_LABEL, UPLOAD_ACCEPT, isUploadMissing, parseUploadState, uploadAccept, uploadErrorText, uploadFileName, uploadFileProblem, uploadRequestText, uploadSlugFromPath, uploadUrl } from '../uploadLink'
 import { UPLOAD_LINK_FOLDER, placementForUpload, withUploadedFile } from '../uploadLinkAccept'
 import { ENDING_MAX, INTAKE_NEXT_ACTION, endingWithIntake } from '../intakeLink'
 import { FEE_QUIET_DAYS, HELLO_KEEP_DAYS, HELLO_NEXT_ACTION, NOTICE_KIND_WORD, normalizeNotices, noticeWho, outboundNotices, withNoticeSent, wonShortText } from '../outbound'
@@ -19,7 +19,8 @@ import { recordRequestSent, requestLinesOf, requestSentText, resendText, sameOpe
 import { hintFromLink, normalizeUploadHint, openHint, sameHint, withUploadHint, withUploadLine } from '../uploadHint'
 import { LINE_MAX, REC_CHUNK_SEC, clockOf, heardLinesOf, heardText, memoFromSummary, pickRecordMime, secOf, summaryContext, transcribeContext } from '../meetingRecord'
 import { hasTalk, talkFound } from '../homeAsk/talkApply'
-import { slugFromPath } from '../../lib/askPath'
+import { isBrokenPublicPath, slugFromPath } from '../../lib/askPath'
+import { publicWaitFor, waitFor } from '../../lib/supabase/patience'
 import { isStageExcluded } from '../../lib/deviceView'
 import { join } from 'node:path'
 import handler, { AFTER_AI_MS, MARKETING_PAGES, __resetAiAssistState, aiBudget } from '../../../api/ai-assist.js'
@@ -1599,6 +1600,24 @@ async function run() {
       'K52 D-652 주소 — /up/<20자리>만 · 대문자는 소문자 · 상담 신청(/ask 12자리)과 섞이지 않음 · 보기 무대 밖',
       uploadSlugFromPath(`/up/${slug.toUpperCase()}`) === slug && uploadSlugFromPath(`/up/${slug}/`) === slug && uploadSlugFromPath('/up/short') === '' && uploadSlugFromPath(`/up/${slug}/x`) === '' &&
         uploadSlugFromPath('/ask/0a1b2c3d4e5f') === '' && slugFromPath(`/up/${slug}`) === '' && uploadUrl(slug, 'https://os.example.com/') === `https://os.example.com/up/${slug}` && isStageExcluded(`/up/${slug}`),
+    )
+    check(
+      'K52 D-1062 뒤에 글자가 붙거나 잘린 주소 — 마침표 · 괄호 · 빈칸 · 한글이 딸려 와도 열리고 · 자릿수가 모자라면 잘린 주소',
+      [`/up/${slug}.`, `/up/${slug})`, `/up/${slug}%20`, `/up/${slug}/.`, `/up/${slug}%EB%A1%9C`].every((p) => uploadSlugFromPath(p) === slug && !isBrokenPublicPath(p)) &&
+        slugFromPath('/ask/0a1b2c3d4e5f,') === '0a1b2c3d4e5f' && [`/up/${slug.slice(0, 15)}`, `/up/${slug}ab`, '/ask/0a1b', '/ask', '/up/'].every(isBrokenPublicPath) &&
+        !['/', '/login', '/updates', '/asking/x', '/clients', '/operations/clients/up'].some(isBrokenPublicPath),
+    )
+    const long = `${'가'.repeat(140)}.pdf`
+    check(
+      'K52 D-1062 보내는 파일 이름 — 긴 이름은 확장자를 지키고 120자 · 확장자 없는 PDF · .jfif 사진도 올라감 · 모르는 형식은 그대로 막힘 · 맥에서 온 이름도 한 글자로',
+      uploadFileName({ name: long }).length === 120 && uploadFileName({ name: long }).endsWith('.pdf') && uploadFileName({ name: '사업자등록증', type: 'application/pdf' }) === '사업자등록증.pdf' &&
+        uploadFileName({ name: '사진.jfif', type: 'image/jpeg' }) === '사진.jpg' && uploadFileName({ name: 'v.exe', type: 'application/x-msdownload' }) === 'v.exe' && uploadFileName({ name: 'a.PDF' }) === 'a.PDF' &&
+        uploadFileName({ name: '사업자'.normalize('NFD') + '.pdf' }) === '사업자.pdf' && uploadFileProblem({ name: long, size: 10 }) === '' && uploadFileProblem({ name: '스캔', type: 'application/pdf', size: 10 }) === '' && uploadFileProblem({ name: 'v.exe', type: 'application/x-msdownload', size: 10 }) !== '',
+    )
+    check(
+      'K52 D-1062 멈춘 망 — 공개 화면은 파일 전송도 끝이 있다(크기에 맞춰) · 로그인한 화면의 파일 전송은 예전 그대로 한도 없음 · 아이폰만 .heic 를 안 적음',
+      publicWaitFor('https://x.supabase.co/rest/v1/rpc/public_upload_form') === 30_000 && publicWaitFor('https://x.supabase.co/storage/v1/object/a', { body: new Blob(['a'.repeat(1024 * 1024)]) }) === 60_000 + 1024 * 30 &&
+        waitFor('https://x.supabase.co/storage/v1/object/a') === 0 && !uploadAccept('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)').includes('.heic') && uploadAccept('Mozilla/5.0 (Linux; Android 15)').includes('.heic'),
     )
     const st = parseUploadState({
       role: 'writer',

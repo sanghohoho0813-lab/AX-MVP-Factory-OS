@@ -9,12 +9,13 @@
  *  - 60대 기준: 글자 16px 이상 · 누르는 칸 52px · 쉬운 말 · 한 줄에 한 서류. 사진으로 찍어도 된다.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Camera, CheckCircle2 } from 'lucide-react'
+import { Camera, CheckCircle2, RotateCcw } from 'lucide-react'
 import {
   OTHER_UPLOAD_LABEL,
-  UPLOAD_ACCEPT,
+  UploadRetryError,
   koDate,
   loadPublicUploadForm,
+  uploadAccept,
   uploadErrorText,
   uploadPublicFile,
   type PublicUploadLoad,
@@ -37,9 +38,17 @@ interface RowState {
   progress: string
   /** 이번에 올린 파일 이름 — 제대로 골랐는지 눈으로 보게(이 화면에서 올린 것만 · 예전에 올린 것은 개수만) */
   names: string[]
+  /** 끊겨서 못 올린 파일 — 다시 고르지 않고 [다시 올리기] */
+  failed: File[]
+  /** 형식 · 크기 때문에 받지 못한 파일 수(이번에 고른 것) */
+  refused: number
 }
 
-const EMPTY_ROW: RowState = { busy: false, added: 0, error: '', progress: '', names: [] }
+const EMPTY_ROW: RowState = { busy: false, added: 0, error: '', progress: '', names: [], failed: [], refused: 0 }
+
+const idOf = (f: File) => `${f.name}|${f.size}|${f.lastModified}`
+/** 'IMG_5.jpg · IMG_6.jpg 외 4장' — 몇 장인지 빠뜨리지 않는다 */
+const namesOf = (list: readonly string[]) => `${list.slice(0, 3).join(' · ')}${list.length > 3 ? ` 외 ${list.length - 3}개` : ''}`
 
 function DocRow({
   label,
@@ -47,12 +56,14 @@ function DocRow({
   sent,
   row,
   onFiles,
+  onRetry,
 }: {
   label: string
   docKey: string
   sent: number
   row: RowState
   onFiles: (files: File[]) => void
+  onRetry: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const total = sent + row.added
@@ -71,7 +82,7 @@ function DocRow({
         ref={inputRef}
         type="file"
         multiple
-        accept={UPLOAD_ACCEPT}
+        accept={uploadAccept()}
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
@@ -108,6 +119,17 @@ function DocRow({
           {row.error}
         </p>
       )}
+      {row.failed.length > 0 && !row.busy && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex min-h-13 items-center justify-center gap-2 rounded-(--radius-control) bg-brand-600 px-4 text-lg font-bold text-white hover:bg-brand-700"
+          data-testid="up-retry"
+        >
+          <RotateCcw aria-hidden="true" className="size-5" />
+          못 올린 {row.failed.length}개 다시 올리기
+        </button>
+      )}
     </li>
   )
 }
@@ -133,30 +155,74 @@ export default function UploadFormPage({ slug }: { slug: string }) {
   const sentFiles = useRef(new Set<string>())
   const patch = (key: string, p: Partial<RowState>) => setRows((cur) => ({ ...cur, [key]: { ...EMPTY_ROW, ...cur[key], ...p } }))
 
+  /** 올리는 중 링크가 닫혔을 때 — 못 보낸 수 */
+  const [cut, setCut] = useState(0)
+  const anyBusy = Object.values(rows).some((r) => r.busy)
+  // D-1062 올리는 중에 창을 닫거나 새로 고치면 남은 사진이 조용히 빠진다 — 한 번 묻는다
+  useEffect(() => {
+    if (!anyBusy) return
+    const ask = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [anyBusy])
+
   const send = async (key: string, files: File[]) => {
-    patch(key, { busy: true, error: '', progress: '' })
-    const problems: string[] = []
+    if (!files.length) return
+    const picked = new Set(files.map(idOf))
+    // 다시 고른 파일은 '못 올린 것' 에서 빼고 새로 올린다 — 고르지 않은 것은 그대로 남는다
+    const keep = (rows[key]?.failed ?? []).filter((f) => !picked.has(idOf(f)))
+    patch(key, { busy: true, error: '', progress: '', failed: keep, refused: 0 })
+    const again: File[] = []
+    const why = new Map<string, string[]>()
+    const note = (msg: string, name: string) => why.set(msg, [...(why.get(msg) ?? []), name])
+    let refused = 0
+    let same = 0
+    let down = 0
     for (let i = 0; i < files.length; i += 1) {
+      const f = files[i]
       if (files.length > 1) patch(key, { progress: `올리는 중… ${i + 1}/${files.length}` })
-      const same = `${key}|${files[i].name}|${files[i].size}|${files[i].lastModified}`
-      if (sentFiles.current.has(same)) {
-        problems.push(`${files[i].name} — 이미 올린 파일이에요`)
+      if (sentFiles.current.has(`${key}|${idOf(f)}`)) {
+        same += 1
         continue
       }
       try {
-        const r = await uploadPublicFile(slug, key, files[i])
+        const r = await uploadPublicFile(slug, key, f)
         if (r === 'closed') {
+          setCut(files.length - i - same + keep.length + again.length)
+          patch(key, { busy: false, progress: '' })
           setLoad({ status: 'closed' })
           return
         }
-        sentFiles.current.add(same)
-        setRows((cur) => ({ ...cur, [key]: { ...EMPTY_ROW, ...cur[key], added: (cur[key]?.added ?? 0) + 1, names: [...(cur[key]?.names ?? []), files[i].name] } }))
+        down = 0
+        sentFiles.current.add(`${key}|${idOf(f)}`)
+        setRows((cur) => ({ ...cur, [key]: { ...EMPTY_ROW, ...cur[key], added: (cur[key]?.added ?? 0) + 1, names: [...(cur[key]?.names ?? []), f.name] } }))
       } catch (cause) {
         const msg = cause instanceof Error ? cause.message : uploadErrorText(cause)
-        problems.push(files.length > 1 ? `${files[i].name}: ${msg}` : msg)
+        if (!(cause instanceof UploadRetryError)) {
+          refused += 1
+          note(msg, f.name)
+          continue
+        }
+        again.push(f)
+        note(msg, f.name)
+        down += 1
+        // 연달아 둘이 안 되면 연결이 끊긴 것 — 남은 것을 하나씩 기다리게 하지 않고 [다시 올리기] 로
+        if (down >= 2) {
+          for (const rest of files.slice(i + 1)) {
+            if (sentFiles.current.has(`${key}|${idOf(rest)}`)) continue
+            again.push(rest)
+            note(msg, rest.name)
+          }
+          break
+        }
       }
     }
-    patch(key, { busy: false, progress: '', error: problems.slice(0, 3).join(' · ') })
+    const lines = [...why].map(([msg, names]) => (files.length > 1 ? `${names.length}개는 못 올렸어요(${namesOf(names)}) — ${msg}` : msg))
+    if (same > 0) lines.push(files.length > 1 ? `${same}개는 이미 올린 파일이에요.` : `${files[0].name} — 이미 올린 파일이에요`)
+    patch(key, { busy: false, progress: '', error: lines.join(' '), failed: [...keep, ...again], refused })
   }
 
   if (!load) {
@@ -169,11 +235,18 @@ export default function UploadFormPage({ slug }: { slug: string }) {
     )
   }
   if (load.status === 'closed') {
+    // 올리는 도중에 닫혔으면 앞서 올라간 것은 전달됐다 — 하나도 안 간 줄 알고 처음부터 다시 보내지 않게
+    const went = Object.values(rows).flatMap((r) => r.names)
     return (
       <Shell>
         <h1 className="text-xl font-bold break-keep text-slate-900" data-testid="up-closed">
           이 주소는 지금 서류를 받지 않아요
         </h1>
+        {went.length > 0 && (
+          <p className="text-base break-keep text-slate-800" data-testid="up-closed-sent">
+            <b className="font-semibold">이미 올리신 {went.length}개는 전달됐어요</b> — {namesOf(went)}.{cut > 0 ? ` 나머지 ${cut}개는 새 주소로 보내 주세요.` : ''}
+          </p>
+        )}
         <p className="text-base break-keep text-slate-700">기한이 지났거나 닫힌 주소예요. 주소를 보내 준 분께 새 주소를 물어봐 주세요.</p>
       </Shell>
     )
@@ -199,6 +272,9 @@ export default function UploadFormPage({ slug }: { slug: string }) {
   const left = load.docs.filter((d) => !doneIn(d.key))
   /** 이번에 하나라도 올렸나 · 지난번에 올린 것뿐인 서류 — 같은 서류를 새로 부탁받고 다시 연 분께 '다 올리셨어요' 라고 하지 않는다 */
   const now = docs.some((d) => (rows[d.key]?.added ?? 0) > 0)
+  /** 아직 안 끝났거나 못 올린 것이 있으면 '다 올리셨어요 · 닫으셔도 돼요' 라고 하지 않는다 */
+  const waiting = docs.reduce((n, d) => n + (rows[d.key]?.failed.length ?? 0), 0)
+  const refused = docs.reduce((n, d) => n + (rows[d.key]?.refused ?? 0), 0)
   const before = load.docs.filter((d) => (load.sent[d.key] ?? 0) > 0 && !(rows[d.key]?.added ?? 0))
 
   return (
@@ -219,12 +295,23 @@ export default function UploadFormPage({ slug }: { slug: string }) {
       </header>
       <ul className="flex flex-col gap-3.5" data-testid="up-docs">
         {docs.map((d) => (
-          <DocRow key={d.key || 'other'} label={d.label} docKey={d.key} sent={load.sent[d.key] ?? 0} row={rows[d.key] ?? EMPTY_ROW} onFiles={(files) => void send(d.key, files)} />
+          <DocRow key={d.key || 'other'} label={d.label} docKey={d.key} sent={load.sent[d.key] ?? 0} row={rows[d.key] ?? EMPTY_ROW} onFiles={(files) => void send(d.key, files)} onRetry={() => void send(d.key, rows[d.key]?.failed ?? [])} />
         ))}
       </ul>
-      {anyDone && (
+      {(anyDone || anyBusy || waiting > 0) && (
         <p role="status" className="text-base break-keep text-slate-800" data-testid="up-all-done">
-          {left.length === 0 && now && before.length === 0 ? (
+          {anyBusy ? (
+            <b className="font-semibold">올리는 중이에요 — 끝날 때까지 이 창을 닫지 마세요.</b>
+          ) : waiting > 0 ? (
+            <>
+              <b className="font-semibold">아직 {waiting}개를 못 올렸어요</b> — 위의 [못 올린 {waiting}개 다시 올리기]를 눌러 주세요.{now ? ' 이름이 보이는 것은 전달됐어요.' : ''}
+            </>
+          ) : refused > 0 && left.length === 0 ? (
+            <>
+              {anyDone ? '올린 서류는 담당자에게 전달됐어요. ' : ''}
+              <b className="font-semibold">받지 못한 파일이 {refused}개 있어요</b> — 위의 빨간 글을 보고 다시 골라 주세요. 필요 없는 파일이면 닫으셔도 돼요.
+            </>
+          ) : left.length === 0 && now && before.length === 0 ? (
             '다 올리셨어요 — 이 창을 닫으셔도 돼요. 담당자에게 바로 전달됐어요.'
           ) : left.length === 0 ? (
             <>

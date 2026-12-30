@@ -132,13 +132,36 @@ export const introOf = (f: IntakeForm): string => referTag({ by: f.by, name: f.s
 /** 하고 싶은 말 글자 수 — 서버는 표시까지 더해 500자에서 자른다 */
 export const messageMax = (f: IntakeForm): number => 500 - introOf(f).length
 
+/**
+ * D-1062 적은 번호를 걸 수 있는 꼴로 — 전각 숫자 · 점은 고치고, 자릿수가 모자라면 '' 대신 그대로 돌려준다(아래 확인이 말한다).
+ * 예전에는 '--------' · '010-1234' 도 '곧 연락드릴게요' 로 접수돼 컨설턴트가 연락할 길이 없었다.
+ */
+export const cleanPhone = (raw: string): string => raw.normalize('NFKC').replace(/[.·∙•‐-―−~]/g, '-').replace(/\s+/g, ' ').trim()
+export function phoneProblem(raw: string): string {
+  const p = cleanPhone(raw)
+  if (!p) return ''
+  const n = p.replace(/[^0-9]/g, '')
+  if (!/^[0-9+() -]{8,20}$/.test(p) && n.length >= 8) return '휴대폰 번호는 숫자로 적어 주세요. 예: 010-1234-5678'
+  if (/[^0-9+() -]/.test(p)) return '휴대폰 번호는 숫자로 적어 주세요. 예: 010-1234-5678'
+  const local = /^\+?82/.test(p.replace(/[() -]/g, '')) ? `0${n.slice(2).replace(/^0/, '')}` : n
+  const ok = p.startsWith('+') && !/^\+82/.test(p.replace(/[() -]/g, ''))
+    ? n.length >= 8 && n.length <= 15
+    : /^010/.test(local) ? local.length === 11
+      : /^01[16789]/.test(local) ? local.length === 10 || local.length === 11
+        : /^02/.test(local) ? local.length === 9 || local.length === 10
+          : /^0/.test(local) ? local.length === 10 || local.length === 11 || local.length === 12
+            : /^1[5-9]\d\d/.test(local) && local.length === 8
+  return ok ? '' : '전화번호가 한두 자리 다른 것 같아요. 다시 확인해 주세요. 예: 010-1234-5678'
+}
+
 /** 보내기 전 확인(서버와 같은 규칙) — 문제 있으면 사람 말로 한 줄, 없으면 '' */
 export function validateIntake(f: IntakeForm): string {
   if (!f.name.trim() && !f.companyName.trim()) return '이름이나 회사 이름을 적어 주세요.'
   const phone = f.phone.trim()
   const email = f.email.trim()
   if (!phone && !email) return '연락받을 휴대폰 번호(또는 이메일)를 적어 주세요.'
-  if (phone && !/^[0-9+() -]{8,20}$/.test(phone)) return '휴대폰 번호는 숫자로 적어 주세요. 예: 010-1234-5678'
+  const wrong = phoneProblem(phone)
+  if (wrong) return wrong
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return '이메일 모양이 맞지 않아요. 예: name@example.com'
   if (f.message.trim().length > messageMax(f)) return `하고 싶은 말은 ${messageMax(f)}자까지 적을 수 있어요.`
   if (!f.consent) return '연락을 위해 적은 내용을 보내는 데 동의해 주세요.'
@@ -148,7 +171,7 @@ export function validateIntake(f: IntakeForm): string {
 /** 서버 오류 → 사람 말 */
 export function intakeErrorText(error: unknown): string {
   const msg = String((error as { message?: string })?.message ?? '')
-  if (/too many requests/i.test(msg)) return '잠깐 사이에 너무 많이 보냈어요. 10분쯤 뒤에 다시 보내 주세요.'
+  if (/too many requests/i.test(msg)) return '지금 신청이 몰렸어요. 10분쯤 뒤에 다시 보내 주세요 — 적은 글은 그대로 있어요.'
   if (/consent/i.test(msg)) return '연락을 위해 적은 내용을 보내는 데 동의해 주세요.'
   if (/name required/i.test(msg)) return '이름이나 회사 이름을 적어 주세요.'
   if (/contact required/i.test(msg)) return '연락받을 휴대폰 번호(또는 이메일)를 적어 주세요.'
@@ -257,7 +280,7 @@ const markOf = (text: string): string => {
 type SentStore = Pick<Storage, 'getItem' | 'setItem'>
 type SentForm = Pick<IntakeForm, 'phone' | 'email' | 'message'>
 /** m 누구(연락처) · w 무슨 글 · at 처음 보낸 때 */
-interface SentMark { m: string; w: string; at: number }
+interface SentMark { m: string; w: string; at: number; /** 보냈는데 답을 못 받았다 — 들어갔는지 모른다 */ u?: 1 }
 const whoOf = (f: SentForm): string => markOf(f.phone.replace(/[^0-9]/g, '') || f.email.trim().toLowerCase())
 const wordsOf = (f: SentForm): string => markOf(f.message.replace(/\s+/g, ' ').trim())
 const sentOf = (store: SentStore, slug: string, now: number): SentMark[] => {
@@ -293,6 +316,52 @@ export function noteSent(slug: string, f: SentForm, now = Date.now(), store: Sen
   return false
 }
 
+/**
+ * D-1062 답을 못 받은 신청도 적어 둔다 — 실제로는 들어갔는데 '연결이 안 됐어요' 를 보고 글을 고쳐 다시 보내면,
+ * 서버에는 처음 글만 남고 화면은 '잘 전달됐어요' 라고 했다. 들어갔는지 모르므로 단정하지 않고 'maybe' 로 말한다.
+ */
+export function noteUnsure(slug: string, f: SentForm, now = Date.now(), store: SentStore | null = browserStore()): void {
+  if (!store) return
+  const list = sentOf(store, slug, now)
+  if (list.some((x) => x.m === whoOf(f))) return
+  try {
+    store.setItem(SENT_KEY(slug), JSON.stringify([...list, { m: whoOf(f), w: wordsOf(f), at: now, u: 1 }].slice(-10)))
+  } catch {
+    // 못 남겨도 신청은 그대로 간다
+  }
+}
+/** 이번에 받은 'ok' 를 뭐라고 말할까 — sent 전달됨 · again 새 글은 버려짐 · maybe 처음 글과 고친 글 가운데 어느 것이 들어갔는지 모름 */
+export function sentKind(slug: string, f: SentForm, now = Date.now(), store: SentStore | null = browserStore()): 'sent' | 'again' | 'maybe' {
+  const before = store ? sentOf(store, slug, now).find((x) => x.m === whoOf(f)) : undefined
+  if (before?.u) return f.message.trim() !== '' && before.w !== wordsOf(f) ? 'maybe' : 'sent'
+  return noteSent(slug, f, now, store) ? 'again' : 'sent'
+}
+/** 서버가 까닭을 말한 거절(적은 것이 틀림 · 몰림)인지, 답을 못 받은 것인지 */
+export const unanswered = (cause: unknown): boolean => !/too many requests|consent|required|invalid|[가-힣]/i.test(String((cause as { message?: string })?.message ?? ''))
+
+/** 이 탭에서 적던 글 — 카카오톡에 다녀오는 사이 화면이 다시 열려도 처음부터 적지 않게(동의는 다시 누른다 · 보내면 지운다) */
+const DRAFT_KEY = (slug: string): string => `axmvp.ask.${slug}`
+const DRAFT_FIELDS = ['name', 'companyName', 'phone', 'email', 'message', 'referrer'] as const
+export function keptAsk(slug: string): Partial<IntakeForm> {
+  try {
+    const o = JSON.parse(window.sessionStorage.getItem(DRAFT_KEY(slug)) ?? '{}') as Record<string, unknown>
+    const out: Partial<IntakeForm> = {}
+    for (const k of DRAFT_FIELDS) if (typeof o[k] === 'string') out[k] = o[k] as string
+    if (o.source === '소개' || (INTAKE_SOURCES as readonly unknown[]).includes(o.source)) out.source = o.source as IntakeForm['source']
+    return out
+  } catch {
+    return {}
+  }
+}
+export function keepAsk(slug: string, f: IntakeForm | null): void {
+  try {
+    if (!f || !DRAFT_FIELDS.some((k) => f[k].trim())) window.sessionStorage.removeItem(DRAFT_KEY(slug))
+    else window.sessionStorage.setItem(DRAFT_KEY(slug), JSON.stringify({ ...Object.fromEntries(DRAFT_FIELDS.map((k) => [k, f[k]])), source: f.source }))
+  } catch {
+    // 저장 공간을 막아 둔 브라우저 — 적던 글은 이 화면에만
+  }
+}
+
 /** 'ok' = 접수됨(같은 연락처 다시 · 로봇 칸도 ok) · 'closed' = 그 사이 주소가 닫힘 */
 export async function submitPublicIntake(slug: string, f: IntakeForm): Promise<'ok' | 'closed'> {
   const { data, error } = await getSupabaseClient().rpc('public_intake_submit', {
@@ -300,7 +369,7 @@ export async function submitPublicIntake(slug: string, f: IntakeForm): Promise<'
     p_payload: {
       name: f.name.trim(),
       company_name: f.companyName.trim(),
-      phone: f.phone.trim(),
+      phone: cleanPhone(f.phone),
       email: f.email.trim(),
       message: `${introOf(f)}${f.message.trim()}`.trim(),
       source: f.source === '소개' ? '' : f.source,

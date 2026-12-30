@@ -7,26 +7,31 @@ import { DatePickerHost } from './components/ui/DatePickerHost'
 import { DeviceStage } from './components/layout/DeviceView'
 import { isStageExcluded, useDeviceView } from './lib/deviceView'
 import { preloadShellIfSignedIn } from './app/shellChunks'
-import { slugFromPath, uploadSlugFromPath } from './lib/askPath'
+import { PublicBoundary, BrokenPublicLink } from './components/PublicBoundary'
+import { isBrokenPublicPath, slugFromPath, uploadSlugFromPath } from './lib/askPath'
 
 // supabase 모드 앱(및 Supabase SDK)은 지연 로딩해 local 모드 entry 번들에 포함되지 않게 한다.
 const SupabaseApp = lazy(() =>
   import('./app/SupabaseApp').then((m) => ({ default: m.SupabaseApp })),
 )
 
+/** 잠깐 끊긴 것은 한 번 더 받아 본다 — 그래도 안 되면 울타리(PublicBoundary)가 [다시 열기] 를 보인다 */
+const twice = <T,>(get: () => Promise<T>): Promise<T> => get().catch(() => new Promise<T>((done, fail) => setTimeout(() => get().then(done, fail), 1500)))
+
 /**
  * L-9 · D-609 상담 신청 공개 화면(/ask/<12자리>) — 컨설턴트의 고객이 여는 화면이라 로그인 준비 · 라우터 · OS 이름 없이 바로 그린다.
  * (작은 조각 하나만 받는다 · 앱 뼈대 미리 받기도 하지 않는다)
  */
-const IntakeFormPage = lazy(() => import('./pages/public/IntakeFormPage'))
+const IntakeFormPage = lazy(() => twice(() => import('./pages/public/IntakeFormPage')))
 const askSlug = typeof window !== 'undefined' ? slugFromPath(window.location.pathname) : ''
 /** L-41 · D-652 서류 올리기 공개 화면(/up/<20자리>) — 업체 대표가 휴대폰으로 여는 화면. 같은 까닭으로 라우터 · 로그인 준비 밖에서 */
-const UploadFormPage = lazy(() => import('./pages/public/UploadFormPage'))
+const UploadFormPage = lazy(() => twice(() => import('./pages/public/UploadFormPage')))
 const upSlug = typeof window !== 'undefined' ? uploadSlugFromPath(window.location.pathname) : ''
+const brokenLink = typeof window !== 'undefined' && isBrokenPublicPath(window.location.pathname)
 
 // D-590 로그인해 둔 브라우저는 앱 뼈대를 기다리지 않게 — 첫 조각을 읽자마자 받기 시작한다(로그인 화면만 볼 사람은 받지 않는다)
 try {
-  if (getDataModeConfig().mode === 'supabase' && !askSlug && !upSlug) preloadShellIfSignedIn()
+  if (getDataModeConfig().mode === 'supabase' && !askSlug && !upSlug && !brokenLink) preloadShellIfSignedIn()
 } catch {
   /* 설정을 못 읽으면 미리 받지 않는다 — 화면이 필요할 때 받는다 */
 }
@@ -48,19 +53,28 @@ function BootSplash() {
 function App() {
   if (askSlug) {
     return (
-      <Suspense fallback={<IntakeSplash />}>
-        <IntakeFormPage slug={askSlug} />
-      </Suspense>
+      <PublicBoundary>
+        <Suspense fallback={<IntakeSplash />}>
+          <IntakeFormPage slug={askSlug} />
+        </Suspense>
+      </PublicBoundary>
     )
   }
   if (upSlug) {
     return (
-      <Suspense fallback={<PublicSplash text="서류 올리기 화면을 여는 중…" />}>
-        <UploadFormPage slug={upSlug} />
-      </Suspense>
+      <PublicBoundary>
+        <Suspense fallback={<PublicSplash text="서류 올리기 화면을 여는 중…" />}>
+          <UploadFormPage slug={upSlug} />
+        </Suspense>
+      </PublicBoundary>
     )
   }
-  return <MainApp />
+  if (brokenLink) return <BrokenPublicLink />
+  return (
+    <PublicBoundary>
+      <MainApp />
+    </PublicBoundary>
+  )
 }
 
 /** 공개 화면을 받는 동안 — OS 이름 · 로고 없이 */

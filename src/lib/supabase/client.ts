@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { getDataModeConfig } from '../../data/dataMode'
 import { CLOUD_WRITE_EVENT } from '../deviceView'
-import { withPatience } from './patience'
+import { publicWaitFor, withPatience } from './patience'
 
 /** 자료를 쓰는 요청이 끝나면 창에 알린다(D-164 보기 무대 — PC · 휴대폰 화면이 서로 새로 읽게). 요청 자체는 그대로. */
 const patientFetch = withPatience((input, init) => fetch(input, init))
@@ -59,6 +59,7 @@ export function getAnonSupabaseClient(): SupabaseClient {
   if (cfg.mode !== 'supabase') throw new Error('supabase 모드가 아닙니다.')
   if (cfg.configError || !cfg.supabaseUrl || !cfg.supabaseAnonKey) throw new Error('Supabase 설정이 올바르지 않습니다.')
   anonClient = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+    global: { fetch: withPatience((input, init) => fetch(input, init), publicWaitFor) },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'axmvp-public-anon' },
   })
   return anonClient

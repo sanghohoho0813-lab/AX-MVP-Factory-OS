@@ -4,7 +4,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { byFromQuery, readReferTag, referCode, referTag, withBy } from '../../lib/referTag'
 import { REFER_SKIP, recentGood, referAskText, referDue, referForwardText, referIndex, referLink, referMoment, referNotice, referredBy, referredFrom, thanksNotices, withReferSkipped, withoutReferSkipped } from '../referral'
 import { outboundNotices, withNoticeSent } from '../outbound'
-import { EMPTY_INTAKE_FORM, messageMax, noteSent, validateIntake, type IntakeForm } from '../intakeLink'
+import { EMPTY_INTAKE_FORM, messageMax, cleanPhone, noteSent, noteUnsure, phoneProblem, sentKind, unanswered, validateIntake, intakeErrorText, type IntakeForm } from '../intakeLink'
 import { withSalesInfo } from '../salesPipeline'
 import { agentNameGuess, contractCloseDraft } from '../salesContract'
 import { gatheredRecord } from '../clientGather'
@@ -238,6 +238,29 @@ const applied = (id: string, concern: string, over: object = {}) =>
   check('다른 연락처 · 다른 주소는 새 신청', noteSent('abc', f('급합니다', { phone: '010-3333-0001' }), at + 3 * H, s) === false && noteSent('def', f('급합니다'), at + 3 * H, s) === false)
   check('다시 보냈다고 하루를 새로 세지 않는다', noteSent('abc', f('또'), at + 23 * H, s) === true && noteSent('abc', f('또'), at + 25 * H, s) === false)
   check('저장 공간을 막아 둔 브라우저 · 깨진 값', noteSent('abc', f('글'), at, null) === false && noteSent('abc', f('글'), at, { getItem: () => '{x', setItem: () => { throw new Error('full') } }) === false)
+
+  /* D-1062 답을 못 받은 신청 — 들어갔는지 모르는 것을 '잘 전달됐어요' 라고 하지 않게 */
+  const u = mem()
+  noteUnsure('abc', f('정책자금 상담'), at, u)
+  check('답을 못 받은 뒤 고쳐 보냄 → 어느 글이 갔는지 모른다고', sentKind('abc', f('특허 상담'), at + 60_000, u) === 'maybe')
+  check('같은 글을 그대로 다시 보냄 → 어느 쪽이든 그 글이다', sentKind('abc', f('정책자금 상담'), at + 60_000, u) === 'sent' && sentKind('abc', f(''), at + 60_000, u) === 'sent')
+  check('다른 분 · 하루 뒤는 새 신청', sentKind('abc', f('특허', { phone: '010-3333-0001' }), at + 60_000, u) === 'sent' && sentKind('abc', f('특허'), at + 25 * H, u) === 'sent')
+  const v = mem()
+  noteSent('abc', f('처음'), at, v)
+  noteUnsure('abc', f('둘째'), at + H, v)
+  check('이미 들어간 신청이 있으면 그 기록을 덮지 않는다', sentKind('abc', f('둘째'), at + 2 * H, v) === 'again')
+  check('서버가 까닭을 말한 거절은 못 받은 것이 아니다', !unanswered({ message: 'too many requests' }) && !unanswered({ message: 'invalid phone' }) && !unanswered({ message: 'name required' }) && unanswered({ message: 'TypeError: Failed to fetch' }) && unanswered(new Error('Load failed')))
+}
+
+/* D-1062 걸 수 없는 번호로 '곧 연락드릴게요' 가 되지 않게 */
+{
+  const ok = ['010-1234-5678', '01012345678', '010.1234.5678', '０１０－１２３４－５６７８', '010 1234 5678', '02-123-4567', '02-1234-5678', '031-123-4567', '0507-1234-5678', '1588-1234', '+82 10-1234-5678', '82-10-1234-5678', '011-123-4567', '+1 415 555 0100', '(02) 123-4567', '']
+  const bad = ['--------', '010-1234-567', '010-1234', '010-1234-56789', '1234-5678', '전화 주세요', '010-1234-5678 저녁', '02-12345']
+  for (const p of ok) check(`번호 통과 — '${p}'`, phoneProblem(p) === '', phoneProblem(p))
+  for (const p of bad) check(`번호 다시 확인 — '${p}'`, phoneProblem(p) !== '', p)
+  check('서버로 가는 꼴은 서버 규칙(숫자 · 하이픈)에 맞는다', ok.filter(Boolean).every((p) => /^[0-9+() -]{8,20}$/.test(cleanPhone(p))), ok.map(cleanPhone))
+  check('몰렸을 때 남의 탓을 하지 않는다', /몰렸어요/.test(intakeErrorText({ message: 'too many requests' })) && !/너무 많이/.test(intakeErrorText({ message: 'too many requests' })))
+  check("'(주)' 가 붙은 소개한 분 이름 — '주' 가 이름에 남지 않는다", referTag({ name: '(주)가람정밀 정가람' }).includes('가람정밀 정가람') && !/주 가람|주가람/.test(referTag({ name: '(주)가람정밀 정가람' })) && !/㈜/.test(referTag({ name: '㈜ 가람정밀' })))
 }
 
 /* 말로 */

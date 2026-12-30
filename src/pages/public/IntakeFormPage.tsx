@@ -19,9 +19,13 @@ import {
   intakeErrorText,
   loadPublicIntakeForm,
   messageMax,
-  noteSent,
+  keepAsk,
+  keptAsk,
+  noteUnsure,
+  sentKind,
   sourceFromQuery,
   submitPublicIntake,
+  unanswered,
   validateIntake,
   type IntakeForm,
   type PublicFormLoad,
@@ -40,10 +44,10 @@ function Shell({ children }: { children: ReactNode }) {
 
 export default function IntakeFormPage({ slug }: { slug: string }) {
   const [load, setLoad] = useState<PublicFormLoad | null>(null)
-  const [form, setForm] = useState<IntakeForm>(() => ({ ...EMPTY_INTAKE_FORM, source: typeof window !== 'undefined' ? sourceFromQuery(window.location.search) : '', by: typeof window !== 'undefined' ? byFromQuery(window.location.search) : '', post: typeof window !== 'undefined' ? postFromQuery(window.location.search) : '' }))
+  const [form, setForm] = useState<IntakeForm>(() => ({ ...EMPTY_INTAKE_FORM, source: typeof window !== 'undefined' ? sourceFromQuery(window.location.search) : '', ...keptAsk(slug), by: typeof window !== 'undefined' ? byFromQuery(window.location.search) : '', post: typeof window !== 'undefined' ? postFromQuery(window.location.search) : '' }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [done, setDone] = useState<'' | 'sent' | 'again'>('')
+  const [done, setDone] = useState<'' | 'sent' | 'again' | 'maybe'>('')
   const [tries, setTries] = useState(0)
 
   useEffect(() => {
@@ -59,6 +63,9 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
   }, [slug, tries])
 
   const set = <K extends keyof IntakeForm>(k: K, v: IntakeForm[K]) => setForm((prev) => ({ ...prev, [k]: v }))
+  useEffect(() => {
+    if (!done) keepAsk(slug, form)
+  }, [slug, form, done])
 
   const submit = async () => {
     if (busy) return
@@ -74,10 +81,12 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
       if (r === 'closed') setLoad({ status: 'closed' })
       else {
         // 하루 안에 같은 연락처로 또 보낸 글은 서버가 적지 않는다(0042 전) — 그때는 '전달됐어요' 라고 하지 않는다
-        const dropped = noteSent(slug, form) && load?.status === 'open' && !load.appends
-        setDone(dropped ? 'again' : 'sent')
+        const kind = sentKind(slug, form)
+        setDone(load?.status === 'open' && load.appends ? 'sent' : kind)
+        keepAsk(slug, null)
       }
     } catch (cause) {
+      if (unanswered(cause)) noteUnsure(slug, form)
       setError(intakeErrorText(cause))
     } finally {
       setBusy(false)
@@ -122,6 +131,17 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
           <CheckCircle2 aria-hidden="true" className="size-9 text-success-600" />
           <h1 className="text-xl font-bold break-keep text-slate-900">신청은 이미 들어가 있어요 — 곧 연락드릴게요</h1>
           <p className="text-base break-keep text-slate-700">먼저 보내신 신청이 전달돼 있어요. 방금 적으신 글은 따로 전달되지 않았으니, 연락드릴 때 말씀해 주세요.</p>
+        </div>
+      </Shell>
+    )
+  }
+  if (done === 'maybe') {
+    return (
+      <Shell>
+        <div className="flex flex-col items-start gap-2" role="status" data-testid="intake-maybe">
+          <CheckCircle2 aria-hidden="true" className="size-9 text-success-600" />
+          <h1 className="text-xl font-bold break-keep text-slate-900">신청이 들어갔어요 — 곧 연락드릴게요</h1>
+          <p className="text-base break-keep text-slate-700">아까 연결이 끊겨서, 고쳐 적으신 글까지 전달됐는지는 확인하지 못했어요. 연락드릴 때 한 번 더 말씀해 주세요.</p>
         </div>
       </Shell>
     )
@@ -228,8 +248,9 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
         {/* 사람 눈에 안 보이는 칸 — 로봇만 채운다(채우면 서버가 접수된 척만 한다) */}
         <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', top: 'auto', width: 1, height: 1, overflow: 'hidden' }}>
           <label>
-            홈페이지
-            <input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => set('website', e.target.value)} name="website" />
+            비워 두는 칸
+            {/* 휴대폰 자동 채우기가 '홈페이지' 칸으로 알고 채우면 접수된 척만 되어, 이름표 · 이름을 뜻 없는 것으로 둔다 */}
+            <input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => set('website', e.target.value)} name="leave-empty" />
           </label>
         </div>
         <label className="tap flex items-start gap-2.5 rounded-(--radius-control) border border-slate-200 bg-white p-3">

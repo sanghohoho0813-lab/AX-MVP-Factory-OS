@@ -40,7 +40,8 @@ export const withBy = (url: string, clientId: string): string => `${url}${url.in
 /** 신청 글 맨 앞에 붙일 표시 — 소개가 아니면 '' */
 export function referTag(o: { by?: string; name?: string; on?: boolean }): string {
   if (o.by && CODE.test(o.by)) return `(소개 ${o.by}) `
-  const name = (o.name ?? '').replace(/[()\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30).trim()
+  // D-1062 '(주)가람정밀' 의 괄호만 지우면 '주 가람정밀' 이 되어 이미 있는 고객과 이어지지 않았다
+  const name = (o.name ?? '').replace(/[(（]\s*[주유재사합]\s*[)）]|㈜/g, ' ').replace(/[()\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30).trim()
   if (name) return `(소개: ${name}) `
   return o.on ? '(소개) ' : ''
 }

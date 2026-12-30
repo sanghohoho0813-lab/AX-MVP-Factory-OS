@@ -49,6 +49,11 @@ export type UploadState =
   | { role: 'writer'; link: UploadLinkInfo | null; files: UploadedFile[]; accepted: number; closed: number }
 
 export const UPLOAD_CHANGED = 'axmvp:upload-link-changed'
+/**
+ * 고르는 창에 걸 형식 — 아이폰은 '.heic' 를 적어 두면 사진을 원본(HEIC) 그대로 보내고, 적지 않으면 JPG 로 바꿔 보낸다고 알려져 있다.
+ * 받는 쪽 PC 에서 미리보기가 안 되는 형식이라 아이폰 · 아이패드에서만 뺀다(실제 기기로는 확인하지 못했다 — 그대로 와도 올라간다).
+ */
+export const uploadAccept = (ua: string = typeof navigator === 'undefined' ? '' : navigator.userAgent): string => (/iPhone|iPad|iPod/.test(ua) ? UPLOAD_ACCEPT.replace(/,\.(?:heic|heif)/g, '') : UPLOAD_ACCEPT)
 /** 서버와 같은 한도 */
 export const UPLOAD_MAX_BYTES = 20 * 1024 * 1024
 export const UPLOAD_EXTS = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'gif', 'bmp', 'tif', 'tiff', 'hwp', 'hwpx', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'ppt', 'pptx', 'txt'] as const
@@ -145,9 +150,33 @@ export function uploadRequestText(input: { who?: WhoRecord; link: Pick<UploadLin
   ].join('\n')
 }
 
+/** 이름에 확장자가 없거나(메신저 · 스캔 앱이 떼는 일이 있다) 서버가 모르는 이름이면 파일 형식으로 붙인다 */
+const EXT_OF_TYPE: Record<string, string> = {
+  'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/pjpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/tiff': 'tif',
+  'application/x-hwp': 'hwp', 'application/haansofthwp': 'hwp', 'application/vnd.hancom.hwp': 'hwp', 'application/vnd.hancom.hwpx': 'hwpx',
+  'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx', 'text/csv': 'csv', 'text/plain': 'txt',
+}
+const NAME_MAX = 120
+/**
+ * D-1062 서버로 보낼 파일 이름 — 서버는 이름을 120자에서 자른 뒤 확장자를 본다. 긴 이름 · 확장자 없는 PDF · '.jfif' 사진이
+ * '이 형식은 올릴 수 없어요. PDF 로 올려 주세요' 로 거절됐다. 확장자를 지킨 채 줄이고, 없으면 붙인다.
+ */
+export function uploadFileName(file: { name: string; type?: string }): string {
+  const raw = file.name.normalize('NFC').trim()
+  const dot = /\.([A-Za-z0-9]{1,5})$/.exec(raw)
+  const known = dot && (UPLOAD_EXTS as readonly string[]).includes(dot[1].toLowerCase())
+  const jfif = dot && /^(?:jfif|jpe|pjpeg)$/i.test(dot[1])
+  const ext = known ? dot[1] : jfif ? 'jpg' : EXT_OF_TYPE[(file.type ?? '').toLowerCase().split(';')[0].trim()] ?? ''
+  if (!ext) return raw
+  const base = known || jfif ? raw.slice(0, -(dot[1].length + 1)) : raw
+  return `${[...base].slice(0, NAME_MAX - ext.length - 1).join('').trim() || '서류'}.${ext}`
+}
+
 /** 고르기 전 확인(서버와 같은 규칙) — 문제 있으면 사람 말로 한 줄, 없으면 '' */
-export function uploadFileProblem(file: { name: string; size: number }): string {
-  const ext = /\.([A-Za-z0-9]{1,5})$/.exec(file.name.trim())?.[1]?.toLowerCase() ?? ''
+export function uploadFileProblem(file: { name: string; size: number; type?: string }): string {
+  const ext = /\.([A-Za-z0-9]{1,5})$/.exec(uploadFileName(file))?.[1]?.toLowerCase() ?? ''
   if (!ext || !(UPLOAD_EXTS as readonly string[]).includes(ext)) return '이 형식은 올릴 수 없어요. 사진 · PDF · 한글 · 워드 · 엑셀 파일로 올려 주세요.'
   if (file.size <= 0) return '빈 파일이에요. 다시 골라 주세요.'
   if (file.size > UPLOAD_MAX_BYTES) return `파일이 너무 커요(${sizeText(file.size)}). 20MB 아래로 — 사진은 한 장씩 올려 주세요.`
@@ -292,6 +321,17 @@ export async function loadPublicUploadForm(slug: string): Promise<PublicUploadLo
   }
 }
 
+/** 골라서 보내면 될 일이 아니라(형식 · 크기 · 빈 파일) 다시 올리면 될 수도 있는 실패 */
+export class UploadRetryError extends Error {}
+
+/** 끊김 · 멈춤 · 몰림은 같은 파일을 다시 올리면 된다 */
+const failed = (cause: unknown): Error => {
+  const raw = String((cause as { message?: string })?.message ?? cause ?? '')
+  const text = uploadErrorText(cause)
+  return /too many files|file type|file size|too large|exceeded|payload|unknown document/i.test(raw) ? new Error(text) : new UploadRetryError(text)
+}
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+
 /**
  * 파일 하나 올리기 — 서버가 경로를 정하고(예약) → 그 경로에 넣고 → 다 올렸다고 알린다.
  * 'ok' | 'closed'(그 사이 링크가 닫힘 · 기한 지남). 문제는 사람 말로 던진다.
@@ -303,30 +343,37 @@ export async function uploadPublicFile(slug: string, docKey: string, file: File)
   const { data, error } = await sb.rpc('public_upload_reserve', {
     p_slug: slug,
     p_doc_key: docKey,
-    p_file_name: file.name,
+    p_file_name: uploadFileName(file),
     p_size: file.size,
     p_type: file.type || '',
   })
-  if (error) throw new Error(uploadErrorText(error))
+  if (error) throw failed(error)
   const r = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
   if (r.status === 'closed') return 'closed'
   const path = str(r.path)
-  if (!path) throw new Error(uploadErrorText(''))
+  if (!path) throw failed('')
   const put = async () => {
     const { error: e } = await sb.storage.from('client-documents').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false })
     return e ? e.message || 'upload failed' : ''
   }
   // 잠깐 끊긴 것은 한 번 더(크기 · 형식 거절은 다시 해도 같다)
   let err = await put()
-  if (err && !/exceeded|too large|payload|mime|not supported|content type|duplicate|already exists/i.test(err)) {
-    await new Promise((done) => setTimeout(done, 1200))
+  // 멈춰서 접은 것(timed out)은 바로 다시 기다리지 않는다 — 고른 분이 누르게
+  if (err && !/exceeded|too large|payload|mime|not supported|content type|duplicate|already exists|timed out/i.test(err)) {
+    await pause(1200)
     err = await put()
   }
-  if (err && !/duplicate|already exists/i.test(err)) throw new Error(uploadErrorText(err))
-  const { data: done, error: doneError } = await sb.rpc('public_upload_done', { p_slug: slug, p_path: path })
-  if (doneError) throw new Error(uploadErrorText(doneError))
+  if (err && !/duplicate|already exists/i.test(err)) throw failed(err)
+  // '다 올렸어요' 답만 끊긴 것은 한 번 더 묻는다 — 서버는 같은 물음에 같은 답(두 번 세지 않음)
+  const finish = () => sb.rpc('public_upload_done', { p_slug: slug, p_path: path })
+  let { data: done, error: doneError } = await finish()
+  if (doneError) {
+    await pause(1200)
+    ;({ data: done, error: doneError } = await finish())
+  }
+  if (doneError) throw failed(doneError)
   if (done === 'closed') return 'closed'
   if (done === 'too_big') throw new Error('파일이 너무 커요. 20MB 아래로 — 사진은 한 장씩 올려 주세요.')
-  if (done === 'missing') throw new Error('파일이 끝까지 올라가지 않았어요. 다시 올려 주세요.')
+  if (done === 'missing') throw new UploadRetryError('파일이 끝까지 올라가지 않았어요. 다시 올려 주세요.')
   return 'ok'
 }

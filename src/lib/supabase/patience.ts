@@ -15,9 +15,21 @@ export function waitFor(input: RequestInfo | URL, init?: RequestInit): number {
   return Math.min(patience.max, patience.ms + Math.ceil(size / 1024) * patience.perKb)
 }
 
-export function withPatience(base: typeof fetch): typeof fetch {
+/**
+ * D-1062 로그인 없는 서류 올리기 화면 — 여기서는 파일 전송도 한도를 둔다(멈춘 채 단추가 잠겨 새로 고침밖에 길이 없었다).
+ * 느린 휴대폰 망을 봐서 넉넉하게: 1분 + 1KB 마다 30ms(3MB 사진 약 2분 반 · 20MB 는 10분까지).
+ */
+export function publicWaitFor(input: RequestInfo | URL, init?: RequestInit): number {
+  if (!/\/storage\/v1\//.test(urlOf(input))) return waitFor(input, init)
+  let size = 0
+  if (typeof FormData !== 'undefined' && init?.body instanceof FormData) init.body.forEach((v) => (size += typeof v === 'string' ? v.length : v.size))
+  else if (typeof Blob !== 'undefined' && init?.body instanceof Blob) size = init.body.size
+  return Math.min(600_000, 60_000 + Math.ceil(size / 1024) * 30)
+}
+
+export function withPatience(base: typeof fetch, wait: typeof waitFor = waitFor): typeof fetch {
   return async (input, init) => {
-    const limit = waitFor(input, init)
+    const limit = wait(input, init)
     if (!limit) return base(input, init)
     const stop = new AbortController()
     const outer = init?.signal
