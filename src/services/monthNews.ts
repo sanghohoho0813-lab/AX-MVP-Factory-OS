@@ -26,6 +26,7 @@ import { addYm, dueIn, LAST_DAY, monthOf, ymOfDay } from './monthlyFee'
 import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS, wonShortText, type OutboundNotice } from './outbound'
 import { EMPTY_SUBSIDY, subsidyLines, subsidyNote, type SubsidyBook } from './subsidyIncome'
 import { customerWho } from './customerWho'
+import { stepsDoneIn } from './workStepsCore'
 
 export type NewsGroup = 'did' | 'doing' | 'next' | 'ask' | 'fee'
 export const NEWS_GROUPS: readonly NewsGroup[] = ['did', 'doing', 'next', 'ask', 'fee']
@@ -279,6 +280,10 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
   if (openDocs.length) add('docs', 'did', `서류 정리 — ${nameList(openDocs)}`)
   if (askDocs.length) add('docs-more', 'did', `서류 정리 — ${nameList(askDocs)}`, { on: false, why: '고객이 봐도 되는 서류면 켜세요' })
   for (const t of todos.sort((a, b) => a.day.localeCompare(b.day)).slice(-TODO_MAX)) add(`todo:${t.id}`, 'did', `${t.text} (${md(t.day)})`, { on: false, why: '내가 끝낸 할 일이에요 — 고객이 봐도 되면 켜세요' })
+
+  // D-1052 이 달에 끝낸 걸음 — 내가 일하려고 적은 글이라 꺼 둔 채(고객이 봐도 되면 켠다)
+  for (const s of stepsDoneIn(record, '0000-01-01', to).filter((x) => inMonth(x.on) && !INNER_TODO.test(x.text)).slice(-TODO_MAX))
+    add(`did-step:${s.key}:${s.id}`, 'did', `${serviceFullName(s.key)} — ${s.text} (${md(s.on)})`, { on: false, why: '업무 순서에서 끝낸 일이에요 — 고객이 봐도 되면 켜세요' })
 
   /* 하고 있는 일 */
   const waiting: { name: string; day: string }[] = []

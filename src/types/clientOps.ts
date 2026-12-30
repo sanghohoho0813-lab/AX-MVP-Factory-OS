@@ -74,6 +74,17 @@ export interface ServiceState {
   completedAt: string | null
   /** 고객 회신을 기다리기 시작한 시각 (장기 대기 감지용) */
   waitingSince: string | null
+  /** D-1052 하는 순서 — 적어 두면 '다음에 할 일' 은 늘 아직 안 끝낸 첫 걸음(services/workSteps 한 곳). 없으면 예전처럼 한 줄 */
+  steps?: WorkStep[]
+}
+
+export interface WorkStep {
+  id: string
+  text: string
+  /** 끝낸 날(YYYY-MM-DD) — 없으면 아직 */
+  doneOn?: string
+  /** 언제까지(YYYY-MM-DD) — 적은 걸음만 */
+  due?: string
 }
 
 /** 아무것도 안 한 업무 칸 — 읽기만(고칠 때는 clientOpsService.defaultService 로 새로 만든다) */

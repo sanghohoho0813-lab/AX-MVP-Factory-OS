@@ -15,6 +15,7 @@ import { serviceStateOf } from '../types/clientOps'
 import { isServiceOpen, isServiceStarted, serviceMeta } from '../content/clientOpsCatalog'
 import { daysLeftFrom, missingDocumentsFor, type DocumentStatusView } from './clientOpsAlerts'
 import { askedWhen, pendingDocKeys } from './docRequests'
+import { stepCount } from './workStepsCore'
 
 export interface ServiceLine {
   status: ServiceStatus
@@ -51,6 +52,9 @@ export function serviceLine(record: ClientOpsRecord, key: ServiceKey, today: str
   if (need > 0 && st.status !== 'not_applicable') parts.push(`서류 ${need - missing.length}/${need}`)
   if (waiting.count > 0) parts.push(`회신 대기 ${waiting.count}건 ${askedWhen(waiting.days, waiting.due, '오늘 요청')}`)
   if (due) parts.push(`목표 ${md(due.date)}${due.overdue ? ' 지남' : ''}`)
-  if (st.nextStep.trim()) parts.push(`다음: ${st.nextStep.trim()}`)
+  // D-1052 하는 순서가 있으면 몇 걸음 왔는지 · 그 걸음의 기한까지
+  const count = stepCount(st)
+  if (count && count.done > 0) parts.push(`${count.all}개 중 ${count.done}개 끝`)
+  if (st.nextStep.trim()) parts.push(`다음: ${st.nextStep.trim()}${open && count?.next?.due ? ` ${md(count.next.due)}까지` : ''}`)
   return { status: st.status, docs: { have: need - missing.length, need, missing }, waiting, due, next: st.nextStep.trim(), blocked, parts }
 }

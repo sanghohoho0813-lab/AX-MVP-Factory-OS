@@ -106,6 +106,27 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
     })
   }
 
+  // D-1052 하는 순서에 적어 둔 날 — 아직 안 끝낸 걸음만(업무 마감과 같은 날이면 위 줄 하나로)
+  for (const meta of SERVICES) {
+    const st = serviceStateOf(record.services, meta.key)
+    if (!isServiceOpen(st.status)) continue
+    for (const s of st.steps ?? []) {
+      if (!s.due || s.doneOn || s.due === st.dueDate) continue
+      out.push({
+        id: `${record.id}:step:${meta.key}:${s.id}`,
+        date: s.due,
+        kind: 'task',
+        clientId: record.id,
+        clientName: name,
+        title: `${meta.shortLabel || meta.label} — ${s.text}`,
+        detail: SERVICE_STATUS_LABEL[st.status],
+        serviceKey: meta.key,
+        done: false,
+        daysLeft: daysLeftFrom(today, s.due),
+      })
+    }
+  }
+
   // D-380 임원 임기(회사 정보 '임원 임기' — 등기부에서 읽은 3년 끝나는 날) → 중임 등기. 한 달 넘게 지난 날은 옛 등기부일 수 있어 내려놓는다
   // D-382 정관 이사 임기(1~3년)를 알면 그 임기로 다시 센다
   const directorYears = Number(/^([1-3])\s*년/.exec(customFactValue(record, '이사 임기'))?.[1] ?? 0) || null

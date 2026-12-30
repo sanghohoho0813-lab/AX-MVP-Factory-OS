@@ -20,8 +20,11 @@ import {
   SERVICES,
   SERVICE_STATUS_LABEL,
   SERVICE_STATUS_ORDER,
+  isServiceOpen,
 } from '../../content/clientOpsCatalog'
 import { withFee, withNewFee, withoutFee, withService } from '../../services/clientOpsService'
+import { stepCount, withStepDone } from '../../services/workSteps'
+import { todayLocalDate } from '../../lib/appClock'
 import { InlineConfirm } from '../ui/InlineConfirm'
 import { daysLeftFrom, dueText } from '../../services/clientOpsAlerts'
 import { netAmountOf } from '../../services/feeMath'
@@ -69,8 +72,25 @@ export function ServiceStatusSheet({
     onClose()
   }
 
+  // D-1052 하는 순서가 있으면 지금 할 걸음을 여기서 바로 끝낼 수 있게(업체 화면까지 가지 않는다)
+  const count = stepCount(state)
+  const step = count?.next
+
   return (
     <BottomSheet title={`${record.companyName} · ${meta.label}`} onClose={onClose}>
+      {count && step && isServiceOpen(state.status) && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-(--radius-control) border border-slate-200 px-3 py-2.5" data-testid="quick-step">
+          <p className="min-w-0 flex-1">
+            <span className="t-meta block text-slate-500">
+              다음 할 일 · {count.all}개 중 {count.done}개 끝
+            </span>
+            <span className="t-body block font-semibold break-keep text-slate-900">{step.text}</span>
+          </p>
+          <Button size="sm" onClick={() => onSave(withStepDone(record, serviceKey, step.id, todayLocalDate(), meta.label))} data-testid="quick-step-done">
+            끝냈어요
+          </Button>
+        </div>
+      )}
       <div className="flex flex-col gap-1">
         {SERVICE_STATUS_ORDER.map((s) => {
           const active = s === state.status

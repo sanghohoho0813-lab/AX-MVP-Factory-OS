@@ -887,7 +887,7 @@ export function undoDecision(latest: ClientOpsRecord, prev: ClientOpsRecord, nex
         const a = latest.services[key]
         const b = next.services[key]
         // 저장하면서 칸이 다듬어질 수 있어 사람이 보는 값(상태 · 기한 · 다음 단계 · 메모)만 비교한다
-        const same = !!a && !!b && a.status === b.status && a.dueDate === b.dueDate && a.nextStep === b.nextStep && a.note === b.note
+        const same = !!a && !!b && a.status === b.status && a.dueDate === b.dueDate && a.nextStep === b.nextStep && a.note === b.note && JSON.stringify(a.steps ?? []) === JSON.stringify(b.steps ?? [])
         if (prev.services[key] !== b && same) svc[key] = prev.services[key]
       }
       out.services = svc

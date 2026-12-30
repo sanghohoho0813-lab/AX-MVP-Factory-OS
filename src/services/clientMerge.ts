@@ -16,6 +16,7 @@
  */
 import { SALES_STAGE_LABEL, type ClientOpsRecord, type SalesStage } from '../types/clientOps'
 import { carryMark } from './sentMark'
+import { nextStepText } from './workStepsCore'
 
 type Json = unknown
 type Obj = Record<string, unknown>
@@ -83,6 +84,12 @@ function mergeObject(base: Obj, mine: Obj, theirs: Obj, path: string, out: Merge
   for (const k of keys) {
     const v = mergeValue(base[k], mine[k], theirs[k], path ? `${path}.${keyStep(k)}` : keyStep(k), out)
     if (v !== undefined) res[k] = v
+  }
+  // D-1052 하는 순서가 있는 업무 — '다음에 할 일' 은 순서에서 나온 글이라 겹쳐도 고르게 하지 않는다(걸음은 하나하나 합친다)
+  if (path.startsWith('services.') && Array.isArray(res.steps) && res.steps.length > 0) {
+    const at = out.findIndex((c) => c.path === `${path}.nextStep`)
+    if (at >= 0) out.splice(at, 1)
+    res.nextStep = nextStepText(res.steps as { text: string; doneOn?: string }[])
   }
   return res
 }

@@ -39,6 +39,7 @@ import {
 import { netAmountOf } from './feeMath'
 import { allDocumentMetas, emptyDocumentState } from './clientOpsDocuments'
 import { localDateOf, todayLocalDate } from '../lib/appClock'
+import { stepCount } from './workStepsCore'
 
 /* ------------------------------------------------------------------ */
 /* 날짜 유틸 (로컬 날짜 문자열 기준, 시간대 흔들림 없음)                 */
@@ -286,6 +287,26 @@ export function buildClientAlerts(record: ClientOpsRecord, today: string): OpsAl
       }
     }
 
+    // 1-2) D-1052 하는 순서 — 지금 할 걸음에 적어 둔 날(업무 마감과 같은 날이면 위 줄 하나로)
+    const step = stepCount(state)?.next
+    if (step?.due && step.due !== state.dueDate) {
+      const left = daysLeftFrom(today, step.due)
+      if (left !== null && left <= DUE_SOON_DAYS) {
+        push(out, {
+          id: `${record.id}:${meta.key}:step:${step.id}`,
+          clientId: record.id,
+          clientName: name,
+          kind: left < 0 ? 'task_overdue' : 'task_due_soon',
+          severity: left < 0 ? 'critical' : 'warning',
+          title: `${meta.label} — ${step.text} ${left < 0 ? `${Math.abs(left)}일 지났습니다` : dueText(left)}`,
+          detail: `하기로 한 날 ${Number(step.due.slice(5, 7))}/${Number(step.due.slice(8, 10))}`,
+          serviceKey: meta.key,
+          dueDate: step.due,
+          daysLeft: left,
+        })
+      }
+    }
+
     /*
      * 2) (없앰) 필요 서류가 없어 막힘.
      *
@@ -324,8 +345,8 @@ export function buildClientAlerts(record: ClientOpsRecord, today: string): OpsAl
         clientName: name,
         kind: 'no_next_step',
         severity: 'info',
-        title: `${meta.label} — 다음에 할 일이 비어 있습니다`,
-        detail: '무엇부터 할지 한 줄만 적어두면 다음에 헷갈리지 않습니다.',
+        title: state.steps?.length ? `${meta.label} — 적어 둔 순서를 모두 끝냈습니다` : `${meta.label} — 다음에 할 일이 비어 있습니다`,
+        detail: state.steps?.length ? '업무를 완료로 바꾸거나 남은 걸음을 더 적어 두세요.' : '무엇부터 할지 한 줄만 적어두면 다음에 헷갈리지 않습니다.',
         serviceKey: meta.key,
         dueDate: state.dueDate,
         daysLeft: state.dueDate ? daysLeftFrom(today, state.dueDate) : null,

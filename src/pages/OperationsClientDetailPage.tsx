@@ -197,6 +197,7 @@ import { withActivity } from '../services/clientOpsActivity'
 import { CLIENT_TYPE_LABEL, clientTypeOf, rememberClientTypeView, withClientType } from '../services/clientType'
 import { allDocumentMetas, emptyDocumentState } from '../services/clientOpsDocuments'
 import { placeDocument } from '../services/docClassify'
+import { WorkStepList, WorkStepsStart } from '../components/ops/WorkSteps'
 import { ActivityLog } from '../components/ops/ActivityLog'
 import { SentNotice } from '../components/ops/SentNotice'
 import { keptOf } from '../services/feeRefund'
@@ -1936,6 +1937,14 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             const dLeft = state.dueDate ? daysLeftFrom(today, state.dueDate) : null
             const overdue = open && dLeft !== null && dLeft < 0
             const dueSoon = open && dLeft !== null && dLeft >= 0 && dLeft <= 7
+            const setServiceStatus = (status: ServiceStatus) => {
+              const next = withService(record, meta.key, { status })
+              // D-985 이 바꿈으로 그 끝을 조건으로 걸어 둔 돈(잔금 · 프로젝트 완료 후 등)이 받을 때가 된 것 같으면 — 저장이 끝난 뒤 알리기만(바꾸는 것은 사람이 수금 탭 · 확인함에서)
+              const text = doneClaimText(newDoneClaims(record, next))
+              void commit(next).then((ok) => {
+                if (ok && text) showToast(`${meta.shortLabel} ${SERVICE_STATUS_LABEL[status]} — ${text}`, { label: '수금 탭', onClick: () => setTab('fees') })
+              })
+            }
             // 자동으로 펼치는 것은 딱 하나 — 가장 급한 업무(또는 눌러서 들어온 업무).
             // 급한 것이 셋이면 셋 다 펼치는 대신 맨 위 하나만 펼친다.
             // D-627 글자 수 한도 — 처음엔 모두 접힌 한 줄(눌러서 들어온 업무만 펼침). [모두 펼치기] 를 해 둔 사람은 예전처럼 가장 급한 하나도
@@ -2029,13 +2038,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                       aria-label={`${meta.label} 상태`}
                       value={state.status}
                       onChange={(e) => {
-                        const status = e.target.value as ServiceStatus
-                        const next = withService(record, meta.key, { status })
-                        // D-985 이 바꿈으로 그 끝을 조건으로 걸어 둔 돈(잔금 · 프로젝트 완료 후 등)이 받을 때가 된 것 같으면 — 저장이 끝난 뒤 알리기만(바꾸는 것은 사람이 수금 탭 · 확인함에서)
-                        const text = doneClaimText(newDoneClaims(record, next))
-                        void commit(next).then((ok) => {
-                          if (ok && text) showToast(`${meta.shortLabel} ${SERVICE_STATUS_LABEL[status]} — ${text}`, { label: '수금 탭', onClick: () => setTab('fees') })
-                        })
+                        setServiceStatus(e.target.value as ServiceStatus)
                       }}
                       className="min-h-10 shrink-0 cursor-pointer appearance-none rounded-full border border-slate-200 bg-white py-1.5 pr-8 pl-3.5 text-[0.9375rem] font-semibold text-slate-700 hover:bg-slate-50 sm:min-h-0"
                     >
@@ -2096,15 +2099,23 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                         today={today}
                         onChange={(v) => void commit(withService(record, meta.key, { dueDate: v }))}
                       />
-                      <label className="text-[0.875rem] font-medium text-slate-600">
-                        다음에 할 일
-                        <input
-                          value={state.nextStep}
-                          onChange={(e) => void commit(withService(record, meta.key, { nextStep: e.target.value }), true)}
-                          placeholder="예: 선행기술 조사 결과 검토"
-                          className={`mt-1 ${inputCls}`}
-                        />
-                      </label>
+                      {/* D-1052 하는 순서를 적어 두면 한 줄 칸 대신 걸음 목록 */}
+                      {state.steps?.length ? (
+                        <WorkStepList record={record} serviceKey={meta.key} name={meta.label} today={today} onSave={commit} onFinish={() => setServiceStatus('done')} />
+                      ) : (
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[0.875rem] font-medium text-slate-600">
+                            다음에 할 일
+                            <input
+                              value={state.nextStep}
+                              onChange={(e) => void commit(withService(record, meta.key, { nextStep: e.target.value }), true)}
+                              placeholder="예: 선행기술 조사 결과 검토"
+                              className={`mt-1 ${inputCls}`}
+                            />
+                          </label>
+                          {state.status !== 'done' && state.status !== 'not_applicable' && <WorkStepsStart record={record} serviceKey={meta.key} name={meta.label} onSave={commit} />}
+                        </div>
+                      )}
                     </div>
 
                     {/* D-1032 자금 일 — 신청한 곳을 적어 두면 냈는지 · 결과 · 입금까지 때마다 묻는다(적는 곳이 [더보기] 안에만 있었다) */}

@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'work-steps',
+    date: '2026-12-30',
+    title: '업무 하는 순서를 적어 두면 다음 고객에게도 그대로 나와요',
+    how: "고객 화면 › 업무에서 업무를 펼치고 [하는 순서 적기] 를 누르세요. 끝낸 걸음을 누르면 날짜가 남고 다음 걸음이 다음 할 일이 돼요. 다음에 같은 업무를 맡으면 지난번 순서가 먼저 적혀 있어요.",
+    path: '/ops/clients',
+    cta: '고객 관리 열기',
+  },
+  {
     id: 'post-leads',
     date: '2026-12-30',
     title: '어느 글을 보고 상담을 신청했는지 알 수 있어요',
@@ -82,14 +90,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '고객 화면 [더보기] › [자금 · 지원사업 보기] 에 신청한 곳과 마감일을 적어 두세요. 마감이 지나면 냈는지, 때가 되면 결과가 나왔는지, 승인된 뒤에는 돈이 들어왔는지 여쭤봐요. 들어왔다고 답하면 성공보수를 청구할 때가 됐다고 알려 드려요.',
     path: '/ops/decide',
     cta: '확인할 것 보기',
-  },
-  {
-    id: 'tax-invoice',
-    date: '2026-12-30',
-    title: '세금계산서를 언제까지 발행할지 챙겨 줘요',
-    how: '돈을 받으면 다음 달 10일까지 발행할 것이 매출 · 비용에 모여요. 상대 회사 정보와 금액을 복사해 홈택스에 옮기고 [발행했어요] 를 누르세요.',
-    path: '/money?invoice=1',
-    cta: '세금계산서 챙기기',
   },
   {
     id: 'contract-start',

@@ -138,7 +138,7 @@ const run = async (name, viewport, touch) => {
   await t('thr-qs-rule').click()
   const cm = t('thr-comment')
   await cm.waitFor({ timeout: 8000 })
-  check(`${name} PL4 짧은 글 뼈대 → 본인 댓글에 상담 주소(스레드에서 왔다는 표시) · 본문에는 0`, (await cm.inputValue()).endsWith('/ask/0a1b2c3d4e5f?from=threads') && !/ask\//.test(await t('thr-body').inputValue()), await cm.inputValue())
+  check(`${name} PL4 짧은 글 뼈대 → 본인 댓글에 상담 주소(스레드에서 왔다는 표시) · 본문에는 0`, /\/ask\/0a1b2c3d4e5f\?from=threads(&p=[a-z0-9]{7})?$/.test(await cm.inputValue()) && !/ask\//.test(await t('thr-body').inputValue()), await cm.inputValue())
   await t('thr-comment-copy').click()
   check(`${name} PL4 [댓글 복사] = 댓글 칸 글`, (await page.evaluate(() => navigator.clipboard.readText())) === (await cm.inputValue()))
   await cm.fill('')

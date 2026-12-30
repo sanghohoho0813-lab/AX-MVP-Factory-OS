@@ -16,6 +16,7 @@ import { SERVICES, SERVICE_STATUS_LABEL, isServiceTouched } from '../../content/
 import { clientOpsProgress, documentStatus, documentsWithExpiry } from '../clientOpsAlerts'
 import { allDocumentMetas } from '../clientOpsDocuments'
 import { askedWhen } from '../docRequests'
+import { stepCount } from '../workStepsCore'
 import { certExpiries, certLatestUntil, credentialsOf } from '../grants/grantProfile'
 import { ventureWorkDoneOf, ventureWorkPendingOn } from '../../certification/core/ventureWork'
 import { localDateOf } from '../../lib/appClock'
@@ -262,7 +263,8 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       for (const m of sorted.slice(0, 8)) {
         const st = serviceStateOf(record.services, m.key)
         const due = md(st.dueDate)
-        rows.push({ label: m.label, value: `${SERVICE_STATUS_LABEL[st.status]}${due ? ` · 목표 ${due}` : ''}${st.nextStep.trim() ? ` · 다음: ${st.nextStep.trim().slice(0, 40)}` : ''}`, strong: picked(m) || (only && sorted.length === 1) })
+        const count = stepCount(st)
+        rows.push({ label: m.label, value: `${SERVICE_STATUS_LABEL[st.status]}${due ? ` · 목표 ${due}` : ''}${count ? ` · ${count.all}개 중 ${count.done}개 끝` : ''}${st.nextStep.trim() ? ` · 다음: ${st.nextStep.trim().slice(0, 40)}` : ''}`, strong: picked(m) || (only && sorted.length === 1) })
       }
       if (sorted.length > 8) notes.push(`그 밖에 ${sorted.length - 8}개 — 업무 탭에서 볼 수 있어요`)
       if (!touched.length) notes.push('업무 칸에 적어 둔 것이 아직 없어요 — 업체 화면 › 업무 탭에서 상태 · 다음 할 일을 적으면 여기서 보여요')

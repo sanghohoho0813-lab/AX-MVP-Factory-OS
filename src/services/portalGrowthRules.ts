@@ -24,6 +24,7 @@ import { documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { documentMetaOf } from './clientOpsDocuments'
 import { localDateOf } from '../lib/appClock'
 import { josa } from '../lib/josa'
+import { stepsDoneIn } from './workStepsCore'
 import { RENEWAL_AFTER, RENEWAL_AHEAD, renewalWhen, termStart } from './contractRenewal'
 
 export type PortalReportKind = 'consult_summary' | 'progress' | 'interim' | 'final' | 'monthly' | 'annual'
@@ -240,6 +241,8 @@ export function buildReportDraft(input: {
     const at = dayOf(d.verifiedAt)
     if (d.status === 'verified' && inRange(at)) done.push(line(`자료 확인 완료: ${d.title}`, { date: at, source: { type: 'portal_document', id: d.id, at } }))
   }
+  // D-1052 업무 순서에서 끝낸 걸음 — 직원이 적은 글이라 꺼 둔 채
+  for (const s of stepsDoneIn(record, period.from, period.to).slice(-12)) done.push(line(`${serviceLabel(s.key)}: ${s.text}`, { date: s.on, on: false, internal: true, source: { type: 'service', id: `${String(s.key)}:step:${s.id}`, at: s.on } }))
   for (const t of rep.tools) done.push(line(`${t.title} — ${t.verdict}`, { date: t.date, source: { type: 'tool', id: t.title, at: t.date } }))
   // D-972 맞춤 진단서 — 이 기간에 뽑은 것 가운데 가장 최근 하나. '전달' 만 적는다(판정 말 · 금액 · 요청 자료는 적지 않는다 · 먼저 살펴볼 것 이름 셋까지)
   // D-974 기록이 아는 것은 인쇄 · 복사뿐이라 꺼 둔 채로 둔다 — 실제로 드렸으면 담당자가 켠다(고객에게 가는 글에 안 드린 것을 '전달' 이라 쓰지 않게)

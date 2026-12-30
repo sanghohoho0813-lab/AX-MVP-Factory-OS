@@ -72,6 +72,7 @@ import { normalizeApptGo } from './apptGo'
 import { normalizeCaseConsent } from './marketing/clientCase'
 import { applyMine, bothAdded, conflictRows, editsOnto, mergeClientEdits, type MergeConflict, rebaseOnOwn, recordGap } from './clientMerge'
 import { sentMemory } from './sentMark'
+import { nextStepText, normalizeSteps } from './workStepsCore'
 
 /* ------------------------------------------------------------------ */
 /* 기본값 · 정규화 (예전 형식 자동 승격 포함)                            */
@@ -135,7 +136,10 @@ function upgradeServices(
       base[key] ??= defaultService()
       if (!v) continue
       // 저장된 값이 예전 8단계일 수 있다 — 읽는 자리에서 현재 5단계로 옮긴다
-      base[key] = { ...base[key], ...v, status: normalizeServiceStatus(v.status) }
+      // D-1052 하는 순서 — 못 읽는 줄은 빼고 · 있으면 '다음에 할 일' 은 아직 안 끝낸 첫 걸음
+      const { steps: rawSteps, ...rest } = v
+      const steps = normalizeSteps(rawSteps)
+      base[key] = { ...base[key], ...rest, status: normalizeServiceStatus(v.status), ...(steps.length ? { steps, nextStep: nextStepText(steps) } : {}) }
     }
     return base
   }
