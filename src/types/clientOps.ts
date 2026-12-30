@@ -965,6 +965,11 @@ export interface ClientOpsRecord {
    */
   uploadHint?: { slug: string; until: string; again?: Record<string, string> }
   /**
+   * D-1043 다음 약속에 나설 때 — 회사 주소가 아닌 다른 곳에서 만나면 그 곳 · 달력에 넣는 화면을 연 때(services/goOut).
+   * payload 에 함께 저장(DB 변경 없음). 약속 날이 바뀌면 만나는 곳은 다시 묻는다.
+   */
+  apptGo?: { date: string; place?: string; cal?: { date: string; text: string; at: string } }
+  /**
    * D-680 사례 공개 허락 — 이 고객이 '공개 글에 회사 이름을 써도 된다' 고 한 날(YYYY-MM-DD). 없으면 허락 전(글 쓰기 화면이 이름을 짚는다).
    * 번호 · 전화 · 매출 · 금액은 허락과 상관없이 넣지 않는다(services/marketing/clientCase). payload 에 함께 저장(DB 변경 없음).
    */

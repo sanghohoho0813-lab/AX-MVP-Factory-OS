@@ -256,6 +256,8 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
   { re: /(?<!제안\s?)(?<!진단\s?)보고서?\s*(?:좀\s*)?(?:만들|써|작성|보내)/, path: (id) => `/ops/clients/${id}?tab=portal`, label: '고객 보고서(고객 플랫폼)', pro: true },
   // D-796 서류 올리기 링크 판(?uplink=1 — 링크가 있으면 그 주소 · 없으면 만들기부터 · 클라우드 계정만)
   { re: /(?:서류\s*)?(?:올리기|올리는|업로드)\s*링크|서류\s*(?:받는|받을)\s*링크|링크로\s*받기/, path: (id) => `/ops/clients/${id}?tab=docs&uplink=1`, label: '서류 올리기 링크' },
+  // D-1043 약속 나서기(?go=1) — 만나는 곳 · 길찾기 · 내 휴대폰 달력에 넣기('일정 · 달력 화면' 을 여는 말과 가르려고 '누구의 달력' 을 말했을 때만)
+  { re: /길\s*(?:찾기|찾아|안내)|(?:지도|내비|네비)(?:로|에서)?\s*(?:열|보|띄|찾|켜)|(?:구글|아이폰|삼성|휴대폰|핸드폰|폰|내)\s*(?:달력|캘린더)/, path: (id) => `/ops/clients/${id}?go=1`, label: '약속 나서기' },
   { re: /올린\s*서류|올려\s*준\s*서류|받은\s*서류\s*(?:넣|정리)/, path: (id) => `/ops/clients/${id}?tab=docs&inbox=1`, label: '고객이 올린 서류' },
 ]
 
@@ -296,6 +298,8 @@ const TREND_ASK = /(뭐|뭘|알려|보여|열어|있어|어때|볼래|보자|^(?
 const TOPIC_PICK = /(?:유튜브|영상|콘텐츠)\s*(?:주제|소재|아이템)\s*(?:좀\s*)?(?:추천|골라|정해|뭐가\s*좋|뭐\s*할까|뭘\s*할까)/
 /** D-811 때를 가리키는 말 */
 const SCHED_WHEN = /(오늘|내일|모레|글피|이번\s*주|다음\s*주|담주|금주|주간|요일|\d+\s*월|\d+\s*일)/
+/** D-1043 내 휴대폰 · 구글 달력에 넣어 달라는 말(이 앱의 일정에 넣는 말과 가른다) */
+const PHONE_CAL = /(?:구글|아이폰|삼성|갤럭시|휴대폰|핸드폰|폰|내)\s*(?:달력|캘린더)(?:에|으로|로)?\s*(?:도\s*)?(?:좀\s*)?(?:넣|추가|저장|등록|옮겨|담아)/
 const DEEP_DO = /(열어|열기|보여|띄워|뽑아|만들어|써\s*줘|쓰자|줘|볼래|보자|준비해)/
 
 /** 세금 계산기 이름 → 번호(세금 계산기 화면 ?c=) — 계산식은 건드리지 않고 여는 것만 */
@@ -625,6 +629,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-948 '정기 결제 넷플릭스 17000원 추가해 줘 · 매달 나가는 돈 추가해 줘 사무실 월세 80만 원 · 구독료 등록해 줘' — 매출 · 비용 화면의 정기 결제 칸(넣는 것은 그 칸에서 — 전에는 '나가는 돈' 반복 할 일 12줄이 들어갔다)
   if (!named.length && !negated(text) && !askish(text) && /(정기\s*(?:결제|지출|구독)|구독\s*(?:료|서비스)?|(?:매달|매월|다달이)\s*(?:나가는|빠져나가는|내는)\s*(?:돈|비용)|고정\s*(?:비|비용|지출)|자동\s*이체)/.test(text) && /(추가|넣어|등록|적어|올려)/.test(text) && !/(일정|할\s*일|어떻게|방법|하는\s*법|어디서|어디에)/.test(text))
     return { kind: 'open', path: '/money?tab=subs', label: '정기 결제', heard: '정기 결제 넣는 곳 열기', toast: '매출 · 비용 › 정기 결제를 열었어요 — [추가] 로 이름 · 금액 · 결제일을 넣으세요' }
+  // D-1043 '○○ 미팅 휴대폰 달력에 넣어 줘' — 때를 안 말했으면 새 할 일이 아니라 이미 잡힌 약속을 내 휴대폰 달력으로('한솔테크 미팅 휴대폰' 이라는 할 일이 생겼다)
+  if (named.length === 1 && PHONE_CAL.test(text) && !dateOfTalk(text, ctx.today) && !/\d\s*시|\d:\d{2}/.test(text) && !negated(text) && !askish(text)) {
+    const name = ctx.clients.find((c) => c.id === named[0])?.companyName ?? '업체'
+    return { kind: 'open', path: `/ops/clients/${encodeURIComponent(named[0])}?go=1`, label: `${name} · 약속 나서기`, heard: `${name} 약속 — 내 달력에 넣기`, toast: `${name} — 달력에 넣는 창을 열었어요` }
+  }
   const todos = todoCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {}, ctx.nowMin ?? localNowMin(ctx.today))
   // D-940 할 말 없이 때만 말한 알림('10분 뒤에 알려 줘 · 내일 오전 9시에 알람 맞춰 줘') — 그 시각 '알림' 한 줄(D-918 과 같은 알림 · 되돌리기)
   if (!todos) {

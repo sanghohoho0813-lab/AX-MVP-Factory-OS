@@ -2,7 +2,7 @@ import { ArrangeArea, ArrangeItem } from '../components/ui/arrange'
 import { usePageLayout, visibilityOf } from '../lib/pageLayout'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type LiHTMLAttributes } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CalendarCheck2, ChevronDown, ChevronLeft, ChevronRight, Plus, TriangleAlert } from 'lucide-react'
+import { CalendarCheck2, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Plus, TriangleAlert } from 'lucide-react'
 import { WorkspaceScope } from '../components/workspace/WorkspaceScope'
 import { useToast } from '../components/ui/toastContext'
 import { listClients } from '../services/clientOpsService'
@@ -46,6 +46,8 @@ import { ghostsByDate, recordMove, shortDay, todoDay, useTodoTrail } from '../se
 import { PrivateNote } from '../components/journal/PrivateNote'
 import { usePitchReplySheet } from '../components/ops/usePitchReplySheet'
 import { useApptResult } from '../components/ops/useApptResult'
+import { useGoOut } from '../components/ops/useGoOut'
+import { goKindOf } from '../services/goOut'
 import { apptDue, minutesNow } from '../services/apptDue'
 import { useIsPhone } from '../lib/useIsPhone'
 
@@ -206,6 +208,9 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
 
   // D-1007 지난 약속의 결과(오늘 화면 · 업체 화면과 같은 창)
   const appt = useApptResult({ workspaceId, userId, clients: records, today, onClientSaved: (saved) => setRecords((rs) => rs.map((r) => (r.id === saved.id ? saved : r))), onJournal: () => void listJournal(workspaceId).then(setJournal, () => undefined) })
+
+  // D-1043 앞날 약속 — 길찾기 · 내 달력에 넣기
+  const goOut = useGoOut({ workspaceId, clients: records, today, onSaved: (saved) => setRecords((rs) => rs.map((r) => (r.id === saved.id ? saved : r))) })
 
   /** D-150: 이번에 넣은 반복 할 일(실패 뒤 다시 누를 때 건너뛰려고) */
   const savedTodoKeys = useRef(new Set<string>())
@@ -946,6 +951,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                           event={e}
                           onOpen={() => navigate(`/ops/clients/${e.clientId}`)}
                           onResult={appt.enabled && e.kind === 'next' && !e.done && apptDue(e.date, e.title, today, minutesNow(nowDate())) ? () => appt.open(e.clientId) : undefined}
+                          onGo={e.kind === 'next' && !e.done && (e.daysLeft ?? -1) >= 0 ? () => goOut.open(e.clientId) : undefined}
                           onTodo={() => {
                             const content = `${e.clientName} · ${e.title}`
                             const dueDate = picked ?? today
@@ -1011,6 +1017,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
       )}
       {pitchReply.sheet}
       {appt.sheet}
+      {goOut.sheet}
     </div>
   )
 }
@@ -1020,11 +1027,14 @@ export function EventRow({
   onOpen,
   onTodo,
   onResult,
+  onGo,
 }: {
   event: ScheduleEvent
   onOpen: () => void
   /** D-1007 지난 · 오늘 약속이면 결과 남기기(없으면 단추를 두지 않는다) */
   onResult?: () => void
+  /** D-1043 앞날 약속이면 길찾기 · 내 달력에 넣기 */
+  onGo?: () => void
   /** 이 마감을 내 할 일로 옮긴다 (없으면 단추를 두지 않는다) */
   onTodo?: () => void
 }) {
@@ -1069,8 +1079,22 @@ export function EventRow({
         )}
       </button>
       {/* D-122: 카드 모서리에 떠 있던 '+' 는 남은 날 배지를 가렸고 뜻도 몰랐다 — 카드 아래 글자 단추로 */}
-      {(onResult || onTodo) && (
+      {(onResult || onGo || onTodo) && (
         <div className="flex flex-wrap justify-end gap-2">
+        {onGo && (
+          <button
+            type="button"
+            aria-label={`${event.clientName} ${event.title} — 길찾기 · 내 달력에 넣기`}
+            onClick={onGo}
+            data-testid="calendar-appt-go"
+            data-guide="fn-go-out"
+            className="tap t-sub -mt-px inline-flex items-center gap-1 rounded-b-(--radius-control) border border-t-0 border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-brand-700 hover:bg-brand-50"
+          >
+            <CalendarPlus aria-hidden="true" className="size-4" />
+            {/* 이 화면도 달력이라 '달력에 넣기' 는 헷갈린다 */}
+            {goKindOf(event.title) === 'visit' ? '길찾기 · 휴대폰 달력' : '휴대폰 달력에 넣기'}
+          </button>
+        )}
         {onResult && (
           <button
             type="button"

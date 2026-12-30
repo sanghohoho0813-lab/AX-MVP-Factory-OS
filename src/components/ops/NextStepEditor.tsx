@@ -20,6 +20,9 @@ import {
   withNextAction,
 } from '../../services/clientOpsNextAction'
 import { suggestsFirstMeeting } from '../../services/apptKind'
+import { calStale, goKindOf, hasAhead } from '../../services/goOut'
+import { minutesNow } from '../../services/apptDue'
+import { nowDate } from '../../lib/appClock'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 const inputClass = 'mt-1 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 text-[1rem] text-slate-900 focus:border-brand-500 focus:outline-none'
@@ -104,6 +107,7 @@ export function NextStepEditor({
   label = '다음 약속',
   hideLabel = false,
   onResult,
+  onGo,
 }: {
   record: ClientOpsRecord
   today: string
@@ -114,6 +118,8 @@ export function NextStepEditor({
   hideLabel?: boolean
   /** D-1007 지난 · 오늘 약속이면 결과 남기기(없으면 단추를 두지 않는다) */
   onResult?: () => void
+  /** D-1043 나서기 전 — 길찾기 · 내 달력에 넣기(앞날 약속일 때만 그린다) */
+  onGo?: () => void
 }) {
   const [open, setOpen] = useState(false)
   // D-651 '몇 시에' — 글 뒤의 ' · 오후 2시' 를 떼어 칸에 넣고, 저장할 때 다시 붙인다(저장 모양 그대로)
@@ -143,6 +149,8 @@ export function NextStepEditor({
 
   const rel = record.nextActionDueDate ? relativeDay(record.nextActionDueDate, today) : ''
   const overdue = rel.endsWith('지남')
+  const ahead = !!onGo && hasAhead(record, today)
+  const stale = ahead ? calStale(record, today, minutesNow(nowDate())) : ''
 
   if (!open) {
     return (
@@ -163,10 +171,20 @@ export function NextStepEditor({
           ) : (
             <span className="text-slate-500">아직 정하지 않았습니다</span>
           )}
+          {stale && (
+            <span className="t-sub block text-danger-700" data-testid="next-step-stale">
+              달력에는 {stale}로 남아 있을 수 있어요
+            </span>
+          )}
         </span>
         {onResult && (
           <Button size="sm" variant="primary" onClick={onResult} data-testid="next-step-result" data-guide="fn-appt-result">
             결과 남기기
+          </Button>
+        )}
+        {ahead && (
+          <Button size="sm" variant="secondary" onClick={onGo} data-testid="next-step-go" data-guide="fn-go-out">
+            {goKindOf(record.nextAction) === 'visit' ? '길찾기 · 달력' : '달력에 넣기'}
           </Button>
         )}
         <Button size="sm" variant="secondary" onClick={start} data-testid="next-step-edit">

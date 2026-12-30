@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'go-out',
+    date: '2026-12-30',
+    title: '약속을 휴대폰 달력에 넣고 길찾기까지 한 번에 돼요',
+    how: '업체 화면의 다음 약속에서 [길찾기 · 달력] 을 누르세요. 앱을 닫아 두어도 휴대폰 달력이 약속을 알려 줘요. 만나는 곳은 카카오맵 · 네이버지도로 바로 열려요.',
+    path: '/ops/calendar',
+    cta: '일정 보기',
+  },
+  {
     id: 'biz-card',
     date: '2026-12-30',
     title: '받은 명함을 찍으면 잠재고객으로 등록돼요',
@@ -90,14 +98,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     path: '/marketing/threads',
     cta: '글 쓰러 가기',
     marketing: true,
-  },
-  {
-    id: 'refer',
-    date: '2026-12-30',
-    title: '맡은 일을 잘 마친 고객에게 소개를 부탁하는 글을 만들어 줘요',
-    how: '업체 화면 › 더보기 › [소개 부탁] — 부탁 글과 그대로 전달할 글을 따로 복사해 보내세요. 그 주소로 신청이 들어오면 누구 소개인지 저절로 적혀요.',
-    path: '/ops/clients',
-    cta: '고객 관리 열기',
   },
   {
     id: 'offer-sheet',

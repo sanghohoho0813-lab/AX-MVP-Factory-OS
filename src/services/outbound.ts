@@ -230,6 +230,8 @@ function meetNotice(record: ClientOpsRecord, today: string, sender: string): Out
   const { base, time } = splitNextTime(text)
   const what = (base || text).slice(0, 40)
   const when = date === today ? '오늘' : '내일'
+  // D-1043 회사가 아닌 다른 곳에서 만나기로 적어 두었으면 그 곳도 같이 확인한다(회사 주소는 고객이 아는 곳이라 적지 않는다)
+  const place = record.apptGo?.date === date ? (record.apptGo.place ?? '') : ''
   const at = `${when} ${friendlyDate(date)}${time ? ` ${time}` : ''}`
   return {
     key: `${record.id}|${id}`,
@@ -240,6 +242,7 @@ function meetNotice(record: ClientOpsRecord, today: string, sender: string): Out
     text: [
       greet(record, sender),
       `${at} ${customerAppt(what)} 일정 확인차 연락드립니다.`,
+      ...(place ? [`장소: ${place}`] : []),
       '혹시 시간이 바뀌셨으면 편하게 말씀해 주세요. 감사합니다.',
     ].join('\n'),
     phone: record.contactPhone ?? '',

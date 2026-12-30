@@ -110,6 +110,8 @@ import {
 import { nowDate, nowIso, todayLocalDate } from '../lib/appClock'
 import { APPT_PARAM, apptDue, minutesNow } from '../services/apptDue'
 import { useApptResult } from '../components/ops/useApptResult'
+import { useGoOut } from '../components/ops/useGoOut'
+import { goKindOf, hasAhead } from '../services/goOut'
 import { formatFileSize, krwTile } from '../lib/format'
 import {
   CONTRACT_KIND_LABEL,
@@ -492,6 +494,28 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     onClientSaved: (saved) => adoptSaved(saved),
   })
   const { enabled: apptEnabled, open: openAppt } = appt
+  // D-1043 약속 나서기 — 길찾기 · 내 달력에 넣기(?go=1 이면 바로)
+  const goOut = useGoOut({ workspaceId, clients: useMemo(() => (record ? [record] : []), [record]), today, onSaved: (saved) => adoptSaved(saved) })
+  const { open: openGo } = goOut
+  /** 저장 알림의 [달력에 넣기] 는 나중에 눌린다 — 그때의 기록으로 연다 */
+  const goRef = useRef(openGo)
+  useEffect(() => {
+    goRef.current = openGo
+  }, [openGo])
+  const goParam = searchParams.get('go') === '1'
+  useEffect(() => {
+    if (!goParam || !recordName) return
+    openGo(clientId)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('go')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [goParam, recordName])
   const apptParam = searchParams.get(APPT_PARAM)
   useEffect(() => {
     if (!apptParam || !recordName) return
@@ -1586,9 +1610,11 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               onResult={apptEnabled && apptDue(record.nextActionDueDate, record.nextAction, today, minutesNow(nowDate())) ? () => openAppt(record.id) : undefined}
               onSave={async (n, msg) => {
                 const ok = await commit(n)
-                if (ok) showToast(msg)
+                // D-1043 약속을 적은 그 자리에서 — 앱을 닫아 두어도 휴대폰이 알려 주게
+                if (ok) showToast(msg, hasAhead(n, today) && goKindOf(n.nextAction) !== 'task' ? { label: '달력에 넣기', onClick: () => goRef.current(n.id) } : undefined)
                 return ok
               }}
+              onGo={() => openGo(record.id)}
             />
           </div>
           {/* D-1014 계약 전 — 상담 신청에 남긴 말(대표 고민)을 전화하기 전에 */}
@@ -2789,6 +2815,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       )}
 
       {appt.sheet}
+      {goOut.sheet}
       {kakao.sheet}
       {offerSheet.sheet}
       {monthNews.sheet(newsDue)}

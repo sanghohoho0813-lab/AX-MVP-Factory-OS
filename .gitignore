@@ -124,3 +124,4 @@ dist-qa*/
 # 시험 스크립트에 주소를 폴더 자리에 넘기면 생기는 사진 폴더(qa:uplink — 저장소에 올리지 않는다)
 /http:/
 /https:/
+.goout-out/

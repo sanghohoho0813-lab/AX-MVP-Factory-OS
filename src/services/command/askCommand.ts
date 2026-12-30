@@ -595,6 +595,7 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
   { say: (n) => `${n} 직원 육아휴직 쓰면 얼마 받아`, pro: true },
   { say: (n) => `${n} 방문 다녀왔어` },
   { say: (n) => `${n} 전화했는데 안 받으셔` },
+  { say: (n) => `${n} 길찾기 열어 줘` },
   { say: (n) => `${n} 제안서 만들어 줘` },
   { say: (n) => `${n} 자문료 매달 25일 30만 원 받기로 했어` },
   { say: (n) => `${n} 계약 첫 안내 문구 보여 줘` },

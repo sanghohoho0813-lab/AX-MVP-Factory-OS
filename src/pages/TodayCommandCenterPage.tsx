@@ -85,6 +85,8 @@ import { usePitchReplySheet } from '../components/ops/usePitchReplySheet'
 import { useKakao } from '../components/ops/useKakao'
 import { takeKakao } from '../services/kakaoHand'
 import { useApptResult } from '../components/ops/useApptResult'
+import { useGoOut } from '../components/ops/useGoOut'
+import { calStale, goKindOf } from '../services/goOut'
 import { apptDue, minutesNow } from '../services/apptDue'
 import { apptName, isMeetingAppt } from '../services/apptKind'
 import { isFirstCall, leftWords } from '../services/leftWords'
@@ -859,6 +861,10 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   // D-1007 지난 약속(미팅 · 방문 · 통화)의 결과를 그 줄에서 — 들은 말 · 다음 약속 · 영업 단계를 저장 한 번에(업체 화면 · 일정과 같은 창)
   const appt = useApptResult({ workspaceId, userId, clients, today, onClientSaved: onNoticeSaved, onJournal: () => void listJournal(workspaceId).then(setJournal, () => undefined) })
 
+  // D-1043 약속 나서기 — 만나는 곳 · 길찾기 · 내 달력에 넣기
+  const goOut = useGoOut({ workspaceId, clients, today, onSaved: onNoticeSaved })
+  const staleOf = useMemo(() => new Map(clients.map((c) => [c.id, calStale(c, today, minutesNow(now))] as const).filter(([, s]) => s)), [clients, today, now])
+
   // D-1031 붙여 넣은 카톡 대화 → 약속 · 받을 서류 · 할 일을 골라 적는 창(업체 화면 · AI 비서와 같은 창)
   const kakao = useKakao({ workspaceId, userId, clients, today, onClientSaved: onNoticeSaved, onJournal: () => void listJournal(workspaceId).then(setJournal, () => undefined) })
   const { open: openKakao } = kakao
@@ -1169,8 +1175,14 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                             {e.title}
                             {/* D-1027 앞서 몇 번 못 닿았는지 — 걸기 전에 보고 다른 시간에 건다 */}
                             {missedOf.has(e.clientId) && <span className="t-sub block text-slate-500" data-testid="today-appt-missed">{missedOf.get(e.clientId)}</span>}
+                            {/* D-1043 달력에 넣어 둔 뒤 약속이 바뀌었으면 — 휴대폰이 예전 때에 울리지 않게 */}
+                            {staleOf.has(e.clientId) && (
+                              <button type="button" onClick={() => goOut.open(e.clientId)} className="tap t-sub block text-left text-danger-700 hover:underline" data-testid="today-appt-stale">
+                                달력에는 {staleOf.get(e.clientId)}로 남아 있을 수 있어요
+                              </button>
+                            )}
                           </span>
-                          <span className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                          <span className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
                             {/* D-508 오늘 · 내일 미팅 · 상담이면 — 그 업체 판정 그대로 말하기 대본(미팅 순서 · 고객에게 이렇게 말하세요) */}
                             {!customer && due !== 'now' && (e.daysLeft === 0 || e.daysLeft === 1) && MEETING_WORDS.test(e.title) && (
                               <Link to={`/ops/clients/${e.clientId}?tab=smart&talk=1`} className="tap t-sub inline-flex items-center font-semibold text-slate-700 hover:text-brand-700 hover:underline" data-testid="today-appt-talk">
@@ -1182,6 +1194,12 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                               <Link to={`/ops/clients/${e.clientId}?offer=1`} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-slate-700 hover:text-brand-700 hover:underline sm:min-h-0" data-testid="today-appt-offer" data-guide="fn-offer-sheet">
                                 제안서
                               </Link>
+                            )}
+                            {/* D-1043 나서기 전 — 만나는 곳 · 길찾기 · 내 달력에 넣기 */}
+                            {due !== 'now' && (e.daysLeft === 0 || e.daysLeft === 1) && goKindOf(e.title) === 'visit' && (
+                              <button type="button" onClick={() => goOut.open(e.clientId)} data-testid="today-appt-go" data-guide="fn-go-out" className="tap t-sub inline-flex min-h-10 items-center font-semibold text-slate-700 hover:text-brand-700 hover:underline sm:min-h-0">
+                                길찾기<span className="hidden sm:inline">&nbsp;· 달력</span>
+                              </button>
                             )}
                             {due && (
                               <button type="button" onClick={() => appt.open(e.clientId)} data-testid="today-appt-result" data-guide="fn-appt-result" className="tap t-sub inline-flex min-h-10 items-center font-semibold sm:min-h-0 text-brand-700 hover:underline">
@@ -1590,6 +1608,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
 
       {pitchReply.sheet}
       {appt.sheet}
+      {goOut.sheet}
       {kakao.sheet}
 
       {todoPick && (
