@@ -1951,8 +1951,15 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               const next = withService(record, meta.key, { status })
               // D-985 이 바꿈으로 그 끝을 조건으로 걸어 둔 돈(잔금 · 프로젝트 완료 후 등)이 받을 때가 된 것 같으면 — 저장이 끝난 뒤 알리기만(바꾸는 것은 사람이 수금 탭 · 확인함에서)
               const text = doneClaimText(newDoneClaims(record, next))
+              // D-1057 끝냈던 업무를 다시 시작하면 하는 순서가 첫 걸음부터 — 바로 거꾸로 할 수 있게 알린다
+              const again = state.status === 'done' && !!state.steps?.some((x) => x.doneOn) && !serviceStateOf(next.services, meta.key).steps?.some((x) => x.doneOn)
               void commit(next).then((ok) => {
-                if (ok && text) showToast(`${meta.shortLabel} ${SERVICE_STATUS_LABEL[status]} — ${text}`, { label: '수금 탭', onClick: () => setTab('fees') })
+                if (ok && again)
+                  showToast(`${meta.shortLabel} — 하는 순서를 첫 걸음부터 다시 시작해요`, {
+                    label: '되돌리기',
+                    onClick: () => void commit({ ...next, services: { ...next.services, [meta.key]: state } }),
+                  })
+                else if (ok && text) showToast(`${meta.shortLabel} ${SERVICE_STATUS_LABEL[status]} — ${text}`, { label: '수금 탭', onClick: () => setTab('fees') })
               })
             }
             // 자동으로 펼치는 것은 딱 하나 — 가장 급한 업무(또는 눌러서 들어온 업무).

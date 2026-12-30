@@ -7,13 +7,15 @@
  *  - 휴대폰에서 적는 중이면 자판이 닫히지 않게, 보내거나 칸을 벗어날 때 바꾼다
  *  - 못 받았으면(끊김) 적은 글을 둔 채 [다시] 를 보인다
  */
-import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject } from 'react'
+import { useContext, useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject } from 'react'
 import { ArrowUp, Loader2, Mic, Plus } from 'lucide-react'
 import { ASK_MAX_CHAT } from '../../services/aiAssist/limits'
 import { useHomeAsk } from '../../services/homeAsk/homeAskStore'
 import { useCustomerAudience } from '../../config/customerAudience'
+import { AuthContext } from '../../auth/authContext'
+import { useViewingPilot } from '../../auth/osAccess'
 import { useIsPhone } from '../../lib/useIsPhone'
-import { readHomeAskBig } from './homeAskBig'
+import { keepAskDraft, readAskDraft, readHomeAskBig } from './homeAskBig'
 import { IdleChips } from './IdleChips'
 import type { HomeAskProps } from './HomeAsk'
 import type { HomeSuggestion } from '../../services/homeAsk/homeAsk'
@@ -109,8 +111,12 @@ function Waiting({ box, failed, load, suggestions, onReady }: { box: RefObject<H
   const phone = useIsPhone()
   const big = readHomeAskBig()
   const talked = turns.length > 0
-  const [text, setText] = useState('')
+  const auth = useContext(AuthContext)
+  const viewing = useViewingPilot()
+  const who = `${auth?.session?.user.id ?? 'local'}|${viewing?.workspaceId ?? ''}`
+  const [text, setText] = useState(() => readAskDraft(who))
   const [sent, setSent] = useState(false)
+  useEffect(() => keepAskDraft(who, sent ? '' : text), [who, text, sent])
   // 아래 질문을 눌렀으면 그 질문(어느 업체 이야기인지까지)
   const pick = useRef<HomeSuggestion | null>(null)
   const [got, setGot] = useState(false)

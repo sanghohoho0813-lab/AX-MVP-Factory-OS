@@ -65,7 +65,7 @@ import { DOWN_REASONS, docRequestText, findClients, intentsOf, isDocListItem, le
 import type { TalkAnswer, TalkNumber } from '../../services/homeAsk/homeTalk'
 import type { TalkNext } from '../../services/homeAsk/talkAppt'
 import { TalkCard } from './TalkCard'
-import { readHomeAskBig, saveHomeAskBig } from './homeAskBig'
+import { keepAskDraft, readAskDraft, readHomeAskBig, saveHomeAskBig } from './homeAskBig'
 import { IdleChips } from './IdleChips'
 import { SUGGEST_ICON as ICON } from './suggestIcon'
 import { AskVerdictPinLazy } from '../ops/AskVerdictPin'
@@ -110,7 +110,9 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   }, [])
   const watching = () => mounted.current && document.visibilityState === 'visible'
   const phone = useIsPhone()
-  const [text, setText] = useState('')
+  const who = `${auth?.session?.user.id ?? 'local'}|${viewingNow?.workspaceId ?? ''}`
+  const [text, setText] = useState(() => readAskDraft(who))
+  useEffect(() => keepAskDraft(who, text), [who, text])
   const [pinned, setPinned] = useState<string>('')
   const [menu, setMenu] = useState(false)
   const [picking, setPicking] = useState(false)

@@ -365,7 +365,9 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
     if (cur?.status === 'in_progress' || cur?.status === 'waiting_client') continue
     const was = cur?.status === 'done' ? localDateOf(cur.completedAt ?? '') : ''
     const note = [cur?.note?.trim() ?? '', was ? `지난번 끝낸 날 ${was}` : '', w.scope && !(cur?.note ?? '').includes(w.scope) ? `계약한 일 — ${w.scope}` : ''].filter(Boolean).join('\n')
-    next = withService(next, w.key, { status: 'in_progress', note, ...(cur?.nextStep?.trim() ? {} : { nextStep: PITCH_START_NEXT }) })
+    // D-1057 다시 맡은 일이면 지난번에 하던 순서를 첫 걸음부터 — 지난번 다음 할 일은 이어 쓰지 않는다
+    const step = cur?.steps?.length ? {} : was || !cur?.nextStep?.trim() ? { nextStep: PITCH_START_NEXT } : {}
+    next = withService(next, w.key, { status: 'in_progress', note, ...step }, true)
   }
 
   next = withOrders(next, d.orders)

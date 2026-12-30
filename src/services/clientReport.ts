@@ -10,13 +10,15 @@
  */
 
 import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
-import { isGrantBookmark } from '../types/clientOps'
+import { isCustomDocumentKey, isGrantBookmark } from '../types/clientOps'
+import { openDoc } from './openDoc'
 import { SERVICE_STATUS_LABEL, serviceFullName } from '../content/clientOpsCatalog'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { daysLeftFrom, documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { localDateOf } from '../lib/appClock'
 import { EMPTY_SUBSIDY, sameSubsidy, subsidyLines, subsidyNote, type SubsidyBook, type SubsidyShort } from './subsidyIncome'
 import { customerWho } from './customerWho'
+import { isUsualStep } from './workStepsUsual'
 
 export type ReportPeriod = 'year' | 'last12' | 'contract'
 
@@ -67,7 +69,8 @@ export interface ClientReport {
   /** 신청 건에는 더 큰 금액이 '선정 · 입금 전' 으로 적혀 있던 고용지원금(화면에만 알린다 — 종이에는 받은 금액만) */
   subsidyShort: SubsidyShort[]
   done: { label: string; date: string }[]
-  inProgress: { label: string; status: string; nextStep: string; dueDate: string }[]
+  /** own = 내가 적은 다음 할 일(D-1057 화면에서 켜야 종이에 들어간다) — 보통 순서 글 그대로면 없음 */
+  inProgress: { key?: string; label: string; status: string; nextStep: string; dueDate: string; own?: true }[]
   tools: { title: string; verdict: string; summary: string; date: string }[]
   next: ReportNextLine[]
 }
@@ -109,7 +112,7 @@ const serviceLabel = (key: ServiceKey) => serviceFullName(key)
  *
  * D-1008 subsidy — 고용지원금 모듈에서 [수령 확인] 한 회차(부르는 쪽이 `loadSubsidyBooks` 로 읽어 넘긴다 · 없으면 예전 그대로).
  */
-export function buildClientReport(record: ClientOpsRecord, today: string, period: ReportPeriod = 'year', range?: { from: string; to: string }, subsidy: SubsidyBook = EMPTY_SUBSIDY): ClientReport {
+export function buildClientReport(record: ClientOpsRecord, today: string, period: ReportPeriod = 'year', range?: { from: string; to: string }, subsidy: SubsidyBook = EMPTY_SUBSIDY, openSteps?: ReadonlySet<string>): ClientReport {
   const from = range?.from ?? reportFrom(record, period, today)
   const to = range?.to ?? today
   const inRange = (d: string) => !!d && d >= from && d <= to
@@ -151,7 +154,9 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
     if (!st) continue
     if (st.status === 'done' && inRange(dayOf(st.completedAt))) done.push({ label: serviceLabel(key), date: dayOf(st.completedAt) })
     else if (st.status === 'in_progress' || st.status === 'waiting_client') {
-      inProgress.push({ label: serviceLabel(key), status: SERVICE_STATUS_LABEL[st.status], nextStep: st.nextStep.trim(), dueDate: dayOf(st.dueDate) })
+      const step = st.nextStep.trim()
+      const own = !!step && !isUsualStep(serviceLabel(key), step)
+      inProgress.push({ key, label: serviceLabel(key), status: SERVICE_STATUS_LABEL[st.status], nextStep: own && !openSteps?.has(key) ? '' : step, dueDate: dayOf(st.dueDate), ...(own ? { own: true as const } : {}) })
     }
   }
   done.sort((x, y) => x.date.localeCompare(y.date))
@@ -189,7 +194,9 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
     if ((a.status === 'submitted' || a.status === 'reviewing') && a.resultDueDate) push(a.resultDueDate, `${a.programName || '지원사업'} 결과 발표`)
   }
   for (const s of inProgress) if (s.dueDate) push(s.dueDate, `${s.label}${s.nextStep ? ` — ${s.nextStep}` : ''}`)
-  for (const { meta, view } of documentsWithExpiry(record, today)) if (view.expiresOn) push(view.expiresOn, `${meta.label} 유효기간 끝 — 새로 발급`)
+  for (const { meta, view } of documentsWithExpiry(record, today)) 
+    // D-1057 이름 뒤에 메모를 붙여 둔 칸('주주명부 (차명 2명 정리 전)')은 고객 종이에 적지 않는다
+    if (view.expiresOn && (!isCustomDocumentKey(meta.key) || openDoc(meta.label.replace(/\s*\(\d+\)$/, '')))) push(view.expiresOn, `${meta.label} 유효기간 끝 — 새로 발급`)
   next.sort((a, b) => a.date.localeCompare(b.date))
 
   return {

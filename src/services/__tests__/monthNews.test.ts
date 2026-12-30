@@ -7,7 +7,11 @@ import { withMonthly } from '../monthlyFee'
 import { outboundNotices, withNoticeSent } from '../outbound'
 import { careItemFor, lastTouchOf } from '../clientCare'
 import { withDocRequest } from '../docRequests'
-import { withSteps, withStepDone } from '../workSteps'
+import { withSteps, withStepDone, stepsFromText } from '../workSteps'
+import { openDoc } from '../openDoc'
+import { DOCUMENTS } from '../../content/clientOpsCatalog'
+import { buildClientReport, reportKakao } from '../clientReport'
+import { withService } from '../clientOpsService'
 import { journalTouch } from '../recontact'
 import { planCommand } from '../command/router'
 import { normalizeSpoken } from '../command/spoken'
@@ -273,6 +277,47 @@ const texts = (lines: readonly NewsLine[], group?: string, on = true) => lines.f
     check(`말 — ${say}`, go(say)?.path === '/ops/clients/c1?news=now', go(say))
   check('나에게 물은 것은 업체 업무 한 줄 그대로', !/news=now/.test(go('한솔테크 진행 상황 알려 줘')?.path ?? '') && !/news=now/.test(go('한솔테크 업무 어디까지 했어')?.path ?? ''), [go('한솔테크 진행 상황 알려 줘'), go('한솔테크 업무 어디까지 했어')])
   check("대표 계정의 '경과 보고' 는 고객 화면 보고 그대로", /make=progress/.test(go('한솔테크 경과 보고 만들어 줘', false)?.path ?? ''), go('한솔테크 경과 보고 만들어 줘', false))
+}
+/* D-1057 하루 걷기에서 나온 것 — 내부 글이 고객 글에 나가지 않게 · 틀린 말을 하지 않게 */
+{
+  const bad = ['주주명부 (차명 2명 정리 전)', '정관 — 퇴직금 규정 문제 있음', '재무제표 가수금 확인용', '부가세 신고서(매출 누락)', '4대보험 체납 내역', '등기부등본 압류 확인', '매출 누락 장부장', '차명 주주 확인서', '세금계산서 허위 의심', '임대차 분쟁 자료', '원천세 미납분', '벤처기업확인서 (갱신 안 함 예정)', '대표 신분증']
+  check('서류 이름 뒤에 메모를 붙인 칸은 켜 두지 않는다', bad.every((x) => !openDoc(x)), bad.filter((x) => openDoc(x)))
+  const good = ['사업자등록증', '법인등기부등본', '등기부등본 (말소사항 포함)', '주주명부', '주주명부 2026', '정관', '정관 사본', '재무제표(최근 3년)', '최근 3년 재무제표', '표준재무제표증명', '2025년 재무제표', '부가세 신고서', '부가가치세 과세표준증명', '부가세 신고서 2026년 1기', '국세 납세증명서', '지방세 완납증명서', '4대보험 가입자명부', '4대보험 완납증명서', '통장 사본', '임대차계약서', '벤처기업확인서', '중소기업확인서 (2026년)', '이노비즈 인증서', 'ISO 9001 인증서', '특허증', '공장등록증', '매출장', '세금계산서 합계표']
+  check('서류 이름 그대로 · 연도 · 사본은 켠 채', good.every((x) => openDoc(x)), good.filter((x) => !openDoc(x)))
+  console.log('기본 서류 가운데 꺼 두는 것:', DOCUMENTS.map((d) => d.label).filter((x) => !openDoc(x)).join(' / '))
+
+  const work = (steps: object[], over: object = {}) => base({ services: { venture: svc({ startedAt: '2026-12-01T00:00:00.000Z', steps, nextStep: (steps as { doneOn?: string; text: string }[]).find((x) => !x.doneOn)?.text ?? '', ...over }) } })
+  const now = (r: ClientOpsRecord, today = T) => buildMonthNews(r, [], today, NOW_YM).lines
+  check('차례대로 끝냈으면 단계까지', texts(now(work([{ id: 'a', text: '서류 받기', doneOn: '2026-12-10' }, { id: 'b', text: '신청서 쓰기' }, { id: 'c', text: '신청하기' }])), 'doing').some((t) => /3단계 중 1단계까지 마침/.test(t)))
+  const skipOne = texts(now(work([{ id: 'a', text: '서류 받기', doneOn: '2026-12-10' }, { id: 'b', text: '신청서 쓰기' }, { id: 'c', text: '신청하기', doneOn: '2026-12-12' }])), 'doing')
+  check('건너뛰고 끝냈으면 몇 가지인지만', skipOne.some((t) => /3가지 중 2가지 마침/.test(t)) && !skipOne.some((t) => /단계까지/.test(t)), skipOne)
+
+  /* 보낸 그날 */
+  const sentDay = '2026-12-20'
+  const sentAct = { id: 's', at: '2026-12-20T02:00:00.000Z', kind: 'note', text: '진행 상황 알리기 보냄', serviceKey: null, sent: { id: `news:now:${sentDay}` } }
+  const same = base({ notices: { [`news:now:${sentDay}`]: sentDay }, services: { venture: svc({ steps: [{ id: 'a', text: '서류 받기', doneOn: sentDay }, { id: 'b', text: '신청하기' }], nextStep: '신청하기' }), policyFund: svc({ status: 'done', completedAt: '2026-12-20T06:00:00.000Z' }), patent: svc({ status: 'done', completedAt: '2026-12-20T01:00:00.000Z' }) } })
+  const sameLines = now({ ...same, activity: [sentAct] as never })
+  check('보낸 날 — 보낸 뒤에 끝낸 업무는 싣고 · 보내기 전에 끝낸 업무는 다시 싣지 않는다', sameLines.filter((l) => l.group === 'did' && /마무리/.test(l.text)).length === 1 && sameLines.some((l) => l.id === 'svc:policyFund' && l.on), sameLines)
+  check('보낸 날 끝낸 걸음은 시각을 몰라 꺼 둔 채 묻는다', sameLines.some((l) => l.id === 'did-step:venture:a' && !l.on && /보낸 날/.test(l.why ?? '')), sameLines)
+  check('보낸 다음 날부터는 예전 그대로', now({ ...same, activity: [sentAct] as never, services: { ...same.services, venture: { ...same.services.venture, steps: [{ id: 'a', text: '서류 받기', doneOn: '2026-12-21' }] } } } as never).some((l) => l.id === 'did-step:venture:a' && l.on))
+
+  /* 성과 보고서 종이 */
+  const own = work([{ id: 'a', text: '서류 받기', doneOn: '2026-12-10' }, { id: 'b', text: '매출 부풀린 것 고치기' }], { dueDate: '2027-01-10' })
+  const paper = buildClientReport(own, T, 'year')
+  check('성과 보고서 — 내가 적은 다음 할 일은 빼 둔다(진행 중 · 다음에 챙길 것 · 카톡 요약)', !/부풀린/.test(JSON.stringify(paper)) && !/부풀린/.test(reportKakao(paper)) && paper.inProgress[0].own === true && paper.next.length === 1, paper)
+  check('켜면 들어간다', /부풀린/.test(JSON.stringify(buildClientReport(own, T, 'year', undefined, undefined, new Set(['venture'])))))
+  const usual = buildClientReport(work([{ id: 'b', text: '신청하기' }]), T, 'year').inProgress[0]
+  check('보통 순서 글은 그대로', usual.nextStep === '신청하기' && !usual.own, usual)
+  const memoDoc = base({ customDocuments: [{ key: 'customdoc_x', label: '주주명부 (차명 2명 정리 전)', validMonths: 1, createdAt: '2026-12-01T00:00:00.000Z' }], documents: { customdoc_x: { received: true, issuedAt: '2026-12-15', fileName: 'a.pdf', fileSize: 1, storagePath: '', note: '', updatedAt: null } } })
+  check('메모를 붙인 서류 칸의 만료도 종이에 적지 않는다', !/차명/.test(JSON.stringify(buildClientReport(memoDoc, T, 'year'))), buildClientReport(memoDoc, T, 'year').next)
+
+  /* 끝냈던 업무를 다시 시작 */
+  const doneAll = withSteps(base({ services: { venture: svc({ dueDate: '2026-02-01' }) } }), 'venture', stepsFromText('서류 받기\n신청하기'))
+  const ended = { ...doneAll, services: { ...doneAll.services, venture: { ...doneAll.services.venture, status: 'done', completedAt: '2026-01-05T00:00:00.000Z', steps: doneAll.services.venture.steps!.map((s) => ({ ...s, doneOn: '2026-01-04' })) } } } as unknown as ClientOpsRecord
+  const again = withService(ended, 'venture', { status: 'in_progress' })
+  check('한참 전에 끝낸 업무를 다시 시작하면 첫 걸음부터 — 끝낸 표시 · 옛 목표일 없음 · 기록에 지난번 끝낸 날', again.services.venture.steps!.every((s) => !s.doneOn) && again.services.venture.nextStep === '서류 받기' && again.services.venture.dueDate === '' && /지난번 2026-01-05 끝냄/.test(again.activity[0].text) && !now(again).some((l) => /모두 마치고/.test(l.text)), again.services.venture)
+  const oops = withService({ ...ended, services: { ...ended.services, venture: { ...ended.services.venture, completedAt: new Date().toISOString() } } } as never, 'venture', { status: 'in_progress' })
+  check('방금 잘못 누른 완료를 되돌리면 끝낸 표시는 그대로', oops.services.venture.steps!.every((s) => s.doneOn) && oops.services.venture.dueDate === '2026-02-01')
 }
 console.log(`monthnews: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

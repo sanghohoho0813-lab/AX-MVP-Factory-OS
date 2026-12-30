@@ -264,7 +264,7 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
         const st = serviceStateOf(record.services, m.key)
         const due = md(st.dueDate)
         const count = stepCount(st)
-        rows.push({ label: m.label, value: `${SERVICE_STATUS_LABEL[st.status]}${due ? ` · 목표 ${due}` : ''}${count ? ` · ${count.all}개 중 ${count.done}개 끝` : ''}${st.nextStep.trim() ? ` · 다음: ${st.nextStep.trim().slice(0, 40)}` : ''}`, strong: picked(m) || (only && sorted.length === 1) })
+        rows.push({ label: m.label, value: `${SERVICE_STATUS_LABEL[st.status]}${due ? ` · 목표 ${due}` : ''}${count ? ` · ${count.all}개 중 ${count.done}개 끝` : ''}${st.nextStep.trim() ? ` · 다음: ${st.nextStep.trim().slice(0, 40)}${md(count?.next?.due ?? '') ? ` (${md(count?.next?.due ?? '')}까지)` : ''}` : ''}`, strong: picked(m) || (only && sorted.length === 1) })
       }
       if (sorted.length > 8) notes.push(`그 밖에 ${sorted.length - 8}개 — 업무 탭에서 볼 수 있어요`)
       if (!touched.length) notes.push('업무 칸에 적어 둔 것이 아직 없어요 — 업체 화면 › 업무 탭에서 상태 · 다음 할 일을 적으면 여기서 보여요')

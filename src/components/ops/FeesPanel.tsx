@@ -423,7 +423,15 @@ function FeeLine({
                     void patch({ amount: n > 0 ? n : null })
                   }}
                   onBlur={() => {
-                    const out = follow(record, wasAmount.current)
+                    // D-1057 돌려준 돈보다 작게는 둘 수 없다 — 들어온 돈이 0 아래로 내려갔다
+                    const was = wasAmount.current
+                    const gone = refunds.reduce((n, r) => n + r.amount, 0)
+                    if (gone > (fee.amount ?? 0) && was !== null && was >= gone) {
+                      void patch({ amount: was })
+                      setFollowed(`돌려준 돈이 ${formatKrw(gone)}이라 그보다 작게 고칠 수 없어요 — 돌려준 기록부터 고쳐 주세요`)
+                      return
+                    }
+                    const out = follow(record, was)
                     if (out) void onChange(out.record)
                   }}
                   onKeyDown={(e) => {

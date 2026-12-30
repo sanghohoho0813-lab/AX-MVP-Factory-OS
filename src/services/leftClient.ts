@@ -114,9 +114,15 @@ export function leftFeesText(fees: readonly FeeItem[], max = 2): string {
 function stepBack(s: ServiceState): ServiceState {
   const was = /지난번 끝낸 날 (\d{4}-\d{2}-\d{2})/.exec(s.note)?.[1]
   const nextStep = s.nextStep === PITCH_START_NEXT ? '' : s.nextStep
+  // D-1057 하지 않기로 한 일의 '언제까지' 가 오늘 · 일정에 계속 뜨지 않게(적어 둔 순서는 남긴다)
+  const steps = s.steps?.map(({ due: _due, ...x }) => {
+    void _due
+    return x
+  })
+  const calm = { dueDate: '', ...(steps ? { steps } : {}) }
   return was
-    ? { ...s, status: 'done', completedAt: new Date(`${was}T12:00:00`).toISOString(), waitingSince: null, nextStep }
-    : { ...s, status: 'not_started', startedAt: null, completedAt: null, waitingSince: null, nextStep }
+    ? { ...s, ...calm, status: 'done', completedAt: new Date(`${was}T12:00:00`).toISOString(), waitingSince: null, nextStep: steps?.length ? '' : nextStep }
+    : { ...s, ...calm, status: 'not_started', startedAt: null, completedAt: null, waitingSince: null, nextStep }
 }
 
 /** 받지 않기로 함 — 그때 물은 것 가운데 아직 안 받은 돈만 빼고, 부탁해 둔 서류 요청을 끝낸다. 그 사이 다시 진행하는 업체면 그대로 */

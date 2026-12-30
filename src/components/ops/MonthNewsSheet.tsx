@@ -32,6 +32,10 @@ interface Draft {
   on: Record<string, boolean>
   text: Record<string, string>
   own: { id: string; group: NewsGroup; text: string }[]
+  /** D-1057 켜고 끄거나 고칠 때 보던 글 — 바탕 글이 바뀌었으면(다음 걸음으로 넘어감) 그때 고른 것은 버리고 처음 값으로 묻는다 */
+  seen?: Record<string, string>
+  /** [넣기] 를 누르기 전의 글 */
+  typed?: string
 }
 const EMPTY: Draft = { on: {}, text: {}, own: [] }
 const draftKey = (id: string, ym: string) => `axmvp.draft.news.${id}.${ym}`
@@ -188,19 +192,31 @@ export function MonthNewsSheet({
     setTook(false)
   }
   const news = useMemo(() => buildMonthNews(record, log?.list ?? [], today, ym, subsidy.book), [record, log, today, ym, subsidy.book])
-  const all: NewsLine[] = [...news.lines.map((l) => ({ ...l, text: d.text[l.id] ?? l.text })), ...d.own.map((o) => ({ ...o, on: true }))]
-  const isOn = (l: NewsLine) => d.on[l.id] ?? l.on
+  const baseText = new Map(news.lines.map((l) => [l.id, l.text]))
+  const same = (id: string) => d.seen?.[id] === baseText.get(id)
+  const all: NewsLine[] = [...news.lines.map((l) => ({ ...l, text: (same(l.id) ? d.text[l.id] : undefined) ?? l.text })), ...d.own.map((o) => ({ ...o, on: true }))]
+  const isOn = (l: NewsLine) => (same(l.id) ? d.on[l.id] : undefined) ?? l.on
+  /** 이 줄에 고른 것 — 앞서 다른 글에 고른 값은 이어받지 않는다 */
+  const pickLine = (id: string, on: boolean, text?: string) => {
+    const kept = same(id) ? d.text[id] : undefined
+    const { [id]: _old, ...rest } = d.text
+    void _old
+    const now = text ?? kept
+    set({ on: { ...d.on, [id]: on }, text: now === undefined ? rest : { ...rest, [id]: now }, seen: { ...d.seen, [id]: baseText.get(id) ?? '' } })
+  }
   const chosen = all.filter(isOn)
   const base = all.filter((l) => l.on)
   const extra = all.filter((l) => !l.on)
-  const [more, setMore] = useState(false)
-  const [typed, setTyped] = useState('')
+  // 켜 둔 줄이 접힌 칸에 숨은 채 나가지 않게 — 손대기 전에는 켜 둔 것이 있으면 펼친다
+  const [moreSaid, setMore] = useState<boolean | null>(null)
+  const more = moreSaid ?? extra.some(isOn)
+  const typed = d.typed ?? ''
+  const setTyped = (t: string) => set({ typed: t || undefined })
   const [typedGroup, setTypedGroup] = useState<'did' | 'next'>('did')
   const addOwn = () => {
     const t = tidyLine(typed)
     if (!t) return false
-    set({ own: [...d.own, { id: `own:${Date.now().toString(36)}`, group: typedGroup, text: t }] })
-    setTyped('')
+    set({ own: [...d.own, { id: `own:${Date.now().toString(36)}`, group: typedGroup, text: t }], typed: undefined })
     return true
   }
   const text = newsText(record, chosen, ym, sender)
@@ -256,8 +272,8 @@ export function MonthNewsSheet({
       key={l.id}
       line={l}
       on={isOn(l)}
-      onToggle={() => set({ on: { ...d.on, [l.id]: !isOn(l) } })}
-      onText={(t) => (l.id.startsWith('own:') ? set({ own: d.own.map((o) => (o.id === l.id ? { ...o, text: t } : o)) }) : set({ text: { ...d.text, [l.id]: t }, on: { ...d.on, [l.id]: true } }))}
+      onToggle={() => pickLine(l.id, !isOn(l))}
+      onText={(t) => (l.id.startsWith('own:') ? set({ own: d.own.map((o) => (o.id === l.id ? { ...o, text: t } : o)) }) : pickLine(l.id, true, t))}
       onDrop={l.id.startsWith('own:') ? () => set({ own: d.own.filter((o) => o.id !== l.id) }) : undefined}
     />
   )
@@ -395,8 +411,9 @@ export function MonthNewsSheet({
               </div>
               {ready && extra.length > 0 && (
                 <div>
-                  <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className="tap t-sub flex min-h-10 items-center gap-1 font-semibold text-slate-700 hover:underline" data-testid="news-more">
+                  <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="tap t-sub flex min-h-10 items-center gap-1 font-semibold text-slate-700 hover:underline" data-testid="news-more">
                     <ChevronRight aria-hidden="true" className={`size-4 ${more ? 'rotate-90' : ''}`} /> 더 넣을 수 있는 것 {extra.length}
+                    {!more && extra.some(isOn) && <span className="text-brand-700">· 켠 것 {extra.filter(isOn).length}</span>}
                   </button>
                   {more &&
                     [...new Set(extra.map((l) => l.why ?? ''))].map((why) => (

@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { Copy, Printer } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { serviceStateOf } from '../../types/clientOps'
 import { buildClientReport, reportKakao, REPORT_PERIOD_LABEL, type ClientReport, type ReportPeriod } from '../../services/clientReport'
 import { subsidyLeftText } from '../../services/subsidyIncome'
 import { useSubsidyBook } from './useSubsidyBook'
@@ -148,7 +149,10 @@ export function ClientReportSheet({
   const { showToast } = useToast()
   const [period, setPeriod] = useState<ReportPeriod>(initialPeriod)
   const subsidy = useSubsidyBook(workspaceId, record.id)
-  const r = useMemo(() => buildClientReport(record, today, period, undefined, subsidy.book), [record, today, period, subsidy.book])
+  // D-1057 내가 적은 다음 할 일은 꺼 둔 채 — 고객이 봐도 되는 것만 켜면 종이에 들어간다(예전에는 적어 둔 그대로 찍혔다)
+  const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(() => new Set())
+  const r = useMemo(() => buildClientReport(record, today, period, undefined, subsidy.book, openSteps), [record, today, period, subsidy.book, openSteps])
+  const own = r.inProgress.filter((d) => d.own && d.key)
   const left = subsidyLeftText(subsidy.book, r.subsidyOverlap, r.subsidyShort)
   return (
     <>
@@ -184,10 +188,29 @@ export function ClientReportSheet({
             ))}
           </div>
           <p className="t-sub break-keep text-slate-600">고객에게 드리는 종이입니다 — 수수료 · 영업자 · 메모 · 업무 일기는 들어가지 않습니다.</p>
-          {r.inProgress.some((d) => d.nextStep) && (
-            <p className="t-sub break-keep rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2 text-warning-800" data-testid="report-nextstep-note">
-              진행 중 업무의 '다음 단계' 글은 적어 둔 그대로 들어갑니다. 고객이 보면 안 되는 말이 있으면 업무 탭에서 고친 뒤 인쇄하세요.
-            </p>
+          {own.length > 0 && (
+            <div className="rounded-(--radius-control) border border-slate-200 bg-white px-3 py-1.5" data-testid="report-own-steps">
+              <p className="t-sub break-keep text-slate-600">업무에 적어 둔 다음 할 일은 빼 두었어요 — 고객이 봐도 되는 것만 켜세요.</p>
+              {own.map((d) => (
+                <label key={d.key} className="tap flex min-h-11 cursor-pointer items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={openSteps.has(d.key as string)}
+                    onChange={() =>
+                      setOpenSteps((cur) => {
+                        const next = new Set(cur)
+                        if (!next.delete(d.key as string)) next.add(d.key as string)
+                        return next
+                      })
+                    }
+                    className="size-5 shrink-0 accent-brand-600"
+                  />
+                  <span className="t-sub min-w-0 break-keep text-slate-800 [overflow-wrap:anywhere]">
+                    {d.label} — {serviceStateOf(record.services, d.key as string).nextStep.trim()}
+                  </span>
+                </label>
+              ))}
+            </div>
           )}
           {subsidy.state === 'failed' && (
             <p className="t-sub flex flex-wrap items-center gap-x-2 break-keep text-warning-800" data-testid="report-subsidy-failed">

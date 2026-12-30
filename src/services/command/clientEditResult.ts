@@ -314,7 +314,13 @@ function serviceOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOut
   return {
     type: 'write',
     next,
-    revert: (latest) => (latest.services[svc.key]?.status === svc.status ? withService(latest, svc.key, { status: cur.status }) : latest),
+    revert: (latest) => {
+      const now = latest.services[svc.key]
+      if (now?.status !== svc.status) return latest
+      // D-1057 그 사이 다른 칸을 안 고쳤으면 바꾸기 전 그대로(끝낸 날 · 끝낸 걸음까지) — 고쳤으면 상태만
+      const same = JSON.stringify(now) === JSON.stringify(next.services[svc.key])
+      return same ? { ...latest, services: { ...latest.services, [svc.key]: cur } } : withService(latest, svc.key, { status: cur.status })
+    },
     undoLabel: `${name} ${svc.label} 업무 상태 바꾸기`,
     result: {
       ...base,

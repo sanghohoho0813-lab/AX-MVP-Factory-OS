@@ -225,6 +225,25 @@ try {
     check('G6b 390 지난 대화가 있으면 그 높이를 비워 두어 아래 칸이 밀리지 않는다', Math.abs(after.h - before.h) <= 20, { before, after })
     await ctx.close()
   }
+  // ── G8 적던 글은 다른 화면에 다녀와도 남는다(D-1057)
+  {
+    const { ctx, page, hold, start } = await open(true)
+    await hold.go()
+    await start()
+    await page.getByTestId('home-ask-input').waitFor()
+    await page.getByTestId('home-ask-input').fill('한솔테크 통화했는데 매출 30억이고 직원 12명 다음 주에')
+    await page.goto(BASE + '/ops/clients', { waitUntil: 'networkidle' })
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+    await page.getByTestId('home-ask-input').waitFor()
+    check('G8 적다가 다른 화면에 다녀와도 그대로', (await page.getByTestId('home-ask-input').inputValue()) === '한솔테크 통화했는데 매출 30억이고 직원 12명 다음 주에')
+    await page.getByTestId('home-ask-input').fill('요즘 고객이 망설이면 뭐라고 하면 좋을까')
+    await page.getByTestId('home-ask-send').click()
+    await page.getByTestId('home-ask-thread').waitFor({ timeout: 10000 })
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+    await page.getByTestId('home-ask-input').waitFor()
+    check('G8b 보낸 글은 다시 채우지 않는다', (await page.getByTestId('home-ask-input').inputValue()) === '')
+    await ctx.close()
+  }
   check('G7 JS 오류 0', errs.length === 0, errs)
 } catch (e) {
   check('도중에 멈춤', false, String(e).slice(0, 600))

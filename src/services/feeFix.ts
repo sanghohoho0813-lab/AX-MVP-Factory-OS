@@ -31,9 +31,11 @@ export function unreceive(record: ClientOpsRecord, feeId: string): { record: Cli
   const part = record.fees.find((f) => f.id === feeId)
   if (!part) return { record, joined: false }
   const note = withoutPayer(part.note ?? '')
-  const rest = part.refunds?.length ? null : restOfPart(record, part)
+  const rest = restOfPart(record, part)
   const next = withFee(record, feeId, {
     receivedAt: null,
+    // D-1057 안 받은 돈이 되면 돌려준 기록도 뜻이 없다(확인 창이 그렇다고 알린다) — 남겨 두면 나머지 줄과 합쳐지지 않았다
+    ...(part.refunds ? { refunds: undefined } : {}),
     ...(note !== (part.note ?? '') ? { note } : {}),
     ...(rest ? { label: wholeLabel(part), amount: (part.amount ?? 0) + (rest.amount as number), agentFee: agentSum(part, rest) } : {}),
   })

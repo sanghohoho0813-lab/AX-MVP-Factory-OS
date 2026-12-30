@@ -115,5 +115,12 @@ check('F6 고른 달부터만 · 받은 달은 그대로', moved.fees.map((f) =>
 check('F6b 말일 · 짧은 달', withMonthlyDay(paidM, 'm1', '2027-02', 31).fees.map((f) => f.dueDate).join() === '2027-01-10,2027-02-28,2027-03-31,2027-04-30')
 check('F6c 달 이름 · 묶음은 그대로 · 바꿀 것이 없으면 그대로', monthlySeries(moved, T)[0].fees.length === 4 && moved.fees[2].label === '자문료 3월분' && withMonthlyDay(paidM, 'm1', '2027-01', 10) === paidM)
 
+/* D-1057 돌려준 기록이 있는 일부 입금을 되돌리면 */
+{
+  const part = rec([{ id: 'x-part', label: '계약금 (일부)', amount: 1_000_000, receivedAt: '2027-01-05', refunds: [{ id: 'rf1', on: '2027-01-10', amount: 500_000 }] }, { id: 'x-part-rest', label: '계약금 (나머지)', amount: 2_000_000, partOf: 'x-part' }] as never)
+  const whole = unreceive(part, 'x-part')
+  check('F7 돌려준 기록까지 지우고 나머지와 한 줄로 합친다(고객에게 두 줄로 안내하지 않게)', whole.joined === (restOfPart(part, part.fees[0]) !== null) && !whole.record.fees[0].refunds && (whole.joined ? whole.record.fees.length === 1 && whole.record.fees[0].amount === 3_000_000 : true), whole)
+  check('F7b 합쳐진다', whole.joined, whole.record.fees)
+}
 console.log(`feefix: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

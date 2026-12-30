@@ -11,7 +11,7 @@ import { answerLost, insertOnce, lookAgain, sameContent, sameSig } from './inser
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { generateId, notifyStoreChanged, readJson, STORAGE_KEYS, writeJson } from '../storage/localStore'
-import { nowIso, todayLocalDate } from '../lib/appClock'
+import { localDateOf, nowIso, todayLocalDate } from '../lib/appClock'
 import { withStartFees } from './contractStart'
 import { formatFileSize } from '../lib/format'
 import {
@@ -1329,14 +1329,36 @@ export async function deleteClient(record: ClientOpsRecord): Promise<void> {
 /* 부분 수정 도우미 (화면에서 자주 쓰는 조작)                            */
 /* ------------------------------------------------------------------ */
 
+/** 끝낸 지 이만큼 지난 업무를 다시 시작하면 새로 하는 일로 본다(그 안이면 잘못 누른 '완료' 를 되돌린 것) */
+const RESTART_DAYS = 14
+
+/**
+ * D-1057 끝냈던 업무를 다시 시작한다 — 하는 순서는 그대로 두되 끝낸 표시 · 날짜를 비우고 첫 걸음부터.
+ * 예전에는 지난번에 끝낸 표시가 남아 새로 한 일이 없는데도 '5단계를 모두 마치고 마무리 중' 이라고 고객에게 알렸다.
+ */
+function restarted(prev: ServiceState): Partial<ServiceState> {
+  const steps = prev.steps?.map(({ doneOn: _d, due: _u, ...s }) => {
+    void _d
+    void _u
+    return s
+  })
+  return { startedAt: nowIso(), dueDate: '', ...(steps?.length ? { steps, nextStep: nextStepText(steps) } : {}) }
+}
+
 export function withService(
   record: ClientOpsRecord,
   key: ServiceKey,
   patch: Partial<ServiceState>,
+  /** 새로 맡은 일이다(추가 계약) — 끝낸 지 며칠 됐는지 보지 않고 처음부터 */
+  anew = false,
 ): ClientOpsRecord {
   // D-1013 방금 만든 업무 항목이라 이 기록에 아직 칸이 없으면 '시작 전' 에서 시작
   const prev = record.services[key] ?? defaultService()
-  const next: ServiceState = { ...prev, ...patch }
+  const again =
+    prev.status === 'done' &&
+    (patch.status === 'in_progress' || patch.status === 'waiting_client') &&
+    (anew || (!!prev.completedAt && Date.now() - Date.parse(prev.completedAt) > RESTART_DAYS * 86_400_000))
+  const next: ServiceState = { ...prev, ...(again ? restarted(prev) : {}), ...patch }
 
   // 상태 전환에 따른 시각 자동 기록
   if (patch.status && patch.status !== prev.status) {
@@ -1358,7 +1380,9 @@ export function withService(
 
   let out: ClientOpsRecord = { ...record, services: { ...record.services, [key]: next } }
   if (patch.status && patch.status !== prev.status) {
-    out = withActivity(out, 'service_status', serviceStatusText(key, prev.status, patch.status), key)
+    // 다시 시작하면 지난번에 끝낸 날이 칸에서 사라진다 — 기록에 남긴다
+    const was = again && prev.completedAt ? ` (지난번 ${localDateOf(prev.completedAt)} 끝냄)` : ''
+    out = withActivity(out, 'service_status', `${serviceStatusText(key, prev.status, patch.status)}${was}`, key)
   }
   if (patch.dueDate !== undefined && patch.dueDate !== prev.dueDate) {
     out = withActivity(out, 'service_due', serviceDueText(key, patch.dueDate), key)

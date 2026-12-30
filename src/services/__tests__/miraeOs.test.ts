@@ -475,7 +475,9 @@ check('events: 요약 who 는 회사명 우선', eventSummary(ev({ payload: { co
   const r = buildClientReport(rec, T, 'year')
   check('성과 보고서(올해): 확보 자금 = 실제 입금 3천만 · 선정 1건', r.headline.securedTotal === 30_000_000 && r.headline.securedBasis === 'executed' && r.headline.selectedCount === 1, r.headline)
   check('성과 보고서(올해): 끝낸 업무는 올해 것만(벤처) · 진행 중 특허(다음 단계)', JSON.stringify(r.done.map((d) => d.label)) === JSON.stringify(['벤처기업 인증']) || (r.done.length === 1 && r.done[0].date === '2026-04-20'), r.done)
-  check('성과 보고서: 진행 중 업무 · 다음 단계', r.inProgress.length === 1 && r.inProgress[0].nextStep === '명세서 회신 받기' && r.inProgress[0].dueDate === '2026-11-10', r.inProgress)
+  // D-1057 내가 적은 다음 할 일은 화면에서 켜야 종이에 들어간다
+  const opened = buildClientReport(rec, T, 'year', undefined, undefined, new Set(['patent']))
+  check('성과 보고서: 진행 중 업무 · 다음 단계(켠 것만)', r.inProgress.length === 1 && r.inProgress[0].nextStep === '' && r.inProgress[0].own === true && opened.inProgress[0].nextStep === '명세서 회신 받기' && r.inProgress[0].dueDate === '2026-11-10', r.inProgress)
   check('성과 보고서: 같은 도구는 최근 요약 하나', r.tools.length === 1 && r.tools[0].summary === '5년간 법인세 50% 감면 대상')
   check('성과 보고서: 정리된 서류 2 · 다음에 챙길 것(결과 발표 · 특허 · 등기 만료) 날짜 순', r.headline.documentsReady === 2 && JSON.stringify(r.next.map((n) => n.date)) === JSON.stringify(['2026-10-30', '2026-11-01', '2026-11-10']), r.next)
   check('성과 보고서: 선정 뒤 입금된 사업은 한 줄(입금 · 선정일 함께) — 두 번 세지 않음', r.money.length === 1 && r.money[0].kind === 'executed' && r.money[0].selectedAt === '2026-06-01' && r.money[0].amount === 30_000_000, r.money)

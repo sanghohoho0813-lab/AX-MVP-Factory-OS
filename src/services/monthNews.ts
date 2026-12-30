@@ -31,6 +31,7 @@ import { careItemFor } from './clientCare'
 import { customerWho } from './customerWho'
 import { nextOf, stepCount, stepsDoneIn } from './workStepsCore'
 import { isUsualStep } from './workStepsUsual'
+import { CLOSED_DOC, openDoc } from './openDoc'
 import type { ContactTouch } from './recontact'
 
 export type NewsGroup = 'did' | 'doing' | 'next' | 'ask' | 'fee'
@@ -112,11 +113,6 @@ function isThem(record: ClientOpsRecord, name: string): boolean {
 /** 고객 글에 올릴 만한 할 일이 아니다 — 돈 · 영업 · 우리끼리 챙기는 일 */
 const INNER_TODO =
   /독촉|미수|수금|입금|청구|수수료|영업자|정산|견적|제안|반응\s*확인|전달\s*확인|받았는지|안부|재계약|연락\s*(?:드리기|하기|주기)|카톡|문자|일정\s*잡|날짜\s*잡|챙기기|한\s*일\s*알리기|크레탑|추천|설득|클로징/
-/** 고객이 봐도 되는 서류 이름만 켜 둔 채 — 신용자료 · 신분증 · 개인 서류 · 우리가 쓴 자료(크레탑 · 제안서)는 모르고 나가지 않게 */
-const OPEN_DOC =
-  /^(?:사업자\s*등록증|(?:법인\s*)?등기(?:부|사항).*|주주명부.*|정관.*|(?:최근.*)?(?:표준\s*)?재무제표.*|부가(?:가치)?세.*|(?:국세|지방세|납세|완납).*증명.*|4대\s*보험.*|원천.*|통장\s*사본|임대차.*|.*(?:인증서|인정서|지정서|특허증|허가증|면허증)|(?:중소기업|벤처기업|소상공인|여성기업|장애인기업|이노비즈|메인비즈|직접생산|공장).*확인서|공장\s*등록증.*|매출.*장|세금계산서.*)$/
-const CLOSED_DOC = /신용|신분|주민|가족|개인|대표자?|건강보험|득실|내부|검토|제안|크레탑|기업종합|비밀|공동인증|번호/
-export const openDoc = (label: string): boolean => OPEN_DOC.test(label) && !CLOSED_DOC.test(label)
 /** 달마다 떼는 증명서가 아니라 갱신할 것 */
 const CERT_DOC = /확인서|인증서|인정서|허가증|면허|지정서/
 /** 앱이 만든 할 일의 표시 — 제안 · 맡긴 일 · 종류 */
@@ -217,7 +213,8 @@ export const hasProgress = (record: ClientOpsRecord): boolean =>
 
 function progressSince(record: ClientOpsRecord, told: string, today: string): string {
   const back = addDaysLocal(today, -PROGRESS_BACK)
-  if (DAY.test(told)) return told < back ? back : addDaysLocal(told, 1)
+  // D-1057 보낸 그날부터 — 그날 보낸 뒤에 끝낸 일이 어느 글에도 안 실리던 것(언제 끝낸 것인지는 freshOn 이 가른다)
+  if (DAY.test(told)) return told < back ? back : told
   const from = [...openWork(record).map((w) => w.from), dayOf(record.contract.signedAt)].filter((d) => DAY.test(d) && d <= today).sort()[0] ?? ''
   return !from || from < back ? back : from
 }
@@ -281,6 +278,16 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
   const lastSent = live ? newsTold(record) : (record.notices?.[newsKey(addYm(ym, -1))] ?? '')
   const since = live ? progressSince(record, lastSent, today) : DAY.test(lastSent) && lastSent < from ? addDaysLocal(lastSent, 1) : from
   const inMonth = (d: string) => DAY.test(d) && d >= since && d <= to
+  // D-1057 지난번 글을 보낸 그날의 일 — 시각을 알면 보낸 뒤 것만, 모르면 꺼 둔 채 묻는다(그 앞날 일은 지난번 글에 있다)
+  const sentAt = live && DAY.test(lastSent) ? (record.activity ?? []).filter((a) => a.sent && dayOf(a.at) === lastSent && /진행 상황|한 일/.test(a.text)).map((a) => a.at).sort().at(-1) ?? '' : ''
+  const SAME_DAY: Partial<NewsLine> = { on: false, why: '지난번 글을 보낸 날 끝낸 일이에요 — 그 글에 없었으면 켜세요' }
+  const when = (v: string | null | undefined): 'no' | 'new' | 'ask' => {
+    const day = dayOf(v)
+    if (!inMonth(day)) return 'no'
+    if (!live || day !== lastSent) return 'new'
+    return v && !DAY.test(v) && sentAt ? (v > sentAt ? 'new' : 'no') : 'ask'
+  }
+  const sameDay = (v: string | null | undefined): Partial<NewsLine> => (when(v) === 'ask' ? SAME_DAY : {})
   const ahead = (d: string) => DAY.test(d) && d > today && d <= until
   const lines: NewsLine[] = []
   const add = (id: string, group: NewsGroup, text: string, more: Partial<NewsLine> = {}) => {
@@ -292,7 +299,7 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
   /* 한 일 */
   for (const [key, st] of services.filter(([, s]) => s.status === 'done').sort(([, a], [, b]) => dayOf(a.completedAt).localeCompare(dayOf(b.completedAt)))) {
     const day = dayOf(st.completedAt)
-    if (inMonth(day)) add(`svc:${key}`, 'did', `${serviceFullName(key)} 마무리 (${md(day)})`, { told: [`done:${day}@${key}`] })
+    if (when(st.completedAt) !== 'no') add(`svc:${key}`, 'did', `${serviceFullName(key)} 마무리 (${md(day)})`, { told: [`done:${day}@${key}`], ...sameDay(st.completedAt) })
   }
   const paidNames: string[] = []
   for (const a of record.fundingApplications ?? []) {
@@ -305,17 +312,17 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
     const wait = ahead(a.resultDueDate ?? '') ? ` · 결과 ${md(a.resultDueDate as string)} 발표 예정` : ''
     if ((a.executedAmount ?? 0) > 0 && inMonth(paid)) {
       paidNames.push(name)
-      add(id, 'did', `${name} 입금 확인 — ${wonShortText(a.executedAmount as number)} (${md(paid)})`)
+      add(id, 'did', `${name} 입금 확인 — ${wonShortText(a.executedAmount as number)} (${md(paid)})`, sameDay(a.executedAt))
     } else if (a.status === 'selected' && inMonth(result)) {
-      add(id, 'did', `${name} 선정 (${md(result)})${(a.approvedAmount ?? 0) > 0 ? ` — 선정 금액 ${wonShortText(a.approvedAmount as number)}` : ''}`)
+      add(id, 'did', `${name} 선정 (${md(result)})${(a.approvedAmount ?? 0) > 0 ? ` — 선정 금액 ${wonShortText(a.approvedAmount as number)}` : ''}`, sameDay(a.resultAt))
     } else if (a.status === 'rejected' && inMonth(result)) {
       add(id, 'did', `${name} 결과 — 이번에는 선정되지 않았습니다`, { on: false, why: '전화로 먼저 말씀드렸으면 켜세요' })
     } else if (a.status === 'submitted' || a.status === 'reviewing') {
-      if (inMonth(sent)) add(id, 'did', `${name} 신청서 접수 (${md(sent)})${wait}`)
+      if (inMonth(sent)) add(id, 'did', `${name} 신청서 접수 (${md(sent)})${wait}`, sameDay(a.submittedAt))
       else add(id, 'doing', `${name} 심사 결과 기다리는 중${wait}`)
     } else if (inMonth(sent) && a.status !== 'preparing' && a.status !== 'watching') {
       // 그 달에 접수했는데 그 뒤 결과가 나온 것 — 접수는 그 달에 한 일이다
-      add(id, 'did', `${name} 신청서 접수 (${md(sent)})`, a.status === 'rejected' ? { on: false, why: '그 뒤 결과가 나왔어요 — 먼저 말씀드렸으면 켜세요' } : {})
+      add(id, 'did', `${name} 신청서 접수 (${md(sent)})`, a.status === 'rejected' ? { on: false, why: '그 뒤 결과가 나왔어요 — 먼저 말씀드렸으면 켜세요' } : sameDay(a.submittedAt))
     } else if (a.status === 'preparing') {
       const late = DAY.test(a.applyDueDate) && a.applyDueDate < today
       add(id, 'doing', `${name} 신청 준비${DAY.test(a.applyDueDate) && !late ? ` (마감 ${md(a.applyDueDate)})` : ''}`, late ? { on: false, why: `마감일(${md(a.applyDueDate)})이 지났어요 — 아직 준비 중이면 켜세요` } : {})
@@ -353,7 +360,7 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
     }
     if (e.entryType !== 'follow_up' || !e.completed) continue
     const day = dayOf(e.completedAt)
-    if (!inMonth(day)) continue
+    if (when(e.completedAt) === 'no') continue
     const text = plainTodo(head, record.companyName)
     if (!text || MISSED.test(text)) continue
     if (CALL_TODO.test(text) && isThem(record, text)) calls.push(day)
@@ -365,24 +372,27 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
   if (meets.length) add('meet', 'did', `만나 뵌 날 — ${dayList(meets)}`, talkedOff)
   if (calls.length) add('call', 'did', `통화드린 날 — ${dayList(calls)}`, talkedOff)
 
-  const docNames = [
+  const docsBy = (ask: boolean) => [
     ...new Set(
       allDocumentMetas(record)
-        .filter((m) => record.documents[m.key]?.received && inMonth(dayOf(record.documents[m.key]?.uploadedAt)))
+        .filter((m) => record.documents[m.key]?.received && when(record.documents[m.key]?.uploadedAt) === (ask ? 'ask' : 'new'))
         .map((m) => plainDoc(m.label)),
     ),
   ]
+  const docNames = docsBy(false)
   const openDocs = docNames.filter(openDoc)
+  const dayDocs = docsBy(true).filter((n) => openDoc(n) && !openDocs.includes(n))
   // 신분증 · 신용자료처럼 고객 글에 적을 일이 없는 것은 묻지도 않는다
   const askDocs = docNames.filter((n) => !openDoc(n) && !CLOSED_DOC.test(n))
   if (openDocs.length) add('docs', 'did', `서류 정리 — ${nameList(openDocs)}`)
+  if (dayDocs.length) add('docs-day', 'did', `서류 정리 — ${nameList(dayDocs)}`, SAME_DAY)
   if (askDocs.length) add('docs-more', 'did', `서류 정리 — ${nameList(askDocs)}`, { on: false, why: '고객이 봐도 되는 서류면 켜세요' })
   for (const t of todos.sort((a, b) => a.day.localeCompare(b.day)).slice(-TODO_MAX)) add(`todo:${t.id}`, 'did', `${t.text} (${md(t.day)})`, { on: false, why: '내가 끝낸 할 일이에요 — 고객이 봐도 되면 켜세요' })
 
   // D-1052 이 달에 끝낸 걸음 — 내가 일하려고 적은 글이라 꺼 둔 채(고객이 봐도 되면 켠다)
   for (const s of stepsDoneIn(record, '0000-01-01', to).filter((x) => inMonth(x.on) && !INNER_TODO.test(x.text)).slice(-TODO_MAX))
     // D-1054 지금 어디까지에는 — '서류 받기 · 신청하기' 처럼 보통 순서 그대로인 글은 켠 채(고쳐 적은 글은 꺼 둔 채)
-    add(`did-step:${s.key}:${s.id}`, 'did', `${serviceFullName(s.key)} — ${s.text} (${md(s.on)})`, live && isUsualStep(serviceFullName(s.key), s.text) ? {} : { on: false, why: '업무 순서에서 끝낸 일이에요 — 고객이 봐도 되면 켜세요' })
+    add(`did-step:${s.key}:${s.id}`, 'did', `${serviceFullName(s.key)} — ${s.text} (${md(s.on)})`, live && isUsualStep(serviceFullName(s.key), s.text) ? sameDay(s.on) : { on: false, why: '업무 순서에서 끝낸 일이에요 — 고객이 봐도 되면 켜세요' })
 
   /* 하고 있는 일 */
   const waiting: { name: string; day: string }[] = []
@@ -394,7 +404,9 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
     else {
       // D-1054 순서를 적어 둔 업무는 몇 단계까지 왔는지(숫자만 — 걸음 글은 따로 고른다)
       const n = stepCount(st)
-      const far = n && n.done > 0 ? (n.next ? `${n.all}단계 중 ${n.done}단계까지 마침` : `${n.all}단계를 모두 마치고 마무리 중`) : ''
+      // D-1057 차례와 다르게 끝냈으면 '단계까지' 가 아니라 몇 가지인지
+      const inOrder = !!n && !(st.steps ?? []).slice(0, n.done).some((x) => !x.doneOn)
+      const far = n && n.done > 0 ? (n.next ? (inOrder ? `${n.all}단계 중 ${n.done}단계까지 마침` : `${n.all}가지 중 ${n.done}가지 마침`) : `${n.all}단계를 모두 마치고 마무리 중`) : ''
       add(`svc:${key}`, 'doing', far ? `${name} — ${far}${goal}` : `${name} ${inMonth(dayOf(st.startedAt)) && !live ? '시작' : '진행 중'}${goal}`)
     }
     const step = nextOf(st.steps)
@@ -414,7 +426,7 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
     add('appt', 'next', `${at} ${sure ? plain || kind : kind}`, sure ? {} : { on: false, why: `적어 둔 약속은 '${wrote.slice(0, 24)}' — 이 고객과 만나는 약속이면 켜세요` })
   }
   // 확인서 · 인증서만 — 한 달짜리 납세증명서까지 넣으면 달마다 '새로 발급' 이 줄줄이 나간다
-  for (const { meta, view } of documentsWithExpiry(record, today)) if (CERT_DOC.test(meta.label) && ahead(view.expiresOn)) add(`exp:${meta.key}`, 'next', `${plainDoc(meta.label)} 갱신 (유효기간 ${md(view.expiresOn)}까지)`)
+  for (const { meta, view } of documentsWithExpiry(record, today)) if (CERT_DOC.test(meta.label) && ahead(view.expiresOn)) add(`exp:${meta.key}`, 'next', `${plainDoc(meta.label)} 갱신 (유효기간 ${md(view.expiresOn)}까지)`, openDoc(plainDoc(meta.label)) ? {} : { on: false, why: '고객이 봐도 되는 서류면 켜세요' })
 
   // 같은 날 '회신 부탁' 이 또 나가지 않게 — 보낼 안내와 같은 열쇠
   const lastWait = waiting.map((w) => w.day).filter((d) => DAY.test(d)).sort().at(-1) ?? ''

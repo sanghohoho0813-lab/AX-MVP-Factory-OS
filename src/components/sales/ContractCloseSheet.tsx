@@ -120,7 +120,8 @@ export function ContractCloseSheet({
       }
       next = { ...next, works: (next.works ?? []).map((w) => ({ ...w, key: keys.get(w.name) ?? w.key })) }
     }
-    return onSubmit(withOrder && orders.length ? { ...next, orders } : next)
+    if (withOrder && orders.length) next = { ...next, orders }
+    return onSubmit(next)
   }
   const withWork = (cur: ContractCloseDraft): ContractCloseDraft => {
     const [w] = contractWorks(record, [{ name: newWork.slice(0, 40) }], { again: true })
