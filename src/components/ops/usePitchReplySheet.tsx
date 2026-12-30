@@ -198,7 +198,8 @@ export function usePitchReplySheet(o: {
         }}
         onOpenClose={() => navigate(`/sales/board?close=${encodeURIComponent(yes.clientId)}`)}
         onClose={() => setYes(null)}
-        onStart={async (keys) => {
+        record={yesRec}
+        onStart={async (keys, orders) => {
           // 저장 직전에 새로 읽는다(다른 창 · 다른 기기에서 고친 것을 덮지 않게 — 오늘 대화창 업체 기록과 같은 길)
           try {
             const fresh = (await listClients(workspaceId).catch(() => null))?.find((c) => c.id === yes.clientId) ?? yesRec
@@ -206,7 +207,7 @@ export function usePitchReplySheet(o: {
               showToast('계약 단계가 바뀌었어요 — 업체 화면에서 보세요')
               return true
             }
-            const { next, started } = withPitchStart(fresh, keys)
+            const { next, started } = withPitchStart(fresh, keys, orders)
             if (started.length === 0) {
               showToast('고른 업무가 그사이 바뀌었어요 — 업무 탭에서 보세요')
               return true

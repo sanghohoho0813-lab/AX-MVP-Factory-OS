@@ -11,6 +11,7 @@ import { createJournalEntry, listJournalFor, updateJournalEntry } from './journa
 import { CLOCK_SLACK_MS, OFFER_FOLLOW_KEY, PITCH_NEXT_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, isPitchFollow, offerFollowNames, offerFollowText, offerSent, offerSettleOf, openPitchFollows, pitchChecked, pitchFollowPlan, type PitchReply } from './pitchState'
 import { defaultService, withService } from './clientOpsService'
 import { salesStageOf } from './salesPipeline'
+import { withOrders, type WorkOrder } from './workSteps'
 import type { JournalEntry } from '../types/bridge'
 import type { ClientOpsRecord, SalesProposal } from '../types/clientOps'
 
@@ -221,7 +222,7 @@ export function followNote(r: PitchFollowResult, what = '전달 · 반응 확인
  *  - 기록에 아직 칸이 없는 항목(나중에 만든 항목)은 시작 전으로 보고 시작 · 비어 있는 '다음 단계' 에만 PITCH_START_NEXT(적어 둔 것은 덮지 않는다)
  *  - 업무 탭과 같은 `withService`(활동 기록 한 줄) · started = 실제로 손댄 칸
  */
-export function withPitchStart(record: ClientOpsRecord, keys: readonly string[]): { next: ClientOpsRecord; started: string[] } {
+export function withPitchStart(record: ClientOpsRecord, keys: readonly string[], orders?: readonly WorkOrder[]): { next: ClientOpsRecord; started: string[] } {
   let next = record
   const started: string[] = []
   for (const k of keys) {
@@ -231,5 +232,6 @@ export function withPitchStart(record: ClientOpsRecord, keys: readonly string[])
     next = withService(next, k, { status: 'in_progress', ...(cur.nextStep.trim() ? {} : { nextStep: PITCH_START_NEXT }) })
     started.push(k)
   }
-  return { next, started }
+  // D-1056 지난번 하던 순서도 같이(켜 둔 것만)
+  return { next: withOrders(next, orders?.filter((o) => started.includes(o.key))), started }
 }

@@ -14,6 +14,7 @@ import { serviceStateOf } from '../types/clientOps'
 import { STEP_MAX, cleanStep, nextStepText } from './workStepsCore'
 import { withActivity } from './clientOpsActivity'
 import { withService } from './clientOpsService'
+import { PITCH_START_NEXT } from './pitchState'
 
 export { isUsualStep, starterSteps } from './workStepsUsual'
 export { STEP_MAX, STEP_TEXT_MAX, cleanStep, nextOf, normalizeSteps, stepCount, stepsDoneIn } from './workStepsCore'
@@ -120,4 +121,46 @@ export function lastSteps(records: readonly ClientOpsRecord[], key: ServiceKey, 
     if (!best || at > best.at) best = { clientId: r.id, name: r.companyName, steps: st.steps.map((s) => s.text), at }
   }
   return best ? { clientId: best.clientId, name: best.name, steps: best.steps } : null
+}
+
+/* ------------------------------------------------------------------ */
+/* D-1056 업무를 시작할 때 지난번 순서도 같이                              */
+/* ------------------------------------------------------------------ */
+
+export interface WorkOrder {
+  key: ServiceKey
+  /** 이 순서로 하던 고객 */
+  clientId: string
+  name: string
+  steps: string[]
+}
+
+/** 그 고객만의 글(회사 · 대표 · 담당자 이름이 든 걸음)은 다른 고객에게 옮기지 않는다 */
+const squeeze = (v: string) => v.replace(/\s+/g, '').toLowerCase()
+function ownWords(r: ClientOpsRecord): string[] {
+  return [r.companyName.replace(/\(.*?\)|㈜|주식회사|유한회사/g, ''), r.representativeName ?? '', r.contactName ?? ''].map(squeeze).filter((w) => w.length >= 2)
+}
+
+/** 적어 둔 것이 없는 업무인가 — 순서도 · 다음에 할 일도(업무를 시작하며 저절로 적힌 한 줄은 빈 것으로 본다) */
+const blankWork = (st: Pick<ServiceState, 'steps' | 'nextStep'>): boolean => !st.steps?.length && ['', PITCH_START_NEXT].includes((st.nextStep ?? '').trim())
+
+/** 이번에 시작할 업무마다 지난번 순서 — 이미 적어 둔 업무 · 적은 적 없는 업무는 없다 */
+export function ordersFor(records: readonly ClientOpsRecord[], record: ClientOpsRecord, keys: readonly ServiceKey[]): WorkOrder[] {
+  return [...new Set(keys)].flatMap((key) => {
+    if (!blankWork(serviceStateOf(record.services, key))) return []
+    const hit = lastSteps(records, key, record.id)
+    const from = hit && records.find((r) => r.id === hit.clientId)
+    if (!hit || !from) return []
+    const own = ownWords(from)
+    const steps = hit.steps.filter((t) => !own.some((w) => squeeze(t).includes(w)))
+    return steps.length ? [{ key, clientId: hit.clientId, name: hit.name, steps }] : []
+  })
+}
+
+/** 막 시작한 업무에 그 순서를 넣는다 — 진행 중이고 적어 둔 것이 없는 업무만(그 사이 적었으면 그대로) */
+export function withOrders(record: ClientOpsRecord, orders: readonly WorkOrder[] | undefined): ClientOpsRecord {
+  return (orders ?? []).reduce((cur, o) => {
+    const st = serviceStateOf(cur.services, o.key)
+    return st.status === 'in_progress' && blankWork(st) ? withSteps(cur, o.key, stepsFromText(o.steps.join('\n'))) : cur
+  }, record)
 }

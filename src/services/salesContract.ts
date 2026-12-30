@@ -30,6 +30,7 @@ import { addDaysLocal } from './clientOpsNextAction'
 import { endAfterYears } from './contractRenewal'
 import { contractWorks, halfLines, isHalfTerm, workNameKey, type ContractWork } from './contractWork'
 import { PITCH_START_NEXT } from './pitchState'
+import { withOrders, type WorkOrder } from './workSteps'
 import { DEFAULT_MONTHS, MAX_MONTHS, countUntil, monthlyName, monthlySeries, newMonthlyId, nextFirst, withMonthly, type MonthlyDraft } from './monthlyFee'
 
 export interface ContractCloseLine {
@@ -77,6 +78,8 @@ export interface ContractCloseDraft {
   /** D-1013 계약할 때 절반 · 마칠 때 절반으로 나눠 둔 상태인가 · 나누기 전 줄(그 뒤 줄을 고쳤으면 없음) */
   half?: boolean
   whole?: ContractCloseLine[]
+  /** D-1056 시작할 업무에 같이 넣을 '하는 순서'(지난번 다른 고객에게 하던 것) — 적어 둔 것이 있는 업무는 그대로 */
+  orders?: WorkOrder[]
 }
 
 /** 고른 상품 한 줄 — 금액은 만원 */
@@ -364,6 +367,8 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
     const note = [cur?.note?.trim() ?? '', was ? `지난번 끝낸 날 ${was}` : '', w.scope && !(cur?.note ?? '').includes(w.scope) ? `계약한 일 — ${w.scope}` : ''].filter(Boolean).join('\n')
     next = withService(next, w.key, { status: 'in_progress', note, ...(cur?.nextStep?.trim() ? {} : { nextStep: PITCH_START_NEXT }) })
   }
+
+  next = withOrders(next, d.orders)
 
   // 제안 상태
   if (next.sales?.proposal) next = { ...next, sales: { ...next.sales, proposal: { ...next.sales.proposal, status: '계약 완료', at: localDateOf(at) } } }

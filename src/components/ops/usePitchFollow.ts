@@ -17,6 +17,7 @@ import type { JournalEntry } from '../../types/bridge'
 import { listJournalFor } from '../../services/journalService'
 import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyText, pitchServiceMatch, pitchStateOf, soonOfChips, type PitchState } from '../../services/pitchState'
 import { startableServices } from '../../content/clientOpsCatalog'
+import type { WorkOrder } from '../../services/workSteps'
 import { ensureFollowTodo, recordPitchReply, withPitchStart, type PitchFollowResult } from '../../services/pitchFollow'
 import type { PitchReplyChoice } from './PitchReplySheet'
 import { useToast } from '../ui/toastContext'
@@ -46,7 +47,9 @@ export interface PitchYesControl {
   /** 제안한 이름 → 미리 골라 둘 칸(이름이 그대로 맞는 하나뿐일 때만) */
   preselect: (picks: readonly string[]) => string[]
   /** 고른 칸을 '진행 중' 으로(비어 있는 '다음 단계' 칸에만 '진행 준비 — 서류 · 일정 잡기') · 됐으면 true */
-  start: (keys: string[]) => Promise<boolean>
+  start: (keys: string[], orders?: WorkOrder[]) => Promise<boolean>
+  /** D-1056 이 업체 기록 — 고른 업무의 지난번 순서를 찾을 때 */
+  record: ClientOpsRecord
   /** D-990 계약 전 업체 — 지금 영업 단계 · 다음 단계(계약 전이 아니면 null) */
   sales: PitchYesSales | null
   /** D-990 영업 단계를 연 때 본 그 단계로(withSalesStage · 활동 기록) · 됐으면 true */
@@ -231,9 +234,10 @@ export function usePitchFollow(opts: {
       },
       openClose: () => navigate(`/sales/board?close=${encodeURIComponent(record.id)}`),
       preselect: (picks) => pitchServiceMatch(picks, services),
-      start: async (keys) => {
+      record,
+      start: async (keys, orders) => {
         if (stage !== 'signed') return false
-        const { next, started } = withPitchStart(record, keys)
+        const { next, started } = withPitchStart(record, keys, orders)
         const names = started.map((k) => services.find((s) => s.key === k)?.shortLabel ?? k)
         if (names.length === 0) {
           showToast('고른 업무가 그사이 바뀌었어요 — 업무 탭에서 보세요')

@@ -12,7 +12,9 @@
 import { useState } from 'react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import type { ContractStage } from '../../types/clientOps'
+import type { ClientOpsRecord, ContractStage, ServiceKey } from '../../types/clientOps'
+import type { WorkOrder } from '../../services/workSteps'
+import { LastOrderPick, useLastOrders } from './LastOrderPick'
 import { quoted } from '../../lib/josa'
 
 export interface PitchYesRequest {
@@ -38,6 +40,7 @@ export function PitchYesSheet({
   onAdvance,
   onOpenClose,
   onStart,
+  record,
   onClose,
 }: {
   companyName: string
@@ -57,8 +60,10 @@ export function PitchYesSheet({
   onAdvance?: (target: string) => Promise<boolean>
   /** D-990 영업 관리의 계약 완료 창으로 */
   onOpenClose?: () => void
-  /** 고른 칸을 '진행 중' 으로 — 됐으면 true(창을 닫는다) */
-  onStart: (keys: string[]) => Promise<boolean>
+  /** 고른 칸을 '진행 중' 으로(D-1056 지난번 하던 순서도 같이) — 됐으면 true(창을 닫는다) */
+  onStart: (keys: string[], orders?: WorkOrder[]) => Promise<boolean>
+  /** D-1056 이 업체 기록 — 고른 업무의 지난번 순서를 찾을 때 */
+  record?: ClientOpsRecord
   onClose: () => void
 }) {
   // 연 때의 목록을 그대로 — 저장하는 동안(화면이 먼저 '진행 중' 으로 바뀐다) · 실패해 다시 읽는 동안 칸이 사라지거나 바뀌지 않게
@@ -68,6 +73,8 @@ export function PitchYesSheet({
   const [chosen, setChosen] = useState<string[]>(() => preselect.filter((k) => services.some((s) => s.key === k)))
   const [busy, setBusy] = useState(false)
   const canStart = stage === 'signed' && list.length > 0
+  const orders = useLastOrders(canStart ? record : undefined, chosen as ServiceKey[])
+  const [withOrder, setWithOrder] = useState(true)
   const advance = async () => {
     if (busy || !onAdvance || !salesAt?.target) return
     setBusy(true)
@@ -81,7 +88,7 @@ export function PitchYesSheet({
     if (busy || chosen.length === 0) return
     setBusy(true)
     try {
-      if (await onStart(chosen)) onClose()
+      if (await onStart(chosen, withOrder ? orders : undefined)) onClose()
     } finally {
       setBusy(false)
     }
@@ -130,6 +137,7 @@ export function PitchYesSheet({
                 )
               })}
             </div>
+            <LastOrderPick orders={orders} nameOf={(k) => list.find((s) => s.key === k)?.shortLabel ?? '업무'} on={withOrder} onChange={setWithOrder} />
             <p className="t-meta mt-1 break-keep text-slate-500">고른 업무는 업무 탭에 '진행 중' 으로 올라가요.</p>
           </fieldset>
         ) : stage === 'pre' && salesAt ? (

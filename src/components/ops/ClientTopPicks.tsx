@@ -171,6 +171,7 @@ export function TopPicksCard({
           onAdvance={pitchYes.advance}
           onOpenClose={pitchYes.openClose}
           onStart={pitchYes.start}
+          record={pitchYes.record}
           onClose={() => setYes(null)}
         />
       )}

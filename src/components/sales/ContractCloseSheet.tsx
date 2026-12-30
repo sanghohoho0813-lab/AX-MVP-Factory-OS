@@ -21,6 +21,7 @@ import { errorText } from '../../lib/errorText'
 import { startableServices } from '../../content/clientOpsCatalog'
 import { CONTRACT_KIND_LABEL, CONTRACT_KIND_ORDER, isCustomServiceKey, type ClientOpsRecord } from '../../types/clientOps'
 import { useCustomerAudience } from '../../config/customerAudience'
+import { LastOrderPick, useLastOrders } from '../ops/LastOrderPick'
 
 const inputCls = 'mt-1 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 text-[1rem] text-slate-900 focus:border-brand-500 focus:outline-none'
 const chip = (on: boolean) =>
@@ -73,6 +74,9 @@ export function ContractCloseSheet({
   // 계약할 일이 정해져 있으면 다른 업체와 쓰던 항목은 접어 둔다(고른 것은 늘 보임)
   const shownStartable = !works || works.length === 0 || allWorks || startable.length <= 3 ? startable : startable.filter((s) => d.services.includes(s.key))
   const anyWork = d.services.length > 0 || !!works?.some((w) => w.on || w.state === 'running')
+  // D-1056 지난번 다른 고객에게 하던 순서 — 켜 둔 업무 가운데 적어 둔 것이 있는 것만
+  const orders = useLastOrders(record, [...d.services, ...(works ?? []).flatMap((w) => (w.key && w.on && w.state !== 'running' ? [w.key] : []))])
+  const [withOrder, setWithOrder] = useState(true)
   const [err, setErr] = useState('')
 
   const run = async (fn: () => Promise<boolean>) => {
@@ -116,7 +120,7 @@ export function ContractCloseSheet({
       }
       next = { ...next, works: (next.works ?? []).map((w) => ({ ...w, key: keys.get(w.name) ?? w.key })) }
     }
-    return onSubmit(next)
+    return onSubmit(withOrder && orders.length ? { ...next, orders } : next)
   }
   const withWork = (cur: ContractCloseDraft): ContractCloseDraft => {
     const [w] = contractWorks(record, [{ name: newWork.slice(0, 40) }], { again: true })
@@ -391,6 +395,7 @@ export function ContractCloseSheet({
                 </Button>
               </div>
             )}
+            <LastOrderPick orders={orders} nameOf={(k) => works?.find((w) => w.key === k)?.name ?? startable.find((s) => s.key === k)?.shortLabel ?? '업무'} on={withOrder} onChange={setWithOrder} />
             <p className="t-meta mt-1 break-keep text-slate-500">
               고른 업무는 {works ? '업무 탭에 ' : ''}'진행 중' 으로 시작합니다.{works?.some((w) => w.on && !w.key) ? ' 처음 쓰는 이름은 내 업무 항목에도 생겨요.' : ''}
             </p>

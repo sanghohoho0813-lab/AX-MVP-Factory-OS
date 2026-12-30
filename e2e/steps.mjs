@@ -7,6 +7,7 @@
  *   S4 다른 고객의 같은 업무 → 지난번 고객의 순서가 먼저 적혀 있다 · 적다 닫아도 남는다
  *   S5 고객 관리 카드에서 바로 [끝냈어요] → 모두 끝내면 [업무 완료로 바꾸기]
  *   S6 이번 달 한 일 알리기에 꺼 둔 채
+ *   S8 계약 완료 창 — 고른 업무의 지난번 순서도 같이(보기 · 끄기 · 저장)
  *   S7 넘침 0 · 단추 40px · JS 오류 0
  */
 import { mkdirSync } from 'node:fs'
@@ -175,6 +176,32 @@ for (const mobile of [true, false]) {
     st = (await svcOf(A[0]))[K]
     check(`${tag} S5b 고객 관리 카드 창에서 바로 [끝냈어요] → 다음 걸음으로`, st.steps[1].doneOn === T && st.nextStep === '신청하기' && /신청하기/.test(await flat(T_('quick-step'))), st)
   } else check(`${tag} S5b 고객 관리 카드 창`, false, page.url())
+
+  /* S8 계약하며 업무를 시작할 때 */
+  const C = ids.find((c) => c[0] !== A[0] && c[0] !== B[0])
+  await edit(C[0], { status: 'waiting', fees: [], contract: { signedAt: '', cashAmount: null, kind: '', policies: [], endsAt: '' }, sales: { ...((await one(C[0])).sales ?? {}), stage: 'closing', stageAt: T, interests: [], proposal: null } })
+  for (const turnOff of [true, false]) {
+    await go(`/sales/board?close=${C[0]}`)
+    await T_('contract-close').waitFor({ timeout: 8000 }).catch(() => {})
+    const chipK = T_('contract-close-works').locator('button[aria-pressed="false"]').filter({ hasText: /벤처|인증/ }).first()
+    if (await chipK.count()) await chipK.click()
+    await T_('last-order').waitFor({ timeout: 8000 }).catch(() => {})
+    if (turnOff) {
+      check(`${tag} S8 고른 업무에 지난번 순서가 있으면 켠 채 한 줄 — 몇 걸음 · 누구와 하던 것인지`, (await T_('last-order-on').isChecked().catch(() => false)) && /3걸음/.test(await flat(T_('last-order-text')).catch(() => '')) && /지난번 .+(과|와) 하던 순서/.test(await flat(T_('last-order-text')).catch(() => '')), await flat(T_('contract-close')).catch(() => page.url()))
+      await T_('last-order-look').click({ timeout: 3000 }).catch(() => {})
+      check(`${tag} S8b [보기] 로 무엇이 들어가는지 먼저 본다 · 넘침 0 · 단추 40px`, /신청하기/.test(await flat(T_('last-order-steps')).catch(() => '')) && (await wide()) <= 0 && (!mobile || (await T_('last-order-look').boundingBox())?.height >= 40))
+      await T_('last-order').scrollIntoViewIfNeeded().catch(() => {})
+      await shot(`steps-${tag}-8-contract`)
+      const before = JSON.stringify((await svcOf(C[0]))[K])
+      await page.getByRole('button', { name: '취소' }).last().click()
+      check(`${tag} S8c 취소하면 아무것도 바뀌지 않는다`, JSON.stringify((await svcOf(C[0]))[K]) === before)
+    } else {
+      await T_('contract-close-save').click()
+      await page.waitForTimeout(900)
+      st = (await svcOf(C[0]))[K]
+      check(`${tag} S8d 저장하면 진행 중 + 지난번 순서 그대로 · 다음 할 일 = 첫 걸음 · 끝낸 표시 · 날짜는 옮기지 않는다`, st.status === 'in_progress' && st.steps?.length === 3 && st.nextStep === '서류 받기' && st.steps.every((x) => !x.doneOn && !x.due), st)
+    }
+  }
 }
 check('S7 JS 오류 0', errs.length === 0, errs)
 await browser.close()

@@ -5,7 +5,10 @@ Object.assign(globalThis, { localStorage: ls, sessionStorage: ls, window: { loca
 
 import type { ClientOpsRecord } from '../../types/clientOps'
 const { normalizeClientOps, withService } = await import('../clientOpsService')
-const { STEP_MAX, cleanStep, lastSteps, starterSteps, stepCount, stepLines, stepsDoneIn, stepsFromText, withStepDone, withStepDue, withSteps } = await import('../workSteps')
+const { STEP_MAX, cleanStep, lastSteps, ordersFor, starterSteps, stepCount, stepLines, stepsDoneIn, stepsFromText, withStepDone, withOrders, withStepDue, withSteps } = await import('../workSteps')
+const { contractCloseDraft, withContractClose } = await import('../salesContract')
+const { withPitchStart } = await import('../pitchFollow')
+const { PITCH_START_NEXT } = await import('../pitchState')
 const { buildClientAlerts } = await import('../clientOpsAlerts')
 const { buildClientSchedule } = await import('../clientOpsSchedule')
 const { serviceLine } = await import('../serviceLine')
@@ -93,6 +96,21 @@ const plain = withService(rec(), K, { nextStep: '가' })
 const p2 = mergeClientEdits(plain, withService(plain, K, { nextStep: '나' }), withService(plain, K, { nextStep: '다' }))
 check('W10b 순서가 없는 업무의 한 줄은 예전처럼 고르게', p2.conflicts.some((c) => c.path.endsWith('.nextStep')))
 check('W11 못 읽는 줄은 버리고 · 같은 id 는 하나', normalizeClientOps({ ...JSON.parse(JSON.stringify(base)), services: { ...JSON.parse(JSON.stringify(base.services)), [K]: { ...base.services[K], steps: [{ id: 'a', text: '하나', doneOn: '엉뚱' }, { id: 'a', text: '둘' }, { text: '셋' }, null, { id: 'b', text: '  ' }] } } }).services[K].steps?.map((s) => `${s.text}${s.doneOn ?? ''}`).join() === '하나')
+
+/* D-1056 업무를 시작할 때 지난번 순서도 */
+const past = withSteps(withService(rec({ id: 'c9', companyName: '미래테크(주)', representativeName: '최미래' }), K, { status: 'in_progress' }), K, stepsFromText('서류 받기\n미래테크 공장 방문\n최 미래 대표님 인감 받기\n신청하기'))
+const fresh = rec({ id: 'c8', companyName: '새손님(주)', status: 'waiting' as never, contract: {} as never })
+const o = ordersFor([past, fresh], fresh, [K])
+check('W12 지난번 순서 — 그 고객 이름(회사 · 대표)이 든 걸음은 빼고', o.length === 1 && o[0].name === '미래테크(주)' && o[0].steps.join('|') === '서류 받기|신청하기', o)
+check('W12b 적어 둔 다음 할 일 · 순서가 있으면 없음 · 저절로 적힌 한 줄은 빈 것으로 · 하던 적 없는 업무도 없음', ordersFor([past], withService(fresh, K, { nextStep: '전화하기' }), [K]).length === 0 && ordersFor([past], past, [K]).length === 0 && ordersFor([past], withService(fresh, K, { nextStep: PITCH_START_NEXT }), [K]).length === 1 && ordersFor([past], fresh, [SERVICES.find((x) => x.key !== K)!.key]).length === 0)
+const d0 = { ...contractCloseDraft(fresh, { today: T } as never), services: [K] }
+const closed = withContractClose(fresh, { ...d0, orders: o }, '2027-01-20T03:00:00.000Z')
+check('W13 계약하면 진행 중 + 순서 + 다음 할 일 = 첫 걸음', closed.services[K].status === 'in_progress' && closed.services[K].steps?.map((x) => x.text).join('|') === '서류 받기|신청하기' && closed.services[K].nextStep === '서류 받기' && closed.services[K].steps.every((x) => !x.doneOn && !x.due), closed.services[K])
+check('W13b 끄면(넘기지 않으면) 예전 그대로', !withContractClose(fresh, d0, '2027-01-20T03:00:00.000Z').services[K].steps)
+check('W13c 두 번 저장해도 한 벌 · 그 사이 적은 순서는 그대로', withOrders(closed, o).services[K].steps?.length === 2 && withOrders(withSteps(closed, K, stepsFromText('내 순서')), o).services[K].steps?.[0].text === '내 순서')
+const started = withPitchStart(rec({ id: 'c7' }), [K], o)
+check('W14 이어 하기 창도 같은 길 — 고른 업무에만', started.started.length === 1 && started.next.services[K].steps?.length === 2 && started.next.services[K].nextStep === '서류 받기' && !withPitchStart(rec({ id: 'c7' }), [], o).next.services[K]?.steps)
+check('W14b 시작하지 않은 업무에는 넣지 않는다', !withOrders(rec({ id: 'c6' }), o).services[K]?.steps)
 
 console.log(`worksteps: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)
