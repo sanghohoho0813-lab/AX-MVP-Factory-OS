@@ -14,7 +14,7 @@ import { useSenderLine } from '../layout/useCurrentUser'
 import { stepsText } from '../../services/consultTalk'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { copyText } from '../consulting/studioParts'
+import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
 import { followNote, type PitchFollowResult } from '../../services/pitchFollow'
 

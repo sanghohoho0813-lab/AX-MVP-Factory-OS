@@ -10,7 +10,8 @@
  */
 import { postCode, postCodesIn } from '../../lib/postTag'
 import { packPostId } from './packPost'
-import { firstLineOf, type ThreadPost } from './threads'
+import { firstLineOf } from './firstLine'
+import type { ThreadPost } from './threads'
 import type { ContentIdea } from './radarStore'
 import { contractStageOf, type ClientOpsRecord } from '../../types/clientOps'
 

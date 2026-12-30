@@ -13,6 +13,7 @@ import type { AssistAnswer } from '../aiAssist/client'
 import type { AssistContext } from '../aiAssist/context'
 import { AX_AS_MONEY, AX_DENIED, EMOJI, HYPE, LINK, numberLint, principleLint } from './snsRules'
 import { consultLint } from './consultRules'
+import { firstLineOf } from './firstLine'
 import { axShown, isMarketingCustomer, withoutAx } from './persona'
 
 export const THREADS_MODULE = 'marketing'
@@ -714,7 +715,7 @@ export function recordsCsv(posts: readonly ThreadPost[]): string {
 /* 규칙 검사 — 규칙 계산(AI 아님)                                         */
 /* ------------------------------------------------------------------ */
 
-export const firstLineOf = (body: string) => (body.split('\n').find((l) => l.trim()) ?? '').trim()
+export { firstLineOf }
 /** 글자가 있는 줄 — 끝의 고지 괄호 줄("(결과는 확인기관이 …)")은 끝 방식에서 뺀다 */
 const contentLines = (body: string) => {
   const xs = body.split('\n').map((l) => l.trim()).filter(Boolean)

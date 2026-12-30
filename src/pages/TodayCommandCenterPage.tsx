@@ -1,10 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { HomeAsk } from '../components/home/HomeAsk'
-import { homeSuggestions, mergeBundles, nearNames, openedBy, planChips, planSection, ruleAnswer, type HomeIntent, type PickLite, type PlanChip } from '../services/homeAsk/homeAsk'
-import { newFacts, talkAnswers, talkNumbers, type TalkAnswer, type TalkNumber } from '../services/homeAsk/homeTalk'
-import { talkNext, type TalkNext } from '../services/homeAsk/talkAppt'
-import { CHAT_NEW_ID, aiFactLines, docCompanyOf, previewWithDocs, readFactsLines, type ChatDoc, type DocCompany } from '../services/homeAsk/homeDocs'
-import { docCompanyByText } from '../services/docTarget'
+import { HomeAskGate } from '../components/home/HomeAskGate'
+import { homeSuggestions, type HomeIntent, type PickLite, type PlanChip } from '../services/homeAsk/homeAsk'
+import type { TalkAnswer, TalkNumber } from '../services/homeAsk/homeTalk'
+import type { TalkNext } from '../services/homeAsk/talkAppt'
+import type { ChatDoc, DocCompany } from '../services/homeAsk/homeDocs'
 import { personNames, safeText, type AssistSection } from '../services/aiAssist/context'
 import { generateId } from '../storage/localStore'
 import { nowIso } from '../lib/appClock'
@@ -64,7 +63,6 @@ import { TodoActionSheet, TodoComposer, TodoRow, type TodoAction, type TodoDraft
 import { JournalList } from '../components/journal/JournalList'
 import { EventCard } from '../components/ops/EventCard'
 import { useRequestAnswers } from '../components/ops/useRequestAnswer'
-import { LinkCustomerModal } from '../components/ops/LinkCustomerModal'
 import { listClients, editClient } from '../services/clientOpsService'
 import { GREET_WORD, type GreetKind } from '../services/greetMark'
 import { journalTouch, talkedOn, recontacts } from '../services/recontact'
@@ -134,6 +132,9 @@ const OFFER_WORDS = /2차|제안|견적/
 
 /** D-644 AI 도우미 칸은 아래쪽 — 첫 화면을 그리는 데 그 묶음을 기다리지 않는다 */
 const AiAssist = lazy(() => import('../components/ai/AiAssist').then((m) => ({ default: m.AiAssist })))
+
+/** D-1053 카드에서 [고객 연결] 을 누를 때만 */
+const LinkCustomerModal = lazy(() => import('../components/ops/LinkCustomerModal').then((m) => ({ default: m.LinkCustomerModal })))
 
 /** D-360 오늘 올릴 것(마케팅) — 마케팅 코드는 첫 화면 묶음에 넣지 않는다 */
 const TodayPosts = lazy(() => import('./marketing/radar/TodayPosts'))
@@ -670,6 +671,14 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
     async (question: string, ids: string[], intents: HomeIntent[], docs: readonly ChatDoc[] = []) => {
       const base = await assistBuild()
       const [{ buildInsights, topPicks }, { clientBundle, clientsBundle, todayLabel }] = await Promise.all([import('../services/clientInsights'), import('../services/aiAssist/builders')])
+      // D-1053 묻고 나서만 쓰는 읽기 · 정리 — 첫 화면에서 받지 않는다
+      const [{ mergeBundles, nearNames, openedBy, planChips, planSection, ruleAnswer }, { newFacts, talkAnswers, talkNumbers }, { talkNext }, { CHAT_NEW_ID, aiFactLines, docCompanyOf, previewWithDocs, readFactsLines }, { docCompanyByText }] = await Promise.all([
+        import('../services/homeAsk/homeAsk'),
+        import('../services/homeAsk/homeTalk'),
+        import('../services/homeAsk/talkAppt'),
+        import('../services/homeAsk/homeDocs'),
+        import('../services/docTarget'),
+      ])
       let focus = ids.map((id) => clients.find((c) => c.id === id)).filter((c): c is ClientOpsRecord => !!c)
       /*
        * D-498 함께 올린 서류 — 어느 회사 서류인지(번호 · 이름) 찾고, 그 업체(없으면 빈 새 업체)에 서류를 얹어 임시 판정. 저장하지 않는다.
@@ -1034,7 +1043,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
         {/* D-497 맨 위 대화창 — 처음엔 보이고, 화면 꾸미기로 숨길 수 있다(대표 · 팀장 — AI 도우미와 같은 자격) */}
         {assistOn(aiAccess) && (
           <ArrangeItem id="ask" label="무엇이든 물어보기(대화창)" hint="업체 이름과 함께 물으면 그 업체 판정 · 서류로 답해요">
-            <HomeAsk onKakao={openKakao} clients={clients} suggestions={homeTips} canAI={assistOn(aiAccess)} prepare={homePrepare} autoAsk={autoAsk} onRecordTalk={recordTalk} onRecorded={() => void listJournal(workspaceId).then(setJournal).catch(() => undefined)} />
+            <HomeAskGate onKakao={openKakao} clients={clients} suggestions={homeTips} canAI={assistOn(aiAccess)} prepare={homePrepare} autoAsk={autoAsk} onRecordTalk={recordTalk} onRecorded={() => void listJournal(workspaceId).then(setJournal).catch(() => undefined)} />
           </ArrangeItem>
         )}
         {phone && (
@@ -1680,6 +1689,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       />
 
       {linking && (
+        <Suspense fallback={null}>
         <LinkCustomerModal
           event={linking.event}
           clients={clients}
@@ -1701,6 +1711,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             void load()
           }}
         />
+        </Suspense>
       )}
     </div>
   )

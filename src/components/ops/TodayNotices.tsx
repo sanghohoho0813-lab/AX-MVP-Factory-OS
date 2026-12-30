@@ -5,7 +5,7 @@
  * 줄마다 [카톡 문구 복사](D-661 — 올리기 링크 · 공고 알림과 같은 말) → 카톡 · 문자에 붙여 보내고 → [보냈어요] → 업체 기록에 남고 목록에서 빠진다(+ 되돌리기).
  * 보내는 것은 사람이다(외부 발송 · 비용 0). 문구는 규칙 글(services/outbound) — AI 가 쓰지 않는다.
  */
-import { useContext, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useContext, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Check, Copy, Send } from 'lucide-react'
@@ -15,19 +15,21 @@ import { errorText } from '../../lib/errorText'
 import { NOTICE_KIND_WORD, accountText, outboundNotices, type OutboundNotice } from '../../services/outbound'
 import { useBrandProfile } from '../../services/brandProfile'
 import { markNoticeSent, skipAgain } from '../../services/noticeSend'
-import { copyText } from '../consulting/studioParts'
+import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
 import { BottomSheet } from '../ui/primitives'
 import { CallButton } from './opsControls'
 import { SmsButton } from './SmsButton'
-import { GatherSheet } from './GatherSheet'
 import { twinsOf } from '../../services/clientTwin'
 import { FromPostLine } from '../sales/FromPostLine'
 import { FromLine, SaidLine } from '../sales/LeftWordsLine'
 import { useBankLine, useSenderLine } from '../layout/useCurrentUser'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
+
+/** D-1053 [하나로 모으기] 를 누를 때만 */
+const GatherSheet = lazy(() => import('./GatherSheet').then((m) => ({ default: m.GatherSheet })))
 
 const SHOW = 5
 
@@ -323,6 +325,7 @@ function NoticeSheet({
       </div>
     </BottomSheet>
     {gather && (
+      <Suspense fallback={null}>
       <GatherSheet
         a={gather.a}
         others={gather.others}
@@ -332,6 +335,7 @@ function NoticeSheet({
         onDone={() => onGathered?.()}
         onClose={() => setGather(null)}
       />
+      </Suspense>
     )}
     </>
   )

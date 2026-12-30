@@ -19,7 +19,7 @@ import { TALK_CAUTION, faqSearch, meetingScript, practiceDeck, meetingScriptText
 import { CONSULT_TERMS } from '../../services/consultTerms'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { copyText } from '../consulting/studioParts'
+import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
 import { josa } from '../../lib/josa'
 import { TermText } from '../ui/TermText'

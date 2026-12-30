@@ -38,7 +38,7 @@ import { useBrandProfile } from '../../services/brandProfile'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { copyText } from '../consulting/studioParts'
+import { copyText } from '../../lib/copyText'
 
 interface DraftLine {
   name: string

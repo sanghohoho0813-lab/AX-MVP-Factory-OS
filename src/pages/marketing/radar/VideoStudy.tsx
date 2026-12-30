@@ -9,7 +9,7 @@ import { BookmarkPlus, ClipboardCopy, CloudOff, ExternalLink, FileText, Loader2,
 import { useAiAssistAccess } from '../../../auth/ownerAiAccess'
 import { ModelPicker } from '../../../components/ai/ModelPicker'
 import { useToast } from '../../../components/ui/toastContext'
-import { copyText } from '../../../components/consulting/studioParts'
+import { copyText } from '../../../lib/copyText'
 import { todayLocalDate } from '../../../lib/appClock'
 import type { ChannelBrief, IdeaInput } from '../../../services/marketing/radarStore'
 import type { RadarVideo } from '../../../services/marketing/ytRadar'

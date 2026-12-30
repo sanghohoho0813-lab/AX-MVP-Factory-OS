@@ -17,7 +17,7 @@ import { createJournalEntry, listJournal } from '../../services/journalService'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { copyText } from '../consulting/studioParts'
+import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
 
 const md = (d: string) => `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`

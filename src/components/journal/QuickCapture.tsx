@@ -8,10 +8,13 @@ import { todayLocalDate } from '../../lib/appClock'
 import { useSessionDraft } from '../../lib/useSessionDraft'
 import { ClientPickerOptions } from '../ops/ClientPickerOptions'
 import { TalkCard } from '../home/TalkCard'
-import { hasTalk, talkFound, type TalkFound } from '../../services/homeAsk/talkApply'
+import type { TalkFound } from '../../services/homeAsk/talkApply'
 import { errorText } from '../../lib/errorText'
 import { isKakaoTalk } from '../../services/kakaoShape'
 import { generateId } from '../../storage/localStore'
+
+/** D-1053 메모에서 사정 · 숫자 · 약속을 읽는 규칙 — 업체를 고른 메모를 적을 때 받는다 */
+const loadTalk = () => import('../../services/homeAsk/talkApply')
 
 /**
  * 빠른 기록 — "무슨 일이 있었나요?" 한 줄이면 저장된다.
@@ -108,8 +111,11 @@ export function QuickCapture({
       // D-506 업체를 골랐으면 그 메모에서 업체 사정 · 숫자 · 다음 약속(이미 같은 값이면 안 보임)
       const rec = onTalkRecord && clientId ? clients.find((c) => c.id === clientId) : undefined
       if (rec && onTalkRecord) {
-        const found = talkFound(text, rec, todayLocalDate())
-        if (!hasTalk(found)) setTold(null)
+        // D-1053 읽기는 적을 때 받는다(칸에 들어오면 미리) — 못 받았으면 메모만 남는다(예전 '읽은 것 없음' 과 같게)
+        const read = await loadTalk().catch(() => null)
+        const hasTalk = read?.hasTalk ?? (() => false)
+        const found = read?.talkFound(text, rec, todayLocalDate()) ?? null
+        if (!found || !hasTalk(found)) setTold(null)
         else if (autoTalk) {
           // D-1016 명부 · 재무제표에서 읽은 값을 바꾸는 숫자(직원 수 12명 → 32명) · 이미 적힌 약속을 바꾸는 약속은 바로 바꾸지 않고 카드로 한 번 더 묻는다
           const base = { clientId: rec.id, company: rec.companyName, found }
@@ -151,7 +157,10 @@ export function QuickCapture({
         ref={textRef}
         value={content}
         onChange={(e) => setContent(e.target.value)}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          setOpen(true)
+          if (onTalkRecord) void loadTalk().catch(() => undefined)
+        }}
         onKeyDown={onKeyDown}
         autoFocus={autoFocus}
         rows={expanded ? (compact ? 3 : 4) : 2}

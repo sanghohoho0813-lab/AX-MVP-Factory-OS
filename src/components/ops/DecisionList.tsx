@@ -18,7 +18,7 @@ import { createJournalEntry, deleteJournalEntry, setTodosDone } from '../../serv
 import { listDocuments, requestDocument } from '../../services/customerBridgeService'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 import { nowIso } from '../../lib/appClock'
-import { copyText } from '../consulting/studioParts'
+import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
 import { Fold, useFold } from '../ui/fold'

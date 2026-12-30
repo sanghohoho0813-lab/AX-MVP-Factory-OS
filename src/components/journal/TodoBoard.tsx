@@ -13,7 +13,6 @@
  */
 
 import { shortDay } from '../../services/todoTrail'
-import { spokenTodoCore } from '../../services/homeAsk/todoCommand'
 import { useState, type LiHTMLAttributes } from 'react'
 import { ClientPickerOptions } from '../ops/ClientPickerOptions'
 import { ArrowRight, Check, ChevronDown, Pin, Plus, X } from 'lucide-react'
@@ -45,6 +44,14 @@ import {
   todoDoneOn,
   type TodoKind,
 } from '../../services/journalKind'
+
+/** D-763 말로 받아 적은 글이면 핵심만 — D-1053 그 읽기(말 길잡이)는 할 일을 적을 때 받는다 · 못 받으면 적은 글 그대로 */
+const loadSpoken = () => import('../../services/homeAsk/todoCommand')
+const spokenCore = (text: string): Promise<string> =>
+  loadSpoken().then(
+    (m) => m.spokenTodoCore(text),
+    () => text,
+  )
 
 /** D-753 업체 고르기의 '내 회사' 값(고르면 종류가 내 회사 일) */
 const MY_COMPANY = '__my_company'
@@ -120,9 +127,14 @@ export function TodoComposer({
   const [busy, setBusy] = useState(false)
   const submit = async () => {
     // D-763 말로 받아 적은 글('듣고 있어 저녁에 등록해 줘 … 저녁 운동 이렇게')이면 핵심만 — 손으로 쓴 글은 그대로
-    const content = spokenTodoCore(text.trim())
-    if (content === '' || busy) return
+    if (text.trim() === '' || busy) return
     setBusy(true)
+    // D-1053 그 읽기는 넣을 때 받는다(칸에 들어오면 미리) — 못 받았으면 적은 글 그대로
+    const content = await spokenCore(text.trim())
+    if (content === '') {
+      setBusy(false)
+      return
+    }
     const k: TodoKind = kinds ? kind : 'work'
     // 업체 화면 안처럼 종류를 고르지 않는 곳(kinds false)은 매일 고정도 없다 — 그날 할 일 하나
     const d = kinds && daily
@@ -156,6 +168,7 @@ export function TodoComposer({
           autoFocus={!kept}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onFocus={() => void loadSpoken().catch(() => undefined)}
           onKeyDown={(e) => {
             // D-210: 한글을 조합하는 중의 Enter 는 글자 확정이다(마지막 글자가 칸에 남거나 두 번 들어가지 않게)
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit()

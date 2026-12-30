@@ -14,7 +14,7 @@ import { useSenderLine } from '../layout/useCurrentUser'
 import { formatKrwCompact } from '../../lib/format'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { copyText } from '../consulting/studioParts'
+import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
 
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`

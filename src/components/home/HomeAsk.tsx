@@ -39,7 +39,7 @@ import { requestDiagnosis } from '../../services/openDiagnosis'
 import { todayLocalDate } from '../../lib/appClock'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, ArrowUp, Brain, Building2, Calculator, CalendarClock, Check, ChevronRight, Copy, FileText, FileUp, Lightbulb, ListChecks, Loader2, MessageSquareText, Mic, Paperclip, Phone, Plus, ThumbsDown, ThumbsUp, Trash2, Wallet, X, Play } from 'lucide-react'
+import { ArrowRight, ArrowUp, Brain, Building2, Calculator, Check, ChevronRight, Copy, FileText, FileUp, Loader2, MessageSquareText, Mic, Paperclip, Plus, ThumbsDown, ThumbsUp, Trash2, X, Play } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { BotRow, CutLine, MeBubble, StreamBubble, TypingBubble } from '../chat/bubbles'
 import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
@@ -61,14 +61,16 @@ import { useIsPhone } from '../../lib/useIsPhone'
 import { useCustomerAudience } from '../../config/customerAudience'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { ASK_MAX_CHAT, type AssistBundle } from '../../services/aiAssist/context'
-import { DOWN_REASONS, docRequestText, findClients, intentsOf, isDocListItem, learnAliases, type HomeIntent, type HomeSuggestion, type PlanChip, type RuleAnswer, type SuggestIcon } from '../../services/homeAsk/homeAsk'
+import { DOWN_REASONS, docRequestText, findClients, intentsOf, isDocListItem, learnAliases, type HomeIntent, type HomeSuggestion, type PlanChip, type RuleAnswer } from '../../services/homeAsk/homeAsk'
 import type { TalkAnswer, TalkNumber } from '../../services/homeAsk/homeTalk'
 import type { TalkNext } from '../../services/homeAsk/talkAppt'
 import { TalkCard } from './TalkCard'
+import { readHomeAskBig, saveHomeAskBig } from './homeAskBig'
+import { IdleChips } from './IdleChips'
+import { SUGGEST_ICON as ICON } from './suggestIcon'
 import { AskVerdictPinLazy } from '../ops/AskVerdictPin'
 import { addAliases, askHome, clearHomeTurns, docsOfTurn, homeAliases, markDocsSaved, markDoSay, markDoStepDone, markDoSteps, markTalkSaved, markTodoDone, rateTurn, restoreHomeTurns, syncHomeTurns, useHomeAsk, type HomeTurn } from '../../services/homeAsk/homeAskStore'
 
-const ICON: Record<SuggestIcon, typeof CalendarClock> = { meeting: CalendarClock, docs: FileText, reco: Lightbulb, today: ListChecks, money: Wallet, call: Phone }
 
 export interface HomeAskProps {
   clients: readonly ClientOpsRecord[]
@@ -84,26 +86,11 @@ export interface HomeAskProps {
   onRecordTalk?: (clientId: string, answers: readonly TalkAnswer[], numbers?: readonly TalkNumber[], next?: TalkNext) => Promise<boolean>
   /** D-829 다른 대화창(찾기 · 오른쪽 판)에서 넘어온 말 — id 가 바뀔 때마다 한 번, 여기서 적은 것과 같은 길로 */
   autoAsk?: { id: number; text: string } | null
+  /** D-1053 대화창이 붙기 전에 적은 글(HomeAskGate) — 한 번만 이어받는다. send = 그때 이미 보내기를 눌렀다 */
+  start?: { text: string; send: boolean; focus: boolean; pick?: HomeSuggestion | null } | null
 }
 
-/** D-638 오늘 대화창 크게 / 한 줄 — 이 기기에 기억(처음은 크게) */
-const BIG_KEY = 'axmvp.ui.home_ask_big'
-function readHomeAskBig(): boolean {
-  try {
-    return localStorage.getItem(BIG_KEY) !== '0'
-  } catch {
-    return true
-  }
-}
-function saveHomeAskBig(on: boolean) {
-  try {
-    localStorage.setItem(BIG_KEY, on ? '1' : '0')
-  } catch {
-    /* 이번 화면에서만 */
-  }
-}
-
-export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRecordTalk, autoAsk, onKakao }: HomeAskProps) {
+export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRecordTalk, autoAsk, onKakao, start = null }: HomeAskProps) {
   // D-563 외부 구독 고객 계정 — 모듈 판정을 약속하는 말을 쓰지 않는다
   const customer = useCustomerAudience()
   // D-730 AI 비서 기억 창고를 같이 쓴다(대표 · 내부 팀장 — 구독 고객 · 대표가 팀장 화면으로 볼 때는 0)
@@ -603,6 +590,8 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const autoAsked = useRef(0)
   const submitRef = useRef(submit)
   submitRef.current = submit
+  const sendRef = useRef(send)
+  sendRef.current = send
   // D-899 AI 가 알아들은 '시킬 말' — 방금 온 AI 답(맨 끝 줄)에서 한 번만 길잡이로 읽어 본다(AI 비서와 같은 함수).
   //   읽기만 하는 한 장은 그 자리에서 바로(적던 글은 그대로 · 10분 안의 답만) · 쓰는 일 · 화면 이동은 답 아래 [바로 하기] 한 번 · 안 읽히면 버린다.
   //   서류를 같이 올린 줄은 답 아래 단추([서류함에 넣기])가 그 일을 한다 — 여기서 읽지 않는다.
@@ -658,6 +647,24 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     setOpen(true)
     submitRef.current(autoAsk.text)
   }, [autoAsk])
+  // D-1053 대화창이 붙기 전에 적은 글 · 누른 [보내기] 를 이어받는다(한 번만)
+  const started = useRef(false)
+  useEffect(() => {
+    if (!start || started.current) return
+    started.current = true
+    if (start.send && start.text.trim()) {
+      setOpen(true)
+      if (start.pick && !start.pick.say) sendRef.current(start.text, start.pick.clientId)
+      else submitRef.current(start.text)
+      return
+    }
+    if (start.text) setText(start.text)
+    if (start.focus) {
+      const el = box.current
+      el?.focus({ preventScroll: true })
+      window.setTimeout(() => el?.setSelectionRange(el.value.length, el.value.length), 0)
+    }
+  }, [start])
 
   // D-759 말로 적기 — 조용해도 3분까지 기다린다(GPT · Claude 처럼) · 듣는 동안 파동 · [✓] 로 끝 · [✕] 로 버림 · 듣는 중 [보내기] = 끝 + 보내기
   const [micBase, setMicBase] = useState('')
@@ -1009,19 +1016,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
 
       {!expanded ? null : idleBig ? (
         // D-638 처음 큰 대화창 — 질문은 가로 한 줄(눌러 바로 묻기 · 휴대폰은 옆으로 넘김)
-        <ul className={`mx-auto mt-3 w-full max-w-3xl gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:flex sm:flex-wrap sm:justify-center sm:overflow-visible [&::-webkit-scrollbar]:hidden ${touched ? 'flex' : 'hidden'}`} data-testid="home-ask-suggest" data-row="1">
-          {suggestions.slice(0, 3).map((s) => {
-            const Icon = ICON[s.icon]
-            return (
-              <li key={s.text} className="shrink-0">
-                <button type="button" onClick={() => (s.say ? submit(s.text) : send(s.text, s.clientId))} disabled={busy} className="tap t-sub inline-flex min-h-10 max-w-[18rem] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-left text-slate-700 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9" data-testid="home-ask-chip" data-icon={s.icon}>
-                  <Icon aria-hidden="true" className="size-4 shrink-0 text-slate-500" />
-                  <span className="truncate">{s.text}</span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
+        <IdleChips suggestions={suggestions} touched={touched} disabled={busy} onPick={(x) => (x.say ? submit(x.text) : send(x.text, x.clientId))} />
       ) : turns.length === 0 ? (
         <ul className="mx-auto mt-3 flex w-full max-w-3xl flex-col" data-testid="home-ask-suggest">
           {suggestions.map((s) => {

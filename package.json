@@ -212,6 +212,7 @@
     "qa:refund": "node e2e/refund.mjs",
     "qa:fix": "node e2e/fix.mjs",
     "qa:steps": "node e2e/steps.mjs",
+    "qa:gate": "node e2e/gate.mjs",
     "qa:secondmonth": "node e2e/secondmonth.mjs",
     "qa:postleads": "node e2e/postleads.mjs",
     "qa:greet": "node e2e/greet.mjs",

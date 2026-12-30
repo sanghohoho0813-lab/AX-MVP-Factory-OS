@@ -4,6 +4,7 @@
  * 색 규칙은 primitives 와 같다: 막힘=빨강, 검토 대기=주황, 완료=초록, 진행=브랜드, 나머지 무채색.
  */
 
+import { copyText } from '../../lib/copyText'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowRight, Check, ClipboardCopy, Download } from 'lucide-react'
 import type { NextAction, StageKey, StageStatus } from '../../types/consulting'
@@ -173,27 +174,6 @@ export function NextActionRow({ action, index, onOpen }: { action: NextAction; i
 /* ------------------------------------------------------------------ */
 /* 복사 · 다운로드                                                       */
 /* ------------------------------------------------------------------ */
-
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    try {
-      const ta = document.createElement('textarea')
-      ta.value = text
-      ta.style.position = 'fixed'
-      ta.style.opacity = '0'
-      document.body.appendChild(ta)
-      ta.select()
-      const ok = document.execCommand?.('copy') ?? false
-      ta.remove()
-      return ok
-    } catch {
-      return false
-    }
-  }
-}
 
 export function downloadText(fileName: string, text: string, mime = 'text/markdown'): void {
   const blob = new Blob([text], { type: `${mime};charset=utf-8` })

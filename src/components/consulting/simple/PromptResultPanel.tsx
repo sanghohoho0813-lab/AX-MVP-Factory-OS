@@ -10,7 +10,8 @@ import { Check, ClipboardCopy, ExternalLink, FileDown } from 'lucide-react'
 import type { ConsultingPromptPackage } from '../../../types/consulting'
 import { privacySummary } from '../../../domain/consulting/privacyFilter'
 import { Button } from '../../ui/Button'
-import { copyText, downloadText } from '../studioParts'
+import { downloadText } from '../studioParts'
+import { copyText } from '../../../lib/copyText'
 
 export function PromptResultPanel({ pkg, onCopied }: { pkg: ConsultingPromptPackage; onCopied?: () => void }) {
   const [open, setOpen] = useState(false)
