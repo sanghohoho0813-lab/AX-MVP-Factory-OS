@@ -28,6 +28,8 @@ function BellContent({ workspaceId }: { workspaceId: string | null }) {
   // D-222 창으로 돌아오면 다시 센다(다른 기기 · 홈페이지에서 새로 들어온 상담신청) — 메뉴 숫자와 같게, 15초에 한 번까지
   const [tick, setTick] = useState(0)
   const lastAt = useRef(0)
+  // 못 읽은 것 · 아직 읽는 중인 것을 '없음' 이라고 하지 않는다 — 못 읽으면 앞서 센 것을 그대로 두고 못 읽었다고 말한다
+  const [read, setRead] = useState<{ clients?: boolean; events?: boolean }>({})
   useEffect(() => {
     const back = () => {
       if (document.visibilityState !== 'visible' || Date.now() - lastAt.current < 15_000) return
@@ -56,24 +58,30 @@ function BellContent({ workspaceId }: { workspaceId: string | null }) {
         if (alive) setAlerts(buildAllAlerts(clients, todayLocalDate()))
         // D-673 상담 신청 링크로 들어와 아직 첫 인사를 안 보낸 곳 — 오늘 [보낼 안내] 의 '첫 인사' 와 같은 목록
         const hello = outboundNotices(clients, todayLocalDate()).filter((n) => n.kind === 'hello')
-        if (alive) setHellos({ count: hello.length, first: hello[0]?.companyName ?? '' })
-      } catch {
         if (alive) {
-          setAlerts([])
-          setHellos({ count: 0, first: '' })
+          setHellos({ count: hello.length, first: hello[0]?.companyName ?? '' })
+          setRead((r) => ({ ...r, clients: true }))
         }
+      } catch {
+        if (alive) setRead((r) => ({ ...r, clients: false }))
       }
       if (pilot) {
-        if (alive) setEvents([])
+        if (alive) {
+          setEvents([])
+          setRead((r) => ({ ...r, events: true }))
+        }
         return
       }
       try {
         const { EVENT_TYPE_LABEL, eventSummary, isOpenEvent, listEvents } = await import('../../services/customerBridgeService')
         const ev = await listEvents(workspaceId)
         // D-105: 예전에는 'customer request created' 처럼 영문 코드가 그대로 보였다 — 상담신청 화면과 같은 한글 이름으로
-        if (alive) setEvents(ev.filter(isOpenEvent).map((e) => ({ id: e.id, text: `${eventSummary(e).who} · ${EVENT_TYPE_LABEL[e.eventType] ?? '고객 활동'}` })))
+        if (alive) {
+          setEvents(ev.filter(isOpenEvent).map((e) => ({ id: e.id, text: `${eventSummary(e).who} · ${EVENT_TYPE_LABEL[e.eventType] ?? '고객 활동'}` })))
+          setRead((r) => ({ ...r, events: true }))
+        }
       } catch {
-        if (alive) setEvents([])
+        if (alive) setRead((r) => ({ ...r, events: false }))
       }
     })()
     return () => { alive = false }
@@ -170,15 +178,25 @@ function BellContent({ workspaceId }: { workspaceId: string | null }) {
   const finished = useMemo(() => unseenFinished(jobList), [jobList])
   // 종 숫자에는 '지금 멈춘 것'(기간 끝 · 다 씀)만 센다 — 곧 끝남 · 80% 는 줄로만 보인다(달마다 숫자가 떠 있지 않게)
   const count = critical.length + events.length + feedbackUnread + supportUnread + signupCount + (uploads.files > 0 ? 1 : 0) + (hellos.count > 0 ? 1 : 0) + (aiNote?.tone === 'danger' ? 1 : 0) + finished.length
+  const missed = read.clients === false || read.events === false
+  const reading = !missed && (read.clients === undefined || read.events === undefined)
+  // 종을 열 때도 새로 센다 — 창을 켜 둔 채 그 사이 들어온 서류 · 상담 신청이 '없음' 으로 보이지 않게
+  const again = () => {
+    lastAt.current = Date.now()
+    setTick((t) => t + 1)
+  }
 
   return (
     <div ref={containerRef} className="relative">
       <button
         type="button"
-        aria-label={count > 0 ? `챙길 것 ${count}건` : '챙길 것 없음'}
+        aria-label={count > 0 ? `챙길 것 ${count}건` : missed ? '챙길 것을 확인하지 못했어요' : reading ? '챙길 것 확인하는 중' : '챙길 것 없음'}
         aria-expanded={open}
         data-guide={open ? undefined : 'fn-bell'}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open && Date.now() - lastAt.current > 5_000) again()
+          setOpen((v) => !v)
+        }}
         className="relative flex size-10 cursor-pointer items-center justify-center rounded-(--radius-control) text-slate-500 hover:bg-slate-100 hover:text-slate-700"
       >
         <Bell aria-hidden="true" className="size-5" />
@@ -191,8 +209,14 @@ function BellContent({ workspaceId }: { workspaceId: string | null }) {
       {open && (
         <div className="absolute top-full right-0 z-30 mt-1.5 w-80 max-w-[calc(100vw-2rem)] rounded-(--radius-card) border border-slate-200 bg-white shadow-(--shadow-overlay)">
           <p className="border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-900">지금 챙길 것</p>
+          {missed && (
+            <p className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2 text-[0.875rem] text-slate-600" data-testid="bell-missed">
+              지금은 다 확인하지 못했어요
+              <button type="button" className="tap min-h-10 shrink-0 px-2 font-semibold text-brand-700" onClick={again}>다시 보기</button>
+            </p>
+          )}
           {count === 0 && !aiNote ? (
-            <p className="px-4 py-4 text-[0.875rem] text-slate-500">{pilot ? '급한 경고가 없습니다.' : '급한 경고와 새 상담신청이 없습니다.'}</p>
+            !missed && <p className="px-4 py-4 text-[0.875rem] text-slate-500">{reading ? '확인하는 중이에요' : pilot ? '급한 경고가 없습니다.' : '급한 경고와 새 상담신청이 없습니다.'}</p>
           ) : (
             <ul className="max-h-80 overflow-y-auto">
               {finished.slice(0, 3).map((j) => (
@@ -305,5 +329,5 @@ function BellContent({ workspaceId }: { workspaceId: string | null }) {
 }
 
 export function SignalBell() {
-  return <WorkspaceScope>{(ctx) => <BellContent workspaceId={ctx.workspaceId} />}</WorkspaceScope>
+  return <WorkspaceScope>{(ctx) => <BellContent key={ctx.workspaceId ?? ''} workspaceId={ctx.workspaceId} />}</WorkspaceScope>
 }

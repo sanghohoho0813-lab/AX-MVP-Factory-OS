@@ -106,6 +106,8 @@ async function open(o) {
       ]))
     }
     if (path.includes('/rest/v1/workspaces')) return route.fulfill(json([{ id: WS, name: '미래AI랩', owner_id: OWNER, created_at: '2026-01-01T00:00:00Z' }]))
+    if (path.includes('/rest/v1/operations_clients') && o.dataDown) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'upstream connect error' }) })
+    if (path.endsWith('/rest/v1/rpc/upload_link_inbox')) return route.fulfill(json(o.uploads ?? []))
     return route.fulfill(json([]))
   })
   const page = await ctx.newPage()
@@ -161,6 +163,54 @@ try {
     await go(page, '/ops/clients/new')
     check('D-223 1 그 뒤 이 탭에서 읽는 자료도 대표 작업공간(팀장 작업공간을 읽지 않음)', seen.ws.length > 0 && seen.ws.every((w) => w === WS), [...new Set(seen.ws)])
     check('D-223 1 JS 오류 없음', errors.length === 0, errors)
+    await ctx.close()
+  }
+
+  /* ---------- 1c 종 — 못 읽은 것을 '없음' 이라고 하지 않는다 · 열 때 새로 센다 ---------- */
+  {
+    const o = { ws: WS, accessDown: false, dataDown: true }
+    const { ctx, page, errors } = await open(o)
+    await page.goto(BASE + '/marketing', { waitUntil: 'networkidle' })
+    await ready(page)
+    const bell = page.locator('header button[aria-expanded]').filter({ has: page.locator('svg.lucide-bell') })
+    await page.getByRole('button', { name: '챙길 것을 확인하지 못했어요' }).waitFor({ timeout: 40000 }).catch(() => {})
+    await bell.click()
+    const down = await page.locator('header').innerText()
+    check("종 1 업체를 못 읽었으면 '지금은 다 확인하지 못했어요' — '없습니다' 라고 하지 않음", down.includes('지금은 다 확인하지 못했어요') && !down.includes('없습니다'), down.slice(-160))
+    await page.screenshot({ path: join(SHOTS, 'bell-missed.png') })
+    o.dataDown = false
+    await page.getByTestId('bell-missed').getByRole('button', { name: '다시 보기' }).click()
+    await page.getByText('급한 경고와 새 상담신청이 없습니다.').waitFor({ timeout: 10000 }).catch(() => {})
+    check('종 2 [다시 보기] → 읽히면 없다고 말함 · 못 읽었다는 줄은 사라짐', (await page.getByText('급한 경고와 새 상담신청이 없습니다.').count()) === 1 && (await page.getByTestId('bell-missed').count()) === 0)
+    await bell.click()
+    o.uploads = [{ clientId: 'c1', waiting: 2 }]
+    await page.waitForTimeout(5300)
+    await bell.click()
+    await page.getByTestId('bell-uploads').waitFor({ timeout: 8000 }).catch(() => {})
+    check('종 3 창을 켜 둔 채 그 사이 올라온 서류 → 종을 열면 보임(창을 떠났다 오지 않아도)', (await page.getByTestId('bell-uploads').count()) === 1)
+    check('종 4 JS 오류 없음', errors.length === 0, errors)
+    // 오른쪽 대화 판이 열린 화면(마케팅)에서 머리줄 목록이 판 밑으로 들어가지 않는다
+    await page.keyboard.press('Escape')
+    const hidden = []
+    let opened = 0
+    const menus = page.locator('header button[aria-expanded]:visible')
+    for (let i = 0; i < (await menus.count()); i += 1) {
+      const name = (await menus.nth(i).getAttribute('aria-label')) || (await menus.nth(i).innerText()).slice(0, 20)
+      await menus.nth(i).click()
+      await page.waitForTimeout(150)
+      const r = await menus.nth(i).evaluate((b) => {
+        const box = [...b.parentElement.querySelectorAll('div')].find((d) => getComputedStyle(d).position === 'absolute' && d.offsetHeight > 40)
+        if (!box) return null
+        const q = box.getBoundingClientRect()
+        return [0.05, 0.5, 0.95].every((x) => [0.1, 0.5, 0.9].every((y) => box.contains(document.elementFromPoint(q.left + q.width * x, q.top + q.height * y))))
+      })
+      if (r !== null) opened += 1
+      if (r === false) hidden.push(name)
+      if (i === 0 || /챙길/.test(name)) await page.screenshot({ path: join(SHOTS, `header-menu-${i}.png`) })
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(100)
+    }
+    check('머리줄 목록 — 오른쪽 대화 판이 열려 있어도 모두 판 위에(종 · 이름 · 보기 · 작업공간)', opened >= 3 && hidden.length === 0 && (await page.getByTestId('side-dock').count()) === 1, { opened, hidden })
     await ctx.close()
   }
 

@@ -213,7 +213,8 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
   const guideOpen = guideFor !== null && guideFor === guideKey
   return (
     <>
-    <header ref={headerRef} className="no-print sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-[16px] sm:gap-3 lg:px-[24px]">
+    {/* 목록(종 · 이름 · 보기 …)이 열린 동안만 오른쪽 대화 판(z-40) 위로 — 판이 열린 화면에서 목록이 판 밑으로 들어가 눌리지 않았다 */}
+    <header ref={headerRef} className="no-print sticky top-0 z-30 has-[[aria-expanded=true]]:z-[45] flex h-16 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-[16px] sm:gap-3 lg:px-[24px]">
       {onOpenMobileMenu && (
         <button
           type="button"
