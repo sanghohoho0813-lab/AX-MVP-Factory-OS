@@ -14,7 +14,8 @@
  *     · 그 밖(글자 칸 · 숫자 칸)은 겹친 칸 — 일단 먼저 저장된 값을 두고, 사람이 [내가 고친 것으로] 를 고르면 내 값.
  *  - updatedAt 은 견주지 않는다(판 표시) — 합친 판은 먼저 저장된 판 위에 얹는다.
  */
-import { SALES_STAGE_LABEL, type ClientOpsRecord, type SalesStage } from '../types/clientOps'
+import { SALES_STAGE_LABEL, type ClientOpsRecord, type FundingApplication, type FundingDeposit, type SalesStage } from '../types/clientOps'
+import { depositPatch, depositsOf } from './grants/deposits'
 import { carryMark } from './sentMark'
 import { nextStepText } from './workStepsCore'
 
@@ -78,12 +79,59 @@ function mergeValue(base: unknown, mine: unknown, theirs: unknown, path: string,
   return theirs
 }
 
+const MONEY_KEYS = ['executedAmount', 'executedAt', 'moreDeposits'] as const
+
+/**
+ * D-1065 두 기기에서 같은 신청 건에 입금을 하나씩 더했을 때 — 저장된 칸은 '모두 더한 돈 · 첫 입금일 · 나머지 줄' 이라 칸마다 합치면
+ * 나머지 줄은 둘 다 살고 합계는 한쪽 것이 되어 첫 입금이 줄어들었다(1억 → 5천). 입금 줄로 풀어 더한 것 · 뺀 것을 각각 반영하고 다시 센다.
+ * 같은 줄을 둘 다 다르게 고쳤거나 한쪽은 빼고 한쪽은 고쳤으면 · 같은 돈을 두 번 적은 것일 수 있으면 null — 세 칸을 한 묶음으로 고르게 한다.
+ */
+function mergeDeposits(base: Obj, mine: Obj, theirs: Obj): Partial<FundingApplication> | null {
+  const key = (d: FundingDeposit) => `${d.on}|${d.amount}`
+  const lists = [base, mine, theirs].map((o) => depositsOf(o as Pick<FundingApplication, 'executedAmount' | 'executedAt' | 'moreDeposits'>))
+  const [b, m, t] = lists.map((l) => l.reduce((n, d) => n.set(key(d), (n.get(key(d)) ?? 0) + 1), new Map<string, number>()))
+  const rows = new Map(lists.flat().map((d) => [key(d), d]))
+  const next: FundingDeposit[] = []
+  let bothOff = 0
+  const mineOn: number[] = []
+  const theirsOn: number[] = []
+  for (const [k, d] of rows) {
+    const was = b.get(k) ?? 0
+    const dm = (m.get(k) ?? 0) - was
+    const dt = (t.get(k) ?? 0) - was
+    if (dm < 0 && dt < 0) bothOff += 1
+    if (dm > 0 && dm > dt) mineOn.push(d.amount)
+    if (dt > 0 && dt > dm) theirsOn.push(d.amount)
+    // 둘 다 같은 줄을 더했거나 뺐으면 한 번만(같은 입금을 두 기기에서 적은 것)
+    const count = was + (dm * dt > 0 ? (dm > 0 ? Math.max(dm, dt) : Math.min(dm, dt)) : dm + dt)
+    for (let i = 0; i < count; i += 1) next.push(d)
+  }
+  // 처음 입금을 둘 다 적었거나 같은 금액을 다른 날로 적은 것은 같은 돈일 수 있다 — 저절로 두 번 더하지 않고 묻는다
+  const sameMoney = mineOn.length > 0 && theirsOn.length > 0 && (!lists[0].length || mineOn.some((a) => theirsOn.includes(a)))
+  if (sameMoney || (bothOff && (mineOn.length || theirsOn.length))) return null
+  return depositPatch(next)
+}
+
 function mergeObject(base: Obj, mine: Obj, theirs: Obj, path: string, out: MergeConflict[]): Obj {
   const res: Obj = {}
   const keys = new Set([...Object.keys(theirs), ...Object.keys(mine), ...Object.keys(base)])
   for (const k of keys) {
     const v = mergeValue(base[k], mine[k], theirs[k], path ? `${path}.${keyStep(k)}` : keyStep(k), out)
     if (v !== undefined) res[k] = v
+  }
+  // D-1065 나눠 들어온 돈 — 둘 다 입금을 고쳤으면 줄로 풀어 합친다
+  if (/^fundingApplications\[[^\]]+\]$/.test(path)) {
+    const moved = (o: Obj): boolean => MONEY_KEYS.some((k) => !sameValue(o[k] ?? null, base[k] ?? null))
+    if (moved(mine) && moved(theirs) && MONEY_KEYS.some((k) => !sameValue(mine[k] ?? null, theirs[k] ?? null))) {
+      const sum = mergeDeposits(base, mine, theirs)
+      for (const k of MONEY_KEYS) {
+        for (let i = out.length - 1; i >= 0; i -= 1) if (out[i].path === `${path}.${k}` || out[i].path.startsWith(`${path}.${k}[`)) out.splice(i, 1)
+        const v = sum ? sum[k] : theirs[k]
+        if (v === undefined) delete res[k]
+        else res[k] = v
+        if (!sum && !sameValue(mine[k] ?? null, theirs[k] ?? null)) out.push({ path: `${path}.${k}`, mine: mine[k], theirs: theirs[k] })
+      }
+    }
   }
   // D-1052 하는 순서가 있는 업무 — '다음에 할 일' 은 순서에서 나온 글이라 겹쳐도 고르게 하지 않는다(걸음은 하나하나 합친다)
   if (path.startsWith('services.') && Array.isArray(res.steps) && res.steps.length > 0) {

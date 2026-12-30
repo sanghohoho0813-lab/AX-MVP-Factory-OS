@@ -4,7 +4,8 @@
  */
 import { applyMine, conflictLabels, conflictRows, conflictValueText, mergeClientEdits, replaceClientInList, sameValue } from '../clientMerge'
 import { normalizeClientOps } from '../clientOpsService'
-import type { ClientNote, ClientOpsRecord } from '../../types/clientOps'
+import type { ClientNote, ClientOpsRecord, FundingDeposit } from '../../types/clientOps'
+import { depositPatch, depositsOf } from '../grants/deposits'
 
 let passed = 0
 let failed = 0
@@ -154,6 +155,41 @@ check('V1 겹친 값 보기 — 짧은 글 그대로 · 빈 글 (비움) · 지�
   const optimistic = { ...old, companyName: '보드에서 막 옮김' } // 화면이 먼저 그린 판 — updatedAt 은 읽은 그대로
   check('L5 화면이 먼저 그린 판(저장 전 · 옛 updatedAt) → 저장된 판으로', replaceClientInList([optimistic, other], saved)[0] === saved)
   check('L6 빈 목록 → 같은 배열', replaceClientInList([], saved).length === 0)
+}
+
+// D-1065 두 기기에서 같은 신청 건의 입금을 고쳤을 때 — 입금 줄로 풀어 합친다(칸마다 합치면 첫 입금이 줄었다)
+{
+  const at = '2026-12-01T00:00:00Z'
+  const man = 10_000
+  const D = (on: string, amount: number): FundingDeposit => ({ id: `x${on}`, on, amount: amount * man })
+  const put = (r: ClientOpsRecord, list: FundingDeposit[], v: string): ClientOpsRecord =>
+    normalizeClientOps({ ...structuredClone(r), updatedAt: v, fundingApplications: r.fundingApplications.map((a) => ({ ...a, ...depositPatch(list) })) })
+  const none = normalizeClientOps({ ...base, fundingApplications: [{ id: 'a1', programName: '혁신성장자금', status: 'executed', approvedAmount: 30000 * man, createdAt: at, updatedAt: at }] } as never)
+  const one = put(none, [D('2026-12-01', 10000)], 'v1')
+  const two = put(none, [D('2026-12-01', 10000), D('2026-12-10', 5000)], 'v1')
+  const say = (r: ClientOpsRecord) => depositsOf(r.fundingApplications[0]).map((d) => `${d.on.slice(5)} ${d.amount / man}`).join(' · ')
+  const run = (b: ClientOpsRecord, m: ClientOpsRecord, t: ClientOpsRecord) => {
+    const { merged, conflicts } = mergeClientEdits(b, m, t)
+    return { n: conflicts.length, theirs: say(merged), mine: say(applyMine(merged, conflicts)), sum: (merged.fundingApplications[0].executedAmount ?? 0) / man }
+  }
+  const a = run(one, two, put(none, [D('2026-12-01', 10000), D('2026-12-12', 3000)], 'v2'))
+  check('D1 두 기기에서 입금을 하나씩 더함 → 셋 다 · 합계 1억 8천 · 첫 입금 1억 그대로 · 겹침 0', a.n === 0 && a.sum === 18000 && a.theirs === '12-01 10000 · 12-10 5000 · 12-12 3000', a)
+  const e = run(one, put(none, [D('2026-11-20', 2000), D('2026-12-01', 10000)], 'v1'), put(none, [D('2026-12-01', 10000), D('2026-12-12', 3000)], 'v2'))
+  check('D2 한쪽이 더 이른 입금을 끼워 넣음 → 셋 다', e.n === 0 && e.theirs === '11-20 2000 · 12-01 10000 · 12-12 3000', e)
+  const s = run(one, two, put(none, [D('2026-12-01', 10000), D('2026-12-10', 5000)], 'v2'))
+  check('D3 같은 입금을 두 기기에서 적음 → 한 번만', s.n === 0 && s.sum === 15000, s)
+  const f = run(one, put(none, [D('2026-12-01', 12000)], 'v1'), put(none, [D('2026-12-01', 11000)], 'v2'))
+  check('D4 첫 입금을 둘 다 다르게 고침 → 묻는다 · 고른 쪽 그대로', f.n === 1 && f.theirs === '12-01 11000' && f.mine === '12-01 12000', f)
+  const g = run(two, one, put(none, [D('2026-12-01', 10000), D('2026-12-10', 6000)], 'v2'))
+  check('D5 한쪽은 빼고 한쪽은 금액을 고침 → 묻는다 · 고른 쪽의 줄과 합계가 맞음', g.n > 0 && g.theirs === '12-01 10000 · 12-10 6000' && g.mine === '12-01 10000', g)
+  const h = run(none, one, put(none, [D('2026-12-03', 10000)], 'v2'))
+  check('D6 처음 입금을 둘 다 적음(날이 다름) → 저절로 두 번 더하지 않고 묻는다', h.n > 0 && h.theirs === '12-03 10000' && h.mine === '12-01 10000', h)
+  const k = run(one, two, put(none, [D('2026-12-01', 10000), D('2026-12-11', 5000)], 'v2'))
+  check('D7 같은 금액을 다른 날로 더함(같은 돈일 수 있음) → 묻는다 · 어느 쪽을 골라도 1억 5천', k.n > 0 && k.sum === 15000 && k.theirs === '12-01 10000 · 12-11 5000' && k.mine === '12-01 10000 · 12-10 5000', k)
+  const u = run(two, one, put(none, [D('2026-12-01', 10000), D('2026-12-10', 5000), D('2026-12-12', 3000)], 'v3'))
+  check('D8 방금 더한 입금 되돌리기 — 그 사이 다른 기기에서 더한 입금은 남음', u.n === 0 && u.theirs === '12-01 10000 · 12-12 3000', u)
+  const w = run(one, two, { ...structuredClone(one), industry: '제조 · 도매', updatedAt: 'v2' })
+  check('D9 한쪽만 입금을 더함 → 그대로', w.n === 0 && w.theirs === '12-01 10000 · 12-10 5000', w)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

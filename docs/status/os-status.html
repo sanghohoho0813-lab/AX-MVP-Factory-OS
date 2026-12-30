@@ -141,7 +141,7 @@ details.more{border-top:1px solid var(--line);padding-top:4px}
 details.more summary{cursor:pointer;font-weight:700;padding:10px 0;color:var(--accent-deep)}
 .log{list-style:none;padding:0;margin:0;font-size:.92rem}
 .log li{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid var(--line);color:var(--ink-2)}
-.log span{font-weight:700;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
+.log span{font-weight:700;color:var(--ink);word-break:keep-all;overflow-wrap:break-word;font-variant-numeric:tabular-nums}
 .part{display:flex;align-items:center;gap:10px;margin-top:10px;color:var(--accent-deep);font-weight:800;font-size:.86rem;letter-spacing:.04em}
 .part::after{content:"";flex:1;height:1px;background:var(--accent-line)}
 .qrow{display:grid;grid-template-columns:8.2em minmax(0,1fr) 3em;gap:12px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
@@ -583,7 +583,7 @@ footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-
     못 한 것: '스레드 올렸어'(글 보관함 [올렸어요] 를 말로 누르는 길) · '○○ 관심 분야에 정책자금 추가해 줘 · 예상 수수료 적어 줘'(영업 칸 다른 칸 말로 고치기) · '넷플릭스 해지했어'(정기 결제 해지) · '○○ 잔금 다음 주 금요일에 들어온대'(받을 날 고치기)는 아직 길이 없어 대화로 갑니다 → <b>같은 날 '12.15 비서 6' 에서 넷 다 됨</b> · 진짜 휴대폰 마이크 · 진짜 기기 소리는 확인하지 못했습니다(브라우저 흉내로만).</div></li>
    <li><span>12.30 돈</span><div><b>지원금과 정책자금의 돈을 적은 그대로 읽고, 나눠 들어와도 맞게 셉니다</b>(D-1064 · D-1065 · 계약 뒤 실행).
     <b>바뀐 것</b> — 금액 칸에 "1.5억" 을 한 글자씩 치면 15억, "1억 5천" 이 1조 500만으로 적히던 것을 고쳤습니다. 신청 건의 확정 금액이나 실제 입금액을 고치면 걸어 둔 성공보수도 같이 움직이고, 떨어진 건에 걸린 성공보수는 받을 돈에서 뺄지 묻습니다. 두 번에 나눠 들어온 자금은 [+ 또 들어왔어요] 로 적고, 성공보수는 기준을 넘긴 날부터 셉니다. 신청 서류를 부탁하면 서류함 '요청한 서류' 와 확인할 날이 같이 남습니다.</div></li>
-   <li><span>12.30 이미 나온 자금</span><div><b>방금 자금을 받은 고객에게 같은 자금을 또 권하지 않습니다</b>(D-1066 · 컨설팅 신뢰).
+   <li><span>12.30 자금</span><div><b>방금 자금을 받은 고객에게 같은 자금을 또 권하지 않습니다</b>(D-1066 · 컨설팅 신뢰).
     심사를 기다리는 중이거나 나온 지 1년이 안 된 정책자금이 있으면 '먼저 제안할 것' 에서 빠지고, 카드에는 "언제 얼마가 나왔어요 — 더 받을 수 있는 한도 · 기간부터 확인" 이 먼저 보입니다. 판정 자체는 바꾸지 않았고, 더 받을 수 있다고 말하지도 않습니다.</div></li>
    <li><span>12.30 고객 글</span><div><b>고객에게 나가는 글에서 내부 말 · 틀린 말을 뺐습니다</b>(D-1057 · D-1059 · D-1066).
     내 메모 · 판정 · 예상 금액 · 영업자 이름이 섞이던 곳, 누구나 넣는 공고를 '회사에 맞는 공고' 라고 하던 곳, 살펴보는 중인 공고를 '신청' 이라고 적던 성과 보고서, 보내기로 한 적 없는 PDF 약속, 끝난 업체에 하던 재촉을 고쳤습니다. 고객 글마다 [문자로 열기] 도 생겼습니다(여는 것까지만 · 보내는 것은 사람).</div></li>
@@ -595,8 +595,8 @@ footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-
     명함이나 연락처를 붙이면 새 고객과 첫 인사 글까지, 약속 줄에서는 만나는 곳 · 길찾기 · 전화 · 휴대폰 달력에 넣기까지 이어집니다. 새해 · 명절 인사는 분마다 다른 글로 한 분씩 넘깁니다. 상담 메모에 계약하기로 했다는 말이 있으면 계약 완료 창을 내밉니다(저절로 계약으로 바꾸지는 않습니다).</div></li>
    <li><span>12.30 장부</span><div><b>돌려준 돈 · 일부만 받은 돈 · 잘못 적은 돈을 그 자리에서 바로잡고, 세무사 자료는 엑셀 하나로</b>(D-1039 · D-1046 · D-1050 · D-1051).
     매출 · 세무사 자료 · 고객 글이 모두 같은 '남은 돈' 으로 맞습니다. 세액은 계산하지 않습니다(세무사에게 드리는 자료일 뿐입니다).</div></li>
-   <li><span>12.30 글과 문의</span><div><b>어느 글을 보고 상담 신청이 왔는지 압니다</b>(D-1047 · 고객 확보). 글마다 다른 상담 신청 주소가 붙어 첫 통화 · 미팅 준비 · 글 기록에 보입니다. 예전에 올린 글은 알 수 없고 새로 쓴 글부터입니다.</div></li>
-   <li><span>12.30 공개 화면</span><div><b>고객이 보는 상담 신청 · 서류 올리기 화면이 사실대로만 말합니다</b>(D-1035 · D-1062 · 자료 지키기).
+   <li><span>12.30 문의</span><div><b>어느 글을 보고 상담 신청이 왔는지 압니다</b>(D-1047 · 고객 확보). 글마다 다른 상담 신청 주소가 붙어 첫 통화 · 미팅 준비 · 글 기록에 보입니다. 예전에 올린 글은 알 수 없고 새로 쓴 글부터입니다.</div></li>
+   <li><span>12.30 공개</span><div><b>고객이 보는 상담 신청 · 서류 올리기 화면이 사실대로만 말합니다</b>(D-1035 · D-1062 · 자료 지키기).
     다 올라가지 않았는데 '다 올리셨어요', 저장되지 않았는데 '전달됐어요' 라고 하던 것을 고쳤습니다. 끊기면 무엇이 안 올라갔는지와 다시 올리기를 보여 주고, 카톡에서 잘린 주소는 잘렸다고 알려 줍니다. <b>남은 것</b> — 하루 안에 다시 보낸 상담 신청 글까지 저장하려면 운영 DB 고침 하나(0042)를 대표님이 승인해 주셔야 합니다.</div></li>
    <li><span>12.30 카톡</span><div><b>카톡 대화를 붙여 넣으면 약속 · 받을 서류 · 내가 할 일이 한 번에 적힙니다</b>(D-1031 · 컨설턴트의 실제 업무).
     <b>왜</b> — 고객과의 일은 대부분 카톡에서 정해지는데 그 대화가 OS 에 없어서, 손으로 옮겨 적지 않으면 알림도 미팅 준비도 비어 있었습니다.
