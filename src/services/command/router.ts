@@ -49,6 +49,7 @@ import { dateAsk, nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick, docDate, docDateLike, type DocDate } from './tickCommand'
 import { greetAsk, greetPath } from './greetCommand'
+import { taxPackAsk } from './taxPackCommand'
 import { deleteHowAsk, memoCommand, moneyFirstSay, moneyFixCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyFix, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
@@ -638,6 +639,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-1044 '새해 인사 보내 줘 · 고객들한테 설 인사 돌리자' — 인사 창(한 분씩 사람이 보낸다)
   const wish = named.length || negated(text) ? null : greetAsk(text)
   if (wish) return { kind: 'open', path: greetPath(wish), label: '고객 인사', heard: '새해 · 명절 인사 보내기', toast: '한 분씩 넘기며 보내세요 — 보낸 분은 [보냈어요] 로 적어요' }
+  // D-1046 '세무사한테 보낼 자료 만들어 줘 · 부가세 신고 자료 뽑아 줘'
+  if (!named.length && !negated(text) && taxPackAsk(text)) return { kind: 'open', path: '/money?tax=1', label: '세무사에게 보낼 자료', heard: '세무사에게 보낼 자료 만들기', toast: '기간을 고르면 매출 · 비용이 엑셀 하나로 모여요' }
   // D-1043 '○○ 미팅 휴대폰 달력에 넣어 줘' — 때를 안 말했으면 새 할 일이 아니라 이미 잡힌 약속을 내 휴대폰 달력으로('한솔테크 미팅 휴대폰' 이라는 할 일이 생겼다)
   if (named.length === 1 && PHONE_CAL.test(text) && (APPT_SAID.test(text) || !/\S\s+\S/.test(text.slice(0, PHONE_CAL.exec(text)?.index ?? 0).trim())) && !TASK_SAID.test(text) && !dateOfTalk(text, ctx.today) && !/\d\s*시|\d:\d{2}/.test(text) && !negated(text) && !askish(text)) {
     const name = ctx.clients.find((c) => c.id === named[0])?.companyName ?? '업체'

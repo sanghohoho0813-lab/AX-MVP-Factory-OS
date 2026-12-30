@@ -19,6 +19,7 @@ import { useIsPhone } from '../lib/useIsPhone'
 import { usePageLayout, visibilityOf } from '../lib/pageLayout'
 import { TodayCharges } from '../components/money/TodayCharges'
 import { TodayInvoice } from '../components/money/TodayInvoice'
+import { TodayTaxPack } from '../components/money/TodayTaxPack'
 import { TodayCare } from '../components/ops/TodayCare'
 import { TodayGreet } from '../components/ops/TodayGreet'
 import { TodayNotices } from '../components/ops/TodayNotices'
@@ -962,6 +963,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             {!loading && !noticesInKpis && <TodayUploads clients={clients} inbox={uploadInbox} />}
             {/* D-1029 기한이 닷새 안인 세금계산서 — 있을 때만 */}
             {!loading && !noticesInKpis && <TodayInvoice clients={clients} workspaceId={workspaceId} today={today} />}
+            {!loading && !noticesInKpis && <TodayTaxPack clients={clients} workspaceId={workspaceId} today={today} />}
             {!loading && !noticesInKpis && <TodayGreet clients={clients} today={today} workspaceId={workspaceId} touch={leadTouch} onSaved={onNoticeSaved} open={greetSignal} />}
             {/* D-681 고객 화면(My MIRAE) 챙길 것 — 보고서 안 열어 봄 · 보고 공백 · 첫 방문 없음. 있을 때만 */}
             {!loading && !noticesInKpis && <TodayPortal clients={clients} workspaceId={workspaceId} today={today} />}
@@ -1055,6 +1057,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                           <>
                             <TodayUploads chip clients={clients} inbox={uploadInbox} />
                             <TodayInvoice chip clients={clients} workspaceId={workspaceId} today={today} />
+                            <TodayTaxPack chip clients={clients} workspaceId={workspaceId} today={today} />
                             <TodayGreet chip clients={clients} today={today} workspaceId={workspaceId} touch={leadTouch} onSaved={onNoticeSaved} open={greetSignal} />
                             <TodayPortal chip clients={clients} workspaceId={workspaceId} today={today} />
                             <TodayNotices chip clients={clients} today={today} workspaceId={workspaceId} journal={leadJournal} onSaved={onNoticeSaved} onGathered={onGathered} openSignal={noticeSignal} />

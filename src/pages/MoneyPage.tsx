@@ -12,7 +12,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { AiAssist } from '../components/ai/AiAssist'
 import { moneyBundle } from '../services/aiAssist/builders'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Download, Landmark, Plus, Receipt, ReceiptText, Repeat } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Download, FileSpreadsheet, Landmark, Plus, Receipt, ReceiptText, Repeat } from 'lucide-react'
 import { WorkspaceScope } from '../components/workspace/WorkspaceScope'
 import { useToast } from '../components/ui/toastContext'
 import { Button } from '../components/ui/Button'
@@ -57,6 +57,7 @@ import { listExpenses, listIncomes, listSubscriptions, loadSettings, removeExpen
 import { hintFor } from '../content/sectionHints'
 
 const BankSheet = lazy(() => import('../components/money/BankSheet'))
+const TaxPackSheet = lazy(() => import('../components/money/TaxPackSheet'))
 
 type Tab = 'revenue' | 'cost' | 'subs'
 
@@ -217,6 +218,12 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
           <BankSheet records={records} subscriptions={subs} expenses={expenses} incomes={incomes} settings={settings} workspaceId={workspaceId} onSaved={mergeBank} onClose={() => setParam('bank', '')} />
         </Suspense>
       )}
+      {/* D-1046 세무사에게 보낼 자료 — 있는 매출 · 비용 줄을 기간으로 모아 엑셀 하나로 */}
+      {params.get('tax') === '1' && loaded && (
+        <Suspense fallback={null}>
+          <TaxPackSheet input={input} today={today} workspaceId={workspaceId} onSettings={setSettings} onClose={() => setParam('tax', '')} />
+        </Suspense>
+      )}
       {chooser && (
         <BottomSheet title="무엇을 적을까요?" onClose={() => setChooser(false)}>
           <ul className="-my-2 flex flex-col divide-y divide-slate-100" data-testid="money-write-choices">
@@ -227,6 +234,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                 { kind: 'sub', tab: 'subs', testid: 'sub-open', label: '정기 결제 넣기', desc: '매달 · 해마다 나가는 것 — ChatGPT · Claude', Icon: Repeat },
                 { kind: 'bank', tab: '', testid: 'bank-open', label: '통장 내역으로 한 번에', desc: '은행 엑셀을 넣으면 어느 업체 돈인지 짚어 줘요', Icon: Landmark },
                 { kind: 'invoice', tab: '', testid: 'invoice-choice', label: '세금계산서 챙기기', desc: '받은 돈마다 언제까지 발행할지 알려 줘요', Icon: ReceiptText },
+                { kind: 'tax', tab: '', testid: 'tax-open', label: '세무사에게 보낼 자료', desc: '부가세 신고 때 매출 · 비용을 엑셀 하나로', Icon: FileSpreadsheet },
               ] as const
             )
               .slice()
@@ -238,10 +246,10 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                     type="button"
                     data-testid={c.testid}
                     data-current={c.tab === tab ? '1' : undefined}
-                    data-guide={c.kind === 'bank' ? 'fn-bank' : c.kind === 'invoice' ? 'fn-invoice' : undefined}
+                    data-guide={c.kind === 'bank' ? 'fn-bank' : c.kind === 'invoice' ? 'fn-invoice' : c.kind === 'tax' ? 'fn-tax-pack' : undefined}
                     onClick={() => {
                       setChooser(false)
-                      if (c.kind === 'bank' || c.kind === 'invoice') setParam(c.kind, '1')
+                      if (c.kind === 'bank' || c.kind === 'invoice' || c.kind === 'tax') setParam(c.kind, '1')
                       else setSheet({ kind: c.kind })
                     }}
                     className="tap flex w-full items-center gap-3 rounded-(--radius-control) px-1 py-3 text-left hover:bg-slate-50"

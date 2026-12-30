@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'tax-pack',
+    date: '2026-12-30',
+    title: '부가세 신고 때 세무사에게 보낼 엑셀을 한 번에 만들어요',
+    how: "매출 · 비용의 [적기] › '세무사에게 보낼 자료' 를 누르세요. 들어온 돈 · 쓴 돈이 여섯 달 치 한 파일로 모이고, 계산서를 안 끊은 돈처럼 확인할 것도 짚어 줘요.",
+    path: '/money?tax=1',
+    cta: '자료 만들기',
+  },
+  {
     id: 'greet',
     date: '2026-12-30',
     title: '새해 인사를 한 분씩 넘기며 보낼 수 있어요',
@@ -89,14 +97,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '지난 약속 줄 [결과 남기기] › [안 받으셨어요] — 몇 번째인지 남고, 다시 걸 날과 남길 문자를 바로 골라요. 오늘 화면 대화창에 "한솔테크 전화했는데 안 받으셔" 라고 말해도 돼요.',
     path: '/',
     cta: '오늘 화면 열기',
-  },
-  {
-    id: 'again',
-    date: '2026-12-30',
-    title: '상담 · 제안 뒤 조용해진 곳에 다시 보낼 글을 만들어 줘요',
-    how: "오늘 화면 › [보낼 안내] 에 하루 세 곳까지 떠요 — 드린 제안 · 말씀하신 것으로 글이 적혀 있으니 복사해 보내고 [보냈어요] 를 누르세요. 다음 약속을 잡아 둔 곳 · 얼마 전 통화한 곳은 빠져요.",
-    path: '/?notices=1',
-    cta: '보낼 안내 열기',
   },
   {
     id: 'offer-sheet',

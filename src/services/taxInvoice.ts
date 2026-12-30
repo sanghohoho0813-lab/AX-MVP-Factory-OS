@@ -27,7 +27,7 @@ export const HOMETAX_URL = 'https://hometax.go.kr'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
-function closed(date: string): boolean {
+export function closed(date: string): boolean {
   const dow = new Date(`${date}T00:00:00Z`).getUTCDay()
   return dow === 0 || dow === 6 || (KR_PUBLIC_HOLIDAYS[Number(date.slice(0, 4))] ?? []).some((h) => h.date === date)
 }

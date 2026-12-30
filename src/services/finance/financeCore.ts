@@ -100,6 +100,8 @@ export interface FinanceSettings {
   rateHistory?: { from: string; usdKrw: number }[]
   /** D-1029 세금계산서 챙기기 — 아직 묻지 않았으면 없음 */
   invoice?: InvoiceSettings
+  /** D-1046 세무사에게 자료를 보낸 날 — 기간 열쇠('2026-h2') → 날짜 · 'skip' 이번엔 안 보냄 */
+  taxSent?: Record<string, string>
 }
 
 /** D-1029 세금계산서 챙기기 설정(작업공간에 하나) */
@@ -590,7 +592,10 @@ export function normalizeSettings(raw: unknown): FinanceSettings {
   const inv = (r.invoice && typeof r.invoice === 'object' ? r.invoice : null) as Record<string, unknown> | null
   const invoice: InvoiceSettings | null =
     inv && typeof inv.on === 'boolean' && typeof inv.from === 'string' && /^\d{4}-\d{2}$/.test(inv.from) ? { on: inv.on, from: inv.from, ...(inv.vat === 'excl' || inv.vat === 'incl' ? { vat: inv.vat } : {}) } : null
-  return { usdKrw: rate, rateSet: r.rateSet === true, ...(history.length ? { rateHistory: history } : {}), ...(invoice ? { invoice } : {}) }
+  const taxSent = Object.entries((r.taxSent && typeof r.taxSent === 'object' ? r.taxSent : {}) as Record<string, unknown>)
+    .filter((e): e is [string, string] => /^\d{4}-(?:h[12]|q[1-4]|year)$/.test(e[0]) && typeof e[1] === 'string' && (e[1] === 'skip' || isYmd(e[1])))
+    .slice(-24)
+  return { usdKrw: rate, rateSet: r.rateSet === true, ...(history.length ? { rateHistory: history } : {}), ...(invoice ? { invoice } : {}), ...(taxSent.length ? { taxSent: Object.fromEntries(taxSent) } : {}) }
 }
 
 /** '28,000' · '2.8만' · '1억 2천' · '$20' → 숫자. 못 읽으면 null */
