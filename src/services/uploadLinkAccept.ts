@@ -32,16 +32,27 @@ export const UPLOAD_LINK_FOLDER = '고객이 올린 서류'
 
 const bare = (label: string) => label.replace(/\(\d+\)\s*$/, '').replace(/[\s·ㆍ.,:_()（）[\]-]/g, '')
 
+/** 이름이 거의 같아도 다른 서류인 짝 */
+const APART: readonly (readonly [RegExp, RegExp])[] = [
+  [/부동산|토지|건물/, /법인|회사/],
+  [/법인/, /개인/],
+  [/매출/, /매입/],
+  [/이사회/, /주주총회/],
+  [/완납|납부/, /명부|가입자|득실/],
+]
+
 /** 두 이름이 같은 서류를 다르게 부른 것인가 — '임대차계약서 사본' ↔ '부동산 임대차 계약서'(이어진 세 글자 이상이 같다) */
 function alikeName(a: string, b: string): boolean {
   const x = bare(a)
   const y = bare(b)
   if (!x || !y) return false
+  if (APART.some(([p, q]) => (p.test(x) && q.test(y) && !q.test(x) && !p.test(y)) || (q.test(x) && p.test(y) && !p.test(x) && !q.test(y)))) return false
   if (x.includes(y) || y.includes(x)) return true
-  // '…증명서 · …확인서 · 4대보험 …' 처럼 갈래를 이르는 말만 같은 것은 같은 서류가 아니다
-  const core = (s: string) => s.replace(/증명서|증명원|증명|확인서|확인원|계약서|신고서|사본|원본|최근|개년|\d+/g, '')
+  // '…증명서 · …의사록 · …합계표 · 4대보험 … · 대표자 …' 처럼 갈래를 이르는 말만 같은 것은 같은 서류가 아니다(이사회 ↔ 주주총회 의사록 · 매출처 ↔ 매입처 합계표)
+  const core = (s: string) => s.replace(/증명서|증명원|증명|확인서|확인원|계약서|신고서|의사록|합계표|세금계산서|명세서|(?:4대)?(?:사회)?보험|건강보험|대표자|대표이사|사업자|원천징수|처별|사본|원본|최근|개년|\d+/g, '')
   const p = core(x)
   const q = core(y)
+  if (p.length > 1 && q.length > 1 && (p.includes(q) || q.includes(p))) return true
   for (let i = 0; i + 3 <= p.length; i += 1) if (q.includes(p.slice(i, i + 3))) return true
   return false
 }

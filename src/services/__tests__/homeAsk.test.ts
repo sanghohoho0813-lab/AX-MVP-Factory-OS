@@ -2888,7 +2888,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     [signedMonth.title, signedMonth.rows, signedLast.title, addedWeek.title, addedWeek.rows, addedRecent.rows],
   )
   // 분기 한 장 — 한 해 한 장과 같은 함수에 그 기간 달 요약만
-  const ms = (ym: string, received: number, total: number) => ({ ym, revenue: { received, expected: 0, overdue: 0 }, cost: { total, subscriptions: 0, expenses: total, agent: 0 }, netSoFar: received - total, netExpected: received - total }) as never
+  const ms = (ym: string, received: number, total: number) => ({ ym, revenue: { received, expected: 0, overdue: 0 }, cost: { total, subscriptions: 0, expenses: total, agent: 0 }, costSoFar: total, netSoFar: received - total, netExpected: received - total }) as never
   const q = moneyYearResult({ ym: '2026-10', label: '이번 분기(4분기)', focus: 'revenue', months: ['2026-10', '2026-11', '2026-12'] }, [ms('2026-10', 2_000_000, 100_000), ms('2026-11', 3_000_000, 0), ms('2026-12', 5_000_000, 0)], D)
   const q3 = moneyYearResult({ ym: '2026-07', label: '지난 분기(3분기)', focus: 'all', months: ['2026-07', '2026-08', '2026-09'] }, [ms('2026-07', 0, 0), ms('2026-08', 8_000_000, 500_000), ms('2026-09', 0, 0)], D)
   check(

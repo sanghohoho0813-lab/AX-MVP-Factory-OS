@@ -34,6 +34,7 @@ import { referIndex, referredBy, thanksNotices, type ReferIndex } from './referr
 import { AGAIN_LOG, journalTouch, recontactNow, recontactsToday, type Recontact } from './recontact'
 import type { JournalEntry } from '../types/bridge'
 import { startSentOn } from './contractStart'
+import { feeFamily, feeSayName, feeToldOn, lastPartPaid } from './feeParts'
 import { startBody, startParts } from './startNotice'
 
 export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start'
@@ -367,9 +368,12 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
   if (fee.receivedAt || DAY.test(fee.dueDate ?? '') || !isConditional(fee) || !DAY.test(metAt)) return null
   if (daysBetween(metAt, today) > FEE_STALE_DAYS || metAt > today) return null
   const id = `fee:${fee.id}`
-  const sentAt = record.notices?.[id]
+  // D-1039 일부만 받아 나눈 나머지 — 나누기 전에 청구한 날이 곧 이 돈을 청구한 날이다 · 일부가 들어온 지 이레 안에는 또 재촉하지 않는다
+  const sentAt = feeToldOn(record, fee)
   if (sentAt && daysBetween(sentAt, today) < FEE_QUIET_DAYS) return null
-  const label = (fee.label ?? '').trim() || '대금'
+  const got = lastPartPaid(record, fee)
+  if (got && daysBetween(got.on, today) < FEE_QUIET_DAYS) return null
+  const label = feeSayName(fee.label ?? '') || '대금'
   const amount = typeof fee.amount === 'number' && Number.isFinite(fee.amount) && fee.amount > 0 ? fee.amount : null
   const money = amount ? ` ${wonShortText(amount)}` : ''
   const why =
@@ -382,7 +386,9 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
         : '말씀드린 조건이 되어'
   const again = !!sentAt
   const title = again ? `${label}${money} · 청구한 지 ${daysBetween(sentAt as string, today)}일 · 입금 전` : `${label}${money} · 청구할 때`
-  const ask = again
+  const ask = got
+    ? `${friendlyDate(got.on)} 보내 주신 ${wonShortText(got.amount)}은 잘 확인했습니다. ${label}${money} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
+    : again
     ? `${friendlyDate(sentAt as string)} 청구드린 ${label}${money} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
     : `${why} ${label}${money} 청구드립니다. 편하실 때 입금 부탁드립니다. 이미 보내셨다면 이 메시지는 넘기셔도 됩니다.`
   return {
@@ -479,7 +485,7 @@ function doneNotice(record: ClientOpsRecord, today: string, sender: string): Out
     fees.some((f) => {
       if (f.conditionKind !== 'project_done' || !DAY.test(f.conditionMetAt ?? '') || (f.conditionMetAt ?? '') < day) return false
       if (f.serviceKey && f.serviceKey !== key) return false
-      const sent = notices[`fee:${f.id}`] ?? ''
+      const sent = feeToldOn(record, f)
       return claimNotice(record, f, today, '') !== null || (DAY.test(sent) && sent >= day)
     })
   const done = Object.entries(record.services ?? {})
@@ -585,12 +591,16 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
       state === 'overdue' ? daysBetween(owed.newest, today) <= FEE_STALE_DAYS : state === 'claimable' ? left === 0 : state === 'scheduled' ? left >= 1 && left <= FEE_AHEAD_DAYS : false
     if (!due) continue
     const id = `fee:${fee.id}`
-    const sentAt = record.notices?.[id]
+    // D-1039 나눈 나머지 — 받을 날이 그대로면 나누기 전에 보낸 글이 곧 이 돈의 글이고(새 날을 정했으면 그날 다시 알린다), 일부가 들어온 지 이레 안에는 재촉하지 않는다
+    const sameDay = feeFamily(record.fees, fee.id).some((f) => f.id !== fee.id && f.dueDate === fee.dueDate)
+    const sentAt = sameDay ? feeToldOn(record, fee) : record.notices?.[id]
     if (sentAt && daysBetween(sentAt, today) < FEE_QUIET_DAYS) continue
+    const part = sameDay && state === 'overdue' ? lastPartPaid(record, fee) : null
+    if (part && daysBetween(part.on, today) < FEE_QUIET_DAYS) continue
     // D-1028 계약 첫 안내가 이 돈을 말했으면 그날은 또 보내지 않고, 며칠 뒤 입금일을 미리 알리는 글도 건너뛴다(입금 당일 · 지난 돈은 그대로 알린다)
     const told = startSentOn(record, fee.id)
     if (told && (told === today || (state === 'scheduled' && daysBetween(told, today) < FEE_QUIET_DAYS))) continue
-    const label = (owed.label ?? '').trim() || '대금'
+    const label = feeSayName(owed.label ?? '') || '대금'
     const amount = typeof owed.amount === 'number' && Number.isFinite(owed.amount) && owed.amount > 0 ? owed.amount : null
     const money = amount ? ` ${wonShortText(amount)}` : ''
     const dayText = friendlyDate(fee.dueDate)

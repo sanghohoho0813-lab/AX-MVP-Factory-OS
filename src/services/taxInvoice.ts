@@ -14,6 +14,7 @@
  *  - 제16조 ① 역무의 제공이 완료되는 때 · 시행령 [시행 2026.2.27.] 제29조 ① 계속적 공급 등은 대가의 각 부분을 받기로 한 때
  *  - 제17조 ① 공급시기 전에 대가를 받고 그 돈에 세금계산서를 발급하면 그때가 공급시기
  */
+import { feeRoot } from './feeParts'
 import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
 import { withActivity } from './clientOpsActivity'
 import { editClient, withFee } from './clientOpsService'
@@ -87,10 +88,12 @@ function baseOf(record: ClientOpsRecord, f: FeeItem, today: string, from: string
   const add = (base: string | null | undefined, why: InvoiceWhy) => {
     if (base && DAY.test(base) && base <= today) found.push({ base, why })
   }
-  if (f.monthly) add(f.dueDate, 'month')
+  // D-1039 일부만 받아 나눈 달도 그 달의 비용이다 — 나머지를 늦게 받아도 발행할 달은 같다
+  const month = f.monthly ? f : f.partOf ? record.fees.find((x) => x.id === f.partOf && !!x.monthly) : undefined
+  if (month) add(month.dueDate, 'month')
   // 계약금은 일을 시작하며 받는 돈이다 — 일이 끝난 날로 세지 않는다
   //  지원사업 신청 건의 성공보수는 일이 아니라 협약 · 입금 뒤에 받는다(그 신청 건이 따로 챙긴다)
-  const done = f.kind === 'deposit' || (record.fundingApplications ?? []).some((x) => x.successFeeId === f.id) ? '' : workDoneOn(record, f)
+  const done = f.kind === 'deposit' || (record.fundingApplications ?? []).some((x) => x.successFeeId === feeRoot(f)) ? '' : workDoneOn(record, f)
   if (isConditional(f)) {
     //  조건이 걸린 돈은 조건이 채워졌을 때만(일은 끝났어도 '입금되면 받기로 한' 돈은 아직이다) · '프로젝트 완료 후' 는 일을 마친 것이 조건이다
     const auto = autoMetOn(f.conditionKind, record.fundingApplications)

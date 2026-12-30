@@ -10,6 +10,7 @@
  *
  * 묻기만 한다 — 저절로 바꾸지 않는다. 답은 확인함(decisions)이 받아 여기 함수로 적는다. 손으로 적은 정책자금 건도 같이 본다.
  */
+import { feeFamily } from '../feeParts'
 import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
 import { isGrantBookmark } from '../../types/clientOps'
 import { localDateOf } from '../../lib/appClock'
@@ -48,7 +49,11 @@ const dayOf = (v: string | null | undefined): string => {
  */
 const paidOpen = (record: Pick<ClientOpsRecord, 'fees'>, a: FundingApplication): boolean => {
   if (a.status !== 'selected' || (typeof a.executedAmount === 'number' && a.executedAmount > 0)) return false
-  if (a.successFeeId) return !record.fees.some((f) => f.id === a.successFeeId && !!f.receivedAt)
+  if (a.successFeeId) {
+    // D-1039 일부만 받은 성공보수는 아직 끝난 일이 아니다
+    const family = feeFamily(record.fees, a.successFeeId)
+    return !(family.length > 0 && family.every((f) => !!f.receivedAt))
+  }
   const waits = a.noticeId || a.docs ? [] : record.fees.filter((f) => !!f.conditionKind?.startsWith('funding_'))
   return !(waits.length > 0 && waits.every((f) => !!f.receivedAt || !!f.conditionMetAt))
 }

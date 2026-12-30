@@ -116,9 +116,9 @@ export function matchFees(cmd: Pick<FeeCommand, 'words' | 'amount' | 'month'>, r
     if (byAmount.length) pool = byAmount
     else {
       exact = false
-      // 부가세를 더한 금액으로 말했으면 그 돈을 먼저
-      const byVat = pool.filter((f) => amountSay(f, cmd.amount) === 'vat')
-      if (byVat.length) pool = byVat
+      // 부가세를 더한 금액 · 3.3% 뗀 금액으로 말했으면 그 돈을 먼저
+      const byFit = pool.filter((f) => ['vat', 'withheld'].includes(amountSay(f, cmd.amount)))
+      if (byFit.length) pool = byFit
     }
   }
   // 아직 안 온 달은 미리 받은 것인지 사람이 한 번 누른다(같은 말을 두 번 해도 다음 달이 저절로 적히지 않게)
@@ -153,6 +153,7 @@ function amountNote(cmd: Pick<FeeCommand, 'amount'>, fee: FeeItem): string {
   if (say === 'part') return `말씀하신 ${won(got)}은 적어 둔 ${amountText(fee)}보다 적어요 — 남은 ${won((fee.amount as number) - got)}은 '${REST_LABEL(fee.label)}' 로 남겨 둬요`
   if (say === 'over') return `말씀하신 ${won(got)}이 적어 둔 ${amountText(fee)}보다 많아요 — 돈 탭에서 금액을 확인해 주세요`
   if (say === 'vat') return `말씀하신 ${won(got)}은 적어 둔 금액에 부가세 10%를 더한 금액이에요 — 적어 둔 ${amountText(fee)}으로 적어요`
+  if (say === 'withheld') return `말씀하신 ${won(got)}은 적어 둔 금액에서 3.3%를 뗀 금액이에요 — 다 받은 것으로 적어 둔 ${amountText(fee)}으로 적어요`
   if (say === 'unknown') return `적어 둔 금액이 없어요 — 들어온 ${won(got)}은 돈 탭에서 금액 칸에 적어 주세요`
   return ''
 }
@@ -176,7 +177,7 @@ export function feeAskResult(cmd: FeeCommand, record: ClientOpsRecord, fee: FeeI
 
 /** 여럿 — 어느 돈인지 고르기 */
 export function feePickResult(cmd: FeeCommand, record: ClientOpsRecord, choices: readonly FeeItem[], today: string): CommandResult {
-  const differ = cmd.amount !== null && choices.every((f) => amountSay(f, cmd.amount) !== 'same')
+  const differ = cmd.amount !== null && choices.every((f) => !['same', 'vat', 'withheld'].includes(amountSay(f, cmd.amount)))
   const actions = choices.map((f) => actionOf(cmd, f, '', false)).filter((x): x is CommandAction => x !== null)
   return {
     kind: 'fee',

@@ -15,6 +15,7 @@
  * 사람이 확인하고 누른다 — 짐작은 짐작일 뿐 저절로 저장하지 않는다.
  */
 
+import { bareFeeLabel, familyAmount, feeFamily } from './feeParts'
 import { withoutPayer } from './payerNote'
 import type { ClientOpsRecord, ContractKind, ContractStart, FeeItem, InsurancePolicy, SalesPath, ServiceKey } from '../types/clientOps'
 import { contractStageOf, isCustomServiceKey } from '../types/clientOps'
@@ -84,7 +85,7 @@ export interface ContractCloseProduct {
   monthly?: boolean
 }
 
-const baseLabel = (v: string) => v.replace(/\s*\(\d+\)$/, '').trim()
+const baseLabel = (v: string) => bareFeeLabel(v).replace(/\s*\(\d+\)$/, '').trim()
 /** D-1013 절반씩 나눠 넣은 줄('벤처인증 계약금' · '벤처인증 잔금')도 그 상품으로 읽는다 */
 const feeProduct = (v: string) => monthlyName(baseLabel(v)).replace(/\s+(?:계약금|잔금)$/, '').trim()
 
@@ -268,11 +269,11 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
   const signedAt = /^\d{4}-\d{2}-\d{2}$/.test(d.signedAt) ? d.signedAt : localDateOf(at)
 
   // 수금 항목
-  const have = new Set(next.fees.map((f) => f.label))
+  const have = new Set(next.fees.flatMap((f) => [f.label, bareFeeLabel(f.label)]))
   // D-150: 이미 같은 계약 마무리로 넣은 줄(이름 · 금액 같음)만 건너뛴다 — 다시 눌러도 두 번 안 들어가게.
   // 이름만 같은 다른 줄은 '계약금 (2)' 로 따로 넣는다(예전에는 빠져서 금액 합계와 수금 항목이 안 맞았다)
   // D-1012 계약 뒤 새로 제안한 것이면 같은 일 · 같은 금액이라도 새 계약이다(예전에는 그 줄이 말없이 빠졌다)
-  const closedBefore = new Set(next.fees.filter((f) => withoutPayer(f.note) === '계약 완료에서' && !hasNewOffer(record)).map((f) => `${f.label.replace(/\s*\(\d+\)$/, '')}|${f.amount ?? ''}`))
+  const closedBefore = new Set(next.fees.filter((f) => withoutPayer(f.note) === '계약 완료에서' && !hasNewOffer(record)).map((f) => `${baseLabel(f.label)}|${familyAmount(feeFamily(next.fees, f.id)) ?? ''}`))
   // D-210: 영업자 이름을 비우면(없으면 비워 두세요) 수수료도 없다 — 예전에는 이름 없는 10% 가 줄마다 붙어 받은 내 돈이 줄고 '이름 없음' 정산이 생겼다
   const rate = d.agentRatePct !== null && d.agentRatePct > 0 && d.agentName.trim() !== '' ? d.agentRatePct : null
   const added: FeeItem[] = []

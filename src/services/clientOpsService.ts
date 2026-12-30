@@ -353,6 +353,9 @@ function upgradeFees(raw: Partial<ClientOpsRecord> & LegacyShape): FeeItem[] {
       // D-1029 세금계산서
       ...(typeof f.invoiceAt === 'string' && /^(?:\d{4}-\d{2}-\d{2}|none)$/.test(f.invoiceAt) ? { invoiceAt: f.invoiceAt } : {}),
       ...(f.invoiceVat === 'excl' || f.invoiceVat === 'incl' ? { invoiceVat: f.invoiceVat } : {}),
+      // D-1039 나눠 받은 돈의 원래 줄
+      ...(typeof f.partOf === 'string' && f.partOf !== '' ? { partOf: f.partOf.slice(0, 80) } : {}),
+      ...(typeof f.addedAt === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(f.addedAt) ? { addedAt: f.addedAt } : {}),
     }) as FeeItem)
   }
 
@@ -1522,6 +1525,7 @@ export function withNewFee(record: ClientOpsRecord, fee: Partial<FeeItem>): Clie
     ...(fee.conditionKind ? { conditionKind: fee.conditionKind } : {}),
     ...(fee.conditionText ? { conditionText: fee.conditionText } : {}),
     ...(fee.conditionMetAt ? { conditionMetAt: fee.conditionMetAt } : {}),
+    addedAt: nowIso(),
   }
   const label = item.amount === null ? item.label : `${item.label} ${item.amount.toLocaleString('ko-KR')}원`
   return withActivity(withStartFees({ ...record, fees: [...record.fees, withoutHiddenDue(item)] }, todayLocalDate(), { fees: [item.id] }), 'fee_added', `수금 항목 추가 — ${label}`)

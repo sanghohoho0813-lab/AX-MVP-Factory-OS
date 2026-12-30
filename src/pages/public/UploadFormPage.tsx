@@ -197,6 +197,9 @@ export default function UploadFormPage({ slug }: { slug: string }) {
   const anyDone = docs.some((d) => doneIn(d.key))
   /** D-1038 부탁받은 서류 가운데 아직 안 올린 것 — 하나만 올리고 '닫으셔도 돼요' 를 보고 닫아 버리지 않게 */
   const left = load.docs.filter((d) => !doneIn(d.key))
+  /** 이번에 하나라도 올렸나 · 지난번에 올린 것뿐인 서류 — 같은 서류를 새로 부탁받고 다시 연 분께 '다 올리셨어요' 라고 하지 않는다 */
+  const now = docs.some((d) => (rows[d.key]?.added ?? 0) > 0)
+  const before = load.docs.filter((d) => (load.sent[d.key] ?? 0) > 0 && !(rows[d.key]?.added ?? 0))
 
   return (
     <Shell>
@@ -221,8 +224,14 @@ export default function UploadFormPage({ slug }: { slug: string }) {
       </ul>
       {anyDone && (
         <p role="status" className="text-base break-keep text-slate-800" data-testid="up-all-done">
-          {left.length === 0 ? (
+          {left.length === 0 && now && before.length === 0 ? (
             '다 올리셨어요 — 이 창을 닫으셔도 돼요. 담당자에게 바로 전달됐어요.'
+          ) : left.length === 0 ? (
+            <>
+              {now ? '올린 서류는 담당자에게 전달됐어요. ' : ''}
+              {before.slice(0, 3).map((d) => d.label).join(' · ')}
+              {before.length > 3 ? ` 외 ${before.length - 3}가지` : ''} — 앞서 올려 주신 것이 있어요. 새로 부탁받으셨으면 다시 올려 주시고, 아니면 닫으셔도 돼요.
+            </>
           ) : (
             <>
               올린 서류는 담당자에게 전달됐어요. <b className="font-semibold">아직 {left.length}가지 남았어요</b> — {left.slice(0, 3).map((d) => d.label).join(' · ')}

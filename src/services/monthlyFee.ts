@@ -9,8 +9,9 @@
  *  - 받은 달은 어떤 일로도 고치거나 지우지 않는다(금액 바꾸기 · 그만 받기는 아직 안 받은 달만).
  * 순수 함수 — 외부 호출 0 · AI 0.
  */
+import { bareFeeLabel, familyAmount, feeFamily } from './feeParts'
 import { contractStageOf, type ClientOpsRecord, type FeeItem } from '../types/clientOps'
-import { localDateOf, todayLocalDate } from '../lib/appClock'
+import { localDateOf, nowIso, todayLocalDate } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
 import { withStartFees } from './contractStart'
 import { contractEnd } from './contractRenewal'
@@ -118,7 +119,7 @@ const mdText = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))
 /** 영업자 몫 — 앞 달과 같은 비율로(금액이 바뀌면 같이) */
 const agentShare = (from: Pick<FeeItem, 'amount' | 'agentFee'>, amount: number): number | null => (from.amount && from.agentFee && from.agentFee > 0 ? Math.round((from.agentFee * amount) / from.amount) : null)
 
-function rowsOf(d: MonthlyDraft, dues: readonly string[]): FeeItem[] {
+function rowsOf(d: MonthlyDraft, dues: readonly string[], at: string = nowIso()): FeeItem[] {
   const name = cleanName(d.name)
   return dues.map((due) => ({
     // 묶음 열쇠 + 달 — 같은 저장이 두 번 가도 같은 줄이다
@@ -134,13 +135,14 @@ function rowsOf(d: MonthlyDraft, dues: readonly string[]): FeeItem[] {
     receivedAt: null,
     note: '매달 받는 돈',
     monthly: d.id,
+    addedAt: at,
   }))
 }
 
 /** 매달 받는 돈 넣기 — 달마다 한 줄. 이미 넣은 묶음이면(두 번 누름) 기록 그대로 */
 export function withMonthly(record: ClientOpsRecord, d: MonthlyDraft, at?: string): ClientOpsRecord {
   if (!(d.amount > 0) || !d.id || record.fees.some((f) => f.monthly === d.id)) return record
-  const rows = rowsOf(d, monthlyDues(d))
+  const rows = rowsOf(d, monthlyDues(d), at)
   if (!rows.length) return record
   const next = withStartFees(withCash(record, { ...record, fees: [...record.fees, ...rows] }), at ? localDateOf(at) : todayLocalDate(), { monthly: [d.id] })
   return withActivity(next, 'fee_added', `매달 받는 돈 — ${cleanName(d.name)} 월 ${wonText(d.amount)} · 매달 ${dayWord(d.day)} · ${mdText(rows[0].dueDate)}부터 ${rows.length}번`, null, at)
@@ -173,13 +175,18 @@ export interface MonthlySeries {
 /** 이 업체의 매달 받는 돈 — 묶음마다 하나 */
 export function monthlySeries(record: Pick<ClientOpsRecord, 'fees'>, today: string): MonthlySeries[] {
   const by = new Map<string, FeeItem[]>()
+  // D-1039 일부만 받은 달은 나누기 전 금액 · 이름으로 읽는다 — 이어 받기 · 다음 해가 '일부 받은 금액' 으로 되지 않게
+  const whole = (f: FeeItem): FeeItem => {
+    const family = feeFamily(record.fees, f.id)
+    return family.length < 2 ? f : { ...f, label: bareFeeLabel(f.label), amount: familyAmount(family), agentFee: family.some((x) => x.agentFee !== null) ? family.reduce((n, x) => n + (x.agentFee ?? 0), 0) : null }
+  }
   for (const f of record.fees) if (f.monthly) by.set(f.monthly, [...(by.get(f.monthly) ?? []), f])
   return [...by.entries()].map(([id, list]) => {
     const fees = [...list].sort((a, b) => monthOf(a).localeCompare(monthOf(b)) || a.dueDate.localeCompare(b.dueDate))
     const open = fees.filter((f) => !f.receivedAt)
     const dated = fees.filter((f) => DAY.test(f.dueDate))
-    const end = dated[dated.length - 1]
-    const sample = open.find((f) => f.dueDate >= today) ?? open[open.length - 1] ?? fees[fees.length - 1]
+    const end = dated.length ? whole(dated[dated.length - 1]) : undefined
+    const sample = whole(open.find((f) => f.dueDate >= today) ?? open[open.length - 1] ?? fees[fees.length - 1])
     // 받는 날 — 말일 묶음은 2월 28일 · 4월 30일이 섞인다. 모두 그 달 끝 날이면 말일
     // 한 달만 옮긴 날에 끌려가지 않게 가장 많이 나온 날로(같으면 앞달 · 30일은 2월에 28일이 되니 짧은 달은 빼고 본다)
     const full = dated.filter((f) => ymOfDay(f.dueDate) === monthOf(f) && dueIn(monthOf(f), LAST_DAY) !== f.dueDate)
@@ -221,7 +228,7 @@ export function withMonthlyMore(record: ClientOpsRecord, id: string, count: numb
   if (!s || !s.last || !(s.lastAmount > 0)) return record
   const d: MonthlyDraft = { id, name: s.name, amount: s.lastAmount, day: s.day, first: addYm(s.lastYm, 1), count, prev: s.prev }
   const have = new Set(record.fees.map((f) => f.id))
-  const rows = rowsOf(d, monthlyDues(d))
+  const rows = rowsOf(d, monthlyDues(d), at)
     .filter((f) => !have.has(f.id))
     .map((f) => (s.agentFee > 0 ? { ...f, agentName: s.agentName, agentFee: s.agentFee } : f))
   if (!rows.length) return record

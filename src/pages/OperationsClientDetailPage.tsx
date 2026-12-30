@@ -1207,10 +1207,11 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   /* ---- D-656 서류 받기 한 길 — 요청 문구 ↔ 올리기 링크 ↔ 회신 대기 ---- */
 
   /** 링크를 만들거나 · 바꾸거나 · 닫으면 업체 기록의 사본도 같이(다시 부탁 문구 · 오늘 '보낼 안내' 가 주소를 붙인다). 같으면 저장하지 않는다 */
-  const syncUploadHint = (link: Parameters<typeof hintFromLink>[0]) => {
+  const syncUploadHint = (link: Parameters<typeof hintFromLink>[0], again?: Record<string, string>) => {
     const base = current() ?? record
-    if (sameHint(base.uploadHint ?? null, hintFromLink(link))) return
-    void commit(withUploadHint(base, link))
+    const next = withUploadHint(base, link, again)
+    if (sameHint(base.uploadHint, next.uploadHint)) return
+    void commit(next)
   }
 
   /** 요청을 보냈다 — 3일 뒤 '받았는지 확인' 할 일 + 서류함 '요청함'(services/docRequests recordRequestSent 한 길). 링크 판 · 미팅 메모는 dedupe */

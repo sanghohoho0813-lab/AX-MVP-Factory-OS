@@ -8,9 +8,10 @@
  *   설명란 · 블로그  적은 그대로
  * 상담 신청 주소에는 어디서 보고 왔는지(?from=)를 붙인다 — 그대로 신청하면 유입 경로가 저절로 적힌다.
  */
-const URL_IN = /(?:https?:\/\/|www\.)\S+/i
+/** 주소 — 뒤에 붙여 쓴 한글('…/ask/abc로')은 주소가 아니다(한글 도메인은 앞부분에서만) */
+const URL_IN = /(?:https?:\/\/|www\.)(?:localhost|\d+(?:\.\d+){3}|(?:[가-힣a-z0-9-]+\.)+(?:[a-z]{2,}|한국))(?::\d+)?(?:[/?#][^\s가-힣<>"')\]]*)?/i
 const PHONE = /0\d{1,2}[-. )]?\d{3,4}[-. ]?\d{4}/
-const ASK_URL = /(\S*\/ask\/[0-9a-z]{6,40})(\?\S*)?/gi
+const ASK_URL = /([^\s가-힣<>"'(]*\/ask\/[0-9a-z]{6,40})(\?[^\s가-힣<>"')\]]*)?/gi
 
 /** 끝인사에 연락할 길(주소 · 전화 · 카톡)이 있나 — '궁금한 점은 댓글로' 같은 글은 아니다 */
 export function hasRoute(ending: string): boolean {
@@ -34,7 +35,7 @@ export function ownReply(written: string, ending: string): string {
 export function replyHasRoute(written: string, ending: string): boolean {
   if (!hasRoute(ending)) return true
   const cur = written ?? ''
-  const url = ending.match(URL_IN)?.[0]?.replace(/\?.*$/, '')
+  const url = ending.match(URL_IN)?.[0]?.replace(/[?#].*$/, '').replace(/[.,!]+$/, '')
   if (url) return cur.includes(url)
   const phone = ending.match(PHONE)?.[0]?.replace(/\D/g, '')
   if (phone) return cur.replace(/\D/g, '').includes(phone)
@@ -54,7 +55,7 @@ export function spokenEnding(ending: string): string {
   const t = (ending ?? '').trim()
   if (!URL_IN.test(t)) return t
   const rest = t
-    .replace(new RegExp(URL_IN.source, 'gi'), '')
+    .replace(new RegExp(`${URL_IN.source}(?:으로|로|에서|에|를|을)?`, 'gi'), '')
     .replace(/상담 신청은 여기로\s*→?/g, '')
     .replace(/\s*(?:→|:|-)\s*$/g, '')
     .replace(/\s{2,}/g, ' ')

@@ -6,6 +6,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, Copy } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { feeFamily, openFirst } from '../../services/feeParts'
 import { applicationBoard, grantDocRequestMessage, grantYearStats, type BoardRow } from '../../services/grants/grantApply'
 import { formatKrwCompact } from '../../lib/format'
 import { dueText } from '../../services/clientOpsAlerts'
@@ -29,7 +30,7 @@ function Row({ row, record, today }: { row: BoardRow; record: ClientOpsRecord | 
           ? `결과 발표 ${md(row.app.resultDueDate)} · ${dueText(row.daysLeft)}`
           : `접수 ${md(row.app.submittedAt)} · 결과 발표일 모름`
         : `${row.stage === 'selected' ? '선정' : row.app.status === 'rejected' ? '탈락' : '포기'} ${md(row.app.resultAt)}`
-  const fee = row.stage === 'selected' && record ? record.fees.find((f) => f.id === row.app.successFeeId) : undefined
+  const fee = row.stage === 'selected' && record ? openFirst(feeFamily(record.fees, row.app.successFeeId)) : undefined
   return (
     <li className={`flex flex-col gap-1.5 px-3 py-3 ${urgent ? 'bg-warning-50/50' : ''}`} data-testid="board-row" data-stage={row.stage} data-client={row.clientId}>
       <Link to={`/ops/clients/${row.clientId}?tab=funding`} className="tap flex items-start gap-2 text-left">

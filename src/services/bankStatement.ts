@@ -7,6 +7,7 @@
  *  - 계좌번호 · 잔액은 읽어도 남기지 않는다(잔액은 같은 금액 두 줄을 가르는 데만 쓴다). 파일은 이 기기 안에서만 읽는다.
  * 순수 함수 · 규칙 코드다(AI 아님).
  */
+import { fitOf, type AmountFit } from './feeParts'
 import { contractStageOf, type ClientOpsRecord, type FeeItem } from '../types/clientOps'
 import { companyKey } from './clientMatch'
 import { splitPaste } from './clientBulkPaste'
@@ -279,16 +280,9 @@ export const nameHit = (record: NameSource, who: string, note = ''): NameHit => 
 export const learnable = (row: Pick<BankRow, 'who'>): string => (isDull(row.who) || SHARED.test(flat(row.who)) ? '' : row.who)
 
 /** 들어온 금액이 받을 돈과 맞는 꼴 — 그대로 · 부가세 10% 더함 · 3.3% 뗌 */
-export type AmountFit = 'same' | 'vat' | 'withheld'
 export const FIT_LABEL: Record<AmountFit, string> = { same: '', vat: '부가세 10% 더한 금액', withheld: '3.3% 뗀 금액' }
-export function fitOf(paid: number, due: number): AmountFit | null {
-  if (!(due > 0)) return null
-  if (paid === due) return 'same'
-  if (paid === Math.round(due * 1.1)) return 'vat'
-  // 소득세 3% + 지방소득세 0.3% — 원 단위 버림이 회사마다 조금 다르다
-  if (due >= 10_000 && Math.abs(paid - (due - Math.floor(due * 0.033))) <= 10) return 'withheld'
-  return null
-}
+export { fitOf }
+export type { AmountFit }
 
 export interface BankFee {
   clientId: string

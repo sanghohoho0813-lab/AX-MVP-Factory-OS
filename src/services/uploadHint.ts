@@ -12,6 +12,15 @@ export interface UploadHint {
   slug: string
   /** 열려 있는 마지막 날(YYYY-MM-DD · 한국 날짜) */
   until: string
+  /** D-1038 이미 받아 둔 서류를 새로 부탁한 때(칸 열쇠 → ISO) — 그 뒤에 들어온 것만 받은 것으로 본다 */
+  again?: Record<string, string>
+}
+
+const ISO = /^\d{4}-\d{2}-\d{2}T/
+const againOf = (v: unknown): Record<string, string> | undefined => {
+  if (!v || typeof v !== 'object') return undefined
+  const rows = Object.entries(v as Record<string, unknown>).filter((x): x is [string, string] => typeof x[1] === 'string' && ISO.test(x[1]))
+  return rows.length ? Object.fromEntries(rows.slice(0, 30)) : undefined
 }
 
 const SLUG = /^[0-9A-Za-z]{20}$/
@@ -28,7 +37,8 @@ export function normalizeUploadHint(value: unknown): { uploadHint?: UploadHint }
   const o = value as Record<string, unknown>
   const slug = typeof o.slug === 'string' ? o.slug.trim() : ''
   const until = typeof o.until === 'string' ? o.until.trim() : ''
-  return SLUG.test(slug) && DAY.test(until) ? { uploadHint: { slug, until } } : {}
+  const again = againOf(o.again)
+  return SLUG.test(slug) && DAY.test(until) ? { uploadHint: { slug, until, ...(again ? { again } : {}) } } : {}
 }
 
 /** 서버 링크 → 사본. 없는 링크 · 기한 지난 링크 · 읽을 수 없는 날짜면 null */
@@ -40,13 +50,14 @@ export function hintFromLink(link: { slug: string; expiresAt: string; expired?: 
 }
 
 export function sameHint(a: UploadHint | null | undefined, b: UploadHint | null | undefined): boolean {
-  return (a?.slug ?? '') === (b?.slug ?? '') && (a?.until ?? '') === (b?.until ?? '')
+  return (a?.slug ?? '') === (b?.slug ?? '') && (a?.until ?? '') === (b?.until ?? '') && JSON.stringify(a?.again ?? {}) === JSON.stringify(b?.again ?? {})
 }
 
-/** 사본을 적거나(열린 링크) 지운다(닫음 · 기한 지남) */
-export function withUploadHint<T extends { uploadHint?: UploadHint }>(record: T, link: { slug: string; expiresAt: string; expired?: boolean } | null | undefined): T {
+/** 사본을 적거나(열린 링크) 지운다(닫음 · 기한 지남). again = 이번에 새로 부탁한, 이미 받아 둔 서류(칸 → 때) — 링크가 열려 있는 동안 이어진다 */
+export function withUploadHint<T extends { uploadHint?: UploadHint }>(record: T, link: { slug: string; expiresAt: string; expired?: boolean } | null | undefined, again?: Record<string, string>): T {
   const hint = hintFromLink(link)
-  if (hint) return { ...record, uploadHint: hint }
+  const kept = againOf({ ...record.uploadHint?.again, ...again })
+  if (hint) return { ...record, uploadHint: { ...hint, ...(kept ? { again: kept } : {}) } }
   if (!record.uploadHint) return record
   const next = { ...record }
   delete next.uploadHint

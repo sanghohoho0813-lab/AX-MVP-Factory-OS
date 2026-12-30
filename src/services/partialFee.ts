@@ -9,10 +9,11 @@
  */
 import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
 import { withFee } from './clientOpsService'
+import { isConditional } from './feeStatus'
+import { bareFeeLabel, feeRoot, fitOf } from './feeParts'
 
-const bare = (label: string) => label.replace(/\s*\((?:일부|나머지)\)$/, '').trim()
-export const PART_LABEL = (label: string) => `${bare(label)} (일부)`
-export const REST_LABEL = (label: string) => `${bare(label)} (나머지)`
+export const PART_LABEL = (label: string) => `${bareFeeLabel(label)} (일부)`
+export const REST_LABEL = (label: string) => `${bareFeeLabel(label)} (나머지)`
 
 /** 나머지 줄의 열쇠 — 같은 돈을 두 번 눌러도 두 줄이 되지 않게 원래 줄에서 만든다 */
 export function restIdOf(record: Pick<ClientOpsRecord, 'fees'>, feeId: string): string {
@@ -28,46 +29,66 @@ export function canSplit(fee: Pick<FeeItem, 'amount' | 'receivedAt'> | undefined
   return Boolean(fee && !fee.receivedAt && fee.amount && Number.isFinite(got) && got > 0 && got < fee.amount)
 }
 
+/** 나머지 줄 — 원래 줄에서 받은 만큼을 뺀 것 */
+function restOf(fee: FeeItem, got: number, id: string, restDue?: string): FeeItem {
+  const whole = fee.amount as number
+  const left: FeeItem = {
+    ...fee,
+    id,
+    partOf: feeRoot(fee),
+    label: REST_LABEL(fee.label),
+    amount: whole - got,
+    agentFee: fee.agentFee === null ? null : fee.agentFee - Math.round((fee.agentFee * got) / whole),
+    dueDate: restDue || fee.dueDate,
+    receivedAt: null,
+  }
+  delete left.monthly
+  // 조건('프로젝트 완료 후')으로 받기로 한 돈도 나머지를 줄 날을 새로 정했으면 그 날이 약속이다 — 조건을 남기면 적은 날이 저장하면서 사라진다
+  if (restDue && isConditional(fee)) {
+    left.conditionKind = 'date'
+    delete left.conditionText
+    delete left.conditionMetAt
+  }
+  return left
+}
+
 /** 일부 받음 — 못 나누는 돈이면 null(부르는 쪽이 저장하지 않는다) */
 export function withPartialFee(record: ClientOpsRecord, feeId: string, got: number, day: string, restDue?: string): { record: ClientOpsRecord; restId: string; rest: number } | null {
   const fee = record.fees.find((f) => f.id === feeId)
   if (!fee || !canSplit(fee, got)) return null
   const whole = fee.amount as number
-  const rest = whole - got
-  const agentGot = fee.agentFee === null ? null : Math.round((fee.agentFee * got) / whole)
   const restId = restIdOf(record, feeId)
-  const left: FeeItem = {
-    ...fee,
-    id: restId,
-    label: REST_LABEL(fee.label),
-    amount: rest,
-    agentFee: fee.agentFee === null ? null : fee.agentFee - (agentGot as number),
-    dueDate: restDue || fee.dueDate,
-    receivedAt: null,
-  }
-  delete left.monthly
-  const paid = withFee(record, feeId, { label: PART_LABEL(fee.label), amount: got, agentFee: agentGot, receivedAt: day })
+  const left = restOf(fee, got, restId, restDue)
+  const paid = withFee(record, feeId, { label: PART_LABEL(fee.label), amount: got, agentFee: fee.agentFee === null ? null : Math.round((fee.agentFee * got) / whole), receivedAt: day })
   const at = paid.fees.findIndex((f) => f.id === feeId)
-  return { record: { ...paid, fees: [...paid.fees.slice(0, at + 1), left, ...paid.fees.slice(at + 1)] }, restId, rest }
+  return { record: { ...paid, fees: [...paid.fees.slice(0, at + 1), left, ...paid.fees.slice(at + 1)] }, restId, rest: whole - got }
 }
 
-/** 되돌리기 — 나머지 줄이 그대로일 때만 한 줄로 합친다(그 사이 나머지를 받았거나 고쳤으면 null) */
+/** 나눈 뒤 사람이 손댄 것을 가르는 칸 */
+const KEPT = ['label', 'amount', 'agentFee', 'agentName', 'agentPaidAt', 'dueDate', 'receivedAt', 'note', 'serviceKey', 'conditionKind', 'conditionText', 'conditionMetAt', 'invoiceAt', 'invoiceVat'] as const
+const PART_KEPT = ['agentPaidAt', 'agentName', 'dueDate', 'serviceKey', 'conditionKind', 'conditionText', 'conditionMetAt', 'invoiceAt', 'invoiceVat'] as const
+const same = (a: FeeItem, b: FeeItem, keys: readonly (keyof FeeItem)[]): boolean => keys.every((k) => (a[k] ?? '') === (b[k] ?? ''))
+
+/** 되돌리기 — 나눈 두 줄이 그대로일 때만 한 줄로 합친다(그 사이 나머지의 받을 날 · 메모를 고쳤거나 · 계산서를 끊었거나 · 나머지를 받았으면 null) */
 export function undoPartialFee(record: ClientOpsRecord, before: FeeItem, restId: string): ClientOpsRecord | null {
   const part = record.fees.find((f) => f.id === before.id)
   const rest = record.fees.find((f) => f.id === restId)
-  if (!part || !rest || rest.receivedAt || before.amount === null || (part.amount ?? 0) + (rest.amount ?? 0) !== before.amount) return null
+  if (!part || !rest || before.amount === null || !canSplit(before, part.amount ?? 0)) return null
+  if (!same(rest, restOf(before, part.amount as number, restId), KEPT) || !same(part, before, PART_KEPT)) return null
   return { ...record, fees: record.fees.filter((f) => f.id !== restId).map((f) => (f.id === before.id ? { ...f, label: before.label, amount: before.amount, agentFee: before.agentFee, receivedAt: before.receivedAt } : f)) }
 }
 
 /**
  * 들어온 금액과 적어 둔 금액 견주기 —
- *  same 같음 · vat 부가세 10%를 더한 금액 · part 적어 둔 것보다 적음 · over 더 많음 · unknown 적어 둔 금액이 없음
+ *  same 같음 · vat 부가세 10%를 더한 금액 · withheld 3.3%(사업소득 원천징수)를 뗀 금액 · part 적어 둔 것보다 적음 · over 더 많음 · unknown 적어 둔 금액이 없음
  */
-export type AmountSay = 'same' | 'vat' | 'part' | 'over' | 'unknown'
+export type AmountSay = 'same' | 'vat' | 'withheld' | 'part' | 'over' | 'unknown'
 export function amountSay(fee: Pick<FeeItem, 'amount'>, got: number | null): AmountSay {
   if (got === null) return 'same'
   if (!fee.amount) return 'unknown'
   if (got === fee.amount) return 'same'
   if (Math.abs(got - fee.amount * 1.1) < 1) return 'vat'
+  // '96만 7천 원 들어왔어' — 100만 원을 다 받은 것이다(남은 3만 3천 원을 미수로 남기지 않는다)
+  if (fitOf(got, fee.amount) === 'withheld') return 'withheld'
   return got < fee.amount ? 'part' : 'over'
 }

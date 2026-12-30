@@ -13,6 +13,7 @@
  * 규칙 계산이다 — 외부 호출 · LLM 0. 서류 파일을 열지 않고 서류함 기록(받음 · 발급일 · 유효기간)만 본다.
  */
 
+import { feeFamily } from '../feeParts'
 import type { ApplyDoc, ClientOpsRecord, DocumentKey, FundingApplication } from '../../types/clientOps'
 import { isGrantBookmark } from '../../types/clientOps'
 import { allDocumentMetas } from '../clientOpsDocuments'
@@ -507,12 +508,10 @@ export function withApplyExecuted(record: ClientOpsRecord, appId: string, amount
   const app = record.fundingApplications.find((a) => a.id === appId)
   if (!app || !(amount > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { record, feeUnlocked: false }
   let next = withFunding(record, appId, { executedAmount: amount, executedAt: date })
-  const fee = app.successFeeId ? next.fees.find((f) => f.id === app.successFeeId) : undefined
-  if (fee && !fee.receivedAt && !fee.conditionMetAt) {
-    next = withFee(next, fee.id, { conditionMetAt: date })
-    return { record: next, feeUnlocked: true }
-  }
-  return { record: next, feeUnlocked: false }
+  // D-1039 일부를 먼저 받아 나눈 나머지도 같은 성공보수다
+  const wait = feeFamily(next.fees, app.successFeeId).filter((f) => !f.receivedAt && !f.conditionMetAt && f.conditionKind !== 'date')
+  for (const fee of wait) next = withFee(next, fee.id, { conditionMetAt: date })
+  return { record: next, feeUnlocked: wait.length > 0 }
 }
 
 export type ApplyNewsKind = 'submitted' | 'selected' | 'rejected'
@@ -578,8 +577,8 @@ export function grantYearStats(records: readonly ClientOpsRecord[], year: number
       if (a.status === 'selected') {
         s.selected += 1
         s.approvedTotal += a.approvedAmount ?? 0
-        const fee = a.successFeeId ? r.fees.find((f) => f.id === a.successFeeId) : undefined
-        if (fee?.amount) {
+        for (const fee of feeFamily(r.fees, a.successFeeId)) {
+          if (!fee.amount) continue
           s.feeTotal += fee.amount
           if (fee.receivedAt) s.feeReceived += fee.amount
         }

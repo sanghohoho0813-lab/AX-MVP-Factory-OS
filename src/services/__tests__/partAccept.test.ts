@@ -191,5 +191,91 @@ check("'이번 달 얼마 썼어' — 나간 돈과 앞으로 나갈 돈을 나�
 const nextM = moneyResult({ ym: '2027-01', label: '다음 달', focus: 'net' } as never, sumOf('2027-01', '2026-12-10'))
 check("다음 달은 '남는 돈 0원' 이 아니라 예상으로", /예상/.test(nextM.title) && /81,000원/.test(nextM.title), nextM.title)
 
+/* ── 8. 나눠 받은 돈이 이어지는 곳 (D-1039 검토에서 나온 것) ── */
+const { startParts } = await import('../startNotice')
+const { monthlySeries, withMonthly, withMonthlyMore } = await import('../monthlyFee')
+const { withContractClose, contractCloseDraft, contractedNamesOf } = await import('../salesContract')
+const { applyAsks } = await import('../grants/applyFollow')
+const { withApplyExecuted, grantYearStats } = await import('../grants/grantApply')
+const { invoiceRows } = await import('../taxInvoice')
+const { doneClaimsOf } = await import('../feeStatus')
+const wonFull = (n: number) => `${n.toLocaleString('ko-KR')}원`
+const dealt = base({ status: 'active', contract: { signedAt: T, start: { id: 'start-1', on: T, fees: ['d1', 'z1'], monthly: [], works: [] } }, fees: money.fees } as never)
+const cut = withPartialFee(dealt, 'd1', 300_000, T)!.record
+const sp = startParts(cut, T, wonFull)!
+check('첫 안내 — 일부만 먼저 받아도 나머지가 빠지지 않고 합계 그대로', sp.total === 4_000_000 && sp.costs.length === 3 && sp.costs.some((c) => /^남은 계약금 700,000원/.test(c)) && sp.costs.some((c) => /^계약금 300,000원 · .*입금 확인했습니다/.test(c)), sp)
+const feeOf = (r: ClientOpsRecord, day: string) => outboundNotices([r], day).filter((n) => n.kind === 'fee')
+const lateFee = base({ status: 'active', fees: [fee('d1', '잔금', 1_000_000, '2026-12-20')], notices: { 'fee:d1': '2026-12-22' } } as never)
+const lateCut = withPartialFee(lateFee, 'd1', 300_000, T)!.record
+check('일부가 들어온 이레 안에는 나머지를 또 재촉하지 않는다 · 그 뒤에는 다시', feeOf(lateFee, T).length === 1 && feeOf(lateCut, T).length === 0 && feeOf(lateCut, '2027-01-05').length === 0 && feeOf(lateCut, '2027-01-07').length === 1 && /남은 잔금 70만원/.test(feeOf(lateCut, '2027-01-07')[0].text) && !/\(나머지\)/.test(feeOf(lateCut, '2027-01-07')[0].text), feeOf(lateCut, '2027-01-07'))
+const newDay = withPartialFee(lateFee, 'd1', 300_000, T, '2027-01-02')!.record
+check('나머지 받을 날을 새로 정했으면 그날은 알린다', feeOf(newDay, '2027-01-02').length === 1 && /오늘/.test(feeOf(newDay, '2027-01-02')[0].title), feeOf(newDay, '2027-01-02'))
+const claimR = base({ status: 'active', fees: [fee('k1', '잔금', 1_000_000, '', { kind: 'interim', conditionKind: 'project_done', conditionMetAt: '2026-12-15' })], notices: { 'fee:k1': '2026-12-16' } } as never)
+const claimCut = withPartialFee(claimR, 'k1', 300_000, T)!.record
+check('청구한 돈의 나머지를 처음 청구하듯 또 보내지 않는다 — 받은 것을 확인하고 남은 것을', feeOf(claimCut, T).length === 0 && /보내 주신 30만원은 잘 확인했습니다\. 남은 잔금 70만원/.test(feeOf(claimCut, '2027-01-08')[0]?.text ?? ''), feeOf(claimCut, '2027-01-08'))
+const condDue = normalizeClientOps(withPartialFee(claimR, 'k1', 300_000, T, '2027-01-20')!.record as never)
+check('조건으로 받기로 한 돈의 나머지에 받을 날을 정하면 저장해도 그 날이 남는다', condDue.fees[1].dueDate === '2027-01-20' && condDue.fees[1].conditionKind === 'date' && condDue.fees[1].partOf === 'k1', condDue.fees[1])
+
+const mBase = withMonthly(base({ status: 'active' } as never), { id: 'mm9', name: '자문료', amount: 330_000, day: 25, first: '2026-11', count: 2 } as never, '2026-11-01T00:00:00Z')
+const mCut = withPartialFee(mBase, mBase.fees[1].id, 100_000, T)!.record
+const ser = monthlySeries(mCut, T)[0]
+const more = withMonthlyMore(mCut, 'mm9', 1, T)
+check("매달 받는 돈 — 마지막 달을 일부만 받아도 이어 받기는 원래 금액 · 이름", ser.lastAmount === 330_000 && ser.amount === 330_000 && ser.name === '자문료' && more.fees[more.fees.length - 1].amount === 330_000 && more.fees[more.fees.length - 1].label === '자문료 1월분', [ser.lastAmount, ser.name, more.fees.map((f) => [f.label, f.amount])])
+check('매달 받는 돈의 나머지도 그 달의 세금계산서로', invoiceRows([mCut], { on: true, vat: 'excl', from: '2026-12' } as never, T).filter((r) => r.base === '2026-12-25').length === 2, invoiceRows([mCut], { on: true, vat: 'excl', from: '2026-12' } as never, T))
+
+const lead = base({ status: 'waiting', sales: { stage: 'closing' } } as never)
+const draft = { ...contractCloseDraft(lead, { today: T }), lines: [{ id: 'l1', label: '계약금', amount: 1_000_000 }], signedAt: T, dueDate: T, agentName: '', agentRatePct: null } as never
+const closed = withContractClose(lead, draft)
+const closedCut = withPartialFee(closed, closed.fees[0].id, 300_000, T)!.record
+const reClosed = withContractClose({ ...closedCut, status: 'waiting' } as ClientOpsRecord, draft)
+check('계약을 되돌렸다 다시 저장해도 일부 받은 돈이 한 번 더 들어가지 않는다', closed.fees.length === 1 && reClosed.fees.length === 2 && reClosed.fees.reduce((n, f) => n + (f.amount ?? 0), 0) === 1_000_000, reClosed.fees.map((f) => [f.label, f.amount]))
+check('이미 계약한 상품 이름에 (일부) · (나머지) 가 붙지 않는다', !['계약금 (일부)', '계약금 (나머지)'].some((n) => contractedNamesOf(closedCut).has(n)) && contractedNamesOf(closedCut).has('계약금'), [...contractedNamesOf(closedCut)])
+
+const app = { id: 'a1', programName: '소상공인 지원', noticeId: 'n1', status: 'selected', resultAt: '2026-12-01', submittedAt: '2026-11-01', approvedAmount: 50_000_000, successFeeId: 'sf', updatedAt: '2026-12-01T00:00:00Z', createdAt: '2026-11-01T00:00:00Z' }
+const granted = base({ status: 'active', fees: [fee('sf', '성공보수', 5_000_000, '', { kind: 'success', conditionKind: 'custom', conditionText: '지원금 입금 뒤' })], fundingApplications: [app] } as never)
+const gCut = withPartialFee(granted, 'sf', 2_000_000, T)!.record
+const ran = withApplyExecuted(gCut, 'a1', 50_000_000, T)
+check('지원금이 들어오면 나머지 성공보수도 받을 때가 된다', ran.feeUnlocked && ran.record.fees[1].conditionMetAt === T, ran.record.fees)
+const gs = grantYearStats([gCut], 2026)
+check('성공보수 합계 · 받은 금액은 나눈 줄을 합쳐서', gs.feeTotal === 5_000_000 && gs.feeReceived === 2_000_000, gs)
+check('신청 건에 걸린 성공보수의 나머지는 업무가 끝났다고 따로 묻지 않는다', doneClaimsOf({ ...gCut, services: { policyFund: { status: 'done', completedAt: T } } } as never).length === 0)
+check('일부만 받은 성공보수로 신청 건을 끝난 일로 보지 않는다', applyAsks(gCut, T).some((q) => q.kind === 'paid'), applyAsks(gCut, T))
+
+const touched = (over: Partial<FeeItem>) => ({ ...s1.record, fees: s1.record.fees.map((f) => (f.id === s1.restId ? { ...f, ...over } : f)) })
+check('나머지의 받을 날 · 메모를 고쳤거나 계산서를 끊었으면 합치지 않는다', undoPartialFee(touched({ dueDate: '2027-02-10' }), money.fees[0], s1.restId) === null && undoPartialFee(touched({ note: '2월에 주신대요' }), money.fees[0], s1.restId) === null && undoPartialFee({ ...s1.record, fees: s1.record.fees.map((f) => (f.id === 'd1' ? { ...f, invoiceAt: T } : f)) }, money.fees[0], s1.restId) === null)
+
+/* 말 — 3.3% 를 떼고 들어온 돈 */
+const wh = feeAskResult(cmd(967_000), money, matchFees(cmd(967_000), money, T).picked!, T)
+check("'계약금 96만 7천 원 들어왔어' — 3.3% 를 뗀 금액이면 다 받은 것으로 · 3만 3천 원을 미수로 남기지 않는다", wh.actions?.[0].id === 'd1' && (wh.notes ?? []).some((n) => /3\.3%/.test(n)), wh)
+
+/* 링크 — 받아 둔 서류를 새로 부탁 */
+const { withUploadHint, normalizeUploadHint } = await import('../uploadHint')
+const LINK = { slug: '0123456789abcdefghij', expiresAt: '2027-01-20T14:59:59Z', createdAt: '2026-12-29T00:00:00Z' }
+const reAsk = withUploadHint(got, LINK, { businessRegistration: '2026-12-30T05:00:00Z' })
+check('받아 둔 서류를 새로 부탁하면 받은 것으로 치지 않는다 · 그 뒤에 들어오면 받은 것', !linkDocGot(reAsk, LINK, 'businessRegistration', T) && linkDocGot({ ...reAsk, documents: { ...reAsk.documents, businessRegistration: { ...reAsk.documents.businessRegistration!, uploadedAt: '2026-12-30T06:00:00Z' } } }, LINK, 'businessRegistration', T) && !!normalizeUploadHint(reAsk.uploadHint).uploadHint?.again?.businessRegistration && !!withUploadHint(reAsk, LINK).uploadHint?.again, reAsk.uploadHint)
+
+/* 이름이 비슷한 다른 서류 */
+const { clearlyOther } = await import('../uploadLinkAccept')
+const said = (label: string) => ({ kind: 'new', label, sure: true }) as never
+const slot = (label: string) => ({ key: 'customdoc_x', label }) as never
+const apart: [string, string][] = [['4대보험 가입자 명부', '4대보험 완납증명서'], ['대표자 신분증', '통장 사본'], ['사업자등록증', '면세사업자 수입금액증명'], ['매입처별 세금계산서합계표', '부가세 과세표준증명'], ['법인등기부등본(등기사항전부증명서)', '부동산 등기사항증명서'], ['원천징수이행상황신고서', '근로소득 원천징수영수증']]
+const alike: [string, string][] = [['4대보험료 완납증명서', '4대보험 완납증명서'], ['부동산 임대차계약서 사본', '임대차계약서'], ['사업자등록증명원', '사업자등록증명'], ['최근 3개년 재무제표', '재무제표'], ['법인통장 사본', '통장 사본'], ['부가가치세 과세표준증명원', '부가세 과세표준증명']]
+check('이름이 비슷한 다른 서류를 같은 서류로 보지 않는다', apart.every(([a, b]) => clearlyOther(slot(a), said(b))), apart.filter(([a, b]) => !clearlyOther(slot(a), said(b))))
+check('다르게 부른 같은 서류는 고객이 고른 칸 그대로', alike.every(([a, b]) => !clearlyOther(slot(a), said(b))), alike.filter(([a, b]) => clearlyOther(slot(a), said(b))))
+
+/* 멈춘 곳에 새로 적은 돈 */
+const { withNewFee } = await import('../clientOpsService')
+const newOn = withNewFee(yesR, { label: '진단비', amount: 500_000, dueDate: '2026-12-28' })
+check('[네] 라고 답한 뒤 새로 적은 돈은 예전처럼 챙긴다', /fee/.test(kinds(newOn)), kinds(newOn))
+const future = { ...withNewFee(undone, { label: '재상담비', amount: 200_000, dueDate: '2026-12-28' }) }
+const futureR = { ...future, fees: future.fees.map((f) => (f.label === '재상담비' ? { ...f, addedAt: '2026-12-30T00:00:00Z' } : f)) } as ClientOpsRecord
+check('답하기 전이라도 되돌린 뒤 새로 적은 돈은 묻는 목록에 섞이지 않고 안내된다', leftWorkOf(futureR)?.fees.map((f) => f.id).join() === 'p2,p3' && feeOf(futureR, T).length === 1 && /재상담비/.test(feeOf(futureR, T)[0].text), [leftWorkOf(futureR)?.fees.map((f) => f.label), feeOf(futureR, T).map((n) => n.title)])
+const lostYes = withDecisionAnswer(again, asks(again)[0], 'yes', [], '2026-12-31T03:00:00Z')
+check('이탈한 곳은 답한 뒤에도 업무 안내(회신 부탁 · 마무리 인사)를 띄우지 않는다', !/reply|done/.test(kinds({ ...lostYes, services: { venture: { status: 'done', completedAt: T } } } as never)))
+
+/* 붙여 쓴 주소 */
+const GLUED = '궁금하시면 https://os.example.com/ask/0a1b2c3d4e5f로 남겨 주세요'
+check('주소 뒤에 한글을 붙여 써도 주소만 읽는다', withFrom(GLUED, 'threads') === '궁금하시면 https://os.example.com/ask/0a1b2c3d4e5f?from=threads로 남겨 주세요' && replyHasRoute('신청은 https://os.example.com/ask/0a1b2c3d4e5f 에서', GLUED) && !/https/.test(spokenEnding(GLUED)) && hasRoute('www.한솔.com 으로 오세요') && hasRoute('http://localhost:4390/ask/0a1b2c3d4e5f'), [withFrom(GLUED, 'threads'), spokenEnding(GLUED)])
+
 console.log(`partAccept: ${pass} passed · ${fail} failed`)
 if (fail) process.exit(1)

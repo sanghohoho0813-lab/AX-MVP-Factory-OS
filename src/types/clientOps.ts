@@ -220,6 +220,10 @@ export interface FeeItem {
   invoiceAt?: string
   /** D-1029 이 돈에 부가세가 들어 있는지(따로 excl · 포함 incl). 없으면 매출 · 비용 설정의 값 */
   invoiceVat?: 'excl' | 'incl'
+  /** D-1039 일부만 받아 나눈 돈의 '나머지' 줄 — 원래 줄의 id(services/feeParts 가 묶어 읽는다) */
+  partOf?: string
+  /** D-1040 이 돈을 적은 때(ISO) — 이탈 · 되돌린 뒤 새로 적은 돈인지 가른다. 예전 기록에는 없다 */
+  addedAt?: string
 }
 
 /**
@@ -959,7 +963,7 @@ export interface ClientOpsRecord {
    * D-656 열린 서류 올리기 링크의 사본(주소 20자리 · 열려 있는 마지막 날) — 다시 부탁 문구 · 요청 문구에 주소 한 줄을 붙인다.
    * 진짜 상태는 서버(0031). 링크를 만들거나 · 바꾸거나 · 닫을 때 같이 적는다(services/uploadHint). payload 에 함께 저장(DB 변경 없음).
    */
-  uploadHint?: { slug: string; until: string }
+  uploadHint?: { slug: string; until: string; again?: Record<string, string> }
   /**
    * D-680 사례 공개 허락 — 이 고객이 '공개 글에 회사 이름을 써도 된다' 고 한 날(YYYY-MM-DD). 없으면 허락 전(글 쓰기 화면이 이름을 짚는다).
    * 번호 · 전화 · 매출 · 금액은 허락과 상관없이 넣지 않는다(services/marketing/clientCase). payload 에 함께 저장(DB 변경 없음).

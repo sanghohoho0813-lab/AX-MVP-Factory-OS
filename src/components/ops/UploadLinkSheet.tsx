@@ -21,6 +21,7 @@ import { documentFileUrl, normalizeClientOps } from '../../services/clientOpsSer
 import { withUploadSummary } from '../../services/docAutoAnalyze'
 import type { PlacedUpload } from '../../services/uploadLinkAccept'
 import { generateId } from '../../storage/localStore'
+import { nowIso } from '../../lib/appClock'
 import {
   UPLOAD_CHANGED,
   UPLOAD_DAYS,
@@ -130,7 +131,7 @@ export function UploadLinkSheet({
   /** 지금 화면의 가장 새 기록 */
   current: () => ClientOpsRecord | null
   /** D-656 링크를 만들거나 · 바꾸거나 · 닫았다 — 업체 기록의 사본도 같이(다시 부탁 문구에 주소) */
-  onLink?: (link: UploadLinkInfo | null) => void
+  onLink?: (link: UploadLinkInfo | null, again?: Record<string, string>) => void
   /** D-656 문구를 보냈다 — 서류함 '요청한 서류' · 3일 뒤 할 일로 잇는다(성공하면 보일 글 · 실패면 false) */
   onSent?: (text: string) => Promise<string | false>
   /** D-672 넣은 서류가 부탁한 서류였다 — 이 판에서 바로 '받았다고 알리기'(count = 걸린 안내 수 · open = 그 문구 판) */
@@ -195,7 +196,7 @@ function MakeView({
   state: Writer
   onDone: () => void
   onCancel?: () => void
-  onLink?: (link: UploadLinkInfo | null) => void
+  onLink?: (link: UploadLinkInfo | null, again?: Record<string, string>) => void
 }) {
   const { showToast } = useToast()
   const sug = useMemo(() => suggestedUploadDocs(record, today), [record, today])
@@ -222,7 +223,10 @@ function MakeView({
     try {
       const docs = sug.options.filter((o) => picked.has(o.key))
       const next = await saveUploadLink(workspaceId, record.id, docs, days)
-      if (next.role === 'writer') onLink?.(next.link)
+      // 이미 받은 서류를 골랐으면 새로 부탁하는 것이다 — 문구 · 받은 수에서 '받았다' 고 빠지지 않게
+      const at = nowIso()
+      const again = Object.fromEntries(docs.filter((d) => inHand.has(d.key)).map((d) => [d.key, at]))
+      if (next.role === 'writer') onLink?.(next.link, again)
       onDone()
     } catch (cause) {
       showToast(uploadErrorText(cause))
@@ -242,7 +246,7 @@ function MakeView({
             <label key={o.key} className="tap flex min-h-11 cursor-pointer items-center gap-2.5 rounded-(--radius-control) px-2 hover:bg-slate-50" data-testid="upload-link-doc" data-key={o.key}>
               <input type="checkbox" checked={on} onChange={() => toggle(o.key)} className="size-5 shrink-0 accent-brand-600" />
               <span className="t-body min-w-0 truncate text-slate-800">{o.label}</span>
-              {inHand.has(o.key) && <span className="t-meta shrink-0 text-success-700" data-testid="upload-link-got">받음</span>}
+              {inHand.has(o.key) && <span className="t-meta shrink-0 text-success-700" data-testid="upload-link-got">{on ? '받음 · 새로 부탁' : '받음'}</span>}
             </label>
           )
         })}
@@ -304,7 +308,7 @@ function ReadyView({
   state: Writer
   onEdit: () => void
   onInbox: () => void
-  onLink?: (link: UploadLinkInfo | null) => void
+  onLink?: (link: UploadLinkInfo | null, again?: Record<string, string>) => void
   onSent?: (text: string) => Promise<string | false>
   notify?: { count: number; open: () => void }
 }) {

@@ -7,6 +7,7 @@
  *  - 금액 · 받을 날은 지금 수금 탭의 줄 그대로(고쳤으면 고친 값 · 지웠으면 빠짐 · 이미 받았으면 '입금 확인했습니다').
  *  - 영업자 수수료 · 내부 메모 · 다음 할 일 · 보험 · 예상 금액 · 결과 약속은 넣지 않는다.
  */
+import { feeRoot, feeSayName } from './feeParts'
 import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
 import { contractStageOf } from '../types/clientOps'
 import { serviceCallName } from '../content/clientOpsCatalog'
@@ -90,14 +91,15 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
     return [scope ? `${name} — ${scope}` : name]
   })
 
-  const once = record.fees.filter((f) => start.fees.includes(f.id) && !f.monthly)
+  // D-1039 일부만 먼저 받아 나눈 나머지도 이 계약의 돈이다 — 빠지면 고객에게 합계를 적게 말한다
+  const once = record.fees.filter((f) => start.fees.includes(feeRoot(f)) && !f.monthly)
   const series = start.monthly.length ? monthlySeries(record, today).filter((s) => start.monthly.includes(s.id)) : []
   // 끝나는 날을 모르면 '언제까지' 를 말하지 않는다 — 열두 달은 우리가 임시로 넣어 둔 줄 수다
   const ends = DAY.test(record.contract.endsAt ?? '') && (record.contract.endsAt ?? '') >= today
   const costs = [
     ...once.flatMap((f) => {
       // 이름이 겹쳐 붙은 번호('계약금 (2)')는 우리끼리 쓰는 표시다
-      const label = f.label.replace(/\s*\(\d+\)$/, '').trim() || '대금'
+      const label = feeSayName(f.label).replace(/\s*\(\d+\)$/, '').trim() || '대금'
       const amount = f.amount && f.amount > 0 ? ` ${money(f.amount)}` : ''
       if (f.receivedAt) return [`${label}${amount} · ${friendlyDate(f.receivedAt)} 입금 확인했습니다`]
       const when = whenText(f, today, f.conditionMetAt ? '' : autoMetOn(f.conditionKind, record.fundingApplications))

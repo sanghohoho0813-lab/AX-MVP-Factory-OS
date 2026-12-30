@@ -250,7 +250,7 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         const upTo = b.year === Number(env.today.slice(0, 4)) ? Number(env.today.slice(5, 7)) : 12
         const months = Array.from({ length: upTo }, (_, i) => {
           const x = monthSummary(moneyInput, `${b.year}-${String(i + 1).padStart(2, '0')}`, env.today)
-          return { received: x.revenue.received, spent: x.cost.total, net: x.revenue.received - x.cost.total }
+          return { received: x.revenue.received, spent: x.costSoFar, net: x.netSoFar }
         })
         result = bestMonthResult(b, months, env.today)
       } else if (plan.ask.compare) {
@@ -259,13 +259,13 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         const cmp = plan.ask.compare
         const upTo = cmp.b.kind === 'year' && cmp.b.key === env.today.slice(0, 4) ? Number(env.today.slice(5, 7)) : 12
         if (cmp.spend) {
-          const linesOf = (yms: string[]) => yms.flatMap((ym) => costInMonth(moneyInput, ym).lines)
+          const linesOf = (yms: string[]) => yms.flatMap((ym) => costInMonth(moneyInput, ym).lines).filter((l) => l.date <= env.today)
           result = compareSpendResult(cmp, linesOf(monthsOf(cmp.a, upTo)), linesOf(monthsOf(cmp.b, upTo)), env.today, upTo)
         } else {
           const totalsOf = (yms: string[]) => {
             const ms = yms.map((ym) => monthSummary(moneyInput, ym, env.today))
             const received = ms.reduce((s, x) => s + x.revenue.received, 0)
-            const spent = ms.reduce((s, x) => s + x.cost.total, 0)
+            const spent = ms.reduce((s, x) => s + x.costSoFar, 0)
             return { received, spent, net: received - spent }
           }
           result = compareResult(cmp, totalsOf(monthsOf(cmp.a, upTo)), totalsOf(monthsOf(cmp.b, upTo)), env.today, upTo)
@@ -275,14 +275,14 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         const [{ topSpendResult, monthsOf }, { costInMonth, COST_CATEGORY_LABEL }] = await Promise.all([import('./moneyCompare'), import('../finance/financeCore')])
         const tp = plan.ask.top
         const upTo = tp.period.kind === 'year' && tp.period.key === env.today.slice(0, 4) ? Number(env.today.slice(5, 7)) : 12
-        result = topSpendResult(tp, monthsOf(tp.period, upTo).flatMap((ym) => costInMonth(moneyInput, ym).lines), (c) => COST_CATEGORY_LABEL[c])
+        result = topSpendResult(tp, monthsOf(tp.period, upTo).flatMap((ym) => costInMonth(moneyInput, ym).lines).filter((l) => l.date <= env.today), (c) => COST_CATEGORY_LABEL[c])
       } else if (plan.ask.spend) {
         // D-845 쓴 돈을 기간 · 갈래로 — 매출 · 비용 화면의 줄(costInMonth lines)을 그 기간의 달마다 모아 걸러 더한다(새 계산 0)
         const [{ spendResult }, { costInMonth }] = await Promise.all([import('./askCommand'), import('../finance/financeCore')])
         const sp = plan.ask.spend
         const yms: string[] = []
         for (let [yy, mm] = sp.from.slice(0, 7).split('-').map(Number); `${yy}-${String(mm).padStart(2, '0')}` <= sp.to.slice(0, 7) && yms.length < 24; mm === 12 ? ((yy += 1), (mm = 1)) : (mm += 1)) yms.push(`${yy}-${String(mm).padStart(2, '0')}`)
-        result = spendResult(sp, yms.flatMap((ym) => costInMonth(moneyInput, ym).lines))
+        result = spendResult(sp, yms.flatMap((ym) => costInMonth(moneyInput, ym).lines).filter((l) => l.date <= env.today))
       } else if (plan.ask.income) {
         // D-872 짧은 기간의 들어온 · 들어올 돈 — 매출 · 비용 화면의 매출 줄(revenueInMonth lines)을 그 기간의 달마다 모아 거른다(새 계산 0)
         const [{ incomeResult }, { revenueInMonth }] = await Promise.all([import('./askCommand'), import('../finance/financeCore')])

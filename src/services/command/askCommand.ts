@@ -465,7 +465,8 @@ export function moneyYearResult(ask: MoneyAsk, months: readonly MonthSummary[], 
   const nowYm = today.slice(0, 7)
   const past = months.filter((m) => m.ym <= nowYm)
   const received = past.reduce((s, m) => s + m.revenue.received, 0)
-  const spent = past.reduce((s, m) => s + m.cost.total, 0)
+  // D-1042 '나간 돈' 은 오늘까지 — 이달에 앞으로 나갈 정기 결제까지 나간 돈이라고 하지 않는다
+  const spent = past.reduce((s, m) => s + m.costSoFar, 0)
   const expected = months.reduce((s, m) => s + m.revenue.expected, 0)
   const net = received - spent
   const rows: CommandRow[] = []
@@ -474,9 +475,9 @@ export function moneyYearResult(ask: MoneyAsk, months: readonly MonthSummary[], 
   if (ask.focus !== 'revenue') rows.push({ label: '나간 돈', value: won(spent), strong: ask.focus === 'cost' })
   if (ask.focus === 'all') rows.push({ label: '남는 돈(들어온 돈 − 나간 돈)', value: won(net), strong: true })
   // 달마다 — 숫자가 있는 달만(가장 최근 달부터 여섯 달)
-  const live = past.filter((m) => (ask.focus === 'cost' ? m.cost.total > 0 : ask.focus === 'revenue' ? m.revenue.received > 0 : m.revenue.received > 0 || m.cost.total > 0)).reverse()
+  const live = past.filter((m) => (ask.focus === 'cost' ? m.costSoFar > 0 : ask.focus === 'revenue' ? m.revenue.received > 0 : m.revenue.received > 0 || m.costSoFar > 0)).reverse()
   for (const m of live.slice(0, 6)) {
-    rows.push({ label: `${Number(m.ym.slice(5))}월`, value: ask.focus === 'cost' ? won(m.cost.total) : ask.focus === 'revenue' ? won(m.revenue.received) : `들어온 ${won(m.revenue.received)} · 나간 ${won(m.cost.total)}` })
+    rows.push({ label: `${Number(m.ym.slice(5))}월`, value: ask.focus === 'cost' ? won(m.costSoFar) : ask.focus === 'revenue' ? won(m.revenue.received) : `들어온 ${won(m.revenue.received)} · 나간 ${won(m.costSoFar)}` })
   }
   const head = ask.focus === 'cost' ? `나간 돈 ${won(spent)}` : ask.focus === 'revenue' ? `들어온 돈 ${won(received)}` : `남는 돈 ${won(net)} (들어온 돈 ${won(received)} − 나간 돈 ${won(spent)})`
   // D-871 분기 · 반기는 그 기간이 아직 안 끝났을 때만 '○월 ○일까지'

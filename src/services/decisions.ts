@@ -41,7 +41,8 @@ import { isMovedIn, withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
 import { apptPath } from './apptDue'
 import { salesStageOf } from './salesPipeline'
-import { leftFeesText, leftQuiet, leftWorkOf, withLeftDropped } from './leftClient'
+import { feeFamily } from './feeParts'
+import { leftFeesText, leftWorkOf, withLeftDropped, withoutLeft } from './leftClient'
 import { againBoardOnly, recontactOf, type ContactTouch } from './recontact'
 import { SERVICES, allServiceMetas } from '../content/clientOpsCatalog'
 import type { ServiceKey } from '../types/clientOps'
@@ -322,7 +323,8 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   const contracted = contractStageOf(record.status) === 'signed'
 
   // 4b) D-1040 일이 멈춘 곳(이탈 · 계약을 되돌림)에 남은 받을 돈 · 서류 요청 — 받지 않기로 했는지 한 번 묻는다
-  const quiet = leftQuiet(record)
+  // 멈춘 곳이면 새로 적은 돈만 때맞춰 묻는다
+  const live = withoutLeft(record).fees
   const left = leftWorkOf(record)
   if (left) {
     const reqs = left.requests.length
@@ -346,7 +348,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   // 5) 받을 돈 — 받기로 한 날이 지난 돈(조건 대기는 아니다). 업체마다 오래된 둘
   try {
     const funding = fundingFactsOf(record.fundingApplications)
-    const late = (quiet ? [] : record.fees)
+    const late = live
       // D-1019 매달 받는 돈은 며칠 틈을 두고 · 여러 달 밀려도 한 줄로
       .filter((f) => feeStateOf(f, today, funding) === 'overdue' && !quietMonth(f, today) && !laterOfSameMonthly(f, record.fees))
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
@@ -375,7 +377,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   //     맞으면 조건 충족(오늘) → '지금 받을 돈' 으로. 저절로 바꾸지 않는다 · 업체마다 둘까지 · 아니라면 2주 뒤 다시(받을 돈 규칙 D-161)
   try {
     let claims = 0
-    for (const c of quiet ? [] : doneClaimsOf(record)) {
+    for (const c of doneClaimsOf({ ...record, fees: live })) {
       if (claims >= 2) break
       const f = c.fee
       const names = c.done.map(serviceName).filter((n): n is string => !!n)
@@ -451,7 +453,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
       } else {
         const amount = typeof a.approvedAmount === 'number' && a.approvedAmount > 0 ? a.approvedAmount : null
         const after = amount ? withApplyExecuted(record, a.id, amount, today) : null
-        const claim = after ? (after.feeUnlocked ? fundingClaimText(after.record.fees.filter((f) => f.id === a.successFeeId)) : fundingClaimText(newFundingClaims(record, after.record))) : ''
+        const claim = after ? (after.feeUnlocked ? fundingClaimText(feeFamily(after.record.fees, a.successFeeId).filter((f) => !f.receivedAt)) : fundingClaimText(newFundingClaims(record, after.record))) : ''
         shown = push({
           id: `apply:paid:${a.id}@${q.on}`,
           kind: 'apply',

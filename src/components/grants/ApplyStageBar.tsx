@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Copy, Megaphone, Send, Wallet, XCircle } from 'lucide-react'
 import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
 import { applyNews, applyStage, successFeeAmount, withApplyExecuted, withApplyResult, withApplySubmitted, withResultDueDate, withSuccessFee, type ApplyNewsKind } from '../../services/grants/grantApply'
+import { feeFamily, openFirst } from '../../services/feeParts'
 import { withFunding } from '../../services/clientOpsService'
 import { copyText } from '../consulting/studioParts'
 import { useToast } from '../ui/toastContext'
@@ -105,7 +106,7 @@ export function ApplyStageBar({
   }
 
   if (stage === 'selected') {
-    const fee = app.successFeeId ? record.fees.find((f) => f.id === app.successFeeId) : undefined
+    const fee = openFirst(feeFamily(record.fees, app.successFeeId))
     if (fee) {
       return (
         <div className="flex flex-col gap-2 border-t border-slate-100 pt-2.5" data-testid="apply-stage" data-stage="fee-set">

@@ -488,9 +488,12 @@ export function uploadDocsForRequest(record: Pick<ClientOpsRecord, 'customDocume
 }
 
 /** 이 링크로 부탁한 서류 가운데 이미 받은 것(링크를 만든 뒤 서류함에 들어온 쓸 수 있는 서류) — 다시 부탁하는 문구에서 뺀다(D-1038) */
-export function linkDocGot(record: Pick<ClientOpsRecord, 'documents' | 'customDocuments'>, link: { createdAt: string }, key: string, today: string): boolean {
+export function linkDocGot(record: Pick<ClientOpsRecord, 'documents' | 'customDocuments' | 'uploadHint'>, link: { createdAt: string }, key: string, today: string): boolean {
   const st = record.documents[key as DocumentKey]
   if (!st || !docInHand(record, key, today)) return false
+  // 받아 둔 서류를 다시 부탁했으면(지난해 것 · 잘못 온 것) 그 뒤에 들어온 것만 받은 것이다
+  const again = record.uploadHint?.again?.[key]
+  if (again) return !!st.uploadedAt && st.uploadedAt >= again
   return !link.createdAt || !st.uploadedAt || st.uploadedAt >= link.createdAt
 }
 

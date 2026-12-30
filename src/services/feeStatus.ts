@@ -14,6 +14,7 @@
  * 예전 기록(조건 칸이 없음)은 날짜로만 판정한다 — D-139 까지와 결과가 같다(미수금이 새로 생기지 않는다).
  * 정책자금 조건은 **실제 입금(실행)액** 으로만 자동 판정한다. 선정 · 확정만으로는 충족으로 보지 않는다.
  */
+import { feeRoot } from './feeParts'
 import type { ClientOpsRecord, FeeConditionKind, FeeItem, FundingApplication } from '../types/clientOps'
 import { FEE_CONDITION_LABEL } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
@@ -213,7 +214,7 @@ export function doneClaimsOf(record: Pick<ClientOpsRecord, 'fees' | 'services' |
   const handApps = (record.fundingApplications ?? []).some((a) => !a.noticeId && !a.docs && a.status !== 'given_up' && !((a.status === 'watching' || a.status === 'preparing') && !a.applyDueDate))
   const out: DoneClaim[] = []
   for (const fee of record.fees ?? []) {
-    if (fee.receivedAt || appFees.has(fee.id) || !isConditional(fee) || conditionMet(fee, f)) continue
+    if (fee.receivedAt || appFees.has(feeRoot(fee)) || !isConditional(fee) || conditionMet(fee, f)) continue
     if (fee.conditionKind === 'funding_executed' || fee.conditionKind === 'funding_50m' || fee.conditionKind === 'funding_100m') {
       if (handApps) continue
       // 업무를 안 고른 돈은 정책자금 업무만 본다 — 벤처인증을 끝냈다고 정책자금이 들어온 것은 아니다(이름을 직접 지은 업무만 맡은 계약이면 그 일을 다 끝냈을 때)

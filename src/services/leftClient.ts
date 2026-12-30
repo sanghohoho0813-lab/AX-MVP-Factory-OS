@@ -47,20 +47,27 @@ function oldRequests(record: LeftBase, as: LeftAs): DocRequest[] {
   return openRequests({ docRequests: record.docRequests }).filter((r) => as === 'lost' || !day || r.sentAt <= day)
 }
 
+/** 멈춘 뒤에 새로 적은 돈인가 — 다시 이야기하며 적은 돈은 묻지도 숨기지도 않고 예전처럼 챙긴다 */
+function newFee(record: LeftBase, as: LeftAs): (f: FeeItem) => boolean {
+  const at = movedAt(record, as)
+  return (f) => !!at && !!f.addedAt && f.addedAt > at
+}
+
 /** 정리할지 물을 것 — 없으면 null */
 export function leftWorkOf(record: LeftBase): LeftWork | null {
   const as = leftAs(record)
   if (!as) return null
-  const fees = unpaid(record.fees)
+  const isNew = newFee(record, as)
+  const fees = unpaid(record.fees).filter((f) => !isNew(f))
   const requests = oldRequests(record, as)
   if (!fees.length && !requests.length) return null
   return { as, id: leftId(record, as), fees, requests, total: fees.reduce((n, f) => n + (f.amount ?? 0), 0) }
 }
 
-/** 재촉 문구를 띄우지 않는 곳인가 — 멈췄고 '계속 챙길게요' 라고 답하지 않았을 때 */
+/** 재촉 문구를 띄우지 않는 곳인가 — 멈췄고 아직 답하지 않았을 때('빼 주세요' 라고 답했으면 그때 다 뺐으니 남은 것은 새로 적은 것이다) */
 export function leftQuiet(record: LeftBase): boolean {
   const as = leftAs(record)
-  return as !== null && record.decided?.[leftId(record, as)]?.a !== 'no'
+  return as !== null && !record.decided?.[leftId(record, as)]
 }
 
 /**
@@ -68,10 +75,15 @@ export function leftQuiet(record: LeftBase): boolean {
  * 그 뒤에 새로 부탁한 서류 · 새 약속은 예전처럼 안내한다.
  */
 export function withoutLeft<T extends LeftBase & Pick<ClientOpsRecord, 'services'>>(record: T): T {
-  if (!leftQuiet(record)) return record
-  const as = leftAs(record) as LeftAs
+  const as = leftAs(record)
+  if (!as) return record
+  const said = record.decided?.[leftId(record, as)]?.a
+  // 이탈한 곳의 업무 안내(회신 부탁 · 마무리 인사)는 '계속 챙길게요' 라고 답했을 때만
+  const services = as === 'lost' && said !== 'no' ? { services: {} } : {}
+  if (said) return { ...record, ...services }
   const old = new Set(oldRequests(record, as).map((r) => r.id))
-  return { ...record, fees: record.fees.filter((f) => !!f.receivedAt), docRequests: (record.docRequests ?? []).filter((r) => !old.has(r.id)), ...(as === 'lost' ? { services: {} } : {}) }
+  const isNew = newFee(record, as)
+  return { ...record, fees: record.fees.filter((f) => !!f.receivedAt || isNew(f)), docRequests: (record.docRequests ?? []).filter((r) => !old.has(r.id)), ...services }
 }
 
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
