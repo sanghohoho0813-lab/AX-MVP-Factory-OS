@@ -58,6 +58,12 @@ import { outboundNotices } from '../outbound'
 import { recommendNextSteps } from '../clientInsights'
 import { buildClientReport } from '../clientReport'
 import { withFee } from '../clientOpsService'
+import { depositPatch, depositsOf } from '../grants/deposits'
+import { autoMetOn } from '../feeStatus'
+import { buildMonthNews } from '../monthNews'
+import { grantDocRequestLines } from '../grants/grantApply'
+import { requestLinesOf } from '../docRequests'
+import { applyPrepSettled, grantFollowCloses, grantFollowText, pitchReplyNext } from '../pitchState'
 import { strandedFee, withFundingEdit, withoutFundingMoney, withoutStranded } from '../grants/applyMoney'
 import { DECISION_BULK_KINDS, buildDecisions, paymentReminderMessage, undoDecision, weekdayOnOrAfter, withDecisionAnswer } from '../decisions'
 import { buildClientAlerts } from '../clientOpsAlerts'
@@ -1690,6 +1696,48 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   check("MN11 성과 보고서 — 정책자금은 '정책자금 승인' · 지원사업은 예전 말 그대로", rep.headline.selectedWord === '정책자금 승인' && buildClientReport(start, T).headline.selectedWord === '지원사업 선정', [rep.headline])
   const docs = parseNoticeText('2027 수출바우처 모집공고\n접수기간 : 2026-12-20 ~ 2027-01-20\n제출서류\n- 신청서\n- 사업자등록증\n결과발표 : 2027년 2월 중 개별 통보\n발표평가 자료 : 별도 안내').documents
   check('MN12 제출서류 다음의 결과발표 줄은 서류가 아니다', docs.some((d) => d.includes('사업자등록증')) && !docs.some((d) => /결과/.test(d)), docs)
+}
+
+/* D-1065 나눠 들어온 돈 · 신청 서류를 부탁한 기록 · 공고 마감에 맞춘 다시 연락 */
+{
+  const T = '2027-04-10'
+  const loan = normalizeClientOps({
+    id: 'sp', companyName: '나눔테크', status: 'active', contract: { signedAt: '2027-01-05' },
+    fundingApplications: [{ id: 'l1', programName: '중진공 시설자금', status: 'selected', resultAt: '2027-02-10', approvedAmount: 100_000_000, executedAmount: 50_000_000, executedAt: '2027-02-22', applyDueDate: '', submittedAt: null, requestedAmount: null, note: '', institution: '' }],
+    fees: [{ id: 'f100', kind: 'success', label: '성공보수', amount: 7_000_000, conditionKind: 'funding_100m', dueDate: '', receivedAt: null }],
+  } as never)
+  const app0 = loan.fundingApplications[0]
+  check('MN13 한 번에 받은 건은 예전 그대로 한 줄', JSON.stringify(depositsOf(app0)) === JSON.stringify([{ id: 'first', on: '2027-02-22', amount: 50_000_000 }]))
+  const two = withFundingEdit(loan, 'l1', depositPatch([...depositsOf(app0), { id: 'x2', on: '2027-03-25', amount: 50_000_000 }]), T)
+  const app2 = two.record.fundingApplications[0]
+  check('MN14 두 번째 입금을 더하면 모두 더한 돈 · 첫 입금일은 그대로 · 저장하고 다시 읽어도', app2.executedAmount === 100_000_000 && app2.executedAt === '2027-02-22' && normalizeClientOps(JSON.parse(JSON.stringify(two.record))).fundingApplications[0].moreDeposits?.length === 1, app2)
+  check('MN15 1억을 넘긴 날은 두 번째 입금일(첫날이 아니다) · 그때 받을 때가 됐다고 알림', autoMetOn('funding_100m', two.record.fundingApplications) === '2027-03-25' && autoMetOn('funding_50m', two.record.fundingApplications) === '2027-02-22' && two.text.includes('받을 때가 됐어요'), two.text)
+  const rep = buildClientReport(two.record, T)
+  check('MN16 성과 보고서는 들어온 날마다 한 줄 · 합계는 그대로', rep.money.filter((m) => m.kind === 'executed').map((m) => `${m.date}:${m.amount}`).join() === '2027-02-22:50000000,2027-03-25:50000000' && rep.headline.securedTotal === 100_000_000, rep.money)
+  const march = buildMonthNews(two.record, [], T, '2027-03').lines.filter((l) => l.id === 'fund:l1').map((l) => l.text)
+  const feb = buildMonthNews(two.record, [], T, '2027-02').lines.filter((l) => l.id === 'fund:l1').map((l) => l.text)
+  check('MN17 이번 달 한 일은 그 달에 들어온 돈만', march.length === 1 && /5,000만원 \(3\/25\)/.test(march[0]) && !/1억/.test(march[0]) && feb.length === 1 && /5,000만원 \(2\/22\)/.test(feb[0]), { march, feb })
+  const swapped = depositPatch([{ id: 'a', on: '2027-03-25', amount: 2 }, { id: 'b', on: '2027-02-01', amount: 1 }])
+  check('MN18 더 이른 날을 나중에 적어도 첫 입금은 이른 날 · 모두 빼면 비움 · 날짜 없이 적어 둔 첫 입금도 합계에서 빠지지 않음', swapped.executedAt === '2027-02-01' && swapped.moreDeposits?.[0].on === '2027-03-25' && depositPatch([]).executedAmount === null && depositPatch([{ id: 'first', on: '', amount: 5 }, { id: 'c', on: '2027-02-02', amount: 7 }]).executedAmount === 12, swapped)
+  const only = withFundingEdit(two.record, 'l1', { executedAmount: 80_000_000 }, T).record.fundingApplications[0]
+  check('MN19 합계만 고치면 한 번에 들어온 것으로(맞지 않는 나눈 줄이 남지 않는다)', only.executedAmount === 80_000_000 && !only.moreDeposits && depositsOf(only).length === 1, only)
+  check('MN20 다른 곳에서 합계만 작게 바뀐 기록은 나눈 줄을 믿지 않는다', depositsOf({ executedAmount: 10, executedAt: '2027-02-01', moreDeposits: [{ id: 'z', on: '2027-02-02', amount: 50 }] }).map((d) => d.amount).join() === '10')
+
+  const prep = normalizeClientOps({ id: 'pr', companyName: '준비테크', status: 'active', fundingApplications: [{ id: 'g1', programName: '스마트 설비 지원사업', status: 'preparing', applyDueDate: '2027-04-12', noticeId: 'n1', docs: [{ label: '지방세 납세증명서' }, { label: '사업계획서' }], submittedAt: null, resultAt: null, requestedAmount: null, approvedAmount: null, note: '', institution: '' }] } as never)
+  const lines = grantDocRequestLines(prep, prep.fundingApplications[0], T)
+  const parsed = requestLinesOf(lines.text)
+  check('MN21 신청 서류 부탁 — 서류함이 읽는 꼴(이름만 · 발급처는 따로) · 확인할 날은 마감 하루 전', parsed.map((l) => l.label).join() === '지방세 납세증명서' && parsed[0].where.includes('위택스') && lines.due === '2027-04-11' && lines.title === '스마트 설비 지원사업 신청 서류', { lines, parsed })
+  check('MN22 마감이 멀면 3일 뒤 · 이미 내일 마감이면 오늘', grantDocRequestLines(prep, { ...prep.fundingApplications[0], applyDueDate: '2027-05-30' }, T).due === '2027-04-13' && grantDocRequestLines(prep, { ...prep.fundingApplications[0], applyDueDate: '2027-04-11' }, T).due === T)
+
+  const soon = pitchReplyNext('later', ['스마트 설비 지원사업'], 'grants', 12)
+  const gone = pitchReplyNext('later', ['스마트 설비 지원사업'], 'grants', -1)
+  const plain = pitchReplyNext('later', ['스마트 설비 지원사업'], 'grants')
+  check('MN23 공고를 보류 — 마감 전 날로 권하고 · 지난 공고는 다음 모집 때 · 마감을 모르면 예전 그대로', !!soon && soon.days.every((d) => d < 12) && soon.pick === 7 && soon.content.startsWith('공고 마감 전에') && gone?.pick === 90 && gone.content.startsWith('다음 모집 때') && plain?.pick === 30 && plain.content === '공고 안내 다시 연락 — 스마트 설비 지원사업', { soon, gone, plain })
+  const ns = [{ title: '스마트 설비 지원사업', applyEnd: '2027-04-22', deadlineKind: 'date' }, { title: '수출 바우처', applyEnd: '2027-05-01', deadlineKind: 'date' }]
+  check('MN24 확인 할 일의 공고 마감일 — 이름이 같은 공고 하나뿐일 때만 · 여럿을 알렸으면 모름', grantFollowCloses(grantFollowText(['스마트 설비 지원사업']), ns) === '2027-04-22' && grantFollowCloses(grantFollowText(['스마트 설비 지원사업', '수출 바우처']), ns) === '' && grantFollowCloses(grantFollowText(['스마트 설비 지원사업']), [...ns, ns[0]]) === '')
+  const before = [{ id: 'g1', programName: '스마트 설비 지원사업', status: 'preparing' }]
+  const todo = pitchReplyNext('yes', ['스마트 설비 지원사업'], 'grants')!.content
+  check('MN25 접수하면 그 공고의 신청 준비 할 일만 끝난 일 · 아직 준비 중 · 다른 공고 · 고쳐 쓴 글은 그대로', applyPrepSettled(todo, before, [{ id: 'g1', status: 'submitted' }]) && !applyPrepSettled(todo, before, [{ id: 'g1', status: 'preparing' }]) && !applyPrepSettled(todo, [{ ...before[0], programName: '수출 바우처' }], [{ id: 'g1', status: 'submitted' }]) && !applyPrepSettled('사업계획서 쓰기', before, [{ id: 'g1', status: 'submitted' }]))
 }
 
 console.log(`\ngrants: ${pass} passed, ${fail} failed`)

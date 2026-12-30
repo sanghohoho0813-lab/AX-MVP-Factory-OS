@@ -7,6 +7,8 @@
  *   F4 떨어지면 남은 성공보수 [수금에서 빼기] · 지울 때는 같이 빠진다고 먼저 말한다
  *   F5 공고 마감이 바뀌면 [공고대로 맞추기] → 서류 부탁 문구의 마감도 새 날
  *   F6 계약 완료 창의 '정책자금 성공보수' 는 자금이 들어온 뒤 받을 돈으로
+ *   F8 나눠 들어온 돈 — 두 번째 입금을 따로 적으면 모두 더한 돈 · 1억을 넘긴 날이 받을 때 · 빼면 처음대로(D-1065)
+ *   F9 신청 서류를 부탁했으면 [보냈어요] → 서류함 '요청한 서류' · 마감 전 확인할 할 일 · 접수하면 '신청 준비' 할 일이 끝난다
  *   F7 넘침 0 · 단추 40px · JS 오류 0
  */
 import { mkdirSync } from 'node:fs'
@@ -163,6 +165,59 @@ for (const mobile of [true, false]) {
     const small = await page.evaluate(() => [...document.querySelectorAll('[data-testid="apply-stage"] button, [data-testid="fund-notice-due"] button, [data-testid="apply-checklist"] button')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.innerText.trim()))
     check('F7b 390 단추 40px', small.length === 0, small)
   }
+
+  // F8 나눠 들어온 돈
+  await edit('cli_wooil', {
+    fundingApplications: [{ ...APP, id: 'fac', programName: '중진공 시설자금', approvedAmount: 100_000_000, executedAmount: 50_000_000, executedAt: '2026-12-22' }],
+    fees: [{ ...FEE, id: 'f100', label: '성공보수', amount: 7_000_000, conditionKind: 'funding_100m' }],
+  })
+  await go('/ops/clients/cli_wooil?tab=funding')
+  const fac = card('중진공 시설자금')
+  await fac.getByTestId('fund-deposit-add').click()
+  await type(fac.getByLabel('중진공 시설자금 두 번째 입금액'), '5천만')
+  await fac.getByTestId('fund-deposit-on').fill('2026-12-28')
+  await shot('deposit-add')
+  await fac.getByTestId('fund-deposit-save').click()
+  await page.waitForTimeout(700)
+  r = await one()
+  const said = await flat(page.locator('body'))
+  const sum = await flat(fac.getByTestId('fund-deposit-sum'))
+  await fac.getByTestId('fund-deposits').scrollIntoViewIfNeeded()
+  await shot('deposits')
+  const firstBox = await fac.getByLabel('중진공 시설자금 실제 입금액').inputValue()
+  check(`F8 ${w} 두 번째 입금 → 모두 1억 · 첫 입금일 그대로 · 1억을 넘겨 받을 때가 됐다고`, r.fundingApplications[0].executedAmount === 100_000_000 && r.fundingApplications[0].executedAt === '2026-12-22' && r.fundingApplications[0].moreDeposits?.[0].on === '2026-12-28' && sum.includes('100,000,000원') && firstBox === '50,000,000' && said.includes('받을 때가 됐어요'), { app: r.fundingApplications[0], sum, firstBox })
+  await go('/ops/clients/cli_wooil?tab=fees')
+  const feesText = await flat(page.locator('main'))
+  await go('/ops/clients/cli_wooil?tab=funding')
+  await card('중진공 시설자금').getByTestId('fund-deposit-off').first().click()
+  await page.waitForTimeout(600)
+  r = await one()
+  check(`F8b ${w} 수금 탭은 '지금 받을 돈 700만원 · 청구 가능' · 두 번째 입금을 빼면 처음대로`, /지금 받을 돈 700만원 청구 가능/.test(feesText) && r.fundingApplications[0].executedAmount === 50_000_000 && !r.fundingApplications[0].moreDeposits, { t: feesText.slice(0, 700), app: r.fundingApplications[0] })
+
+  // F9 서류 부탁 기록 → 접수
+  await edit('cli_wooil', { docRequests: [], fees: [], fundingApplications: [{ ...APP, id: 'prep', programName: '스마트 설비 지원사업', status: 'preparing', submittedAt: null, resultAt: null, applyDueDate: '2027-01-02', docs: [{ label: '지방세 납세증명서' }, { label: '사업계획서' }] }] })
+  await page.evaluate((day) => {
+    const k = 'axmvp.v1.ops_journal_entries'
+    const l = JSON.parse(localStorage.getItem(k) || '[]')
+    l.push({ ...l[0], id: 'prep-todo', entryType: 'follow_up', entryDate: day, content: '스마트 설비 지원사업 신청 준비 — 자격 · 서류 확인', clientId: 'cli_wooil', serviceKey: 'pitch:next', dueDate: day, completed: false, completedAt: null })
+    localStorage.setItem(k, JSON.stringify(l))
+  }, '2026-12-28')
+  await go('/ops/clients/cli_wooil?tab=funding')
+  await T_('apply-asked').scrollIntoViewIfNeeded()
+  await T_('apply-asked').click()
+  await page.waitForTimeout(800)
+  r = await one()
+  const journal = () => page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').filter((e) => e.clientId === 'cli_wooil'))
+  const asked = (await journal()).filter((e) => /자료 받았는지 확인 — 지방세 납세증명서/.test(e.content))
+  const mark = await flat(T_('apply-asked-on'))
+  await shot('apply-asked')
+  check(`F9 ${w} [보냈어요] → 서류함 '요청한 서류' 한 줄 · 마감 하루 전에 확인할 할 일 · '12/30 부탁함'`, r.docRequests.length === 1 && r.docRequests[0].items.map((i) => i.label).join() === '지방세 납세증명서' && asked.length === 1 && asked[0].dueDate === '2027-01-01' && mark.startsWith('12/30 부탁함') && (await T_('apply-asked').count()) === 0, { req: r.docRequests, asked, mark })
+  await card('스마트 설비 지원사업').getByRole('button', { name: /접수/ }).first().click()
+  await page.waitForTimeout(900)
+  r = await one()
+  const prepTodo = (await journal()).find((e) => e.id === 'prep-todo')
+  check(`F9b ${w} 접수하면 '신청 준비' 할 일도 끝난다`, r.fundingApplications[0].status === 'submitted' && prepTodo.completed === true, { s: r.fundingApplications[0].status, prepTodo })
+  check(`F7c ${w} 넘침 0`, (await wide()) <= 0, await wide())
 
   // F6 계약 완료 창
   await edit('cli_mirae', { status: 'waiting', fees: [], fundingApplications: [], contract: {}, sales: { stage: 'closing', source: '소개', referrer: '', interests: [], concern: '', expectedFee: null, history: [], movedAt: '' } })

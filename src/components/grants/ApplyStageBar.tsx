@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Copy, Megaphone, Send, Wallet, XCircle } from 'lucide-react'
 import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
 import { applyNews, applyStage, successFeeAmount, withApplyExecuted, withApplyResult, withApplySubmitted, withResultDueDate, withSuccessFee, type ApplyNewsKind } from '../../services/grants/grantApply'
+import { depositsOf } from '../../services/grants/deposits'
 import { feeFamily, openFirst } from '../../services/feeParts'
 import { withFunding } from '../../services/clientOpsService'
 import { copyText } from '../../lib/copyText'
@@ -254,7 +255,11 @@ function ExecutedRow({ app, today, onUpdate }: { app: FundingApplication; today:
     return (
       <p className="t-sub font-semibold text-slate-700" data-testid="apply-executed">
         <Wallet aria-hidden="true" className="mr-1 inline size-4 text-success-600" />
-        지원금 입금 {md(app.executedAt)} · {formatKrw(app.executedAmount)}
+        {(() => {
+          // D-1065 나눠 들어왔으면 몇 번에 모두 얼마인지 · 마지막에 들어온 날
+          const paid = depositsOf(app)
+          return paid.length > 1 ? `지원금 입금 ${paid.length}번 · 모두 ${formatKrw(app.executedAmount)} · 마지막 ${md(paid[paid.length - 1].on)}` : `지원금 입금 ${md(app.executedAt)} · ${formatKrw(app.executedAmount)}`
+        })()}
       </p>
     )
   }

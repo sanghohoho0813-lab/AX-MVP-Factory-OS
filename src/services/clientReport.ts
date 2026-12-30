@@ -20,6 +20,7 @@ import { localDateOf } from '../lib/appClock'
 import { EMPTY_SUBSIDY, sameSubsidy, subsidyLines, subsidyNote, type SubsidyBook, type SubsidyShort } from './subsidyIncome'
 import { customerWho } from './customerWho'
 import { isUsualStep } from './workStepsUsual'
+import { depositsOf } from './grants/deposits'
 
 export type ReportPeriod = 'lastYear' | 'year' | 'last12' | 'contract'
 
@@ -146,8 +147,10 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
   for (const a of record.fundingApplications) {
     const name = sayName(a.programName) || '지원사업'
     const selectedIn = a.status === 'selected' && inRange(dayOf(a.resultAt)) && (a.approvedAmount ?? 0) > 0
-    if ((a.executedAmount ?? 0) > 0 && inRange(dayOf(a.executedAt ?? ''))) {
-      money.push({ name, kind: 'executed', amount: a.executedAmount as number, date: dayOf(a.executedAt ?? ''), ...(dayOf(a.resultAt) ? { selectedAt: dayOf(a.resultAt) } : {}) })
+    // D-1065 나눠 들어왔으면 들어온 날마다 한 줄(그 기간에 들어온 것만 — 첫날에 전액이 들어온 것으로 쓰지 않는다)
+    const paid = depositsOf(a).filter((d) => inRange(d.on))
+    if (paid.length) {
+      for (const d of paid) money.push({ name, kind: 'executed', amount: d.amount, date: d.on, ...(dayOf(a.resultAt) ? { selectedAt: dayOf(a.resultAt) } : {}) })
     } else if (selectedIn) {
       money.push({ name, kind: 'selected', amount: a.approvedAmount as number, date: dayOf(a.resultAt) })
     }

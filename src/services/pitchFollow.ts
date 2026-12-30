@@ -8,7 +8,7 @@
  *    '확인함' 은 언제나 사람이 누른 기록에서만 읽힌다.
  */
 import { createJournalEntry, listJournalFor, updateJournalEntry } from './journalService'
-import { CLOCK_SLACK_MS, OFFER_FOLLOW_KEY, PITCH_NEXT_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, isPitchFollow, offerFollowNames, offerFollowText, offerSent, offerSettleOf, openPitchFollows, pitchChecked, pitchFollowPlan, type PitchReply } from './pitchState'
+import { applyPrepSettled, CLOCK_SLACK_MS, OFFER_FOLLOW_KEY, PITCH_NEXT_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, isPitchFollow, offerFollowNames, offerFollowText, offerSent, offerSettleOf, openPitchFollows, pitchChecked, pitchFollowPlan, type PitchReply } from './pitchState'
 import { defaultService, withService } from './clientOpsService'
 import { salesStageOf } from './salesPipeline'
 import { withOrders, type WorkOrder } from './workSteps'
@@ -205,6 +205,21 @@ export async function settleOfferFollow(workspaceId: string | null, before: Clie
     for (const e of open) done.push(await updateJournalEntry(e, { completed: true }))
     settled.set(slot, done)
     return true
+  }).catch(() => false)
+}
+
+/**
+ * D-1065 신청 건을 접수했거나 그만뒀으면 — 반응 남기기에서 넣은 '(공고) 신청 준비' 할 일도 끝낸다(업체를 저장한 뒤).
+ * 할 일을 못 읽어도 업체 저장에는 영향이 없다. 끝낸 것이 있으면 true.
+ */
+export async function settleApplyPrep(workspaceId: string | null, before: ClientOpsRecord | null | undefined, after: ClientOpsRecord): Promise<boolean> {
+  if (!before || before.fundingApplications === after.fundingApplications) return false
+  const moved = before.fundingApplications.some((a) => (a.status === 'watching' || a.status === 'preparing') && after.fundingApplications.some((b) => b.id === a.id && b.status !== 'watching' && b.status !== 'preparing'))
+  if (!moved) return false
+  return inLane(slotOf(workspaceId, after.id, PITCH_NEXT_KEY), async () => {
+    const open = (await listJournalFor(workspaceId, after.id, PITCH_NEXT_KEY)).filter((e) => e.clientId === after.id && e.serviceKey === PITCH_NEXT_KEY && !e.completed && applyPrepSettled(e.content, before.fundingApplications, after.fundingApplications))
+    for (const e of open) await updateJournalEntry(e, { completed: true })
+    return open.length > 0
   }).catch(() => false)
 }
 

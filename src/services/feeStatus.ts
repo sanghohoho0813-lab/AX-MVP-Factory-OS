@@ -20,6 +20,7 @@ import { liveCash } from './leftClient'
 import type { ClientOpsRecord, FeeConditionKind, FeeItem, FundingApplication } from '../types/clientOps'
 import { FEE_CONDITION_LABEL } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
+import { depositsOf } from './grants/deposits'
 
 export type FeeState = 'received' | 'waiting' | 'scheduled' | 'claimable' | 'overdue' | 'undated'
 
@@ -72,13 +73,13 @@ export function autoConditionMet(kind: FeeConditionKind | '' | undefined, f: Fun
  * 입금액을 적은 건 가운데 입금일을 모르는 것이 하나라도 있으면 '' (차례를 모른다 — 날을 지어내지 않는다) · 아직 못 넘었으면 '' · 정책자금 조건이 아니면 ''.
  * 지원사업(공고로 만든 신청 건)은 세지 않는다(fundingFactsOf 와 같은 규칙).
  */
-export function autoMetOn(kind: FeeConditionKind | '' | undefined, apps: readonly Pick<FundingApplication, 'executedAmount' | 'executedAt' | 'noticeId' | 'docs'>[] | undefined): string {
+export function autoMetOn(kind: FeeConditionKind | '' | undefined, apps: readonly Pick<FundingApplication, 'executedAmount' | 'executedAt' | 'moreDeposits' | 'noticeId' | 'docs'>[] | undefined): string {
   const need = kind === 'funding_executed' ? 1 : kind === 'funding_50m' ? 50_000_000 : kind === 'funding_100m' ? 100_000_000 : 0
   if (!need) return ''
-  const rows = (apps ?? []).filter((a) => !a.noticeId && !a.docs && typeof a.executedAmount === 'number' && Number.isFinite(a.executedAmount) && a.executedAmount > 0)
-  const days = rows.map((a) => String(a.executedAt ?? '').slice(0, 10))
-  if (!rows.length || days.some((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d))) return ''
-  const order = rows.map((a, i) => ({ amount: a.executedAmount as number, day: days[i] })).sort((a, b) => a.day.localeCompare(b.day))
+  // D-1065 나눠 들어온 건은 들어온 날마다 — 기준을 넘긴 그 입금의 날이 받을 때다
+  const rows = (apps ?? []).filter((a) => !a.noticeId && !a.docs).flatMap((a) => depositsOf(a))
+  if (!rows.length || rows.some((d) => !d.on)) return ''
+  const order = rows.map((d) => ({ amount: d.amount, day: d.on })).sort((a, b) => a.day.localeCompare(b.day))
   let total = 0
   for (const r of order) {
     total += r.amount

@@ -26,6 +26,7 @@ import { nowDate } from '../../lib/appClock'
 import { rejectedTwinOf } from './grantRetry'
 import { customerWho, type WhoRecord } from '../customerWho'
 import { sayName } from '../sayName'
+import { addDaysLocal } from '../clientOpsNextAction'
 
 /** 공고 글에 제출서류가 없을 때 — 정부 지원사업에 흔히 내는 것 */
 export const DEFAULT_APPLY_DOCS: readonly string[] = [
@@ -359,6 +360,27 @@ export function grantDocRequestMessage(record: ClientOpsRecord, app: FundingAppl
         ? `마감이 ${r.daysLeft === 0 ? '오늘' : '내일'}이라 가능하시면 지금 바로 부탁드립니다. 감사합니다.`
         : `마감이 가까워 가능하면 ${dayBefore(app.applyDueDate)}까지 부탁드립니다. 감사합니다.`,
   ].join('\n')
+}
+
+/**
+ * D-1065 서류 요청 문구를 보냈다고 남길 때의 줄 — 서류함 '요청한 서류' 가 읽는 꼴(이름 · 어디서 떼는지 · 새 발급본인지).
+ * 예전에는 신청 건에서 부탁한 서류가 서류함에도 · 3일 뒤 확인할 할 일에도 안 남아, 부탁한 것을 잊거나 같은 서류를 다시 부탁했다.
+ */
+export function grantDocRequestLines(record: ClientOpsRecord, app: FundingApplication, today: string): { title: string; text: string; names: string[]; due: string } {
+  const r = applyReadiness(record, app, today)
+  const need = r.needFromClient
+  const text = need
+    .map((v, i) => {
+      const where = GRANT_DOC_WHERE[docIdentity(v.label)]
+      const renew = v.state === 'expires_before_due' || v.state === 'expired' ? ' (기존 서류는 유효기간이 지나 새 발급본이 필요합니다)' : ''
+      return `${i + 1}. ${v.label}${renew}${where ? `\n   - 발급: ${where}` : ''}`
+    })
+    .join('\n')
+  // 확인할 날 — 보통 3일 뒤, 마감이 더 가까우면 마감 하루 전(이미 하루 안이면 오늘)
+  const three = addDaysLocal(today, 3)
+  const before = app.applyDueDate && r.daysLeft !== null && r.daysLeft >= 0 ? addDaysLocal(app.applyDueDate, -1) : ''
+  const due = before && before < three ? (before > today ? before : today) : three
+  return { title: `${sayName(app.programName) || '지원사업'} 신청 서류`, text, names: need.map((v) => v.label), due }
 }
 
 /** 진행 중인 신청 준비(접수 전)만 — 오늘 · 맞춤 추천에서 쓴다 */

@@ -82,7 +82,7 @@ import {
   withoutNote,
   normalizeClientOps,
 } from '../services/clientOpsService'
-import { settleOfferFollow } from '../services/pitchFollow'
+import { settleApplyPrep, settleOfferFollow } from '../services/pitchFollow'
 import {
   buildClientAlerts,
   clientOpsProgress,
@@ -857,6 +857,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         void run.then((ok) => {
           if (!ok) return
           void settleOfferFollow(workspaceId, before, next)
+          void settleApplyPrep(workspaceId, before, next).then((did) => did && setJournalTick((n) => n + 1)) // D-1065 접수한 공고의 '신청 준비' 할 일
           if (justLeft(before, next)) void askLeftTodos(workspaceId, next.id, showToast, () => setJournalTick((n) => n + 1)) // D-1061 보관 · 이탈 · 종료한 곳의 남은 할 일
         })
         return run
@@ -1309,12 +1310,12 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   }
 
   /** 요청을 보냈다 — 3일 뒤 '받았는지 확인' 할 일 + 서류함 '요청함'(services/docRequests recordRequestSent 한 길). 링크 판 · 미팅 메모는 dedupe */
-  const sendRequest = (title: string, text: string, dedupe: boolean): Promise<string | false> =>
+  const sendRequest = (title: string, text: string, dedupe: boolean, due = addDaysLocal(today, 3)): Promise<string | false> =>
     recordRequestSent({
       title,
       text,
       today,
-      due: addDaysLocal(today, 3),
+      due,
       nowIso: nowIso(),
       newId: generateId(),
       dedupe,
@@ -2878,6 +2879,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           feesHref={`/ops/clients/${record.id}?tab=fees`}
           portal={portalReq}
           workspaceId={workspaceId}
+          onAsked={(title, text, due) => sendRequest(title, text, true, due)}
         /></Suspense>
       )}
 

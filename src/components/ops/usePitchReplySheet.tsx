@@ -7,13 +7,13 @@
  *  - 저장은 한 곳(recordPitchReply) — 반응 메모 + 다음 할 일 + 확인 끝내기. 두 번 눌러도 한 번.
  *  - 대표가 팀장 화면을 볼 때는 열지 않는다(대표 이름의 기록을 팀장 작업공간에 만들지 않는다).
  */
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { contractStageOf, SALES_FLOW_STAGES, type ClientOpsRecord } from '../../types/clientOps'
 import { contractReachable, nextSalesStep, nextSalesStepLabel, salesStageLabelOf, salesStageOf, withSalesStage } from '../../services/salesPipeline'
 import { quoted } from '../../lib/josa'
 import type { JournalEntry } from '../../types/bridge'
-import { GRANT_FOLLOW_KEY, OFFER_FOLLOW_KEY, PITCH_FOLLOW_KEY, grantFollowNames, offerDidOf, offerFollowNames, offerFollowText, offerSent, pitchDidOf, pitchFollowText, pitchReplyDone, pitchReplyText, pitchServiceMatch, type PitchKind } from '../../services/pitchState'
+import { GRANT_FOLLOW_KEY, OFFER_FOLLOW_KEY, PITCH_FOLLOW_KEY, grantFollowCloses, grantFollowNames, offerDidOf, offerFollowNames, offerFollowText, offerSent, pitchDidOf, pitchFollowText, pitchReplyDone, pitchReplyText, pitchServiceMatch, type PitchKind } from '../../services/pitchState'
 import { recordPitchReply, withPitchStart } from '../../services/pitchFollow'
 import { listClients, saveClient } from '../../services/clientOpsService'
 import { startableServices } from '../../content/clientOpsCatalog'
@@ -125,6 +125,21 @@ export function usePitchReplySheet(o: {
     [canReplyTodo, todoTarget],
   )
 
+  // D-1065 공고 확인 할 일이면 그 공고의 마감일 — '보류' 를 골랐을 때 마감이 지난 뒤로 미루지 않게(못 읽으면 예전처럼)
+  const [closes, setCloses] = useState<{ of: string; day: string } | null>(null)
+  const grantOf = target?.kind === 'grants' ? target.checkContent : ''
+  useEffect(() => {
+    if (!grantOf) return
+    let alive = true
+    void import('../../services/grants/grantStore')
+      .then((m) => m.listNotices(workspaceId))
+      .then((list) => alive && setCloses({ of: grantOf, day: grantFollowCloses(grantOf, list) }))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [grantOf, workspaceId])
+
   const sheet = target ? (
     <PitchReplySheet
       companyName={target.companyName}
@@ -132,6 +147,7 @@ export function usePitchReplySheet(o: {
       picks={target.picks}
       today={today}
       kind={target.kind}
+      closes={closes?.of === grantOf ? closes.day : ''}
       onClose={() => setTarget(null)}
       onSave={async (choice) => {
         const t = target

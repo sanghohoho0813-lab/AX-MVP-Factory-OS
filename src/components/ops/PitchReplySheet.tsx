@@ -37,6 +37,7 @@ export function PitchReplySheet({
   picks,
   today,
   kind = 'diag',
+  closes = '',
   onSave,
   onClose,
 }: {
@@ -47,6 +48,8 @@ export function PitchReplySheet({
   picks: readonly string[]
   today: string
   kind?: PitchKind
+  /** D-1065 그 공고의 마감일(알 때만) — '보류' 뒤 다시 연락할 날을 마감 전으로 */
+  closes?: string
   /** 저장 — 됐으면 true(창을 닫는다) · 실패면 false(적은 것을 그대로 둔다) */
   onSave: (choice: PitchReplyChoice) => Promise<boolean>
   onClose: () => void
@@ -57,13 +60,14 @@ export function PitchReplySheet({
   const [text, setText] = useState('')
   const [days, setDays] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
-  const plan = useMemo(() => (reply ? pitchReplyNext(reply, picks, kind) : null), [reply, picks, kind])
+  const left = closes ? Math.round((Date.parse(`${closes}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) : null
+  const plan = useMemo(() => (reply ? pitchReplyNext(reply, picks, kind, left) : null), [reply, picks, kind, left])
 
   const choose = (r: PitchReply) => {
     // 같은 것을 다시 눌러도 고쳐 둔 다음 할 일 글 · 날짜를 처음 값으로 되돌리지 않는다
     if (r === reply) return
     setReply(r)
-    const p = pitchReplyNext(r, picks, kind)
+    const p = pitchReplyNext(r, picks, kind, left)
     setText(p?.content ?? '')
     setDays(p ? p.pick : null)
   }
@@ -136,6 +140,7 @@ export function PitchReplySheet({
         {reply && (
           <p className="t-sub break-keep text-slate-600" data-testid="pitch-reply-hint">
             {unsent ? '확인한 것으로 적지 않아요 — 다시 확인할 날만 옮겨요.' : HINT[reply]}
+            {reply === 'later' && closes && left !== null ? (left < 0 ? ` · 이 공고는 ${md(closes)}에 마감됐어요` : ` · 이 공고 마감은 ${md(closes)}이에요`) : ''}
           </p>
         )}
         {reply && !unsent && (

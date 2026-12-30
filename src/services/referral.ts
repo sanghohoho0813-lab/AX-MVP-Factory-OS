@@ -19,6 +19,7 @@ import { customerWho } from './customerWho'
 import { feeStateOf, fundingFactsOf } from './feeStatus'
 import { phoneDigits } from './clientTwin'
 import type { OutboundNotice } from './outbound'
+import { depositsOf } from './grants/deposits'
 
 const DAY = /^\d{4}-\d{2}-\d{2}/
 /** 끝낸 지 · 입금된 지 이만큼 안이 부탁하기 좋은 때 */
@@ -197,8 +198,8 @@ export function recentGood(record: ClientOpsRecord, today: string, told = false)
   }
   for (const a of record.fundingApplications ?? []) {
     if (isGrantBookmark(a)) continue
-    const day = dayOf(a.executedAt)
-    if ((a.executedAmount ?? 0) > 0 && inWindow(day)) found.push({ why: `${md(day)} ${a.programName.trim() || '지원사업'} 입금`, day, work: sayName(a.programName) })
+    const day = depositsOf(a).at(-1)?.on ?? ''
+    if (inWindow(day)) found.push({ why: `${md(day)} ${a.programName.trim() || '지원사업'} 입금`, day, work: sayName(a.programName) })
   }
   return found.sort((a, b) => a.day.localeCompare(b.day)).at(-1) ?? null
 }

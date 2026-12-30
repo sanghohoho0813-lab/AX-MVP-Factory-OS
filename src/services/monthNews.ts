@@ -34,6 +34,7 @@ import { nextOf, stepCount, stepsDoneIn } from './workStepsCore'
 import { isUsualStep } from './workStepsUsual'
 import { CLOSED_DOC, openDoc } from './openDoc'
 import type { ContactTouch } from './recontact'
+import { depositsOf } from './grants/deposits'
 
 export type NewsGroup = 'did' | 'doing' | 'next' | 'ask' | 'fee'
 export const NEWS_GROUPS: readonly NewsGroup[] = ['did', 'doing', 'next', 'ask', 'fee']
@@ -307,13 +308,14 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
     if (isGrantBookmark(a)) continue
     const name = sayName(a.programName) || '지원사업'
     const id = `fund:${a.id}`
-    const paid = dayOf(a.executedAt)
     const result = dayOf(a.resultAt)
     const sent = dayOf(a.submittedAt)
     const wait = ahead(a.resultDueDate ?? '') ? ` · 결과 ${md(a.resultDueDate as string)} 발표 예정` : ''
-    if ((a.executedAmount ?? 0) > 0 && inMonth(paid)) {
+    // D-1065 나눠 들어왔으면 그 달에 들어온 것만 — 두 번째 입금이 들어온 달에 '적어 둔 것이 없어요' 가 되지 않게
+    const paid = depositsOf(a).filter((d) => inMonth(d.on))
+    if (paid.length) {
       paidNames.push(name)
-      add(id, 'did', `${name} 입금 확인 — ${wonShortText(a.executedAmount as number)} (${md(paid)})`, sameDay(a.executedAt))
+      add(id, 'did', `${name} 입금 확인 — ${paid.map((d) => `${wonShortText(d.amount)} (${md(d.on)})`).join(' · ')}`, sameDay(paid[paid.length - 1].on))
     } else if (a.status === 'selected' && inMonth(result)) {
       add(id, 'did', `${name} 선정 (${md(result)})${(a.approvedAmount ?? 0) > 0 ? ` — 선정 금액 ${wonShortText(a.approvedAmount as number)}` : ''}`, sameDay(a.resultAt))
     } else if (a.status === 'rejected' && inMonth(result)) {

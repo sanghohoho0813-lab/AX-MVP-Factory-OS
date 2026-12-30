@@ -29,7 +29,7 @@ import {
   reviewDay,
   reviewNotice,
   sentencesOf,
-  useWord,
+  pickWord,
   voiceLine,
   voiceText,
   voiceWho,
@@ -326,7 +326,7 @@ export function ReviewSheet({
                 <li key={r.id} className="flex flex-col gap-0.5 py-2" data-testid="review-row" data-use={r.use}>
                   <p className="t-body line-clamp-3 break-keep text-slate-900 [overflow-wrap:anywhere]">“{out || r.text}”</p>
                   <p className="t-sub flex flex-wrap items-center gap-x-3 text-slate-600">
-                    <span>{[reviewDay(r.at) && `${reviewDay(r.at)} 받음`, r.work, useWord(r.use)].filter(Boolean).join(' · ')}</span>
+                    <span>{[reviewDay(r.at) && `${reviewDay(r.at)} 받음`, r.work, pickWord(r.use)].filter(Boolean).join(' · ')}</span>
                     <button type="button" className={link} onClick={() => setFormState({ id: r.id, text: r.text, use: r.use, off: r.off ?? [], hide: r.hide ?? [], work: r.work ?? '' })} data-testid="review-edit">
                       고치기
                     </button>

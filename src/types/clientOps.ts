@@ -281,6 +281,15 @@ export type FundingStatus =
   | 'rejected' // 탈락
   | 'given_up' // 포기
 
+/** D-1065 나눠 들어온 입금 한 번 */
+export interface FundingDeposit {
+  id: string
+  /** 들어온 날(YYYY-MM-DD) */
+  on: string
+  /** 원 */
+  amount: number
+}
+
 export interface FundingApplication {
   id: string
   /** 사업·공고명 */
@@ -303,8 +312,10 @@ export interface FundingApplication {
    * 성공보수 조건(정책자금 N원 이상 조달 시)을 이 값으로만 판정한다. 없으면 null.
    */
   executedAmount?: number | null
-  /** 실제로 입금된 날 */
+  /** 실제로 입금된 날(나눠 들어왔으면 첫 입금일) */
   executedAt?: string | null
+  /** D-1065 나눠 들어온 돈 — 두 번째 입금부터(executedAmount 는 모두 더한 돈 · 읽기는 grants/deposits 한 곳) */
+  moreDeposits?: FundingDeposit[]
   note: string
   /** D-151: 지원사업 알림의 공고에서 '신청 준비' 로 만든 건 — 그 공고 · 마감 시각 · 낼 서류 */
   noticeId?: string

@@ -155,6 +155,8 @@ export function useDecisionAnswer({
       let saved: ClientOpsRecord | null = null
       try {
         saved = await save(next)
+        // D-1065 '접수했어요' 라고 답한 공고의 '신청 준비' 할 일도 끝낸다(할 일을 못 읽어도 답은 저장됐다)
+        if (d.effect.type === 'apply') void import('../../services/pitchFollow').then((m) => m.settleApplyPrep(workspaceId, rec, next)).catch(() => undefined)
       } catch (cause) {
         if (made) await deleteJournalEntry(made).catch(() => undefined)
         throw cause

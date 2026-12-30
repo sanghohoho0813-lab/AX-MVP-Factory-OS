@@ -9,7 +9,9 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Send, AlertTriangle, CheckCircle2, Copy, ExternalLink, FolderOpen, XCircle } from 'lucide-react'
 import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
-import { applyReadiness, grantDocRequestMessage, portalRequestTitles, type ApplyDocView } from '../../services/grants/grantApply'
+import { awaitedNames, requestsWaiting } from '../../services/docRequests'
+import { withUploadLine } from '../../services/uploadHint'
+import { applyReadiness, grantDocRequestLines, grantDocRequestMessage, portalRequestTitles, type ApplyDocView } from '../../services/grants/grantApply'
 import { copyText } from '../../lib/copyText'
 import { errorText } from '../../lib/errorText'
 import { useToast } from '../ui/toastContext'
@@ -31,7 +33,10 @@ export function GrantApplyChecklist({
   onToggle,
   docsHref,
   portal,
+  onAsked,
 }: {
+  /** D-1065 [보냈어요] — 서류함 '요청한 서류' + 확인할 할 일로 남긴다. 화면에 보일 한 줄 · 못 남겼으면 false */
+  onAsked?: (title: string, text: string, due: string) => Promise<string | false>
   /** D-152: 고객 플랫폼에 연결된 업체면 모자란 서류를 고객 화면에 요청(고객이 올리면 서류함으로) */
   portal?: { requested: string[]; request: (items: { title: string; documentType: string }[]) => Promise<number> } | null
   record: ClientOpsRecord
@@ -58,8 +63,27 @@ export function GrantApplyChecklist({
       setAsking(false)
     }
   }
+  // 열어 둔 올리기 주소가 있으면 문구 끝에 같이 — 고객이 휴대폰으로 바로 올린다
+  const message = r.needFromClient.length ? withUploadLine(grantDocRequestMessage(record, app, today), record, today) : grantDocRequestMessage(record, app, today)
+  const lines = grantDocRequestLines(record, app, today)
+  /** 이 서류들을 이미 부탁해 두고 기다리는 중인가 */
+  const waiting = lines.names.length > 0 && awaitedNames(record, lines.names).length === lines.names.length
+  const askedOn = waiting ? requestsWaiting(record, lines.names).map((q) => q.resentAt || q.sentAt).sort().at(-1) ?? '' : ''
+  const [marking, setMarking] = useState(false)
+  const mark = async () => {
+    if (!onAsked || marking || !lines.text) return
+    setMarking(true)
+    try {
+      const said = await onAsked(lines.title, lines.text, lines.due)
+      showToast(said || '남기지 못했습니다 — 잠시 뒤 다시 눌러 주세요')
+    } catch (cause) {
+      showToast(errorText(cause, '남기지 못했습니다 — 잠시 뒤 다시 눌러 주세요'))
+    } finally {
+      setMarking(false)
+    }
+  }
   const copy = async () => {
-    const ok = await copyText(grantDocRequestMessage(record, app, today))
+    const ok = await copyText(message)
     showToast(ok ? (r.needFromClient.length ? `서류 요청 문구를 복사했습니다 — ${r.needFromClient.length}가지` : '다 받았다는 문구를 복사했습니다') : '복사하지 못했습니다')
   }
   return (
@@ -128,7 +152,12 @@ export function GrantApplyChecklist({
         <Button size="sm" variant={r.needFromClient.length ? 'primary' : 'secondary'} onClick={() => void copy()} data-testid="apply-copy">
           <Copy aria-hidden="true" className="size-4" /> {r.needFromClient.length ? `서류 요청 카톡 문구 (${r.needFromClient.length}가지)` : '다 받았다는 카톡 문구'}
         </Button>
-        <SmsButton look="sm" phone={record.contactPhone} text={grantDocRequestMessage(record, app, today)} name={record.companyName} testId="apply-sms" />
+        <SmsButton look="sm" phone={record.contactPhone} text={message} name={record.companyName} testId="apply-sms" />
+        {onAsked && lines.names.length > 0 && askedOn !== today && (
+          <Button size="sm" variant="secondary" disabled={marking} onClick={() => void mark()} data-testid="apply-asked">
+            {waiting ? '다시 보냈어요' : '보냈어요'}
+          </Button>
+        )}
         {portal && toAsk.length > 0 && (
           <Button size="sm" variant="secondary" disabled={asking} onClick={() => void ask()} data-testid="apply-portal">
             <Send aria-hidden="true" className="size-4" /> 고객 화면에 요청 ({toAsk.length}가지)
@@ -145,6 +174,11 @@ export function GrantApplyChecklist({
           </Link>
         )}
       </div>
+      {askedOn && (
+        <p className="t-sub break-keep text-slate-600" data-testid="apply-asked-on">
+          {Number(askedOn.slice(5, 7))}/{Number(askedOn.slice(8, 10))} 부탁함 — 서류함 '요청한 서류' 에서 받은 것이 저절로 표시돼요
+        </p>
+      )}
     </div>
   )
 }

@@ -74,6 +74,7 @@ import { normalizeCaseConsent } from './marketing/clientCase'
 import { applyMine, bothAdded, conflictRows, editsOnto, mergeClientEdits, type MergeConflict, rebaseOnOwn, recordGap } from './clientMerge'
 import { sentMemory } from './sentMark'
 import { nextStepText, normalizeSteps } from './workStepsCore'
+import { normalizeDeposits } from './grants/deposits'
 
 /* ------------------------------------------------------------------ */
 /* 기본값 · 정규화 (예전 형식 자동 승격 포함)                            */
@@ -597,6 +598,8 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
           // D-140: 실제 입금(실행)액 — 없던 기록은 그대로 없다
           ...(typeof a.executedAmount === 'number' && Number.isFinite(a.executedAmount) && a.executedAmount > 0 ? { executedAmount: a.executedAmount } : {}),
           ...(typeof a.executedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.executedAt) ? { executedAt: a.executedAt } : {}),
+          // D-1065 나눠 들어온 입금 — 없던 기록은 그대로 없다
+          ...(normalizeDeposits(a.moreDeposits).length ? { moreDeposits: normalizeDeposits(a.moreDeposits) } : {}),
           // D-151: 공고에서 만든 신청 준비 — 없던 기록은 그대로 없다
           ...(typeof a.noticeId === 'string' && a.noticeId ? { noticeId: a.noticeId.slice(0, 80) } : {}),
           ...(typeof a.noticeUrl === 'string' && /^https?:\/\//.test(a.noticeUrl) ? { noticeUrl: a.noticeUrl.slice(0, 500) } : {}),

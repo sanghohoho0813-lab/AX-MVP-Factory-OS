@@ -179,6 +179,27 @@ export function grantFollowNames(content: string): string[] {
   return tail ? [tail] : []
 }
 
+/** D-1065 확인 할 일에 적힌 공고의 마감일 — 이름이 글자 그대로 같은 공고가 하나뿐일 때만(여럿을 알렸거나 모르면 '') */
+export function grantFollowCloses(content: string, notices: readonly { title: string; applyEnd: string; deadlineKind: string }[]): string {
+  const name = grantFollowNames(content)[0] ?? ''
+  if (!name || / 외(?: \d+건)?$/.test(name)) return ''
+  const hit = notices.filter((n) => cutTitle(n.title) === name)
+  return hit.length === 1 && hit[0].deadlineKind !== 'always' && /^\d{4}-\d{2}-\d{2}$/.test(hit[0].applyEnd) ? hit[0].applyEnd : ''
+}
+
+/**
+ * D-1065 '(공고) 신청 준비 — 자격 · 서류 확인' 할 일이 이번 저장으로 끝난 일인가 — 그 공고의 신청 건이 준비 중에서 접수 · 결과 · 포기로 넘어갔을 때만.
+ * 예전에는 접수까지 마쳤는데도 이 할 일이 '늦음' 으로 남았다. 사람이 고쳐 쓴 글은 건드리지 않는다.
+ */
+export function applyPrepSettled(content: string, before: readonly { id: string; programName: string; status: string }[], after: readonly { id: string; status: string }[]): boolean {
+  const name = /^(.+) 신청 준비 — 자격 · 서류 확인$/.exec(content.trim())?.[1] ?? ''
+  if (!name) return false
+  const prep = (s: string) => s === 'watching' || s === 'preparing'
+  const app = before.find((a) => cutTitle(a.programName) === name)
+  const now = app && after.find((a) => a.id === app.id)
+  return !!app && prep(app.status) && !!now && !prep(now.status)
+}
+
 export function needsPitchFollow(journal: readonly PitchEntry[], clientId: string, key: string = PITCH_FOLLOW_KEY): boolean {
   return openPitchFollows(journal, clientId, key).length === 0
 }
@@ -351,10 +372,16 @@ export function pitchServiceMatch(picks: readonly string[], services: readonly {
  *   관심 있음 → 진행 준비(내일) · 보류 → 다시 연락(1달 뒤) · 아직 전달 전 → 확인 날 옮기기(3일 뒤 — 글은 확인 할 일 그대로).
  *   필요 없음은 다음 할 일이 없다(null).
  */
-export function pitchReplyNext(reply: PitchReply, picks: readonly string[], kind: PitchKind = 'diag'): { content: string; days: readonly number[]; pick: number } | null {
+export function pitchReplyNext(reply: PitchReply, picks: readonly string[], kind: PitchKind = 'diag', /** D-1065 그 공고의 마감까지 남은 날(모르면 null) */ left: number | null = null): { content: string; days: readonly number[]; pick: number } | null {
   const names = picks.map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean)
   const what = names.slice(0, 2).join(' · ')
   if (reply === 'yes') return { content: kind === 'grants' ? `${what || '공고'} 신청 준비 — 자격 · 서류 확인` : `${what || '제안'} 진행 준비 — 서류 · 일정 잡기`, days: [0, 1, 3], pick: 1 }
+  // D-1065 공고는 마감이 있다 — 한 달 뒤로만 권하면 마감이 지난 뒤에 '다시 연락' 이 떴다
+  if (reply === 'later' && kind === 'grants' && left !== null) {
+    if (left < 2) return { content: `다음 모집 때 다시 안내${what ? ` — ${what}` : ''}`, days: [30, 90, 180], pick: 90 }
+    const days = [1, 3, 7, 14, 30].filter((d) => d < left).slice(-3)
+    return { content: `공고 마감 전에 다시 연락${what ? ` — ${what}` : ''}`, days, pick: [...days].reverse().find((d) => left - d >= 5) ?? days[0] }
+  }
   if (reply === 'later') return { content: `${kind === 'grants' ? '공고 안내' : '제안'} 다시 연락${what ? ` — ${what}` : ''}`, days: [14, 30, 90], pick: 30 }
   if (reply === 'unsent') return { content: '', days: [1, 3, 7], pick: 3 }
   return null

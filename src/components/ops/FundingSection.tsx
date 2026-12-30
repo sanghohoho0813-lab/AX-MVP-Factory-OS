@@ -8,6 +8,8 @@ import { formatKrw, formatKrwCompact, wonOf } from '../../lib/format'
 import { josa } from '../../lib/josa'
 import { withFunding } from '../../services/clientOpsService'
 import { openSuccessFees, strandedFee, withoutStranded } from '../../services/grants/applyMoney'
+import { generateId } from '../../storage/localStore'
+import { depositPatch, depositsOf } from '../../services/grants/deposits'
 import { Button } from '../ui/Button'
 import { WonInput } from '../ui/WonInput'
 import { HelpHeading } from '../ui/fold'
@@ -106,6 +108,78 @@ function StrandedRow({ record, app, onUpdate }: { record: ClientOpsRecord; app: 
   )
 }
 
+/** 첫 번째 · 두 번째 … (열둘 넘게 나눠 받는 일은 없다 — 넘으면 숫자로) */
+const nth = (i: number): string => (['첫', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'][i] ?? String(i + 1)) + (i < 10 ? ' 번째' : '번째')
+
+/** D-1065 첫 입금 줄만 고친다 — 나머지 줄은 그대로(비우면 다음 입금이 첫 입금이 된다) */
+function withFirst(app: FundingApplication, patch: { amount?: number; on?: string }): Partial<FundingApplication> {
+  const [first, ...more] = depositsOf(app)
+  return depositPatch([{ ...first, ...patch }, ...more])
+}
+
+/**
+ * D-1065 나눠 들어온 돈 — 두 번째 입금부터 한 줄씩(선금 · 잔금 · 시설자금 회차).
+ * 예전에는 합계로 고쳐 적을 수밖에 없어, 고객 보고서에 첫날 전액이 들어온 것으로 나가고 두 번째 달에는 '한 일' 이 비었다.
+ */
+function DepositRows({ app, today, onChange }: { app: FundingApplication; today: string; onChange: (patch: Partial<FundingApplication>) => void }) {
+  const rows = depositsOf(app)
+  const [adding, setAdding] = useState(false)
+  const [amount, setAmount] = useState<number | null>(null)
+  const [on, setOn] = useState(today)
+  const ready = !!amount && amount > 0 && /^20\d{2}-\d{2}-\d{2}$/.test(on) && on <= today
+  const name = app.programName || '정책자금'
+  const add = () => {
+    if (!ready || !amount) return
+    onChange(depositPatch([...rows, { id: generateId(), on, amount }]))
+    setAdding(false)
+    setAmount(null)
+    setOn(today)
+  }
+  return (
+    <div className="flex flex-col gap-1" data-testid="fund-deposits">
+      {rows.length > 1 && (
+        <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200 bg-white px-3">
+          {rows.map((d, i) => (
+            <li key={d.id} className="flex min-h-11 items-center gap-x-2 text-[0.9375rem] whitespace-nowrap text-slate-700" data-testid="fund-deposit">
+              <span className="w-14 shrink-0 text-slate-500">{nth(i)}</span>
+              <span>{dayWord(d.on)}</span>
+              <span className="ml-auto font-semibold text-slate-900">{formatKrw(d.amount)}</span>
+              {i > 0 && (
+                <button type="button" className="tap min-h-10 shrink-0 pl-1.5 font-semibold text-slate-500 hover:text-danger-700" onClick={() => onChange(depositPatch(rows.filter((x) => x.id !== d.id)))} aria-label={`${name} ${nth(i)} 입금 빼기`} data-testid="fund-deposit-off">
+                  빼기
+                </button>
+              )}
+            </li>
+          ))}
+          <li className="flex min-h-11 items-center gap-3 text-[0.9375rem]" data-testid="fund-deposit-sum">
+            <span className="w-14 shrink-0 text-slate-500">모두</span>
+            <span className="ml-auto font-bold text-slate-900">{formatKrw(app.executedAmount ?? 0)}</span>
+          </li>
+        </ul>
+      )}
+      {adding ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="min-w-40 flex-1 text-[0.875rem] font-medium text-slate-600">
+            {nth(rows.length)} 입금액(원)
+            <WonInput showRead aria-label={`${name} ${nth(rows.length)} 입금액`} value={amount} placeholder="이번에 들어온 돈만" onValue={setAmount} className={`mt-1 w-full ${inputCls}`} />
+          </label>
+          <DayField label="들어온 날" name={`${name} ${nth(rows.length)} 입금일`} value={on} max={today} onDay={setOn} testId="fund-deposit-on" />
+          <Button size="sm" variant="secondary" disabled={!ready} onClick={add} data-testid="fund-deposit-save">
+            적기
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
+            취소
+          </Button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setAdding(true)} className="tap inline-flex min-h-10 w-fit items-center text-[0.9375rem] font-semibold text-slate-600 hover:text-brand-700" data-testid="fund-deposit-add">
+          + {rows.length > 1 ? '또 들어왔어요' : '나눠 들어왔어요'}
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** 정책자금·정부지원금은 공고마다 반복 신청하므로 건별로 관리한다 */
 export function FundingSection({
   record,
@@ -119,7 +193,10 @@ export function FundingSection({
   feesHref,
   portal,
   workspaceId = null,
+  onAsked,
 }: {
+  /** D-1065 신청 서류를 부탁했다 — 서류함 '요청한 서류' · 확인할 할 일로(업체 화면의 [보냈어요] 와 한 길) */
+  onAsked?: (title: string, text: string, due: string) => Promise<string | false>
   /** D-641 이 작업공간의 공고(지원사업 알림을 쓸 수 있는 계정만) — 떨어진 사업이 다시 올라왔는지 본다 */
   workspaceId?: string | null
   portal?: { requested: string[]; request: (items: { title: string; documentType: string }[]) => Promise<number>; publish?: (title: string, body: string, result: boolean) => Promise<void> } | null
@@ -276,19 +353,19 @@ export function FundingSection({
                     </label>
                     {/* D-140: 선정 · 확정이 아니라 실제로 입금(실행)된 돈 — 성공보수 조건(정책자금 N원 이상 조달 시)은 이것으로만 판정 */}
                     <label className="text-[0.875rem] font-medium text-slate-600">
-                      실제 입금(실행)액(원)
+                      {a.moreDeposits?.length ? '첫 번째 입금액(원)' : '실제 입금(실행)액(원)'}
                       <WonInput
                         settle
                         showRead
                         aria-label={`${a.programName || '정책자금'} 실제 입금액`}
-                        value={a.executedAmount ?? null}
+                        value={depositsOf(a)[0]?.amount ?? null}
                         placeholder="통장에 들어온 돈"
-                        onValue={(won) => onChange(a.id, { executedAmount: won })}
+                        onValue={(won) => onChange(a.id, a.moreDeposits?.length ? withFirst(a, { amount: won ?? 0 }) : { executedAmount: won })}
                         className={`mt-1 w-full ${inputCls}`}
                       />
                     </label>
                     {/* D-1064 며칠 뒤에 적어도 실제 들어온 날로 — 성공보수를 받을 날 · 세금계산서 기한을 이 날로 센다 */}
-                    {!!a.executedAmount && <DayField label="입금일" name={`${a.programName || '정책자금'} 입금일`} value={a.executedAt} max={today} onDay={(executedAt) => onChange(a.id, { executedAt })} testId="fund-paid-on" />}
+                    {!!a.executedAmount && <DayField label="입금일" name={`${a.programName || '정책자금'} 입금일`} value={a.executedAt} max={today} onDay={(executedAt) => onChange(a.id, a.moreDeposits?.length ? withFirst(a, { on: executedAt }) : { executedAt })} testId="fund-paid-on" />}
                     <label className="text-[0.875rem] font-medium text-slate-600">
                       메모
                       <input
@@ -299,10 +376,12 @@ export function FundingSection({
                     </label>
                   </div>
 
+                  {!!a.executedAmount && <DepositRows app={a} today={today} onChange={(patch) => onChange(a.id, patch)} />}
+
                   {onUpdate && openStage && <NoticeDueRow app={a} notice={notices.find((n) => n.id === a.noticeId) ?? null} onUpdate={onUpdate} />}
 
                   {a.docs && openStage && onToggleDoc && (
-                    <GrantApplyChecklist record={record} app={a} today={today} onToggle={(label, done) => onToggleDoc(a.id, label, done)} docsHref={docsHref} portal={portal} />
+                    <GrantApplyChecklist record={record} app={a} today={today} onToggle={(label, done) => onToggleDoc(a.id, label, done)} docsHref={docsHref} portal={portal} onAsked={onAsked} />
                   )}
 
                   {/* D-1032 손으로 적은 정책자금 건도 접수 → 결과 → 입금까지 같은 줄로(성공보수 걸기는 공고로 만든 건만 — ApplyStageBar 안에서 가른다 · D-211) */}

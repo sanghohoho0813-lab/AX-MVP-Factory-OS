@@ -87,7 +87,7 @@ export const REVIEW_USES: readonly { key: ReviewUse; label: string; short: strin
   { key: 'name', label: '회사 이름까지 써도 된대요', short: '회사 이름까지 씀' },
   { key: 'no', label: '아직 안 여쭤봤어요', short: '아직 안 씀' },
 ]
-export const useWord = (use: ReviewUse): string => REVIEW_USES.find((u) => u.key === use)?.short ?? ''
+export const pickWord = (use: ReviewUse): string => REVIEW_USES.find((u) => u.key === use)?.short ?? ''
 
 /** 받은 글 → 문장(부탁 글의 번호 '1.' 은 뺀다) */
 export function sentencesOf(text: string): string[] {
@@ -136,7 +136,7 @@ export function withReview(record: ClientOpsRecord, id: string, input: ReviewInp
   }
   if (was && JSON.stringify(was) === JSON.stringify(next)) return record
   const reviews = was ? list.map((r) => (r.id === id ? next : r)) : [next, ...list].slice(0, REVIEWS_MAX)
-  return withActivity({ ...record, reviews }, 'profile', was ? `고객 후기 고침 — ${useWord(input.use)}` : `고객 후기 받음 — ${useWord(input.use)}`, null, at)
+  return withActivity({ ...record, reviews }, 'profile', was ? `고객 후기 고침 — ${pickWord(input.use)}` : `고객 후기 받음 — ${pickWord(input.use)}`, null, at)
 }
 
 export function withoutReview(record: ClientOpsRecord, id: string, at?: string): ClientOpsRecord {
