@@ -585,6 +585,10 @@ for (const width of [1440, 390]) {
   // 같은 파일을 한 번 더
   await page.getByTestId('client-upload').click()
   await page.getByLabel('서류 파일 고르기').setInputFiles([SEAL])
+  // D-1069 말없이 한 벌 더 넣지 않고 먼저 묻는다 → [그래도 올리기]
+  await page.getByTestId('bulk-known').waitFor({ timeout: 15000 })
+  check(`같은 파일: 저절로 올리지 않고 '이미 서류함에 있는 파일' 로 묻는다 ${tag}`, !/이름 · 크기가 같은 파일/.test((await page.getByTestId('smart-placed').innerText().catch(() => '')) ?? ''))
+  await page.getByTestId('bulk-known-again').click()
   await page.waitForFunction(() => /이름 · 크기가 같은 파일/.test(document.querySelector('[data-testid="smart-placed"]')?.textContent ?? ''), null, { timeout: 20000 })
   check(`같은 파일: 올리되 '이름 · 크기가 같은 파일이 이미 있어요' 표시 ${tag}`, true)
 

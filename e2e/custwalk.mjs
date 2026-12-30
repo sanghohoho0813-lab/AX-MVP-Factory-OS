@@ -1540,7 +1540,7 @@ try {
     await T('receipt-save').click()
     await T('receipt-sheet').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {})
     await shot('b5-receipt')
-    const got = sql(`select count(*) || '|' || coalesce(max(data->>'amount'), '') || '|' || coalesce(max(data->>'name'), '') || '|' || coalesce(max(data->>'date'), '') from public.module_data where workspace_id='${CWS}' and id like 'exp_receipt_%'`)
+    const got = sql(`select count(*) || '|' || coalesce(max(payload->>'amount'), '') || '|' || coalesce(max(payload->>'name'), '') || '|' || coalesce(max(payload->>'date'), '') from public.module_data where workspace_id='${CWS}' and id like 'exp_receipt_%'`)
     const elsewhere = Number(sql(`select count(*) from public.module_data where workspace_id<>'${CWS}' and id like 'exp_receipt_%'`))
     check('영수증1 못 읽은 사진도 보고 적기 → 답을 못 받은 저장이 서버에 한 줄 · 다른 작업공간 0', lost === 1 && got === `1|86000|정담한우|${back(1)}` && elsewhere === 0 && /적어 주세요/.test(why), { why, lost, got })
     const undone = await page.getByRole('button', { name: '되돌리기' }).click().then(() => true, () => false)
