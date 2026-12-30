@@ -17311,3 +17311,9 @@ qa:db · qa:pilot 은 돌리지 않음(DB · 권한 · api · 저장 방식 변�
 - 구독 고객 화면에서 뺀 것 — 이름만 남은 'AI 모델' 칸 · 유튜브 키 설정 방법 · '내 채널은 미리 정해져 있어요' 칸(고객에게는 정해 둔 채널이 없다) · 대표 관점의 채널 설명.
 
 **시험** — `test:mkpack` D1074-1 ~ 9 · `test:savesafe` · `qa:mkweek` Y4 ~ Y6. **남긴 것** — 유튜브 긴 영상 대본을 내 콘텐츠에서 고친 것은 아직 1주일치 카드에 얹지 않는다 · 구독 고객이 '내 유튜브 채널' 을 정하는 길은 없다(후보).
+
+**마지막 점검(D-1072 ~ D-1074 반영 전 · 앱 코드의 마지막 커밋은 `420219d`, 그 뒤는 시험 문구 · 주석 · 문서만)** — 타입 검사 · 린트(경고만) · 빌드(노출 검사 6/6) · 서버 엔진 묶음 대조 · 단위 묶음 전부(DB 가 있어야 도는 `sql` 하나만 빼고 — 그 안은 `qa:db` 가 본다).
+진짜 DB: `qa:pilot` 529 · 구독 고객 걷기 190 · `qa:db` 통과(1,970줄) · `qa:clientconflict` · `qa:modconflict`.
+화면: hover · senior · files · firstscreen · chars · originals · outbound · folder · public · hooks · mkkit · clientcase · session · postleads · content · youtube · draftcloud · packcloud · weekback · wording · detail · phone · docreq · uplink · mkweek · journey · mkpack · money · sales · modfirst · planner · grants · homeask · assistant · assist · voicecmd · board · guide · easy · bank · steady · panelcloud · facts · monthnews · perf · squeeze · notify · many · uxpick · e2e:mobile · gate · again · fontcheck · kakao · receipt · secondmonth.
+`mkpack` 은 처음에 하나가 빨갰다 — 일부러 바꾼 실패 안내 문구를 시험이 예전 글로 찾고 있어 시험을 고친 뒤 처음부터 다시(칸이 누르기 전 글 그대로인지 보는 검사는 그대로).
+**실행하지 않은 것** — 70단계 전체 게이트 · 실제 운영 계정 · 진짜 휴대폰 두 대로 같이 넣기 · 실제 고객이 올린 서류.
