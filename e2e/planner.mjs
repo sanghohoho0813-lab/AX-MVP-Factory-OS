@@ -276,6 +276,8 @@ for (const vp of [
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
+  // 견본의 일이 2026년에 있다 — 해가 바뀌면 '올해' 칸이 비어 떨어지므로 오늘을 고정한다(재는 것은 그대로)
+  await page.clock.setFixedTime(new Date('2026-12-15T10:00:00+09:00'))
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.evaluate(seedScript())
   await page.goto(BASE + '/ops/calendar', { waitUntil: 'networkidle' })

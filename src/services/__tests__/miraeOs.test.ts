@@ -1896,14 +1896,16 @@ check('묶음 표시: 메뉴에 없는 주소는 없음', screenGroupForPath('/z
   const at = '2026-09-26T09:00:00.000Z'
   const today = '2026-09-26'
   // 크레탑 규칙 계산을 화면 밖에서 — 원본 buildResult 와 같은 칸
+  // 크레탑 규칙의 대표 나이 = 올해 - 태어난 해(1962년생 · 2026년에 64) — 해가 바뀌어도 같은 규칙을 재게 올해에서 센다
+  const CEO_AGE = 64 + (new Date().getFullYear() - 2026)
   const ui = analyzeCretopText(cretopCompanyText, null)
   const co = ui.companyInfo ?? {}
-  check('크레탑(화면 밖): 회사 · 사업자번호 · 대표 · 대표 나이', co.companyName === '한빛정밀(주)' && co.businessNo === '214-87-35291' && (co as Record<string, unknown>).ceoName === '김한빛' && ui.ceoAge === 64, JSON.stringify(co).slice(0, 200))
+  check('크레탑(화면 밖): 회사 · 사업자번호 · 대표 · 대표 나이', co.companyName === '한빛정밀(주)' && co.businessNo === '214-87-35291' && (co as Record<string, unknown>).ceoName === '김한빛' && ui.ceoAge === CEO_AGE, JSON.stringify(co).slice(0, 200))
   check('크레탑(화면 밖): 주식가치 · 개인사업자 판별 칸도 만든다', 'bizForm' in ui && 'shares' in ui && 'stakeholders' in ui)
 
   const d = digestCretop(ui)
   check('다리: 회사 정보 — 설립일 YYYY-MM-DD · 직원 23 · 업종', d.company.established === '2008-04-15' && d.company.employees === 23 && d.company.industry.includes('제조업'))
-  check('다리: 매출 67억 → 6704 백만원 · 대표 64세', d.revenueM === 6704 && d.ceoAge === 64, `${d.revenueM}`)
+  check('다리: 매출 67억 → 6704 백만원 · 대표 64세', d.revenueM === 6704 && d.ceoAge === CEO_AGE, `${d.revenueM}`)
   check('다리: 관심사 — 크레탑 추천(검토 권장 이상)에서 · 최대 5', d.interests.length > 0 && d.interests.length <= 5 && d.interests.includes('정책자금') && d.interests.includes('가업승계'), d.interests.join())
   check('다리: 체크 — 가지급금 · 대출', d.flags.gajigeup === true && d.flags.hasLoan === true, JSON.stringify(d.flags))
   check('다리: 고민 한 줄은 진단 요약의 가장 급한 줄', d.concern.includes('현금성 자산'), d.concern)
@@ -1941,7 +1943,7 @@ check('묶음 표시: 메뉴에 없는 주소는 없음', screenGroupForPath('/z
   const fresh = mkc('한빛정밀(주)', { representativeName: '직접적은대표' })
   const { record: filled, filled: labels } = applyCretopToClient(fresh, d, { at, source: '소개' })
   check('채우기: 빈 칸만 — 사람이 적은 대표는 그대로', filled.representativeName === '직접적은대표' && filled.businessNumber === '214-87-35291' && filled.employeeCount === '23명' && filled.establishedAt === '2008-04-15' && !labels.includes('대표자'), labels.join())
-  check('채우기: 영업 칸 — 잠재 고객 · 유입 경로 · 관심사 · 대표 나이 · 매출', filled.sales?.stage === 'lead' && filled.sales.source === '소개' && filled.sales.interests.includes('정책자금') && filled.sales.ceoAge === 64 && filled.sales.revenueM === 6704)
+  check('채우기: 영업 칸 — 잠재 고객 · 유입 경로 · 관심사 · 대표 나이 · 매출', filled.sales?.stage === 'lead' && filled.sales.source === '소개' && filled.sales.interests.includes('정책자금') && filled.sales.ceoAge === CEO_AGE && filled.sales.revenueM === 6704)
   check('채우기: 활동 기록 두 줄(등록 · 채움)', filled.activity.length === 2 && filled.activity.some((a) => a.text.startsWith('잠재고객 등록 · 크레탑')) && filled.activity.some((a) => a.text.startsWith('크레탑으로 기본 정보 채움')))
   const withOwn = mkc('기존', { sales: { stage: 'm1done', source: '전화', referrer: '', interests: ['절세'], concern: '내 고민', expectedFee: null, history: [], movedAt: at, ceoAge: 50 } })
   const again = applyCretopToClient(withOwn, d, { at }).record
