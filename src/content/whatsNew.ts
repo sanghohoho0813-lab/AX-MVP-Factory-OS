@@ -27,6 +27,15 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'post-leads',
+    date: '2026-12-30',
+    title: '어느 글을 보고 상담을 신청했는지 알 수 있어요',
+    how: "상담 신청 링크를 만들고 [끝인사에 넣기] 를 눌러 두세요. 그 뒤로 새로 쓰는 글마다 주소가 달라져, 신청이 오면 '본 글' 이 같이 보여요. 스레드 [기록표] 에서는 글마다 몇 곳이 신청했는지 세어 줘요.",
+    path: '/marketing/basics?open=intake',
+    cta: '상담 신청 링크 보기',
+    marketing: true,
+  },
+  {
     id: 'tax-pack',
     date: '2026-12-30',
     title: '부가세 신고 때 세무사에게 보낼 엑셀을 한 번에 만들어요',
@@ -89,14 +98,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '계약을 저장하면 알림에 [첫 안내 보기] 가 떠요 — 맡겨 주신 일 · 비용과 내는 때 · 보내 주실 서류가 한 통이에요. 내 정보에 받을 계좌를 적어 두면 계좌도 같이 들어가요.',
     path: '/me?open=company',
     cta: '받을 계좌 적기',
-  },
-  {
-    id: 'missed-call',
-    date: '2026-12-30',
-    title: '전화를 안 받으셨을 때도 적을 수 있어요',
-    how: '지난 약속 줄 [결과 남기기] › [안 받으셨어요] — 몇 번째인지 남고, 다시 걸 날과 남길 문자를 바로 골라요. 오늘 화면 대화창에 "한솔테크 전화했는데 안 받으셔" 라고 말해도 돼요.',
-    path: '/',
-    cta: '오늘 화면 열기',
   },
   {
     id: 'offer-sheet',

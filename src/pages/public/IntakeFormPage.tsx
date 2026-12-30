@@ -11,6 +11,7 @@
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import { CheckCircle2 } from 'lucide-react'
+import { postFromQuery } from '../../lib/postTag'
 import { byFromQuery } from '../../lib/referTag'
 import {
   EMPTY_INTAKE_FORM,
@@ -39,7 +40,7 @@ function Shell({ children }: { children: ReactNode }) {
 
 export default function IntakeFormPage({ slug }: { slug: string }) {
   const [load, setLoad] = useState<PublicFormLoad | null>(null)
-  const [form, setForm] = useState<IntakeForm>(() => ({ ...EMPTY_INTAKE_FORM, source: typeof window !== 'undefined' ? sourceFromQuery(window.location.search) : '', by: typeof window !== 'undefined' ? byFromQuery(window.location.search) : '' }))
+  const [form, setForm] = useState<IntakeForm>(() => ({ ...EMPTY_INTAKE_FORM, source: typeof window !== 'undefined' ? sourceFromQuery(window.location.search) : '', by: typeof window !== 'undefined' ? byFromQuery(window.location.search) : '', post: typeof window !== 'undefined' ? postFromQuery(window.location.search) : '' }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState<'' | 'sent' | 'again'>('')

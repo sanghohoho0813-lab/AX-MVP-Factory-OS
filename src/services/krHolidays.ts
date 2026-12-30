@@ -8,6 +8,8 @@ import type { DayOffKind } from './daysOff'
  * 법정 공휴일(대체공휴일 포함) — '올해 공휴일 넣기' 로만 들어간다.
  * 대체공휴일 규칙: 설 · 추석 연휴는 일요일과 겹칠 때, 국경일(3·1절 · 광복절 · 개천절 · 한글날) · 어린이날 · 부처님오신날 · 성탄절은
  * 토 · 일요일과 겹칠 때 다음 평일. 신정 · 현충일은 대체 없음. 선거일 · 임시공휴일은 발표 때 직접 넣는다.
+ * D-1048 노동절(5/1) · 제헌절(7/17)은 2026년부터 공휴일(대체공휴일도 국경일처럼) — 관공서의 공휴일에 관한 규정 2026.4 개정 ·
+ * 우주항공청 「2027년 월력요항」(2026.6.29): 5월 1~3일 · 7월 17~19일 연휴 · 2027년 관공서 공휴일 24일(일요일 52일 밖) = 이 표의 24줄.
  */
 export const KR_PUBLIC_HOLIDAYS: Record<number, { date: string; name: string; kind: DayOffKind }[]> = {
   2026: [
@@ -17,11 +19,13 @@ export const KR_PUBLIC_HOLIDAYS: Record<number, { date: string; name: string; ki
     { date: '2026-02-18', name: '설날 연휴', kind: 'festive' },
     { date: '2026-03-01', name: '삼일절', kind: 'holiday' },
     { date: '2026-03-02', name: '대체공휴일(삼일절)', kind: 'substitute' },
+    { date: '2026-05-01', name: '노동절', kind: 'holiday' },
     { date: '2026-05-05', name: '어린이날', kind: 'holiday' },
     { date: '2026-05-24', name: '부처님오신날', kind: 'holiday' },
     { date: '2026-05-25', name: '대체공휴일(부처님오신날)', kind: 'substitute' },
     { date: '2026-06-03', name: '지방선거일', kind: 'holiday' },
     { date: '2026-06-06', name: '현충일', kind: 'holiday' },
+    { date: '2026-07-17', name: '제헌절', kind: 'holiday' },
     { date: '2026-08-15', name: '광복절', kind: 'holiday' },
     { date: '2026-08-17', name: '대체공휴일(광복절)', kind: 'substitute' },
     { date: '2026-09-24', name: '추석 연휴', kind: 'festive' },
@@ -40,9 +44,13 @@ export const KR_PUBLIC_HOLIDAYS: Record<number, { date: string; name: string; ki
     { date: '2027-02-08', name: '설날 연휴', kind: 'festive' },
     { date: '2027-02-09', name: '대체공휴일(설날)', kind: 'substitute' },
     { date: '2027-03-01', name: '삼일절', kind: 'holiday' },
+    { date: '2027-05-01', name: '노동절', kind: 'holiday' },
+    { date: '2027-05-03', name: '대체공휴일(노동절)', kind: 'substitute' },
     { date: '2027-05-05', name: '어린이날', kind: 'holiday' },
     { date: '2027-05-13', name: '부처님오신날', kind: 'holiday' },
     { date: '2027-06-06', name: '현충일', kind: 'holiday' },
+    { date: '2027-07-17', name: '제헌절', kind: 'holiday' },
+    { date: '2027-07-19', name: '대체공휴일(제헌절)', kind: 'substitute' },
     { date: '2027-08-15', name: '광복절', kind: 'holiday' },
     { date: '2027-08-16', name: '대체공휴일(광복절)', kind: 'substitute' },
     { date: '2027-09-14', name: '추석 연휴', kind: 'festive' },

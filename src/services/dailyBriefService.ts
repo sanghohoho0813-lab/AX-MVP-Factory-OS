@@ -249,7 +249,7 @@ export function daySummaryText(s: DaySummary): string {
     `[${s.date} 하루 정리]`,
     block('오늘 처리', s.done),
     block('아직 남음', s.remaining),
-    block('내일로 넘김', s.carriedOver),
+    block('아직 안 끝낸 할 일', s.carriedOver),
     block('중요한 결정', s.decisions),
     block('새로운 이슈', s.issues),
   ].join('\n\n')

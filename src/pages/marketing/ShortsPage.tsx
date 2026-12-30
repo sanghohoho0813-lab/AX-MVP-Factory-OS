@@ -6,7 +6,7 @@
  *  기록표: 조회 · 좋아요 · 댓글 · 저장 · 공유 · 문의 → 점수(좋아요 + 댓글×3) · 저장 · 공유율 · 형식별 평균.
  * 대표 전용(마케팅 · 브랜딩 모듈). 저장은 기존 모듈 기록(marketing / shorts).
  */
-import { pickOpen } from './openSaved'
+import { pickOpen, savesAsNew } from './openSaved'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DraftSyncLine, useDraftSync } from './useDraftSync'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -522,9 +522,12 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
     if (readOnly || saving) return
     setSaving(true)
     try {
-      const prev = draft.id ? store.posts.find((p) => p.id === draft.id) : undefined
+      const opened = draft.id ? store.posts.find((p) => p.id === draft.id) : undefined
+      // D-1047 저장해 둔 대본을 연 채로 통째로 새로 썼으면 새 대본으로(예전 대본 · 숫자를 덮지 않는다)
+      const fresh = savesAsNew(opened && { status: opened.status, topic: opened.topic, text: opened.script }, { topic: draft.topic, text: draft.script })
+      const prev = fresh ? undefined : opened
       const saved = await store.save({
-        id: draft.id,
+        id: fresh ? undefined : draft.id,
         platform: draft.platform,
         aim: draft.aim,
         format: draft.format,
@@ -543,11 +546,11 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
         setDraft((d) => ({ ...EMPTY, platform: d.platform, aim: d.aim }))
         setAi({ busy: false, error: '', drafts: [] })
         setEditing(false)
-        showToast('기록표에 올렸어요 — 하루 이틀 뒤 숫자를 적어 주세요.')
+        showToast(`${fresh ? '새 대본으로 기록표에 올렸어요(열어 둔 예전 대본은 그대로예요)' : '기록표에 올렸어요'} — 하루 이틀 뒤 숫자를 적어 주세요.`)
         onRecords()
       } else {
         set({ id: saved.id })
-        showToast('저장했어요 — 기록표의 "만들다 둔 영상" 에 있어요.')
+        showToast(fresh ? '새 대본으로 저장했어요 — 열어 둔 예전 대본은 그대로예요.' : saved.status === 'posted' ? '고친 대본을 저장했어요 — 기록표의 "올린 영상" 에 있어요.' : '저장했어요 — 기록표의 "만들다 둔 영상" 에 있어요.')
       }
     } catch (e) {
       showToast(e instanceof Error && e.message ? `저장하지 못했어요 — ${e.message} (적은 대본은 이 화면에 그대로 있어요)` : '저장하지 못했어요 — 적은 대본은 이 화면에 그대로 있어요.')
@@ -1023,7 +1026,7 @@ function RecordItem({ p, store, readOnly, onOpen, showToast }: { p: ShortPost; s
   const f = p.format ? formatOf(p.format) : undefined
   const score = shortScore(p.stats)
   const rate = keepRate(p.stats)
-  const put = (part: Partial<ShortPost>) => store.patch(p.id, part).catch((e: unknown) => showToast(e instanceof Error && e.message ? `저장하지 못했어요 — ${e.message}` : '저장하지 못했어요.'))
+  const put = (part: Partial<ShortPost> | ((now: ShortPost) => Partial<ShortPost>)) => store.patch(p.id, part).catch((e: unknown) => showToast(e instanceof Error && e.message ? `저장하지 못했어요 — ${e.message}` : '저장하지 못했어요.'))
   return (
     <li className="flex min-w-0 flex-col gap-2 rounded-(--radius-panel) border border-slate-200 bg-white px-3 py-3 sm:px-4" data-testid="sht-rec-item" data-id={p.id}>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -1040,7 +1043,7 @@ function RecordItem({ p, store, readOnly, onOpen, showToast }: { p: ShortPost; s
           {rate != null && <span>저장 · 공유율 {rate}%</span>}
         </p>
       )}
-      {p.status === 'posted' && <StatInputs keys={SHORT_STAT_KEYS} values={p.stats} disabled={readOnly} onSet={(k, v) => void put({ stats: { ...p.stats, [k]: v } })} testPrefix="sht" />}
+      {p.status === 'posted' && <StatInputs keys={SHORT_STAT_KEYS} values={p.stats} disabled={readOnly} onSet={(k, v) => void put((now) => ({ stats: { ...now.stats, [k]: v } }))} testPrefix="sht" />}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" onClick={onOpen} data-testid="sht-rec-open">
           열어서 고치기

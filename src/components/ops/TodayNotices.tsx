@@ -23,6 +23,7 @@ import { CallButton } from './opsControls'
 import { SmsButton } from './SmsButton'
 import { GatherSheet } from './GatherSheet'
 import { twinsOf } from '../../services/clientTwin'
+import { FromPostLine } from '../sales/FromPostLine'
 import { FromLine, SaidLine } from '../sales/LeftWordsLine'
 import { useBankLine, useSenderLine } from '../layout/useCurrentUser'
 import { AuthContext } from '../../auth/authContext'
@@ -266,6 +267,7 @@ function NoticeSheet({
               </div>
               {/* D-1023 누구 소개로 온 분인지 먼저 — 첫마디가 달라진다 */}
               <FromLine from={n.from} />
+              <FromPostLine code={n.postCode} workspaceId={workspaceId} />
               {n.doubt && (
                 <p className="t-sub break-keep text-slate-700" data-testid="notice-doubt">
                   {n.doubt}

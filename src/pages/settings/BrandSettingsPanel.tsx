@@ -5,6 +5,7 @@
  *  - 대표 계정: AI 는 지금 '미래AI랩 · 김팀장' 기준을 그대로 쓴다 — 바꾸는 칸을 보여 주지 않는다(작동하지 않는 칸을 두지 않는다).
  * 저장이 실패해도 적은 것은 그대로 둔다(D-160 튼튼하게).
  */
+import { forgetDraft, keepDraft, keptDraft } from '../../lib/useSessionDraft'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Panel } from '../../components/ui/Panel'
@@ -12,7 +13,7 @@ import { Button } from '../../components/ui/Button'
 import { useToast } from '../../components/ui/toastContext'
 import { AuthContext } from '../../auth/authContext'
 import { useIsPilot } from '../../auth/osAccess'
-import { BRAND_FIELDS, brandFilled, brandSummary, emptyBrand, loadBrand, saveBrand, useBrandProfile, type BrandProfile } from '../../services/brandProfile'
+import { BRAND_FIELDS, brandFilled, brandSummary, emptyBrand, loadBrand, saveBrand, useBrandProfile, type BrandKey, type BrandProfile } from '../../services/brandProfile'
 
 export function BrandSettingsPanel() {
   const customer = useIsPilot()
@@ -32,11 +33,14 @@ export function BrandSettingsPanel() {
   return <BrandForm />
 }
 
+const KEEP = 'axmvp.draft.brand'
+
 function BrandForm() {
   const workspaceId = useContext(AuthContext)?.currentWorkspaceId ?? null
   const stored = useBrandProfile()
   const { showToast } = useToast()
   const [draft, setDraft] = useState<BrandProfile>(emptyBrand())
+  const [resumed, setResumed] = useState(false)
   const [ready, setReady] = useState(false)
   const [saving, setSaving] = useState(false)
   const [readFail, setReadFail] = useState(false)
@@ -51,8 +55,11 @@ function BrandForm() {
     loadBrand(workspaceId)
       .then((p) => {
         if (!alive) return
-        setDraft(p)
-        setMore(wantMore || Boolean(p.intro || p.facts || p.avoid || p.ending || p.benchmarks))
+        // D-1048 적다가 다른 화면에 다녀왔으면 고치던 칸만 이어서
+        const kept = keptDraft<Partial<BrandProfile>>(KEEP)
+        setResumed(!!kept)
+        setDraft({ ...p, ...(kept ?? {}) })
+        setMore(wantMore || Boolean(p.intro || p.facts || p.avoid || p.ending || p.benchmarks || kept?.facts || kept?.avoid || kept?.ending || kept?.benchmarks))
         setReady(true)
       })
       .catch(() => {
@@ -85,6 +92,11 @@ function BrandForm() {
   }, [wantMore, ready])
 
   const changed = BRAND_FIELDS.some((f) => !f.extra && draft[f.key] !== stored.profile[f.key])
+  const write = (key: BrandKey, value: string) => {
+    const next = { ...draft, [key]: value }
+    setDraft(next)
+    keepDraft(KEEP, Object.fromEntries(BRAND_FIELDS.filter((f) => !f.extra && next[f.key] !== stored.profile[f.key]).map((f) => [f.key, next[f.key]])))
+  }
   const filled = brandFilled(draft)
   const save = async () => {
     setSaving(true)
@@ -94,6 +106,8 @@ function BrandForm() {
       for (const f of BRAND_FIELDS) if (!f.extra) next[f.key] = draft[f.key]
       const p = await saveBrand(workspaceId, next)
       setDraft(p)
+      forgetDraft(KEEP)
+      setResumed(false)
       showToast('저장했어요 — 다음 AI 답부터 이 설정으로 씁니다.')
     } catch {
       // 적은 것은 그대로 둔다
@@ -107,9 +121,9 @@ function BrandForm() {
     <label key={f.key} className={`min-w-0 text-[0.875rem] text-slate-600 ${f.long ? 'md:col-span-2' : ''}`}>
       <span className="font-semibold text-slate-700">{f.label}</span>
       {f.long ? (
-        <textarea value={draft[f.key]} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value.slice(0, f.max) })} placeholder={f.placeholder} rows={2} className={`${input} resize-y`} data-testid={`brand-${f.key}`} />
+        <textarea value={draft[f.key]} onChange={(e) => write(f.key, e.target.value.slice(0, f.max))} placeholder={f.placeholder} rows={2} className={`${input} resize-y`} data-testid={`brand-${f.key}`} />
       ) : (
-        <input value={draft[f.key]} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value.slice(0, f.max) })} placeholder={f.placeholder} className={input} data-testid={`brand-${f.key}`} />
+        <input value={draft[f.key]} onChange={(e) => write(f.key, e.target.value.slice(0, f.max))} placeholder={f.placeholder} className={input} data-testid={`brand-${f.key}`} />
       )}
     </label>
   )
@@ -125,6 +139,22 @@ function BrandForm() {
             적어 둔 내용을 읽지 못해 빈 칸으로 보여요 — 지워진 것이 아니에요.{' '}
             <button type="button" onClick={() => setTries((n) => n + 1)} className="tap font-semibold underline underline-offset-2">
               다시 읽기
+            </button>
+          </p>
+        )}
+        {resumed && (
+          <p className="t-sub break-keep text-slate-700" data-testid="brand-resumed">
+            적다 만 내용을 이어서 보여 드려요 — 아직 저장 전이에요.{' '}
+            <button
+              type="button"
+              onClick={() => {
+                forgetDraft(KEEP)
+                setResumed(false)
+                setDraft(stored.profile)
+              }}
+              className="tap min-h-10 font-semibold text-brand-700 underline underline-offset-2"
+            >
+              저장된 것으로
             </button>
           </p>
         )}

@@ -88,7 +88,7 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
     } else if (plan.kind === 'list') {
       // D-784 · D-785 고객 관리 '보기' · 카드 추천 띠 · 영업 보드와 같은 함수로
       const { runListAsk } = await import('./listRun')
-      const journal = plan.ask.care === 'again' && !env.blind ? await env.loadJournal().catch(() => null) : null
+      const journal = plan.ask.key === 'care' && !env.blind ? await env.loadJournal().catch(() => null) : null
       result = runListAsk(plan.ask, env.records ?? [], env.today, env.usable ?? (() => true), journal)
     } else if (plan.kind === 'week') {
       // D-791 AI 비서가 같이 보는 그 주 기록 칸과 같은 함수로
@@ -150,6 +150,10 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       // 못 읽었으면 '없어요' 가 아니라 '못 읽었어요'(독립 검토)
       const mems = env.loadMemories ? await env.loadMemories().catch(() => 'error' as const) : null
       result = mems === 'error' ? { kind: 'memory', ok: false, title: '기억 창고를 읽지 못했어요 — 잠시 뒤 다시 물어봐 주세요', heard: [plan.ask.heard], rows: [], links: [], aiText: '' } : memoryResult(plan.ask, mems, env.records ?? [], !!env.loadMemories)
+    } else if (plan.kind === 'posted' && plan.ask.best) {
+      const [{ bestPostResult }, { bestPosts }, { loadPostIndex }] = await Promise.all([import('./postedRun'), import('../marketing/postLeads'), import('../marketing/postIndexLoad')])
+      const ix = await loadPostIndex(env.workspaceId).catch(() => null)
+      result = bestPostResult(plan.ask, ix && bestPosts(env.records ?? [], ix), (env.records ?? []).some((r) => !!r.sales?.postCode))
     } else if (plan.kind === 'posted') {
       // D-953 올린 글 — 스레드 · 릴스 글 보관함의 [올렸어요] 표시 그대로(마케팅 첫 화면 '이번 주 n편' 과 같은 기록 · 한쪽을 못 읽어도 다른 쪽으로)
       const [{ postedResult, postedItems }, { listThreadPosts }, { listShortPosts }] = await Promise.all([import('./postedRun'), import('../marketing/threads'), import('../marketing/shorts')])

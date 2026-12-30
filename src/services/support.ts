@@ -10,6 +10,7 @@
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { isStaleChunkError } from '../lib/staleChunk'
+import { answerLost, lookAgain } from './insertOnce'
 
 export type SupportKind = 'question' | 'error'
 export type SupportState = 'ready' | 'missing' | 'off'
@@ -258,20 +259,53 @@ export function resetSupportStateForTest() {
   probing = null
 }
 
+/** 답을 못 받은 문의 — 이 탭 안에서만 기억한다 */
+let unsure: { text: string; at: number } | null = null
+
+function sentOk(kind: SupportKind, id: string): SendResult {
+  known = 'ready'
+  unsure = null
+  if (kind === 'question') writeStore(SENT_KEY, '1')
+  changed()
+  return { ok: true, id }
+}
+
+/** 방금 보낸 같은 글이 들어가 있나(내 것만 읽힌다) — 기기 시계가 조금 틀려도 찾게 5분 넉넉히 본다 */
+async function findSent(kind: SupportKind, text: string, from: number): Promise<string | null> {
+  const { data, error } = await getSupabaseClient()
+    .from('support_messages')
+    .select('id,body,created_at')
+    .eq('kind', kind)
+    .gte('created_at', new Date(from - 5 * 60_000).toISOString())
+    .order('created_at', { ascending: false })
+    .limit(5)
+  if (error) throw error
+  const same = (data ?? []).find((r) => String((r as { body?: unknown }).body ?? '').trim() === text.trim())
+  return same ? String((same as { id: unknown }).id) : null
+}
+
 export async function sendSupport(kind: SupportKind, body: string, context: Record<string, string> = {}): Promise<SendResult> {
   const text = body.trim().slice(0, SUPPORT_BODY_MAX)
   if (!text) return { ok: false, reason: 'empty' }
   try {
+    // D-1048 지난번에 답을 못 받은 같은 글이 이미 들어가 있으면 또 보내지 않는다(다시 누르면 문의가 두 건이 됐다)
+    if (unsure && unsure.text === text && Date.now() - unsure.at < 10 * 60_000) {
+      const had = await findSent(kind, text, unsure.at)
+      if (had) return sentOk(kind, had)
+    }
+    const from = Date.now()
     const { data, error } = await getSupabaseClient().rpc('support_send', { p_kind: kind, p_body: text, p_context: context })
     if (error) {
+      if (kind === 'question' && answerLost(error)) {
+        unsure = { text, at: from }
+        const look = await lookAgain(() => findSent(kind, text, from))
+        if (look?.seen) return sentOk(kind, look.seen)
+      }
       const reason = sendFailReason(error)
       if (reason === 'missing') markMissing()
       return { ok: false, reason }
     }
-    known = 'ready'
-    if (kind === 'question') writeStore(SENT_KEY, '1')
-    changed()
-    return { ok: true, id: typeof data === 'string' ? data : '' }
+    return sentOk(kind, typeof data === 'string' ? data : '')
   } catch {
     return { ok: false, reason: 'failed' }
   }

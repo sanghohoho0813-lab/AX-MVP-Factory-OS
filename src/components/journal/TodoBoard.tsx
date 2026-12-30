@@ -18,7 +18,8 @@ import { useState, type LiHTMLAttributes } from 'react'
 import { ClientPickerOptions } from '../ops/ClientPickerOptions'
 import { ArrowRight, Check, ChevronDown, Pin, Plus, X } from 'lucide-react'
 import type { JournalEntry } from '../../types/bridge'
-import { TODO_PRESETS } from '../../services/journalService'
+import { readJournalEntry, TODO_PRESETS } from '../../services/journalService'
+import { forgetDraft, keptDraft, useDraftState } from '../../lib/useSessionDraft'
 import { dueText } from '../../services/clientOpsAlerts'
 import { daysLeftFrom } from '../../services/clientOpsAlerts'
 import { Button } from '../ui/Button'
@@ -70,6 +71,16 @@ export interface TodoDraft {
  * 자주 쓰는 문구는 눌러서 앞부분을 채운다 — 매번 처음부터 치면 결국 안 적게 된다.
  * 업체를 고르는 것은 선택이다(고르면 그 업체 기록에서도 보인다).
  */
+/** 적던 할 일이 남아 있나 — 업체만 골라 둔 것은 적던 것이 아니다(지워서 다음 할 일에 엉뚱한 업체가 붙지 않게) */
+export function todoDraftKept(draftKey: string): boolean {
+  const key = `axmvp.draft.todo.${draftKey}`
+  if (keptDraft<{ text?: string }>(key)?.text?.trim()) return true
+  forgetDraft(key)
+  return false
+}
+
+const EMPTY_TODO_DRAFT = { text: '', clientId: '', kind: 'work' as string, daily: false }
+
 export function TodoComposer({
   date,
   clients,
@@ -77,7 +88,10 @@ export function TodoComposer({
   autoFocus = false,
   compact = false,
   kinds = true,
+  draftKey,
 }: {
+  /** D-1048 적던 글을 이 탭에 남기는 열쇠 — 화면마다 · 업체마다 따로 */
+  draftKey: string
   date: string
   clients: { id: string; companyName: string; businessNumber?: string; corporateNumber?: string }[]
   /** false 를 돌려주면(저장 실패) 적은 글을 비우지 않는다 — D-120 */
@@ -87,13 +101,18 @@ export function TodoComposer({
   /** 업무 · 개인 일정 고르기(업체 화면 안처럼 늘 업무인 곳은 false) */
   kinds?: boolean
 }) {
-  const [text, setText] = useState('')
-  const [clientId, setClientId] = useState('')
+  // D-1048 적다가 업체를 보러 다녀와도 그대로 — 넣으면 비운다
+  const [kept] = useState(() => todoDraftKept(draftKey))
+  const [d0, setD0, clearD0] = useDraftState(`axmvp.draft.todo.${draftKey}`, EMPTY_TODO_DRAFT)
+  const { text, clientId, daily } = d0
   // 2026-11-02 대표 지시: 기본은 늘 '업무' — 개인 일정은 골랐을 때만(한 번 넣으면 다시 업무로)
-  const [kind, setKind] = useState<TodoKind>('work')
+  const kind = parseKind(d0.kind)
+  const setText = (v: string) => setD0((x) => ({ ...x, text: v }))
+  const setClientId = (v: string) => setD0((x) => ({ ...x, clientId: v }))
+  const setKind = (v: TodoKind) => setD0((x) => ({ ...x, kind: v }))
   // D-752 매일 고정 — 골랐을 때만(한 번 넣으면 다시 꺼짐)
-  const [daily, setDaily] = useState(false)
-  const [open, setOpen] = useState(autoFocus)
+  const setDaily = (v: boolean) => setD0((x) => ({ ...x, daily: v }))
+  const [open, setOpen] = useState(autoFocus || kept)
   // D-753 펼쳐보기(자주 쓰는 문구 · 매일 고정) — 처음엔 접힌 채
   const [more, setMore] = useState(false)
   const myCompanyLabel = useMyCompanyLabel()
@@ -109,10 +128,10 @@ export function TodoComposer({
     const d = kinds && daily
     const ok = await onAdd({ content, dueDate: d ? '' : date, clientId: kindWithoutClient(k) || clientId === '' ? null : clientId, kind: k, daily: d })
     setBusy(false)
+    // 업체는 고른 채 둔다(같은 업체 할 일을 이어 적는 일이 많다)
     if (ok !== false) {
-      setText('')
-      setKind('work')
-      setDaily(false)
+      clearD0()
+      setClientId(clientId)
     }
   }
 
@@ -134,7 +153,7 @@ export function TodoComposer({
     <div className={`rounded-(--radius-control) border p-3 ${kinds && kind === 'personal' ? PERSONAL_TINT : 'border-brand-200 bg-white'}`} data-testid="todo-composer" data-kind={kinds ? kind : 'work'}>
       <div className="flex items-start gap-2">
         <input
-          autoFocus
+          autoFocus={!kept}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -229,7 +248,7 @@ export function TodoComposer({
             <button
               key={p.label}
               type="button"
-              onClick={() => setText((v) => (v.trim() === '' ? p.text : v.startsWith(p.text) ? v : `${p.text}${v.trim()}`))}
+              onClick={() => setText(text.trim() === '' ? p.text : text.startsWith(p.text) ? text : `${p.text}${text.trim()}`)}
               className="tap t-sub shrink-0 rounded-full border border-slate-200 bg-white px-3 py-1.5 font-medium whitespace-nowrap text-slate-600 hover:border-brand-300 hover:text-brand-700"
             >
               {p.label}
@@ -241,7 +260,7 @@ export function TodoComposer({
               type="button"
               aria-pressed={daily}
               data-testid="todo-daily"
-              onClick={() => setDaily((v) => !v)}
+              onClick={() => setDaily(!daily)}
               className={`tap t-sub shrink-0 rounded-full border px-3 py-1.5 font-medium whitespace-nowrap ${daily ? 'border-brand-500 bg-brand-50 text-brand-800' : 'border-slate-300 bg-white text-slate-600 hover:border-brand-300'}`}
             >
               {daily ? '✓ 매일 고정' : '매일 고정'}
@@ -385,14 +404,15 @@ export function TodoRow({
 export type TodoAction = 'open' | 'done' | 'today' | 'tomorrow' | 'delete'
 
 /** 창에서 고친 칸 — 상태 단추와 함께 한 번에 저장된다 */
+/** D-1048 고친 칸만 담는다 — 다섯 칸을 늘 보내면, 휴대폰에서 기한만 고쳐도 PC 에서 고쳐 둔 글이 예전 글로 돌아갔다 */
 export interface TodoEdits {
-  content: string
-  dueDate: string
-  clientId: string | null
+  content?: string
+  dueDate?: string
+  clientId?: string | null
   /** 업무(null) · 개인 일정('personal') · 내 회사 일('company') — 업무 일기 service_key 칸 */
-  serviceKey: string | null
+  serviceKey?: string | null
   /** D-752 매일 고정(기한 '' 와 함께) — 업무 일기 pinned 칸 */
-  pinned: boolean
+  pinned?: boolean
 }
 
 export function TodoActionSheet({
@@ -448,7 +468,7 @@ export function TodoActionSheet({
 
   // 개인 일정 · 내 회사 일은 업체 없이 · 업무로 되돌리면 service_key 를 비운다(다른 값이 있던 할 일은 그대로)
   // D-752 매일 고정이면 기한 '' + pinned · 풀면 pinned 를 끈다(예전에 업무 일기에서 고정해 둔 기한 있는 할 일은 그대로)
-  const edits: TodoEdits = {
+  const edits: Required<TodoEdits> = {
     content: content.trim(),
     dueDate: daily ? '' : dueDate,
     clientId: kindWithoutClient(kind) || clientId === '' ? null : clientId,
@@ -462,6 +482,13 @@ export function TodoActionSheet({
       edits.clientId !== (entry.clientId ?? null) ||
       edits.serviceKey !== (entry.serviceKey ?? null) ||
       edits.pinned !== entry.pinned)
+  const changed: TodoEdits = {
+    ...(edits.content !== entry.content.trim() ? { content: edits.content } : {}),
+    ...(edits.dueDate !== entry.dueDate ? { dueDate: edits.dueDate } : {}),
+    ...(edits.clientId !== (entry.clientId ?? null) ? { clientId: edits.clientId } : {}),
+    ...(edits.serviceKey !== (entry.serviceKey ?? null) ? { serviceKey: edits.serviceKey } : {}),
+    ...(edits.pinned !== entry.pinned ? { pinned: edits.pinned } : {}),
+  }
   /*
    * D-756(대표 2026-12-07 "중요 표시는 매일 고정까지 같이 해야만 저장이 되네"): 예전에는 색을 누르면 그 자리에서 바로
    * 기억했지만 [저장] 은 꺼진 채라 저장이 안 된 것처럼 보였고, 매일 고정을 켜야 [저장] 이 켜졌다.
@@ -477,6 +504,20 @@ export function TodoActionSheet({
   const invalid = emptyContent || emptyDue
 
   const [saving, setSaving] = useState(false)
+  /** D-1048 글을 고치는 사이 다른 기기에서 먼저 고친 글 — 덮기 전에 한 번 보여 준다(한 번 더 누르면 지금 적은 글로) */
+  const [other, setOther] = useState<string | null>(null)
+  const otherWrote = async (): Promise<boolean> => {
+    if (changed.content === undefined) return false
+    try {
+      const now = await readJournalEntry(entry.workspaceId ?? null, entry.id)
+      const text = now?.content.trim()
+      if (!text || text === entry.content.trim() || text === edits.content || text === other) return false
+      setOther(text)
+      return true
+    } catch {
+      return false // 못 봤으면 예전처럼 저장한다(저장이 안 되면 그때 알린다)
+    }
+  }
   /** D-122: 저장이 된 뒤에만 닫는다 — false 가 오면(실패) 고치던 칸 그대로 */
   const save = async () => {
     if (!onSave || invalid || saving || !dirty) return false
@@ -486,7 +527,8 @@ export function TodoActionSheet({
       return true
     }
     setSaving(true)
-    const ok = await onSave(edits)
+    if (await otherWrote()) return void setSaving(false)
+    const ok = await onSave(changed)
     setSaving(false)
     if (ok !== false && markChanged) setMark(entry.id, markDraft)
     return ok !== false
@@ -494,10 +536,11 @@ export function TodoActionSheet({
   /** [저장] · Ctrl+Enter — 표시만 바꾼 저장은 부모가 창을 닫지 않으니 여기서 닫는다 */
   const saveAndClose = () => void save().then((ok) => ok && !fieldsDirty && onClose())
   /** 상태 단추 — 고친 칸이 있으면 같이 넘긴다(지우기는 고친 것과 상관없다) */
-  const pick = (action: TodoAction) => {
+  const pick = async (action: TodoAction) => {
     if (action !== 'delete' && dirty && invalid) return
+    if (action !== 'delete' && (await otherWrote())) return
     if (action !== 'delete' && markChanged) setMark(entry.id, markDraft)
-    onPick(action, action !== 'delete' && fieldsDirty ? edits : undefined)
+    onPick(action, action !== 'delete' && fieldsDirty ? changed : undefined)
   }
   /** 삭제는 한 번 더 묻는다(D-122) */
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -530,7 +573,7 @@ export function TodoActionSheet({
       data-todo-action={action}
       aria-pressed={action === 'open' || action === 'done' ? active : undefined}
       disabled={action !== 'delete' && dirty && invalid}
-      onClick={() => (action === 'delete' ? setConfirmDelete(true) : pick(action))}
+      onClick={() => (action === 'delete' ? setConfirmDelete(true) : void pick(action))}
       className={`tap flex min-h-14 min-w-0 items-center gap-2 rounded-(--radius-control) border px-3 py-2.5 text-left disabled:opacity-50 ${
         active
           ? 'border-brand-500 bg-brand-50'
@@ -650,6 +693,11 @@ export function TodoActionSheet({
               className={`t-body w-full resize-y rounded-(--radius-control) border px-3 py-2.5 focus:border-brand-500 focus:outline-none ${emptyContent ? 'border-danger-300' : 'border-slate-300'}`}
             />
             {emptyContent && <span className="t-meta text-danger-700">할 일을 적어 주세요.</span>}
+            {other !== null && (
+              <span role="alert" className="t-sub mt-1.5 block break-keep [overflow-wrap:anywhere] text-warning-800" data-testid="todo-other">
+                다른 기기에서 먼저 이렇게 고쳤어요 — ‘{other}’. 한 번 더 누르면 지금 적은 글로 바뀌어요.
+              </span>
+            )}
           </label>
         ) : (
           <p className="t-body break-keep [overflow-wrap:anywhere] text-slate-900">{entry.content}</p>

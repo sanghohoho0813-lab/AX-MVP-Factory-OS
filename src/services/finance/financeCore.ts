@@ -13,6 +13,7 @@
  */
 import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
 import { feeStateOf, fundingFactsOf } from '../feeStatus'
+import { liveCash } from '../leftClient'
 import { koreanWon } from '../../lib/format'
 
 /* ------------------------------------------------------------------ */
@@ -373,7 +374,7 @@ export function undatedRevenue(records: readonly ClientOpsRecord[], today: strin
       if (st === 'waiting') w += a
       else if (st === 'undated') u += a
     }
-    const cash = r.contract?.cashAmount ?? 0
+    const cash = liveCash(r)
     const gap = cash > planned ? cash - planned : 0
     waiting += w
     undated += u

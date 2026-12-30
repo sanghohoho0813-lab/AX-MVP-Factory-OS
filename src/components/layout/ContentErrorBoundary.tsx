@@ -7,7 +7,7 @@
  */
 
 import { Component, type ErrorInfo, type ReactNode } from 'react'
-import { isStaleChunkError, reloadOnceForNewVersion } from '../../lib/staleChunk'
+import { isStaleChunkError, recoverStaleChunk } from '../../lib/staleChunk'
 import { ErrorPanel } from './ErrorPanel'
 
 interface Props {
@@ -34,7 +34,7 @@ export class ContentErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error('[화면 오류]', error, info.componentStack)
-    if (isStaleChunkError(error)) reloadOnceForNewVersion()
+    if (isStaleChunkError(error)) void recoverStaleChunk(error)
   }
 
   render() {

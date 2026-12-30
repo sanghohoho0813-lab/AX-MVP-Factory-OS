@@ -7,6 +7,7 @@
  *  - 화면 오류는 자동으로 전해진다(services/support.reportScreenError) — 여기서는 몇 건 갔는지만 접어서 보여 준다.
  * 서버에 0025 가 아직 없으면 '준비하고 있어요' 한 줄만. 운영자가 열면 받은함으로 보낸다.
  */
+import { useSessionDraft } from '../lib/useSessionDraft'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Check, Send } from 'lucide-react'
@@ -51,7 +52,8 @@ export function SupportPage() {
   const state = useSupportState(!operator)
   const ready = state === 'ready'
   const { list, error } = useMySupport(ready)
-  const [text, setText] = useState('')
+  // D-1048 적다가 확인하러 다른 화면에 다녀와도 그대로
+  const [text, setText] = useSessionDraft('axmvp.draft.support', '')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
   const [fail, setFail] = useState('')

@@ -5,6 +5,7 @@ import { useIsPilot } from '../auth/osAccess'
 import { useAiAssistAccess, useOwnerAiAccess } from '../auth/ownerAiAccess'
 import { useViewingPilot } from '../auth/osAccess'
 import { NextStepEditor } from '../components/ops/NextStepEditor'
+import { FromPostLine } from '../components/sales/FromPostLine'
 import { FromLine, LeftWordsLine } from '../components/sales/LeftWordsLine'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { LINK_BUTTON } from '../components/sales/salesStyle'
@@ -175,7 +176,7 @@ const BulkDocUploadSheet = lazy(() => loadBulkSheet().then((m) => ({ default: m.
 const DocImportModal = lazy(() => loadDocImport().then((m) => ({ default: m.DocImportModal })))
 const SalesJourneyCard = lazy(() => import('../components/sales/SalesJourneyCard').then((m) => ({ default: m.SalesJourneyCard })))
 import { factNoteFor, readFact, withFactValue, withProfileFieldEdit, withProfileFieldTyped } from '../services/customerFacts'
-import { TodoComposer } from '../components/journal/TodoBoard'
+import { todoDraftKept, TodoComposer } from '../components/journal/TodoBoard'
 import { createJournalEntry, listJournal, updateJournalEntry } from '../services/journalService'
 import { dueMd, pendingDocKeys, recordRequestSent, resendText, todoStillWaiting, uploadDocsForRequest, withRequestResentLogged } from '../services/docRequests'
 import { hintFromLink, openHint, sameHint, withUploadHint, withUploadLine } from '../services/uploadHint'
@@ -1145,6 +1146,12 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   }
 
   const [todoOpen, setTodoOpen] = useState(false)
+  // D-1048 이 업체에 적던 할 일이 남아 있으면 칸을 연 채로
+  const [todoFor, setTodoFor] = useState('')
+  if (record && todoFor !== record.id) {
+    setTodoFor(record.id)
+    setTodoOpen(todoDraftKept(`c.${record.id}`))
+  }
   const [doingOpen, setDoingOpen] = useFold('overview.doing', false)
   const [docsAll, setDocsAll] = useFold('docs.all', false)
   const [docCustomOpen, setDocCustomOpen] = useFold('docs.custom', false)
@@ -1619,6 +1626,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           </div>
           {/* D-1014 계약 전 — 상담 신청에 남긴 말(대표 고민)을 전화하기 전에 */}
           {contractStageOf(record.status) === 'pre' && <FromLine from={introducer?.label} className="mt-2" />}
+          {contractStageOf(record.status) === 'pre' && <FromPostLine code={record.sales?.postCode} workspaceId={workspaceId} className="mt-2" />}
           <LeftWordsLine record={record} className="mt-2" />
         </div>
         {startedServices.length > 0 && (
@@ -1668,6 +1676,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         </button>
       ) : (
       <TodoComposer
+        key={record.id}
+        draftKey={`c.${record.id}`}
         date={today}
         clients={[]}
         compact

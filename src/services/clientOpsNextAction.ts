@@ -95,7 +95,7 @@ export function withNextAction(
  */
 export const NEXT_TIME_OPTIONS: string[] = (() => {
   const out: string[] = []
-  for (let h = 8; h <= 19; h++) {
+  for (let h = 8; h <= 21; h++) {
     const word = h < 12 ? '오전' : h === 12 ? '낮' : '오후'
     const hh = h > 12 ? h - 12 : h
     out.push(`${word} ${hh}시`, `${word} ${hh}시 반`)

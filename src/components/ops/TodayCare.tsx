@@ -10,6 +10,7 @@ import { useMemo, useState } from 'react'
 import { ChevronRight, HeartHandshake } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { careList } from '../../services/clientCare'
+import type { ContactTouch } from '../../services/recontact'
 import { Fold } from '../ui/fold'
 import { CareRow } from './CareRow'
 import { useSubsidyBooks } from './useSubsidyBook'
@@ -24,14 +25,17 @@ export function TodayCare({
   today,
   workspaceId,
   onSaved,
+  touch,
 }: {
+  /** D-1048 업무 일기에서 읽은 마지막 이야기 — 오늘 통화한 고객을 조용하다고 하지 않게 */
+  touch?: ReadonlyMap<string, ContactTouch> | null
   clients: ClientOpsRecord[]
   today: string
   /** D-212: 누르기 직전에 이 작업실 기록을 새로 읽는다 */
   workspaceId: string | null
   onSaved: (record: ClientOpsRecord) => void
 }) {
-  const items = useMemo(() => careList(clients, today), [clients, today])
+  const items = useMemo(() => careList(clients, today, touch), [clients, today, touch])
   const [all, setAll] = useState(false)
   // D-1008 문구의 '자금 확보 …' 가 성과 보고서 숫자와 같게 — 받은 고용지원금도(챙길 곳이 있을 때만 읽는다)
   const subsidy = useSubsidyBooks(workspaceId, items.map((i) => i.clientId))

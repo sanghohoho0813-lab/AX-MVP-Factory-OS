@@ -25,6 +25,7 @@ import { withActivity } from './clientOpsActivity'
 import { withContract, withService } from './clientOpsService'
 import { openStart } from './contractStart'
 import { withSalesStage } from './salesPipeline'
+import { leftAs, liveCash } from './leftClient'
 import { addDaysLocal } from './clientOpsNextAction'
 import { endAfterYears } from './contractRenewal'
 import { contractWorks, halfLines, isHalfTerm, workNameKey, type ContractWork } from './contractWork'
@@ -263,6 +264,8 @@ export function monthlyPlanOf(d: Pick<ContractCloseDraft, 'termYears' | 'dueFrom
 export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft, at: string = new Date().toISOString()): ClientOpsRecord {
   // D-213: 이미 계약한 업체인지(추가 계약) — 단계를 옮기기 전에 본다
   const wasSigned = contractStageOf(record.status) !== 'pre' && /^\d{4}-\d{2}-\d{2}$/.test(record.contract.signedAt ?? '')
+  // D-1048 계약했다 되돌린(이탈한) 곳을 다시 계약 — 남아 있는 돈(이미 받은 것) 위에 이번 계약을 더한다(없어진 지난 계약금액을 쓰지 않는다)
+  const redo = !wasSigned && leftAs(record) !== null
   let next = withSalesStage(record, 'contracted', at)
   // D-1012 끝난 업체에 새 제안서로 다시 계약했으면 계약 중으로 — '끝남' 이면 새로 받을 돈이 확인할 것에 안 뜬다
   if (next.status === 'completed' && record.sales?.proposal?.lines?.length && record.sales.proposal.status !== '계약 완료') next = { ...next, status: 'active' }
@@ -338,7 +341,7 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
     kind: d.kind,
     // D-213: 이미 계약한 업체의 추가 계약이면 계약 현금 금액에 이번에 더한 만큼 더한다 — 예전에는 처음 금액 그대로라
     // 계약 카드가 '수금 계획이 계약금액보다 많습니다' 라고 잘못 알렸다
-    cashAmount: wantsCash ? (wasSigned && addedSum > 0 ? (record.contract.cashAmount ?? 0) + addedSum : (record.contract.cashAmount ?? (total > 0 ? total : null))) : record.contract.cashAmount,
+    cashAmount: wantsCash ? ((wasSigned || redo) && addedSum > 0 ? (redo ? liveCash(record) : (record.contract.cashAmount ?? 0)) + addedSum : (record.contract.cashAmount ?? (total > 0 ? total : null))) : record.contract.cashAmount,
     policies,
     // D-684 계약 기간을 골랐을 때만 끝나는 날(고르지 않으면 있던 값 그대로 · 짐작 0)
     // D-1012 추가 계약이면 처음 계약일이 아니라 오늘부터 센다(지난 날이 끝나는 날이 되지 않게)

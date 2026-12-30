@@ -15,6 +15,7 @@
  * 정책자금 조건은 **실제 입금(실행)액** 으로만 자동 판정한다. 선정 · 확정만으로는 충족으로 보지 않는다.
  */
 import { feeRoot } from './feeParts'
+import { liveCash } from './leftClient'
 import type { ClientOpsRecord, FeeConditionKind, FeeItem, FundingApplication } from '../types/clientOps'
 import { FEE_CONDITION_LABEL } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
@@ -288,7 +289,7 @@ export interface MoneyPlan {
 }
 
 /** 한 업체의 돈 — 계약 · 받은 돈 · 지금 받을 돈 · 조건부 예정 (청구액 기준) */
-export function moneyPlanOf(record: Pick<ClientOpsRecord, 'fees' | 'contract' | 'fundingApplications'>, today: string): MoneyPlan {
+export function moneyPlanOf(record: Pick<ClientOpsRecord, 'status' | 'fees' | 'contract' | 'fundingApplications'> & Partial<Pick<ClientOpsRecord, 'sales'>>, today: string): MoneyPlan {
   const f = fundingFactsOf(record.fundingApplications)
   const byState: Record<FeeState, number> = { received: 0, waiting: 0, scheduled: 0, claimable: 0, overdue: 0, undated: 0 }
   let planned = 0
@@ -306,7 +307,7 @@ export function moneyPlanOf(record: Pick<ClientOpsRecord, 'fees' | 'contract' | 
     byState[feeStateOf(fee, today, f)] += gross
   }
   // 계약금액이 수금 항목보다 작으면(나중에 성공보수를 더 적은 예전 기록) 큰 쪽 — 받을 돈을 계약보다 작게 보이지 않게
-  const contract = Math.max(record.contract.cashAmount !== null && record.contract.cashAmount > 0 ? record.contract.cashAmount : 0, planned)
+  const contract = Math.max(liveCash(record), planned)
   return {
     contract,
     planned,

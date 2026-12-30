@@ -8,6 +8,7 @@
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { INTAKE_DEFAULT_SOURCE, NOT_TAG, referTag } from '../lib/referTag'
+import { postTag } from '../lib/postTag'
 
 /** 공개 화면 '어디서 보고 오셨어요?' — 서버가 받는 값(그 밖은 '상담 링크'). 영업 관리 유입 경로 목록 · 글 보고 온 곳 세기(D-574)와 같은 말 */
 export const INTAKE_SOURCES = ['스레드', '인스타', '유튜브', '블로그'] as const
@@ -118,14 +119,16 @@ export interface IntakeForm {
   referrer: string
   /** D-1023 소개 주소의 7자리(?by=) — 없으면 '' */
   by: string
+  /** D-1047 어느 글의 주소로 왔는지 7자리(?p=) — 없으면 '' */
+  post: string
   consent: boolean
   /** 사람 눈에 안 보이는 칸 — 로봇이 채운다 */
   website: string
 }
 
-export const EMPTY_INTAKE_FORM: IntakeForm = { name: '', companyName: '', phone: '', email: '', message: '', source: '', referrer: '', by: '', consent: false, website: '' }
+export const EMPTY_INTAKE_FORM: IntakeForm = { name: '', companyName: '', phone: '', email: '', message: '', source: '', referrer: '', by: '', post: '', consent: false, website: '' }
 
-const introOf = (f: IntakeForm): string => referTag({ by: f.by, name: f.source === '소개' ? f.referrer : '', on: f.source === '소개' }) || (/^\(소개/.test(f.message.trim()) ? NOT_TAG : '')
+export const introOf = (f: IntakeForm): string => referTag({ by: f.by, name: f.source === '소개' ? f.referrer : '', on: f.source === '소개' }) || postTag(f.post) || (/^\((?:소개|글 )/.test(f.message.trim()) ? NOT_TAG : '')
 /** 하고 싶은 말 글자 수 — 서버는 표시까지 더해 500자에서 자른다 */
 export const messageMax = (f: IntakeForm): number => 500 - introOf(f).length
 

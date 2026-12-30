@@ -996,7 +996,7 @@ function RadarPage({ workspaceId }: { workspaceId: string | null }) {
           brief={briefInline}
           projects={
             <>
-              <WeekProjects onOpen={openProject} onMake={() => setParam({ view: '' })} />
+              <WeekProjects onOpen={openProject} onMake={() => openWeek(false)} />
               {/* D-355 1주일치 밖에서 하나씩 쓴 스레드 · 릴스 글까지 — 만든 것 전부 한 목록 */}
               <AllMade ideas={notebook.ideas} workspaceId={workspaceId} />
             </>

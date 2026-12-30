@@ -82,6 +82,7 @@ import {
   deleteJournalEntry,
   listJournal,
   postponedDue,
+  shiftDate,
   updateJournalEntry,
 } from '../services/journalService'
 import { usePitchReplySheet } from '../components/ops/usePitchReplySheet'
@@ -642,7 +643,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
     }
     // D-648 보낼 자료 만들기(builders)는 AI 도우미 · 대화창을 쓸 때 받는다
     const { todayBundle } = await import('../services/aiAssist/builders')
-    return todayBundle({ today, clients, overdueTodos, todayTodos, hardDue, appointments, agenda, agendaLate, money, weekIn, salesRisks: salesRiskList, recontacts: salesRecontactList, care: careList(clients, today), openEvents: pilot ? 0 : openEvents.length, agentPayable: pilot ? 0 : agentPayable, charges, journal, notices: noticeRows, uploads: uploadRows })
+    return todayBundle({ today, clients, overdueTodos, todayTodos, hardDue, appointments, agenda, agendaLate, money, weekIn, salesRisks: salesRiskList, recontacts: salesRecontactList, care: careList(clients, today, leadTouch), openEvents: pilot ? 0 : openEvents.length, agentPayable: pilot ? 0 : agentPayable, charges, journal, notices: noticeRows, uploads: uploadRows })
   }, [workspaceId, today, clients, overdueTodos, todayTodos, hardDue, appointments, agenda, agendaLate, money, weekIn, salesRiskList, salesRecontactList, pilot, openEvents, agentPayable, journal, noticeRows, uploadRows])
 
   const clientNameOf = (id: string) => clientNames.get(id)
@@ -822,7 +823,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
     // D-201: 같은 창에서 고친 내용 · 기한 · 업체가 있으면 상태와 함께 한 번에 저장한다.
     // 고친 것이 있으면 저장이 된 뒤에만 창을 닫는다(실패하면 적은 것이 창에 그대로 남는다).
     if (!edits || action === 'delete') setTodoPick(null)
-    const base: Partial<JournalEntry> = edits ? { content: edits.content, dueDate: edits.dueDate, clientId: edits.clientId, serviceKey: edits.serviceKey, pinned: edits.pinned } : {}
+    const base: Partial<JournalEntry> = { ...edits }
     let ok: boolean
     // D-486 더 나중 날로 옮기면 떠난 날에 흔적(달력에 옅은 주황) — D-752 매일 고정에 걸린 저장은 흔적 없이
     const from = todoDay(entry)
@@ -834,7 +835,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       ok = await journalMutate(() => updateJournalEntry(entry, { ...base, dueDate: today, completed: false }), '오늘 할 일로 옮겼습니다.')
     } else if (action === 'tomorrow') {
       to = postponedDue(entry.dueDate, today)
-      ok = await journalMutate(() => updateJournalEntry(entry, { ...base, dueDate: to, completed: false }), '내일로 미뤘습니다.')
+      ok = await journalMutate(() => updateJournalEntry(entry, { ...base, dueDate: to, completed: false }), to === shiftDate(today, 1) ? '내일로 미뤘습니다.' : `${Number(to.slice(5, 7))}/${Number(to.slice(8, 10))} 로 하루 미뤘습니다.`)
     } else ok = await journalMutate(() => updateJournalEntry(entry, dailyPatch(entry, { ...base, completed: action === 'done' }, today, nowIso())), edits ? '저장했습니다.' : undefined)
     if (ok && action !== 'delete' && trailOk) recordMove(entry.id, from, to)
     if (ok && edits) setTodoPick(null)
@@ -1090,7 +1091,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             <h2 id="todos" className="sr-only">
               오늘 할 일
             </h2>
-            <TodoComposer date={today} clients={active} onAdd={addTodo} />
+            <TodoComposer draftKey="today" date={today} clients={active} onAdd={addTodo} />
             {/* 2026-11-02 대표 지시 — 내 할 일은 나만 본다는 것을 분명히(사실: 업무 일기 RLS 본인만) */}
             <PrivateNote />
 
@@ -1576,7 +1577,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
         </ArrangeItem>
         <ArrangeItem id="care" label="안부 챙길 계약 고객" hint="한 달 넘게 조용 · 계약 1주년 · 재계약(없으면 칸 없음)" span="half">
           {/* D-155: 계약 고객 돌봄 — 한 달 넘게 조용 · 계약 1주년. 없으면 칸 없음 */}
-          <TodayCare clients={clients} today={today} workspaceId={workspaceId} onSaved={(r) => setClients((cs) => cs.map((c) => (c.id === r.id ? r : c)))} />
+          <TodayCare touch={leadTouch} clients={clients} today={today} workspaceId={workspaceId} onSaved={(r) => setClients((cs) => cs.map((c) => (c.id === r.id ? r : c)))} />
         </ArrangeItem>
       </ArrangeArea>
 
@@ -1606,7 +1607,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
           [
             ['오늘 처리', daySummary.done, 'text-success-700'],
             ['아직 남음', daySummary.remaining, 'text-danger-700'],
-            ['내일로 넘김', daySummary.carriedOver, 'text-warning-700'],
+            ['아직 안 끝낸 할 일', daySummary.carriedOver, 'text-warning-700'],
             ['중요한 결정', daySummary.decisions, 'text-slate-800'],
             ['새로운 이슈', daySummary.issues, 'text-slate-700'],
           ] as const

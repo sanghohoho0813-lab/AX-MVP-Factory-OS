@@ -7,7 +7,10 @@
  *   긴 영상 말       주소는 읽지 않는다 → '설명란에 남겨 둔 주소로'
  *   설명란 · 블로그  적은 그대로
  * 상담 신청 주소에는 어디서 보고 왔는지(?from=)를 붙인다 — 그대로 신청하면 유입 경로가 저절로 적힌다.
+ * D-1047 어느 글인지(?p=)도 — 글 id 를 넘기면 글마다 다른 주소가 된다(postLeads 가 되짚는다).
  */
+import { withPost } from '../../lib/postTag'
+
 /** 주소 — 뒤에 붙여 쓴 한글('…/ask/abc로')은 주소가 아니다(한글 도메인은 앞부분에서만) */
 const URL_IN = /(?:https?:\/\/|www\.)(?:localhost|\d+(?:\.\d+){3}|(?:[가-힣a-z0-9-]+\.)+(?:[a-z]{2,}|한국))(?::\d+)?(?:[/?#][^\s가-힣<>"')\]]*)?/i
 const PHONE = /0\d{1,2}[-. )]?\d{3,4}[-. ]?\d{4}/
@@ -20,15 +23,15 @@ export function hasRoute(ending: string): boolean {
 }
 
 /** 상담 신청 주소에 어디서 왔는지 붙이기 */
-export function withFrom(text: string, from: 'threads' | 'youtube' | 'blog' | 'instagram'): string {
-  return text.replace(ASK_URL, (_m, url: string) => `${url}?from=${from}`)
+export function withFrom(text: string, from: 'threads' | 'youtube' | 'blog' | 'instagram', post = ''): string {
+  return withPost(text.replace(ASK_URL, (_m, url: string) => `${url}?from=${from}`), post)
 }
 
 /** 짧은 글 '본인 댓글' — 비어 있고 연락 받는 길을 적어 뒀을 때만 채운다 */
-export function ownReply(written: string, ending: string): string {
+export function ownReply(written: string, ending: string, post = ''): string {
   const cur = (written ?? '').trim()
   if (cur) return written
-  return hasRoute(ending) ? withFrom(ending.trim(), 'threads') : ''
+  return hasRoute(ending) ? withFrom(ending.trim(), 'threads', post) : ''
 }
 
 /** 이미 들어 있나 — [넣기] 단추를 보일지 */
@@ -43,9 +46,9 @@ export function replyHasRoute(written: string, ending: string): boolean {
 }
 
 /** 적어 둔 댓글 뒤에 연락 받는 길을 잇는다 */
-export function addRoute(written: string, ending: string): string {
+export function addRoute(written: string, ending: string, post = ''): string {
   if (replyHasRoute(written, ending)) return written
-  const route = withFrom(ending.trim(), 'threads')
+  const route = withFrom(ending.trim(), 'threads', post)
   const cur = (written ?? '').trim()
   return cur ? `${cur} ${route}` : route
 }

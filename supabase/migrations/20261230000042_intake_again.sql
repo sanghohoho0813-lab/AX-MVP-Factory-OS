@@ -134,8 +134,8 @@ begin
      limit 1
      for update;
     if v_client is not null then
-      -- 소개 표시('(소개 …) ')는 처음 신청에만 — 이어 적는 글에서는 뗀다
-      v_again := btrim(regexp_replace(v_message, '^\(소개[^()]{0,40}\)\s*', ''));
+      -- 소개 · 글 표시('(소개 …) ' · '(글 …) ')는 처음 신청에만 — 이어 적는 글에서는 뗀다
+      v_again := btrim(regexp_replace(v_message, '^(\((소개|글 )[^()]{0,40}\)\s*)+', ''));
       select coalesce(c.payload->'sales'->>'concern', '') into v_before from public.operations_clients c where c.id = v_client;
       -- 빈 글 · 이미 적혀 있는 글이면 버리는 것이 없다
       if v_again = '' or position(v_again in v_before) > 0 then

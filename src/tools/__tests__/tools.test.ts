@@ -10,7 +10,7 @@
 import { buildAgenda, contentAgenda } from '../../services/upcomingAgenda'
 import { DEFAULT_INPUT, SAMPLE_INPUT, runDiagnosis } from '../policyFunding/diagnosis'
 import { subjectMismatch } from '../shared/toolSubject'
-import { isStaleChunkError, reloadOnceForNewVersion, shouldReloadForPreloadError } from '../../lib/staleChunk'
+import { chunkFate, chunkUrlOf, isStaleChunkError, reloadOnceForNewVersion, shouldReloadForPreloadError } from '../../lib/staleChunk'
 import { isQuotaError } from '../../storage/storageFull'
 import { brandSync, retint, themeHtml } from '../shared/brandHex'
 import { cleanLabelText, selectCaptionText, symbolButtonName } from '../../lib/a11yAutoLabel'
@@ -1020,6 +1020,17 @@ function check(name: string, cond: boolean, detail?: string): void {
     !shouldReloadForPreloadError({ message: 'upstream connect error', code: '500' }) && !shouldReloadForPreloadError(new Error('저장하지 못했어요')) && !shouldReloadForPreloadError(new TypeError('Failed to fetch')) &&
       shouldReloadForPreloadError(new TypeError('Failed to fetch dynamically imported module: https://x/assets/a.js')) && shouldReloadForPreloadError(new Error('Unable to preload CSS for /assets/a.css')),
   )
+  // D-1048 끊긴 것을 '새 버전' 으로 보고 새로 고치면 적던 글이 사라진다 — 까닭을 가린 뒤에만
+  const gone = new TypeError('Failed to fetch dynamically imported module: https://x/assets/a1b2.js')
+  const res = (ok: boolean, type: string, body = '') => () => Promise.resolve({ ok, headers: new Headers({ 'content-type': type }), text: () => Promise.resolve(body) })
+  const cut = () => Promise.reject(new TypeError('Failed to fetch'))
+  check('D-1048 오류 글에서 조각 주소를 읽는다 · 사파리는 없음', chunkUrlOf(gone) === 'https://x/assets/a1b2.js' && chunkUrlOf(new TypeError('Importing a module script failed.')) === '')
+  check('D-1048 브라우저가 끊겼다고 하면 새로 고치지 않는다(서버에 묻지도 않음)', (await chunkFate(gone, { online: false, fetcher: res(false, '') })) === 'offline')
+  check("D-1048 '연결됨' 인데 서버에 못 닿으면(지하 · 엘리베이터) 끊긴 것", (await chunkFate(gone, { online: true, fetcher: cut })) === 'offline')
+  check('D-1048 조각이 그대로 있으면(잠깐 끊겼다 돌아옴) 새로 고치지 않는다', (await chunkFate(gone, { online: true, fetcher: res(true, 'application/javascript') })) === 'there')
+  check('D-1048 서버에 그 조각이 없으면 새 배포(404 · 첫 화면 글로 답)', (await chunkFate(gone, { online: true, fetcher: res(false, 'text/plain') })) === 'gone' && (await chunkFate(gone, { online: true, fetcher: res(true, 'text/html; charset=utf-8') })) === 'gone')
+  const safari = new TypeError('Importing a module script failed.')
+  check('D-1048 주소를 모르면(사파리) 첫 화면이 같은 첫 조각을 쓰는지 본다', (await chunkFate(safari, { online: true, mainScript: '/assets/m1.js', fetcher: res(true, 'text/html', '<script src="/assets/m1.js">') })) === 'there' && (await chunkFate(safari, { online: true, mainScript: '/assets/m1.js', fetcher: res(true, 'text/html', '<script src="/assets/m2.js">') })) === 'gone' && (await chunkFate(safari, { online: true, mainScript: '/assets/m1.js', fetcher: cut })) === 'offline')
   const mem = new Map<string, string>()
   const store = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }
   let reloads = 0

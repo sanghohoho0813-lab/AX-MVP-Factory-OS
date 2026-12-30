@@ -4,7 +4,7 @@
  * 미팅 메모(D-120)와 같은 방식: sessionStorage 라 이 탭 안에서만 산다(다른 사람 · 다른 기기로 가지 않는다).
  * 저장이 되면 clear() 로 지운다. 저장 공간이 없어도 화면은 평소처럼 돈다.
  */
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -12,6 +12,28 @@ function read<T>(key: string, fallback: T): T {
     return raw === null ? fallback : (JSON.parse(raw) as T)
   } catch {
     return fallback
+  }
+}
+
+/** 남겨 둔 것이 있나(그 안의 값으로 판단) — 접어 둔 칸을 펼친 채 보일지 정할 때 */
+export function keptDraft<T>(key: string): T | null {
+  return read<T | null>(key, null)
+}
+/** 남긴다 — 빈 것이면 지운다 */
+export function keepDraft(key: string, value: Record<string, unknown>): void {
+  if (!Object.keys(value).length) return forgetDraft(key)
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    /* 저장 공간이 없어도 화면은 돈다 */
+  }
+}
+/** 남겨 둔 것을 지운다 — 저장이 끝난 뒤 그 칸 밖에서 */
+export function forgetDraft(key: string): void {
+  try {
+    sessionStorage.removeItem(key)
+  } catch {
+    /* 무시 */
   }
 }
 
@@ -55,6 +77,8 @@ export function useSessionDraft<T>(key: string, fallback: T): [T, (next: T) => v
  */
 export function useDraftState<T>(key: string, saved: T): [T, (u: T | ((prev: T) => T)) => void, () => void] {
   const [value, setValue] = useState<T>(() => read<T | null>(key, null) ?? saved)
+  // D-1048 저장하는 사이 칸이 화면에서 내려가도(목록을 다시 읽느라) 남긴 글은 지워지게 — 화면 값과 따로 센다
+  const now = useRef(value)
   const write = (v: T | null) => {
     try {
       if (v === null) sessionStorage.removeItem(key)
@@ -63,14 +87,15 @@ export function useDraftState<T>(key: string, saved: T): [T, (u: T | ((prev: T) 
       /* 무시 */
     }
   }
-  const set = (u: T | ((prev: T) => T)) =>
-    setValue((prev) => {
-      const v = typeof u === 'function' ? (u as (p: T) => T)(prev) : u
-      write(JSON.stringify(v) === JSON.stringify(saved) ? null : v)
-      return v
-    })
+  const set = (u: T | ((prev: T) => T)) => {
+    const v = typeof u === 'function' ? (u as (p: T) => T)(now.current) : u
+    now.current = v
+    write(JSON.stringify(v) === JSON.stringify(saved) ? null : v)
+    setValue(v)
+  }
   const reset = () => {
     write(null)
+    now.current = saved
     setValue(saved)
   }
   return [value, set, reset]

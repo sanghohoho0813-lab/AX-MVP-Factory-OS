@@ -16,6 +16,8 @@ import { Link } from 'react-router-dom'
 import { isBrandEmpty, useBrandProfile } from '../../../services/brandProfile'
 import { listThreadPosts } from '../../../services/marketing/threads'
 import { listShortPosts } from '../../../services/marketing/shorts'
+import { bestPosts, postTitle, type PostRef } from '../../../services/marketing/postLeads'
+import { loadPostIndex } from '../../../services/marketing/postIndexLoad'
 import { LEAD_FROM_CONTENT_HREF, dailyMission, leadsThisMonth, mkPathNext, mkPathSteps, postedThisWeek, unwrittenTopic, weekdayOf, writeHref } from '../../../services/marketing/mkPath'
 import { askedByClients, type AskedCount } from '../../../services/marketing/myTopics'
 import { listClients } from '../../../services/clientOpsService'
@@ -37,14 +39,22 @@ export function MkPath({ workspaceId, ideas, interests, prefsReady }: { workspac
   const [leads, setLeads] = useState<Array<{ day: string; source: string }> | null>(null)
   /** D-1024 내 고객의 관심 주제(많은 둘) — 주제 이름과 곳 수뿐 */
   const [asked, setAsked] = useState<AskedCount[]>([])
+  /** D-1047 고객을 데려온 글 하나 — 그 주소로 신청한 업체가 있을 때만 */
+  const [best, setBest] = useState<(PostRef & { leads: number; signed: number }) | null>(null)
   useEffect(() => {
     let alive = true
     setLeads(null)
     setAsked([])
+    setBest(null)
     void listClients(workspaceId)
       .then((list) => {
         if (!alive) return
         setAsked(askedByClients(list).slice(0, 2))
+        if (list.some((c) => c.sales?.postCode))
+          void loadPostIndex(workspaceId).then(
+            (ix) => alive && setBest(bestPosts(list, ix)[0] ?? null),
+            () => undefined,
+          )
         setLeads(list.filter((c) => !c.archivedAt).map((c) => ({ day: localDateOf(c.createdAt), source: c.sales?.source ?? '' })))
       })
       .catch(() => {})
@@ -100,6 +110,23 @@ export function MkPath({ workspaceId, ideas, interests, prefsReady }: { workspac
   // D-574 글의 끝은 고객 — 한 편이라도 올린 뒤부터: 이번 달 새로 적은 고객 · 글을 보고 온 곳 + [잠재고객으로 적어 두기]
   const postedAny = (posts ?? []).some((p) => p.status === 'posted')
   const lead = leads ? leadsThisMonth(leads, today) : null
+  const bestLine = best && (
+    <p className="t-sub break-keep text-slate-700 [overflow-wrap:anywhere]" data-testid="mk-path-best" data-leads={best.leads}>
+      <Link to={best.href} className="font-semibold text-slate-900 hover:underline">
+        ‘{postTitle(best, 18)}’
+      </Link>{' '}
+      보고 온 곳 <strong className="font-bold text-slate-900">{best.leads}곳</strong>
+      {best.signed > 0 && <> · 계약 {best.signed}곳</>}
+      {best.topic && (
+        <>
+          {' — '}
+          <Link to={writeHref('threads', best.topic)} className="font-bold text-brand-700 hover:underline" data-testid="mk-path-best-again">
+            비슷한 글 쓰기
+          </Link>
+        </>
+      )}
+    </p>
+  )
   const leadLine = postedAny && (
     <p className="t-sub break-keep text-slate-700" data-testid="mk-path-leads" data-all={lead?.all ?? ''} data-content={lead?.fromContent ?? ''}>
       {lead && (
@@ -169,6 +196,7 @@ export function MkPath({ workspaceId, ideas, interests, prefsReady }: { workspac
           {n === 0 ? ' — 오늘 한 편부터 시작해요.' : n >= 3 ? ' — 잘하고 계세요. 꾸준함이 고객을 데려와요.' : ' — 한 주에 세 편이면 충분해요.'}
         </p>
         {(m.key === 'topic' || (m.key !== 'review' && !nextTopic)) && askedRow}
+        {bestLine}
         {leadLine}
         {basics}
       </section>
@@ -202,7 +230,8 @@ export function MkPath({ workspaceId, ideas, interests, prefsReady }: { workspac
         ))}
       </ol>
       {(next.key === 'topic' || (next.key === 'write' && !nextTopic)) && askedRow}
-      {leadLine}
+      {bestLine}
+        {leadLine}
       {basics}
     </section>
   )

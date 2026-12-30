@@ -663,6 +663,8 @@ export interface SalesInfo {
   referSaid?: string
   /** D-1023 두 기록을 모았을 때 — 소개로 들어온 신청이 온 때 · 그 신청의 7자리(고맙다는 인사를 한 번만) */
   referIn?: { at: string; lead: string }
+  /** D-1047 어느 글의 상담 신청 주소로 왔는지 7자리(lib/postTag) — 글 제목은 볼 때마다 글 보관함에서 찾는다 */
+  postCode?: string
   /** 관심사 (절세 · 가업승계 · 가지급금 …) */
   interests: string[]
   /** 대표의 고민 한 줄 */

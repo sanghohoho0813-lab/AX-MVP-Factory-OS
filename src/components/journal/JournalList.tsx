@@ -6,6 +6,10 @@ import { JOURNAL_TYPE_CLASS, JOURNAL_TYPE_LABEL } from '../../services/journalSe
 import { daysLeftFrom, dueText } from '../../services/clientOpsAlerts'
 import { DropdownMenu } from '../ui/DropdownMenu'
 import { useToast } from '../ui/toastContext'
+import { keepDraft, keptDraft, useDraftState } from '../../lib/useSessionDraft'
+
+/** 고치던 글을 남기는 곳 */
+const EDIT_DRAFT = 'axmvp.draft.journalEdit'
 
 /**
  * 업무 일기 목록 — 시간순 타임라인.
@@ -43,8 +47,14 @@ export function JournalList({
   emptyTitle?: string
   emptyHint?: string
 }) {
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [draft, setDraft] = useState('')
+  /** D-1048 고치던 글(줄마다) — 다른 화면에 다녀와도 남는다 */
+  const [edits, setEdits] = useDraftState<Record<string, string>>(EDIT_DRAFT, {})
+  const setDraft = (id: string, text: string) => setEdits((m) => ({ ...m, [id]: text }))
+  const endEdit = (id: string) =>
+    setEdits((m) => {
+      const { [id]: _gone, ...rest } = m
+      return rest
+    })
   const [busyId, setBusyId] = useState<string | null>(null)
   const { showToast } = useToast()
   // 되돌리기는 누르는 순간의 가장 새 기록으로(알림이 떠 있는 동안 목록이 다시 읽힌다)
@@ -74,10 +84,14 @@ export function JournalList({
     })
   }
   const saveEdit = async (e: JournalEntry) => {
-    const text = draft.trim()
+    const text = (edits[e.id] ?? '').trim()
     if (text === '') return
+    // 저장하면 목록을 다시 읽느라 이 칸이 새로 그려진다 — 남겨 둔 글을 먼저 빼 둬야 고친 뒤에도 고치는 칸이 열린 채가 아니다(실패하면 다시 남긴다)
+    const { [e.id]: _saving, ...rest } = keptDraft<Record<string, string>>(EDIT_DRAFT) ?? {}
+    keepDraft(EDIT_DRAFT, rest)
     const ok = await run(e, () => onEdit(e, text))
-    if (ok !== false) setEditingId(null)
+    if (ok !== false) endEdit(e.id)
+    else setDraft(e.id, text)
   }
 
   if (entries.length === 0) {
@@ -103,7 +117,8 @@ export function JournalList({
   return (
     <ol className="flex flex-col gap-2">
       {entries.map((e) => {
-        const editing = editingId === e.id
+        const editing = edits[e.id] !== undefined
+        const draft = edits[e.id] ?? ''
         const clientName = e.clientId ? clientNames.get(e.clientId) : undefined
         const isFollow = e.entryType === 'follow_up'
         const left = isFollow && e.dueDate ? daysLeftFrom(today, e.dueDate) : null
@@ -146,7 +161,7 @@ export function JournalList({
                 <div>
                   <textarea
                     value={draft}
-                    onChange={(ev) => setDraft(ev.target.value)}
+                    onChange={(ev) => setDraft(e.id, ev.target.value)}
                     rows={3}
                     aria-label="기록 수정"
                     className="w-full rounded-(--radius-control) border border-slate-300 px-3 py-2 text-[1rem] focus:border-brand-500 focus:outline-none"
@@ -162,7 +177,7 @@ export function JournalList({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEditingId(null)}
+                      onClick={() => endEdit(e.id)}
                       className="tap inline-flex h-10 items-center gap-1 rounded-(--radius-control) border border-slate-200 px-3.5 text-[0.9375rem] text-slate-600 hover:bg-slate-50"
                     >
                       <X aria-hidden="true" className="size-4" /> 취소
@@ -207,7 +222,7 @@ export function JournalList({
                 size="lg"
                 disabled={busyId === e.id}
                 items={[
-                  { key: 'edit', label: '고치기', icon: Pencil, onSelect: () => { setDraft(e.content); setEditingId(e.id) } },
+                  { key: 'edit', label: '고치기', icon: Pencil, onSelect: () => setDraft(e.id, e.content) },
                   { key: 'pin', label: e.pinned ? '고정 풀기' : '고정', icon: e.pinned ? PinOff : Pin, onSelect: () => void run(e, () => onTogglePin(e)) },
                   { key: 'delete', label: '지우기', icon: Trash2, danger: true, onSelect: () => onDelete(e) },
                 ]}

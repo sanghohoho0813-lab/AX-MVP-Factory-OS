@@ -1672,10 +1672,10 @@ async function run() {
     const b = splitNextTime('자료 받기')
     const c = splitNextTime('미팅 · 오전 10시 반')
     check(
-      'K51 D-651 다음 약속 시각 — 떼기(2차 미팅 / 오후 2시 · 시각 없으면 그대로 · 반) · 붙이기(글+시각 · 시각만 · 시각 없으면 글 그대로) · 고르는 칸 오전 8시~오후 7시 반',
+      'K51 D-651 다음 약속 시각 — 떼기(2차 미팅 / 오후 2시 · 시각 없으면 그대로 · 반) · 붙이기(글+시각 · 시각만 · 시각 없으면 글 그대로) · 고르는 칸 오전 8시~오후 9시 반(저녁 약속도 — D-1048)',
       a.base === '2차 미팅' && a.time === '오후 2시' && b.base === '자료 받기' && b.time === '' && c.base === '미팅' && c.time === '오전 10시 반' &&
         joinNextTime('2차 미팅', '오후 2시') === '2차 미팅 · 오후 2시' && joinNextTime('', '오후 3시') === '오후 3시' && joinNextTime('견적 회신 ', '') === '견적 회신' &&
-        splitNextTime(joinNextTime('1차 미팅', '낮 12시 반')).time === '낮 12시 반' && NEXT_TIME_OPTIONS[0] === '오전 8시' && NEXT_TIME_OPTIONS.at(-1) === '오후 7시 반' && NEXT_TIME_OPTIONS.length === 24,
+        splitNextTime(joinNextTime('1차 미팅', '낮 12시 반')).time === '낮 12시 반' && NEXT_TIME_OPTIONS[0] === '오전 8시' && NEXT_TIME_OPTIONS.at(-1) === '오후 9시 반' && NEXT_TIME_OPTIONS.length === 28,
       JSON.stringify({ a, b, c }),
     )
     // ② 휴대폰 영업 보드 — 단계 고르개 한 줄(옆으로 밀기) · 지금 챙길 영업 한 줄(compact) · 판 제목 휴대폰 0 · 두 단추 한 줄

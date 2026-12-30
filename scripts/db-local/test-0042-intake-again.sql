@@ -33,9 +33,9 @@ select qa.eq('AG5 그대로 한 줄 · 기록 둘', (select (l->>'n') || ' ' || 
 -- 이미 잡아 둔 약속은 건드리지 않는다 · 할 일이 비어 있으면 다시 오늘로
 update public.operations_clients set next_action = '첫 통화 · 오후 3시', next_action_due_date = current_date + 2 where payload->>'contactName' = '박다시';
 set role anon;
-select qa.eq('AG6 약속이 잡힌 뒤 다시 보냄 = ok', (select public.public_intake_submit(slug, '{"name":"박다시","phone":"010-2222-0001","message":"직원은 12명이에요","consent":true}') from qa.slugs where k = 'P'), 'ok');
+select qa.eq('AG6 약속이 잡힌 뒤 다시 보냄 = ok', (select public.public_intake_submit(slug, '{"name":"박다시","phone":"010-2222-0001","message":"(소개 k7qm2pa) (글 k7qm2pa) 직원은 12명이에요","consent":true}') from qa.slugs where k = 'P'), 'ok');
 reset role;
-select qa.eq('AG7 약속 그대로 · 글은 이어짐', (select (l->>'next') || ' ' || ((l->>'due') = (current_date + 2)::text)::text || ' ' || (position('직원은 12명이에요' in l->>'concern') > 0)::text from qa.lead('P', '박다시') l), '첫 통화 · 오후 3시 true true');
+select qa.eq('AG7 약속 그대로 · 글은 이어짐(소개 · 어느 글 표시는 떼고)', (select (l->>'next') || ' ' || ((l->>'due') = (current_date + 2)::text)::text || ' ' || (position('직원은 12명이에요' in l->>'concern') > 0)::text || ' ' || (position('(글' in l->>'concern') = 0)::text from qa.lead('P', '박다시') l), '첫 통화 · 오후 3시 true true true');
 update public.operations_clients set next_action = '', next_action_due_date = null where payload->>'contactName' = '박다시';
 select set_config('request.headers', '{"cf-connecting-ip":"42.0.0.1"}', false);
 set role anon;

@@ -86,6 +86,14 @@ export function withoutLeft<T extends LeftBase & Pick<ClientOpsRecord, 'services
   return { ...record, fees: record.fees.filter((f) => !!f.receivedAt || isNew(f)), docRequests: (record.docRequests ?? []).filter((r) => !old.has(r.id)), ...services }
 }
 
+const feesSum = (fees: readonly FeeItem[]): number => fees.reduce((n, f) => n + (f.amount ?? 0), 0)
+
+/** 멈춘 업체의 계약 금액 — 수금 항목으로 적힌 만큼만 본다(그 계약은 없어졌으니 '아직 안 나눈 돈' 이 없다). 멈추지 않았으면 적힌 그대로 */
+export function liveCash(record: LeftBase): number {
+  const cash = record.contract?.cashAmount ?? 0
+  return leftAs(record) ? Math.min(cash, feesSum(record.fees)) : cash
+}
+
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
 
 /** '잔금 3,000,000원 · 자문료 2월분 외 9건' */
@@ -103,6 +111,8 @@ export function withLeftDropped(record: ClientOpsRecord, ask: { id: string; feeI
   if (!gone.length && !reqs.length) return record
   const ids = new Set(gone.map((f) => f.id))
   let next: ClientOpsRecord = { ...record, fees: record.fees.filter((f) => !ids.has(f.id)) }
+  // D-1048 계약 금액도 남은 돈만큼만 — 그대로 두면 뺀 돈이 '아직 안 나눈 계약금액' 으로 매출 · 비용에 다시 나타나고, 다시 계약할 때 없는 돈을 나누라고 했다
+  if (gone.length && next.contract?.cashAmount) next = { ...next, contract: { ...next.contract, cashAmount: Math.min(next.contract.cashAmount, feesSum(next.fees)) || null } }
   for (const r of reqs) next = withRequestClosed(next, r.id, today)
   // 무엇을 얼마짜리를 뺐는지 남긴다 — 나중에 다시 받기로 하면 이 줄을 보고 적는다
   const parts = [gone.length ? `받지 않기로 함 · ${leftFeesText(gone, 6)}` : '', reqs.length ? `서류 요청 ${reqs.length}건 끝냄` : ''].filter(Boolean)

@@ -8,8 +8,11 @@
  * 대표 전용(마케팅 · 브랜딩 모듈 · 팀장에게 안 보임). 저장은 기존 모듈 기록(marketing / threads).
  */
 import { useBrandProfile } from '../../services/brandProfile'
+import { leadsByPost, leadsOfPost, plainTopic, withAutoInquiries, type PostLeads } from '../../services/marketing/postLeads'
+import { listClients } from '../../services/clientOpsService'
+import { generateId } from '../../storage/localStore'
 import { addRoute, ownReply, replyHasRoute } from '../../services/marketing/endingUse'
-import { pickOpen } from './openSaved'
+import { pickOpen, savesAsNew } from './openSaved'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DraftSyncLine, useDraftSync } from './useDraftSync'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -273,7 +276,9 @@ function Threads({ workspaceId }: { workspaceId: string | null }) {
   const [openedWith] = useState(() => !!(params.get('topic') || params.get('open') || params.get('case')))
   const syncDraft = useMemo(() => ({ ...draft, reference: '' }), [draft])
   const sync = useDraftSync<Draft>({ kind: 'threads', workspaceId, readOnly, draft: syncDraft, replace: (d) => setDraft(() => d), blocked: openedWith, empty: draftEmpty, clean: cleanDraft })
-  const draftOf = (p: ThreadPost): Draft => ({ ...EMPTY_DRAFT, id: p.id, goal: p.goal, template: p.template, topic: p.topic, tag: p.tag, body: p.body, selfComment: p.selfComment, checks: p.checks, source: p.source, ...(p.clientId ? { clientId: p.clientId } : {}) })
+  const ending = useBrandProfile().profile.ending
+  // 아직 안 올린 글(1주일치로 받아 둔 글 등)은 여는 순간 '본인 댓글' 에 연락 받는 길을 채워 둔다 — 올린 글은 그대로
+  const draftOf = (p: ThreadPost): Draft => ({ ...EMPTY_DRAFT, id: p.id, goal: p.goal, template: p.template, topic: p.topic, tag: p.tag, body: p.body, selfComment: p.status === 'draft' ? ownReply(p.selfComment, ending, p.id) : p.selfComment, checks: p.checks, source: p.source, ...(p.clientId ? { clientId: p.clientId } : {}) })
   /**
    * D-630 📐 들어오면 1단계(무엇에 대해 쓸까요?)만 — 2단계(글 칸 · 규칙 검사)는 이번 방문에서 글을 열었을 때만 그린다
    * (AI 완성 글 · 직접 쓰기 · 이어서 쓰기 · 기록표 · 내 콘텐츠에서 연 글). 쓰던 글이 남아 있어도 들어올 때는 한 줄 [이어서 쓰기] 로.
@@ -283,13 +288,24 @@ function Threads({ workspaceId }: { workspaceId: string | null }) {
   const textOf = (x: { body: string; selfComment: string }) => [x.body.trim(), x.selfComment.trim()].filter(Boolean).join('\n')
   const pickFor = (p: ThreadPost) => {
     const mineSaved = draft.id ? store.posts.find((x) => x.id === draft.id) : undefined
-    return pickOpen({ draft: { id: draft.id, text: textOf(draft) }, draftSaved: mineSaved ? textOf(mineSaved) : null, next: { id: p.id, text: textOf(p) }, word: '글' })
+    // 저절로 채운 '본인 댓글' 은 고친 것이 아니다
+    const kept = mineSaved ? [textOf(mineSaved), textOf(draftOf(mineSaved))] : null
+    return pickOpen({ draft: { id: draft.id, text: textOf(draft) }, draftSaved: kept ? (kept.includes(textOf(draft)) ? textOf(draft) : kept[0]) : null, next: { id: p.id, text: textOf(draftOf(p)) }, word: '글' })
   }
   const openPost = (p: ThreadPost) => {
     const pick = pickFor(p)
     if (pick === 'stay') return
     if (pick === 'saved') setDraft(() => draftOf(p))
     setEditing(true)
+    go('write')
+  }
+  /** D-1047 [비슷한 글 쓰기] — 같은 주제를 들고 1단계로. 저장 안 한 글이 남아 있으면 그 글은 그대로 둔다 */
+  const writeAgain = (topic: string) => {
+    const saved = draft.id ? store.posts.find((x) => x.id === draft.id) : undefined
+    const kept = !textOf(draft) || (!!saved && [textOf(saved), textOf(draftOf(saved))].includes(textOf(draft)))
+    const r = recommendThread({ topic })
+    setDraft((d) => ({ ...(kept ? EMPTY_DRAFT : d), topic, goal: r.goal, template: r.template, tag: r.tag || (kept ? '' : d.tag), formatBy: 'rec' }))
+    setEditing(false)
     go('write')
   }
   // D-355 내 콘텐츠 '만든 것 한눈에' 에서 누르고 왔으면(?open=) 그 글을 글 칸에 — 쓰던 다른 글이 있으면 묻고 · 못 찾으면 기록표로 · 주소의 open 은 한 번 쓰고 지운다
@@ -333,7 +349,7 @@ function Threads({ workspaceId }: { workspaceId: string | null }) {
       {readOnly && <p className="t-sub rounded-(--radius-control) bg-slate-50 px-3 py-2 text-slate-600" data-testid="mk-viewas-note">팀장 화면을 보는 중에는 저장하지 않습니다 — AI 단추는 팀장님 화면 그대로 눌러 볼 수 있어요(회사마다 가장 싼 모델 · 답은 글 칸에만).</p>}
       {tab === 'write' && <DraftSyncLine sync={sync} testPrefix="thr" />}
       {tab === 'write' && <WritePanel mine={mine} caseFor={caseFor} onCaseUsed={caseUsed} draft={draft} setDraft={setDraft} editing={editing} setEditing={setEditing} store={store} weekRef={week.ref} brief={brief} aiOk={aiOk} readOnly={readOnly} onRecords={() => go('records')} onLibrary={() => go('library')} onRoutine={() => go('routine')} />}
-      {tab === 'records' && <RecordsPanel store={store} readOnly={readOnly} onOpen={openPost} />}
+      {tab === 'records' && <RecordsPanel store={store} workspaceId={workspaceId} readOnly={readOnly} onOpen={openPost} onAgain={writeAgain} />}
       {tab === 'library' && <LibraryPanel onUse={pickTemplate} />}
       {tab === 'routine' && <RoutinePanel week={week} readOnly={readOnly} onWrite={() => go('write')} onRecords={() => go('records')} />}
     </div>
@@ -387,19 +403,29 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
     if (editorOpen && !wasOpen.current) scrollAndFlash('thr-editor')
     wasOpen.current = editorOpen
   }, [editorOpen])
+  /** D-1047 빈 글 칸에 직접 쓰기 시작할 때도 '본인 댓글' 에 이 글만의 상담 신청 주소 — 비어 있을 때만 */
+  const typeBody = (body: string) => {
+    const reply = !draft.body.trim() && body.trim() && !draft.selfComment.trim() ? ownReply('', ending, postId()) : ''
+    set({ body, ...(reply ? { selfComment: reply } : {}) })
+  }
   /** [직접 쓰기] · [이어서 쓰기] — 글 칸을 열고 바로 쓸 수 있게 */
   const openEditor = () => {
     setEditing(true)
     window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('[data-testid="thr-body"]')?.focus({ preventScroll: true }), 80)
   }
   const factsText = `${factsSent}\n${draft.topic}`
+  const ending = useBrandProfile().profile.ending
+  /** D-1047 글마다 다른 상담 신청 주소 — 저장한 글은 그 글 id, 아직이면 새로 만든 자리표시(주소에 적힌 표시로 되짚는다) */
+  const postId = () => {
+    const saved = draft.id ? store.posts.find((p) => p.id === draft.id) : undefined
+    return saved && saved.status === 'draft' && saved.topic === draft.topic ? saved.id : `new:${generateId()}`
+  }
   const lint = useMemo(() => lintThreadPost({ body: draft.body, template: draft.template, tag: draft.tag, selfComment: draft.selfComment, recent: store.posts, id: draft.id, today, facts: factsText }), [draft.body, draft.template, draft.tag, draft.selfComment, draft.id, store.posts, today, factsText])
   // D-559 올리기 전 점수(규칙) — 규칙 검사 줄 + 공통 점검(기계 같은 말 · 긴 문장 · 첫 줄 숫자)
   const score = useMemo(() => scorePost({ kind: 'thread', text: draft.body, lines: lint.lines }), [draft.body, lint])
   const lintShown = useMemo(() => [...lint.lines, ...(score?.items ?? []).filter((x) => EXTRA_SCORE_KEYS.has(x.key)).map((x) => ({ key: x.key, level: x.level, text: x.text }))], [lint, score])
   const set = (part: Partial<Draft>) => setDraft((d) => ({ ...d, ...part }))
   /** D-1041 내 브랜드에 적어 둔 끝인사 — 연락 받는 길이 있으면 본인 댓글로 */
-  const ending = useBrandProfile().profile.ending
   const bodyNow = useRef(draft.body)
   bodyNow.current = draft.body
 
@@ -441,7 +467,7 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
   const startBody = (body: string, source: Draft['source'], tag?: string) => {
     if (draft.body.trim() && draft.body.trim() !== body.trim() && !window.confirm('지금 쓰던 글을 이 글로 바꿀까요? (쓰던 글은 사라집니다)')) return false
     // D-1041 연락 받는 길(적어 둔 끝인사)은 본문이 아니라 본인 댓글에 — 비어 있을 때만
-    set({ body, source, ...(tag && !draft.tag ? { tag } : {}), checks: [], selfComment: ownReply(draft.selfComment, ending) })
+    set({ body, source, ...(tag && !draft.tag ? { tag } : {}), checks: [], selfComment: ownReply(draft.selfComment, ending, postId()) })
     setEditing(true)
     document.getElementById('thr-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     return true
@@ -480,7 +506,7 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
         const first = drafts[0]
         const fill = bodyNow.current === atClick
         if (fill) {
-          set({ body: first.body, source: 'ai', selfComment: ownReply(first.selfComment, ending), checks: first.checks, ...(first.template ? { template: first.template, goal: goalFor(first.template, use.goal) } : {}) })
+          set({ body: first.body, source: 'ai', selfComment: ownReply(first.selfComment, ending, postId()), checks: first.checks, ...(first.template ? { template: first.template, goal: goalFor(first.template, use.goal) } : {}) })
           setEditing(true)
           const had = atClick.trim() && atClick.trim() !== first.body.trim()
           const sc = scoreOf(first)
@@ -591,13 +617,13 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
   const swapDraft = (d: ThreadDraft) => {
     const prev = draft.body
     if (prev.trim() === d.body.trim()) return
-    set({ body: d.body, source: 'ai', selfComment: ownReply(d.selfComment, ending), checks: d.checks, ...(d.template ? { template: d.template, goal: goalFor(d.template, draft.goal) } : {}) })
+    set({ body: d.body, source: 'ai', selfComment: ownReply(d.selfComment, ending, postId()), checks: d.checks, ...(d.template ? { template: d.template, goal: goalFor(d.template, draft.goal) } : {}) })
     setEditing(true)
     setFix(prev.trim() ? { busy: false, error: '', before: prev, fixed: d.body, why: 'new' } : { busy: false, error: '', before: '', fixed: '' })
   }
   const takeDraft = (d: ThreadDraft) => {
     if (!startBody(d.body, 'ai')) return
-    set({ selfComment: ownReply(d.selfComment, ending), checks: d.checks, ...(d.template ? { template: d.template, goal: goalFor(d.template, draft.goal) } : {}) })
+    set({ selfComment: ownReply(d.selfComment, ending, postId()), checks: d.checks, ...(d.template ? { template: d.template, goal: goalFor(d.template, draft.goal) } : {}) })
   }
 
   const save = async (posted: boolean) => {
@@ -606,9 +632,12 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
     if (saving) return
     setSaving(true)
     try {
-      const prev = draft.id ? store.posts.find((p) => p.id === draft.id) : undefined
+      const opened = draft.id ? store.posts.find((p) => p.id === draft.id) : undefined
+      // D-1047 저장해 둔 글을 연 채로 통째로 새로 썼으면 새 글로(예전 글 · 숫자를 덮지 않는다)
+      const fresh = savesAsNew(opened && { status: opened.status, topic: opened.topic, text: opened.body }, { topic: draft.topic, text: draft.body })
+      const prev = fresh ? undefined : opened
       const saved = await store.save({
-        id: draft.id,
+        id: fresh ? undefined : draft.id,
         template: draft.template,
         goal: draft.goal,
         topic: draft.topic,
@@ -626,11 +655,11 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
         setDraft(() => ({ ...EMPTY_DRAFT }))
         setAi({ busy: false, error: '', drafts: [] })
         setEditing(false)
-        showToast('기록표에 올렸어요 — 하루 이틀 뒤 숫자를 적어 주세요.')
+        showToast(`${fresh ? '새 글로 기록표에 올렸어요(열어 둔 예전 글은 그대로예요)' : '기록표에 올렸어요'} — 하루 이틀 뒤 숫자를 적어 주세요.`)
         onRecords()
       } else {
         set({ id: saved.id })
-        showToast('저장했어요 — 기록표의 "쓰다 둔 글" 에 있어요.')
+        showToast(fresh ? '새 글로 저장했어요 — 열어 둔 예전 글은 그대로예요.' : saved.status === 'posted' ? '고친 글을 저장했어요 — 기록표의 "올린 글" 에 있어요.' : '저장했어요 — 기록표의 "쓰다 둔 글" 에 있어요.')
       }
     } catch (e) {
       showToast(e instanceof Error && e.message ? `저장하지 못했어요 — ${e.message} (적은 글은 이 화면에 그대로 있어요)` : '저장하지 못했어요 — 적은 글은 이 화면에 그대로 있어요.')
@@ -938,7 +967,7 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
                   {lint.chars} / {THREAD_MAX}자
                 </span>
               </span>
-              <textarea value={draft.body} onChange={(e) => set({ body: e.target.value })} rows={13} placeholder={'첫 줄 15~25자\n둘째 줄 = 왜 너 얘기인지\n\n한 줄에 한 생각\n\n끝 = 대답하기 쉬운 것 하나'} className="t-body w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 leading-relaxed" data-testid="thr-body" />
+              <textarea value={draft.body} onChange={(e) => typeBody(e.target.value)} rows={13} placeholder={'첫 줄 15~25자\n둘째 줄 = 왜 너 얘기인지\n\n한 줄에 한 생각\n\n끝 = 대답하기 쉬운 것 하나'} className="t-body w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 leading-relaxed" data-testid="thr-body" />
             </label>
             <div className="flex flex-col gap-1">
             <label className="flex flex-col gap-1">
@@ -957,7 +986,7 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
                   </button>
                 )}
                 {!replyHasRoute(draft.selfComment, ending) && (
-                  <button type="button" onClick={() => set({ selfComment: addRoute(draft.selfComment, ending) })} className="tap t-body inline-flex min-h-11 items-center rounded-(--radius-control) border border-slate-300 bg-white px-3 font-semibold text-slate-800 hover:bg-slate-50" data-testid="thr-comment-route">
+                  <button type="button" onClick={() => set({ selfComment: addRoute(draft.selfComment, ending, postId()) })} className="tap t-body inline-flex min-h-11 items-center rounded-(--radius-control) border border-slate-300 bg-white px-3 font-semibold text-slate-800 hover:bg-slate-50" data-testid="thr-comment-route">
                     연락 받는 길 넣기
                   </button>
                 )}
@@ -1182,13 +1211,26 @@ function AiDraftCard({ n, d, tag, recent, facts, onUse }: { n: number; d: Thread
 /* ② 기록표                                                            */
 /* ------------------------------------------------------------------ */
 
-function RecordsPanel({ store, readOnly, onOpen }: { store: Store; readOnly: boolean; onOpen: (p: ThreadPost) => void }) {
+function RecordsPanel({ store, workspaceId, readOnly, onOpen, onAgain }: { store: Store; workspaceId: string | null; readOnly: boolean; onOpen: (p: ThreadPost) => void; onAgain: (topic: string) => void }) {
   const { showToast } = useToast()
   const today = todayLocalDate()
-  const posted = store.posts.filter((p) => p.status === 'posted')
+  // D-1047 글마다 다른 상담 신청 주소로 들어온 업체를 그 글에 — 못 읽으면 손으로 적은 숫자만
+  const [came, setCame] = useState<ReadonlyMap<string, PostLeads>>(() => new Map())
+  useEffect(() => {
+    let alive = true
+    listClients(workspaceId).then(
+      (list) => alive && setCame(leadsByPost(list)),
+      () => undefined,
+    )
+    return () => {
+      alive = false
+    }
+  }, [workspaceId])
+  const counted = useMemo(() => withAutoInquiries(store.posts, came), [store.posts, came])
+  const posted = counted.filter((p) => p.status === 'posted')
   const drafts = store.posts.filter((p) => p.status === 'draft')
   const week = postsThisWeek(store.posts, today)
-  const recs = templateRecords(store.posts)
+  const recs = templateRecords(counted)
   const scores = posted.map((p) => threadScore(p.stats)).filter((x): x is number => x != null)
   const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null
   const inquiries = posted.reduce((a, p) => a + (p.stats.inquiries ?? 0), 0)
@@ -1212,7 +1254,7 @@ function RecordsPanel({ store, readOnly, onOpen }: { store: Store; readOnly: boo
           <HelpHeading help="올린 글의 숫자를 모아 틀마다 평균을 낸 표예요. 점수가 높은 틀을 더 자주 쓰면 돼요." wrapClassName="min-w-[12rem] flex-1" className="t-section break-keep text-slate-900">
             우리 계정에서 되는 틀
           </HelpHeading>
-          <Button size="sm" variant="ghost" onClick={() => downloadText(`스레드-기록표-${today}.csv`, `﻿${recordsCsv(store.posts)}`, 'text/csv')} disabled={!posted.length} title="CSV 파일 — 엑셀에서 열려요" data-testid="thr-rec-csv">
+          <Button size="sm" variant="ghost" onClick={() => downloadText(`스레드-기록표-${today}.csv`, `﻿${recordsCsv(counted)}`, 'text/csv')} disabled={!posted.length} title="CSV 파일 — 엑셀에서 열려요" data-testid="thr-rec-csv">
             <Download aria-hidden="true" className="size-4" /> 엑셀로 받기
           </Button>
         </div>
@@ -1240,8 +1282,8 @@ function RecordsPanel({ store, readOnly, onOpen }: { store: Store; readOnly: boo
         <section className="flex flex-col gap-2" aria-label="올린 글">
           <h2 className="t-section break-keep text-slate-900">올린 글 — 숫자 적기</h2>
           <ul className="flex flex-col gap-2" data-testid="thr-rec-list">
-            {posted.map((p) => (
-              <RecordItem key={p.id} p={p} store={store} readOnly={readOnly} onOpen={() => onOpen(p)} showToast={showToast} />
+            {store.posts.filter((p) => p.status === 'posted').map((p) => (
+              <RecordItem key={p.id} p={p} came={leadsOfPost(p, came)} store={store} readOnly={readOnly} onOpen={() => onOpen(p)} onAgain={() => onAgain(plainTopic(p.topic))} showToast={showToast} />
             ))}
           </ul>
         </section>
@@ -1260,10 +1302,10 @@ function RecordsPanel({ store, readOnly, onOpen }: { store: Store; readOnly: boo
   )
 }
 
-function RecordItem({ p, store, readOnly, onOpen, showToast }: { p: ThreadPost; store: Store; readOnly: boolean; onOpen: () => void; showToast: (m: string) => void }) {
+function RecordItem({ p, came, store, readOnly, onOpen, onAgain, showToast }: { p: ThreadPost; came?: { leads: number; signed: number }; store: Store; readOnly: boolean; onOpen: () => void; onAgain?: () => void; showToast: (m: string) => void }) {
   const t = p.template ? templateOf(p.template) : undefined
   const score = threadScore(p.stats)
-  const put = (part: Partial<ThreadPost>) => store.patch(p.id, part).catch((e: unknown) => showToast(e instanceof Error && e.message ? `저장하지 못했어요 — ${e.message}` : '저장하지 못했어요.'))
+  const put = (part: Partial<ThreadPost> | ((now: ThreadPost) => Partial<ThreadPost>)) => store.patch(p.id, part).catch((e: unknown) => showToast(e instanceof Error && e.message ? `저장하지 못했어요 — ${e.message}` : '저장하지 못했어요.'))
   return (
     <li className="flex min-w-0 flex-col gap-2 rounded-(--radius-panel) border border-slate-200 bg-white px-3 py-3 sm:px-4" data-testid="thr-rec-item" data-id={p.id}>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -1271,6 +1313,16 @@ function RecordItem({ p, store, readOnly, onOpen, showToast }: { p: ThreadPost; 
         {weekBadge(p) && <Badge tone="brand">{weekBadge(p)}</Badge>}
         {t && <Badge tone="brand">{t.key} {t.name}</Badge>}
         {p.tag && <Badge>#{p.tag}</Badge>}
+        {!!came?.leads && (
+          <span className="t-sub font-bold text-brand-700" data-testid="thr-rec-came">
+            상담 신청 {came.leads}곳{came.signed > 0 ? ` · 계약 ${came.signed}곳` : ''}
+          </span>
+        )}
+        {!!came?.leads && !!onAgain && !!plainTopic(p.topic) && !readOnly && (
+          <button type="button" onClick={onAgain} className="tap t-sub inline-flex min-h-10 items-center rounded-(--radius-control) px-1 font-semibold text-brand-700 hover:underline" data-testid="thr-rec-again">
+            비슷한 글 쓰기
+          </button>
+        )}
         {score != null && (
           <span className="t-sub ml-auto font-bold tabular-nums text-slate-900" data-testid="thr-rec-score">
             점수 {score.toLocaleString('ko-KR')}
@@ -1278,7 +1330,7 @@ function RecordItem({ p, store, readOnly, onOpen, showToast }: { p: ThreadPost; 
         )}
       </div>
       <p className="t-body line-clamp-2 font-semibold break-keep text-slate-900">{firstLineOf(p.body)}</p>
-      {p.status === 'posted' && <StatInputs keys={STAT_KEYS} values={p.stats} disabled={readOnly} onSet={(k, v) => void put({ stats: { ...p.stats, [k]: v } })} testPrefix="thr" />}
+      {p.status === 'posted' && <StatInputs keys={STAT_KEYS} values={p.stats} disabled={readOnly} onSet={(k, v) => void put((now) => ({ stats: { ...now.stats, [k]: v } }))} testPrefix="thr" />}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" onClick={onOpen} data-testid="thr-rec-open">
           열어서 고치기

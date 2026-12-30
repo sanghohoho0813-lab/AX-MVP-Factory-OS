@@ -26,7 +26,7 @@ import { formatWon } from '../customerFacts'
 import { CONTENT_SOURCES, LINK_SOURCE } from '../marketing/mkPath'
 import { SALES_STALE_DAYS } from '../../content/salesCatalog'
 import { INSIGHT_TONE_LABEL } from '../insightLabels'
-import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow, salesStageOf } from '../salesPipeline'
+import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow, salesStageOf, signedInMonth } from '../salesPipeline'
 import { journalTouch, recontacts } from '../recontact'
 import type { JournalEntry } from '../../types/bridge'
 import { josa } from '../../lib/josa'
@@ -425,7 +425,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   }
   if (ask.key === 'care') {
     // D-786 오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록 · 같은 순서(급한 것 → 재계약 → 1주년 → 조용한 순)
-    const items = careList([...live], today).filter((i) => !ask.care || i.reason === ask.care)
+    const items = careList([...live], today, journal ? journalTouch(journal, today) : null).filter((i) => !ask.care || i.reason === ask.care)
     const what = ask.care === 'renewal' ? '재계약을 챙길' : ask.care === 'anniversary' ? '계약 1주년이 가까운' : ask.care === 'quiet' ? '한 달 넘게 조용한' : '챙길'
     const rows = items.map((i, n) => ({ name: i.companyName, value: i.text.slice(0, 70), rank: -n }))
     const res = listResult(ask, rows, what, { label: '오늘 화면에서 챙기기', path: '/' }, '', ask.care === 'renewal' ? '재계약을 챙길 업체가 지금은 없어요 — 끝나는 날 30일 전부터 보여요' : '지금 따로 챙길 계약 고객이 없어요', ask.care ? '업체' : '계약 고객')
@@ -436,7 +436,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   const g = groupBySalesStage([...live])
   const flow = salesInFlow([...live])
   const ym = today.slice(0, 7)
-  const wonThisMonth = g.contracted.filter((r) => (r.sales?.movedAt ?? '').slice(0, 7) === ym).length
+  const wonThisMonth = live.filter((r) => signedInMonth(r, ym)).length
   const rows: CommandRow[] = [{ label: '진행 중인 영업', value: `${flow.list.length}곳`, strong: true }]
   for (const s of SALES_STAGE_ORDER) {
     if (s === 'contracted') continue

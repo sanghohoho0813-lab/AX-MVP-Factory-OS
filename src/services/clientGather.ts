@@ -126,6 +126,7 @@ function gatherSales(keep: ClientOpsRecord, from: ClientOpsRecord): SalesInfo | 
     ...(!a.referCode && !a.referrer && (b.referCode || b.referrer)
       ? { ...(b.referCode ? { referCode: b.referCode } : {}), ...(b.referSaid ? { referSaid: b.referSaid } : {}), referIn: b.referIn ?? { at: from.createdAt, lead: referCode(from.id) } }
       : {}),
+    ...(pre && !a.postCode && b.postCode ? { postCode: b.postCode } : {}),
     concern: pre ? a.concern.trim() || b.concern : a.concern,
     interests: [...new Set([...a.interests, ...b.interests])],
     expectedFee: a.expectedFee ?? b.expectedFee,

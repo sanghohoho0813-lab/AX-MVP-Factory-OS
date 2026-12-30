@@ -47,6 +47,7 @@ import { useSideAi } from '../../lib/sideAi'
 import { SideDock } from './SideDock'
 import { ScreenAiRecorder } from '../assistant/ScreenAiRecorder'
 import { SideAiButton } from './SideAiButton'
+import { NewVersionBar } from './NewVersionBar'
 import { ArrangeButton } from '../ui/arrange'
 import { ChatModeButton } from '../chat/ChatModeButton'
 import { PageChatLauncher, PageChatSheet } from '../chat/PageChat'
@@ -231,6 +232,7 @@ export function AppShell() {
               </PageTools>
               <SideAiButton />
             </div>
+            <NewVersionBar />
             <div key={shellKeyOf(location.pathname)} className="ax-rise">
               {/* D-95: 한 화면이 넘어져도 사이드바·머리줄은 남는다. 다른 화면으로 옮기면 풀린다 */}
               <ContentErrorBoundary resetKey={location.pathname}>

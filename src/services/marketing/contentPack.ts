@@ -16,6 +16,7 @@
  * AI 로 다듬기는 화면이 따로 부른다(대표만 · packContext 가 보낼 자료).
  */
 import { spokenEnding, withFrom } from './endingUse'
+import { packPostId } from './packPost'
 import { consultChecks } from './consultRules'
 import { batchimOf, particle } from '../../lib/josa'
 import type { ContentAxis } from './radarPlaybook'
@@ -386,7 +387,7 @@ function blogBlocks(s: PackSource, b: ChannelBrief): PackBlock[] {
   const bridge = `${j(s.topic, '은/는')} 혼자 판단하면 '안 되겠지' 하고 넘기기 쉽습니다. 조건을 하나씩 맞춰 보는 것만으로도 놓치는 돈이 줄어듭니다.`
   const outro = [
     customerIntro(b) ?? `${hostName(b)}(미래AI랩)은 정책자금 · 고용지원금 · 기업부설연구소 · 절세 · 지원사업까지 중소기업 대표님 상담을 해 왔습니다.`,
-    withFrom(b.ending, 'blog'),
+    withFrom(b.ending, 'blog', packPostId('blog', s.topic)),
     '',
     '[사진: 상담 신청 안내 이미지]',
   ].join('\n')
@@ -428,7 +429,7 @@ function uploadBlocks(s: PackSource, b: ChannelBrief, headline: string, titles: 
     '7:30 정리 · 다음 편',
     '',
     `※ 금액 · 조건은 해마다 바뀝니다. 최신 공고로 꼭 확인하세요.`,
-    withFrom(b.ending, 'youtube'),
+    withFrom(b.ending, 'youtube', packPostId('youtube', s.topic)),
     '',
     hashtags(s, 5).join(' '),
   ].join('\n')

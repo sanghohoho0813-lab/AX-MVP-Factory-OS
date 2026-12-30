@@ -19,6 +19,7 @@ import { contractStageOf } from '../types/clientOps'
 import { buildClientReport, wonShort } from './clientReport'
 import { subsidyLeftText, type SubsidyBook } from './subsidyIncome'
 import { withActivity } from './clientOpsActivity'
+import type { ContactTouch } from './recontact'
 import { brand } from '../brand/brand.config'
 import { localDateOf, nowDate } from '../lib/appClock'
 import { koCompare } from '../lib/koCompare'
@@ -88,12 +89,14 @@ const ACTIVITY_WHAT: Partial<Record<ClientOpsRecord['activity'][number]['kind'],
 }
 
 /** 마지막으로 챙긴 날과 무엇으로 챙겼는지 */
-export function lastTouchOf(record: ClientOpsRecord): { date: string; what: string } {
+export function lastTouchOf(record: ClientOpsRecord, touch?: ContactTouch): { date: string; what: string } {
   let best = { date: '', what: '' }
   const take = (date: string, what: string) => {
     if (date && date > best.date) best = { date, what }
   }
   take(dayOf(record.care?.lastContactAt), '안부 연락')
+  // D-1048 업무 일기에 적은 통화 · 미팅도 챙긴 것이다 — 오늘 통화한 고객을 '40일째 조용' 이라고 했다
+  take(dayOf(touch?.talked), '통화 · 미팅')
   for (const n of record.notes_list) take(localDay(n.createdAt), '메모')
   for (const m of record.sales?.meetings ?? []) take(localDay(m.at), '미팅')
   for (const a of record.activity) {
@@ -140,11 +143,11 @@ export function nextAnniversary(signedAt: string, today: string): { date: string
  */
 const isCareTarget = (r: ClientOpsRecord) => r.archivedAt === null && contractStageOf(r.status) !== 'pre'
 
-export function careItemFor(record: ClientOpsRecord, today: string): CareItem | null {
+export function careItemFor(record: ClientOpsRecord, today: string, talk?: ContactTouch): CareItem | null {
   if (!isCareTarget(record)) return null
   const snooze = dayOf(record.care?.snoozeUntil)
   if (snooze && snooze > today) return null
-  const touch = lastTouchOf(record)
+  const touch = lastTouchOf(record, talk)
   const quietDays = touch.date ? Math.max(0, daysBetween(touch.date, today)) : 0
   const base = { clientId: record.id, companyName: record.companyName, lastTouch: touch.date, lastTouchWhat: touch.what, quietDays }
 
@@ -182,8 +185,8 @@ export function careItemFor(record: ClientOpsRecord, today: string): CareItem | 
 }
 
 /** 챙길 계약 고객 — 급한 것 먼저, 그다음 1주년(가까운 순), 그다음 조용함(오래된 순) */
-export function careList(records: ClientOpsRecord[], today: string): CareItem[] {
-  const items = records.map((r) => careItemFor(r, today)).filter((x): x is CareItem => x !== null)
+export function careList(records: ClientOpsRecord[], today: string, /** 업무 일기에서 읽은 업체마다 마지막 이야기(recontact.journalTouch) */ touch?: ReadonlyMap<string, ContactTouch> | null): CareItem[] {
+  const items = records.map((r) => careItemFor(r, today, touch?.get(r.id))).filter((x): x is CareItem => x !== null)
   const kind = (i: CareItem) => (i.reason === 'renewal' ? 0 : i.reason === 'anniversary' ? 1 : 2)
   const score = (i: CareItem) => (i.reason === 'renewal' ? (i.renewal?.daysLeft ?? 0) : i.reason === 'anniversary' ? (i.anniversary?.daysLeft ?? 0) : -i.quietDays)
   return items.sort((a, b) => Number(b.urgent) - Number(a.urgent) || kind(a) - kind(b) || score(a) - score(b) || koCompare(a.companyName, b.companyName))

@@ -5,7 +5,7 @@
 
 import { useEffect } from 'react'
 import { isRouteErrorResponse, useRouteError } from 'react-router-dom'
-import { isStaleChunkError, reloadOnceForNewVersion } from '../../lib/staleChunk'
+import { isStaleChunkError, recoverStaleChunk } from '../../lib/staleChunk'
 import { ErrorPanel } from './ErrorPanel'
 
 export function RouteErrorScreen() {
@@ -13,7 +13,7 @@ export function RouteErrorScreen() {
   const error = isRouteErrorResponse(raw) ? new Error(`${raw.status} ${raw.statusText}`) : raw
   useEffect(() => {
     console.error('[라우트 오류]', raw)
-    if (isStaleChunkError(raw)) reloadOnceForNewVersion()
+    if (isStaleChunkError(raw)) void recoverStaleChunk(raw)
   }, [raw])
   return (
     <div className="flex min-h-dvh items-start justify-center bg-slate-50 px-4 pt-[12vh]">

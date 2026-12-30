@@ -12,6 +12,7 @@ import {
   deleteJournalEntry,
   listJournal,
   postponedDue,
+  shiftDate,
   todosOn,
   updateJournalEntry,
 } from '../services/journalService'
@@ -270,7 +271,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
     // D-201: 같은 창에서 고친 내용 · 기한 · 업체가 있으면 상태와 함께 한 번에 저장한다.
     // 고친 것이 있으면 저장이 된 뒤에만 창을 닫는다(실패하면 적은 것이 창에 그대로 남는다).
     if (!edits || action === 'delete') setTodoPick(null)
-    const base: Partial<JournalEntry> = edits ? { content: edits.content, dueDate: edits.dueDate, clientId: edits.clientId, serviceKey: edits.serviceKey, pinned: edits.pinned } : {}
+    const base: Partial<JournalEntry> = { ...edits }
     let ok: boolean
     // D-486 더 나중 날로 옮기면 떠난 날에 흔적 — D-752 매일 고정에 걸린 저장은 흔적 없이
     const from = todoDay(entry)
@@ -282,7 +283,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
       ok = await mutate(() => updateJournalEntry(entry, { ...base, dueDate: today, completed: false }), '오늘 할 일로 옮겼습니다.')
     } else if (action === 'tomorrow') {
       to = postponedDue(entry.dueDate, today)
-      ok = await mutate(() => updateJournalEntry(entry, { ...base, dueDate: to, completed: false }), '내일로 미뤘습니다.')
+      ok = await mutate(() => updateJournalEntry(entry, { ...base, dueDate: to, completed: false }), to === shiftDate(today, 1) ? '내일로 미뤘습니다.' : `${Number(to.slice(5, 7))}/${Number(to.slice(8, 10))} 로 하루 미뤘습니다.`)
     } else ok = await mutate(() => updateJournalEntry(entry, dailyPatch(entry, { ...base, completed: action === 'done' }, today, nowIso())), edits ? '저장했습니다.' : undefined)
     if (ok && action !== 'delete' && trailOk) recordMove(entry.id, from, to)
     if (ok && edits) setTodoPick(null)
@@ -858,6 +859,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                         </button>
                       </div>
                       <TodoComposer
+                        draftKey="calendar"
                         date={picked}
                         clients={activeClients}
                         onAdd={(draft) =>

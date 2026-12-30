@@ -23,6 +23,8 @@ import { PLATFORMS } from '../../../services/marketing/shorts'
 import { LONG_DAY, WEEK_PARTS, buildWeek, dayLabel, weekCalendar, weekFixRequests, weekLintSummary, weekRequests, weekStart, weekText, type LintSum, type WeekSetup, type WeekShort, type WeekThread } from '../../../services/marketing/weekPlan'
 import { markWeekSeen, startWeekAi, startWeekFix, stopWeekAi, subscribeWeek, weekFix, weekRun, weekSaved, weekSync, weekVersion, type WeekPartState, weekLive } from '../../../services/marketing/weekRun'
 import { weekItemId } from '../../../services/marketing/weekCollect'
+import { ownReply } from '../../../services/marketing/endingUse'
+import { useBrandProfile } from '../../../services/brandProfile'
 import { listThreadPosts } from '../../../services/marketing/threads'
 import { listShortPosts } from '../../../services/marketing/shorts'
 import { plainLabel } from '../../../services/marketing/plainWords'
@@ -91,7 +93,12 @@ export function WeekView({
   const run = useMemo(() => weekRun(start), [start, version]) // eslint-disable-line react-hooks/exhaustive-deps
   const saved = useMemo(() => weekSaved(start), [start, version]) // eslint-disable-line react-hooks/exhaustive-deps
   const sync = useMemo(() => weekSync(start), [start, version]) // eslint-disable-line react-hooks/exhaustive-deps
-  const week = useMemo(() => buildWeek(setup, brief, today, saved), [setup, brief, today, saved])
+  const ending = useBrandProfile().profile.ending
+  const week = useMemo(() => {
+    const w = buildWeek(setup, brief, today, saved)
+    // D-1047 '본인 댓글' 이 비어 있으면 연락 받는 길 — 글마다 다른 주소(글 보관함에 모이는 글과 같은 id)
+    return { ...w, threads: w.threads.map((x) => ({ ...x, draft: { ...x.draft, selfComment: ownReply(x.draft.selfComment, ending, weekItemId(ws ?? null, w.start, `t${x.slot.day}`)) } })) }
+  }, [setup, brief, today, saved, ending, ws])
   const labels = setup.pairs.map((p) => p.label)
   const lint = useMemo(() => weekLintSummary(week), [week])
   const cal = useMemo(() => weekCalendar(week), [week])

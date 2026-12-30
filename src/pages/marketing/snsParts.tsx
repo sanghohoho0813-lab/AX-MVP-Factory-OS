@@ -2,6 +2,7 @@
  * D-273 스레드 · 릴스 · 틱톡 화면이 같이 쓰는 조각 — 단계 제목 · 큰 고르기 단추 · 안쪽 칸 · 규칙 검사 목록 · 지우기 한 번 더 묻기.
  * 대표 "60대도 쓸 수 있게 쉽고 간편하게" — 단추는 크게(44px 이상), 글은 짧게, 고를 것은 한 번에 2~4개.
  */
+import { readCount } from '../../services/marketing/readCount'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CheckCircle2, Download, Gift, OctagonAlert, Trash2, TriangleAlert, UserRoundSearch, type LucideIcon } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
@@ -243,8 +244,9 @@ export function DeleteTwice({ onDelete, testPrefix, what = '이 글을' }: { onD
   )
 }
 
-/** 숫자 칸(기록표) — 칸을 떠날 때 저장 */
+/** 숫자 칸(기록표) — 칸을 떠날 때 저장 · 앱에 보이는 그대로('1.2만 · 5.3천') 적어도 된다 */
 export function StatInputs<K extends string>({ keys, values, disabled, onSet, testPrefix }: { keys: ReadonlyArray<{ key: K; label: string }>; values: Readonly<Record<K, number | null>>; disabled: boolean; onSet: (k: K, v: number | null) => void; testPrefix: string }) {
+  const [bad, setBad] = useState<K | ''>('')
   return (
     <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 6.5rem), 1fr))' }}>
       {keys.map((s) => (
@@ -256,9 +258,14 @@ export function StatInputs<K extends string>({ keys, values, disabled, onSet, te
             key={`${s.key}-${values[s.key] ?? ''}`}
             disabled={disabled}
             onBlur={(e) => {
-              const raw = e.target.value.trim()
-              const v = raw === '' ? null : Math.max(0, Math.round(Number(raw.replace(/[^0-9.]/g, ''))))
-              if (v !== null && !Number.isFinite(v)) return
+              const v = readCount(e.target.value)
+              // 못 읽은 글은 저장하지 않고 적은 그대로 둔다(예전: '1.2만' 이 1 로 저장됐다)
+              if (v === undefined) {
+                setBad(s.key)
+                return
+              }
+              if (bad === s.key) setBad('')
+              e.target.value = v === null ? '' : String(v)
               if (values[s.key] !== v) onSet(s.key, v)
             }}
             className="t-body min-h-12 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-2.5 tabular-nums"
@@ -266,6 +273,11 @@ export function StatInputs<K extends string>({ keys, values, disabled, onSet, te
           />
         </label>
       ))}
+      {bad !== '' && (
+        <p role="alert" className="t-sub col-span-full break-keep text-danger-700" data-testid={`${testPrefix}-stat-bad`}>
+          숫자로 읽지 못해 아직 저장하지 않았어요 — 5300 · 1.2만 처럼 적어 주세요.
+        </p>
+      )}
     </div>
   )
 }

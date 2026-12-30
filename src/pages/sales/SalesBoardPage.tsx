@@ -9,6 +9,7 @@
  * 모양은 운영 OS 규칙을 따른다 — 원본의 여러 색 단계 표시 대신 테마색 하나와 회색, 급한 것만 경고색.
  */
 
+import { forgetDraft, keepDraft, keptDraft } from '../../lib/useSessionDraft'
 import { undoEdits } from '../../services/clientMerge'
 import { GrowingList } from '../../components/ui/GrowingList'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -61,12 +62,13 @@ import {
   withSalesInfo,
   withSalesStage,
   salesMoveBlocked,
+  signedInMonth,
 } from '../../services/salesPipeline'
 import { SALES_SOURCES, SALES_STALE_DAYS } from '../../content/salesCatalog'
 import { CONTENT_SOURCES } from '../../services/marketing/mkPath'
 import { referIndex, referredBy } from '../../services/referral'
 import { formatKrwCompact, krwTile } from '../../lib/format'
-import { todayLocalDate, localDateOf } from '../../lib/appClock'
+import { todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import {
   SALES_FLOW_STAGES,
@@ -203,6 +205,9 @@ const EMPTY_FORM: ProspectForm = { companyName: '', contactName: '', contactPhon
 
 const inputClass = 'mt-1 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-[0.9375rem] text-slate-800 focus:border-brand-500 focus:outline-none'
 
+/** 적다 만 새 잠재고객 — 등록이 끝나면 지운다 */
+const PROSPECT_DRAFT = 'axmvp.draft.prospect'
+
 function NewProspectModal({ open, busy, records, fromContent = false, initial = null, onCard, onClose, onSubmit }: { /** D-1037 손으로 적는 대신 명함으로 */ onCard: () => void; open: boolean; busy: boolean; records: ClientOpsRecord[]; fromContent?: boolean; initial?: Partial<ProspectForm> | null; onClose: () => void; onSubmit: (f: ProspectForm) => void }) {
   const [f, setF] = useState<ProspectForm>(() => ({ ...EMPTY_FORM, ...(initial ?? {}) }))
   const pilot = useIsPilot()
@@ -210,9 +215,19 @@ function NewProspectModal({ open, busy, records, fromContent = false, initial = 
   const dupe = f.companyName.trim().length >= 2 ? findClientForCretop(records, { name: f.companyName, bizNo: '' }) : null
   useEffect(() => {
     // D-952 말로 연 창(?new=1&name=…&source=…)은 그 칸이 채워진 채 — 저장은 사람이 [잠재고객 등록] 한 번
-    if (open) setF({ ...EMPTY_FORM, ...(initial ?? {}) })
+    // D-1048 적다가 닫혔으면(휴대폰 뒤로 · Esc · 다른 화면) 이어서 — 채워 준 칸이 있으면 그 업체가 먼저
+    if (!open) return
+    const kept = initial ? null : keptDraft<ProspectForm>(PROSPECT_DRAFT)
+    setResumed(!!kept)
+    setF({ ...EMPTY_FORM, ...(kept ?? initial ?? {}) })
   }, [open, initial])
-  const set = <K extends keyof ProspectForm>(k: K, v: ProspectForm[K]) => setF((prev) => ({ ...prev, [k]: v }))
+  const [resumed, setResumed] = useState(false)
+  const set = <K extends keyof ProspectForm>(k: K, v: ProspectForm[K]) => {
+    const next = { ...f, [k]: v }
+    setF(next)
+    if (JSON.stringify(next) === JSON.stringify({ ...EMPTY_FORM, ...(initial ?? {}) })) forgetDraft(PROSPECT_DRAFT)
+    else keepDraft(PROSPECT_DRAFT, next as unknown as Record<string, unknown>)
+  }
   return (
     <Modal
       open={open}
@@ -228,6 +243,22 @@ function NewProspectModal({ open, busy, records, fromContent = false, initial = 
         </>
       }
     >
+      {resumed && (
+        <p className="t-sub mb-2 break-keep text-slate-700" data-testid="prospect-resumed">
+          적다 만 내용을 이어서 보여 드려요.{' '}
+          <button
+            type="button"
+            onClick={() => {
+              forgetDraft(PROSPECT_DRAFT)
+              setF(EMPTY_FORM)
+              setResumed(false)
+            }}
+            className="tap min-h-10 font-semibold text-brand-700 hover:underline"
+          >
+            새로 적기
+          </button>
+        </p>
+      )}
       <button type="button" disabled={busy} onClick={onCard} className="tap t-sub mb-3 flex min-h-10 items-center gap-1.5 font-semibold text-brand-700 hover:underline" data-testid="prospect-card" data-guide="fn-card">
         <IdCard aria-hidden="true" className="size-4" />
         명함이 있으면 찍어서 등록 ›
@@ -397,7 +428,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
   const stats = useMemo(() => {
     const month = today.slice(0, 7)
     const { list: inFlow, fee } = salesInFlow(records)
-    const wonThisMonth = all.contracted.filter((r) => localDateOf(r.sales?.movedAt).slice(0, 7) === month).length
+    const wonThisMonth = records.filter((r) => signedInMonth(r, month)).length
     const stale = inFlow.filter((r) => {
       const d = daysInStage(r)
       return d !== null && d >= SALES_STALE_DAYS
@@ -547,6 +578,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
       })
       const saved = await saveClient(next)
       createdRef.current = null
+      forgetDraft(PROSPECT_DRAFT)
       setRecords((list) => [saved, ...list.filter((r) => r.id !== saved.id)])
       setFormOpen(false)
       setInitial(null)
@@ -857,7 +889,16 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
               {/* D-651 휴대폰은 칸에 업체가 있으면 설명 줄을 읽는 기계에만(빈 칸이면 보인다) */}
               <p className={`t-sub break-keep text-slate-500 ${groups[picked].length > 0 ? 'max-sm:sr-only' : ''}`}>{SALES_STAGE_LABEL[picked]} — {SALES_STAGE_HINT[picked]}</p>
               {groups[picked].length === 0 ? (
-                <p className="t-sub rounded-(--radius-panel) border border-dashed border-slate-200 bg-white px-3 py-8 text-center text-slate-400">이 단계에 있는 업체가 없습니다</p>
+                <div className="t-sub flex flex-col items-center gap-2 rounded-(--radius-panel) border border-dashed border-slate-200 bg-white px-3 py-8 text-center text-slate-500">
+                  <p>이 단계에 있는 업체가 없습니다</p>
+                  {/* D-1048 찾은 업체가 다른 단계에 있으면 거기로 — 마지막에 본 칸을 기억한 채라 '없다' 로 보였다 */}
+                  {query.trim() !== '' &&
+                    SALES_STAGE_ORDER.filter((s) => s !== picked && groups[s].length > 0).map((s) => (
+                      <button key={s} type="button" onClick={() => setPicked(s)} className="tap min-h-10 font-semibold break-keep text-brand-700 hover:underline" data-testid="sales-found-in">
+                        {SALES_STAGE_LABEL[s]}에 {groups[s][0].companyName}{groups[s].length > 1 ? ` 외 ${groups[s].length - 1}곳` : ''} ›
+                      </button>
+                    ))}
+                </div>
               ) : (
                 <GrowingList
                   items={groups[picked]}

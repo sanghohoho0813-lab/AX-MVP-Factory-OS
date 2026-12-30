@@ -41,30 +41,40 @@ function useSnsPosts<T extends { id: string; savedAt: string }, I extends { id?:
     void reload()
   }, [reload])
 
+  /** 실제로 쓰는 한 번 — 늘 차례(chain) 안에서 부른다 */
+  const write = useCallback(
+    async (input: I): Promise<T> => {
+      if (readOnly) throw new Error('팀장 화면을 보는 중에는 저장하지 않습니다.')
+      if (failed) throw new Error('기록을 아직 읽지 못했습니다 — 위의 [다시 읽기] 를 누른 뒤 저장해 주세요.')
+      const prev = input.id ? ref.current.find((p) => p.id === input.id) : undefined
+      const saved = await apiRef.current.save(workspaceId, (prev ? { ...prev, ...input, savedAt: prev.savedAt } : input) as I)
+      setPosts((xs) => [saved, ...xs.filter((x) => x.id !== saved.id)])
+      return saved
+    },
+    [workspaceId, readOnly, failed, setPosts],
+  )
   /** 저장은 차례대로(숫자를 빨리 여러 칸 고쳐도 마지막 것이 남게) */
   const save = useCallback(
     (input: I): Promise<T> => {
-      if (readOnly) return Promise.reject(new Error('팀장 화면을 보는 중에는 저장하지 않습니다.'))
-      if (failed) return Promise.reject(new Error('기록을 아직 읽지 못했습니다 — 위의 [다시 읽기] 를 누른 뒤 저장해 주세요.'))
-      const run = chain.current.then(async () => {
-        const prev = input.id ? ref.current.find((p) => p.id === input.id) : undefined
-        const saved = await apiRef.current.save(workspaceId, (prev ? { ...prev, ...input, savedAt: prev.savedAt } : input) as I)
-        setPosts((xs) => [saved, ...xs.filter((x) => x.id !== saved.id)])
-        return saved
+      const run = chain.current.then(() => write(input))
+      chain.current = run.catch(() => null)
+      return run
+    },
+    [write],
+  )
+  /** 칸 몇 개만 — 그때의 최신 줄 위에 합친다 */
+  const patch = useCallback(
+    (id: string, part: Partial<I> | ((now: T) => Partial<I>)) => {
+      // D-1048 앞 저장이 끝난 뒤의 줄에 얹는다 — 누른 순간의 줄에 얹으면 조회 · 좋아요를 이어서 적을 때 앞에 적은 숫자가 지워졌다
+      const run = chain.current.then(() => {
+        const cur = ref.current.find((p) => p.id === id)
+        if (!cur) throw new Error('글을 찾지 못했습니다.')
+        return write({ ...(cur as unknown as I), ...(typeof part === 'function' ? part(cur) : part), id })
       })
       chain.current = run.catch(() => null)
       return run
     },
-    [workspaceId, readOnly, failed, setPosts],
-  )
-  /** 칸 몇 개만 — 그때의 최신 줄 위에 합친다 */
-  const patch = useCallback(
-    (id: string, part: Partial<I>) => {
-      const cur = ref.current.find((p) => p.id === id)
-      if (!cur) return Promise.reject(new Error('글을 찾지 못했습니다.'))
-      return save({ ...(cur as unknown as I), ...part, id })
-    },
-    [save],
+    [write],
   )
   const remove = useCallback(
     async (id: string) => {

@@ -87,6 +87,8 @@ export interface OutboundNotice {
   same?: { id: string; name: string } | null
   /** D-1023 소개해 주신 분('정가람 대표님 (가람정밀)') — 화면에만 */
   from?: string
+  /** D-1047 어느 글을 보고 온 신청인지 7자리(lib/postTag) — 화면에만 */
+  postCode?: string
   /** D-1023 보내기 전에 사람이 볼 것(이름만 같은 소개한 분) — 화면에만 */
   doubt?: string
   /** D-986 종류 이름을 따로 — 청구 안내('입금 안내' 종류 안의 한 갈래 · 고르는 말 · 표는 kind 그대로) */
@@ -187,6 +189,7 @@ function helloNotice(record: ClientOpsRecord, today: string, sender: string): Ou
       '통화 편하신 시간을 알려 주시면 그때 연락드리겠습니다. 감사합니다.',
     ].join('\n'),
     said: leftWords(record),
+    ...(record.sales?.postCode ? { postCode: record.sales.postCode } : {}),
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id },
     // 새 문의는 맨 위 — 오래 기다린 곳이 먼저

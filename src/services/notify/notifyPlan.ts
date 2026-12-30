@@ -117,12 +117,33 @@ export const todoClock = (content: string): number | null => readClock(content)
 /** 할 일 글에서 맨 앞 시각을 뗀 글 */
 export const withoutClock = (content: string): string => String(content ?? '').replace(HEAD_CLOCK, '').trim()
 
-/** 업체 약속 글 끝 시각('2차 미팅 · 오후 2시' → 840 · 글은 '2차 미팅') */
+const CLOCK_IN = `(?:${WORD}\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?|(?<![\\d:/.-])\\d{1,2}:\\d{2}(?![\\d:])`
+/** 때 말이 붙었거나(오후 2시) 14:30 꼴 — 글 속 어디에 있어도 시각이다 */
+const SURE_CLOCK = new RegExp(`${WORD}\\s*\\d{1,2}\\s*시(?!간)|\\d{1,2}:\\d{2}`)
+/** 그 시각에 만나는 것이 아닌 말 — '오후 5시까지 서류 받기 · 3시 전에 전화' */
+const NOT_AT = /^\s*(?:까지|전(?:에|까지)?(?![가-힣])|이전|안(?:에|으로)|이내|경까지)/
+
+/**
+ * 업체 약속 글의 시각('2차 미팅 · 오후 2시' → 840 · 글은 '2차 미팅').
+ * D-1048 시각 칸으로 고른 꼴이 아니어도 읽는다 — '공장 방문 오후 2시 45분 · 14:30 방문 · 오후 6시'.
+ * 못 읽으면 달력에 종일 일정으로 들어가고, 만나기도 전에 '결과 남기기' 를 물었다. 시각이 둘이면(3시~5시) 앞의 것, 헷갈리면 null.
+ */
 export function meetClock(nextAction: string): { clock: number; base: string } | null {
-  const m = TAIL_CLOCK.exec(String(nextAction ?? ''))
-  if (!m) return null
-  const clock = readClock(m[1])
-  return clock === null ? null : { clock, base: nextAction.slice(0, m.index).trim() }
+  const text = String(nextAction ?? '')
+  const m = TAIL_CLOCK.exec(text)
+  if (m) {
+    const clock = readClock(m[1])
+    return clock === null ? null : { clock, base: text.slice(0, m.index).trim() }
+  }
+  const all = [...text.matchAll(new RegExp(CLOCK_IN, 'g'))].filter((x) => !NOT_AT.test(text.slice(x.index + x[0].length)))
+  // 때 말이 있는 시각이 먼저 — 없으면 글 맨 앞 · 맨 끝에 있는 것만('자료 3시 방향' 같은 글 속 숫자를 시각으로 읽지 않게)
+  const sure = all.filter((x) => SURE_CLOCK.test(x[0]))
+  const hit = sure[0] ?? all.find((x) => text.slice(0, x.index).trim() === '' || text.slice(x.index + x[0].length).trim() === '')
+  if (!hit) return null
+  const clock = readClock(hit[0])
+  if (clock === null) return null
+  const base = `${text.slice(0, hit.index)} ${text.slice(hit.index + hit[0].length).replace(/^\s*(?:[~∼-]\s*\S*시(?:\s*(?:반|\d{1,2}분))?|부터|에(?=\s|$))/, '')}`
+  return { clock, base: base.replace(/\s+/g, ' ').replace(/^[\s·,-]+|[\s·,-]+$/g, '') }
 }
 
 /** 600 → '오전 10시' · 870 → '오후 2시 30분' · 720 → '낮 12시' */

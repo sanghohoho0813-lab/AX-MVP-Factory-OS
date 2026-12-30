@@ -15,6 +15,8 @@ export interface PostedAsk {
   kind?: 'thread' | 'short'
   /** D-953 '오늘 마케팅 뭐 해 · 마케팅 숙제 뭐야' — 마케팅 화면 '오늘의 한 가지'(요일마다 · dailyMission) + 이번 주 올린 편 수 */
   mission?: boolean
+  /** D-1047 '어떤 글이 고객을 데려왔어 · 어느 글 보고 상담 신청이 왔어' — 글마다 다른 상담 신청 주소로 들어온 업체를 세기만 */
+  best?: boolean
   heard: string
 }
 
@@ -31,9 +33,14 @@ const SPAN: readonly [PostedSpan, RegExp, string][] = [
 const POSTED =
   /^(?:오늘|어제|이번\s*주|금주|지난\s*주|저번\s*주|이번\s*달|이달|금월)\s*(?:에|에는|동안)?\s*(?:(?:스레드|쓰레드|릴스|쇼츠|틱톡|글|콘텐츠|영상)(?:는|은|을|를)?\s*)?(?:몇\s*(?:편|개|건)(?:이나)?\s*올렸|올린\s*(?:글|거|것|콘텐츠|영상|스레드|릴스|편)(?:이|은|는|가)?\s*(?:뭐|몇|있|알려|보여|얼마))/
 
+/** D-1047 어느 글이 고객을 데려왔나 — 글 이야기 + 고객 · 신청이 온 이야기가 같이 있을 때만(글을 써 달라는 말 · 어떻게는 아니다) */
+const BEST =
+  /^(?:어떤|어느|무슨)\s*(?:글|스레드|콘텐츠|게시물)(?:을|이|가|에서)?\s*(?:고객|손님|상담|신청|문의|계약)?(?:을|를|이|가)?\s*(?:(?:제일|가장)\s*)?(?:많이\s*)?(?:보고\s*(?:(?:고객|손님|상담|신청|문의)\s*(?:신청)?(?:이|을|가)?\s*)?(?:왔|들어왔|연락)|데려\s*왔|데리고\s*왔|(?:문의|신청|상담|고객|손님)?\s*(?:신청)?(?:이|가)?\s*(?:제일|가장)?\s*많이?\s*(?:왔|들어왔))|^고객(?:을|이)?\s*(?:제일\s*|가장\s*)?(?:많이\s*)?데려\s*온\s*(?:글|스레드)/
+
 export function postedAsk(text: string): PostedAsk | null {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[?.!~]+$/, '')
   if (t.length >= 6 && t.length <= 24 && MISSION.test(t) && !/(?:어떻게|왜|방법|전략)/.test(t)) return { span: 'week', mission: true, heard: '오늘 마케팅 할 것' }
+  if (t.length >= 6 && t.length <= 34 && BEST.test(t) && !/(?:어떻게|써\s*줘|만들어|추천)/.test(t)) return { span: 'month', best: true, heard: '고객을 데려온 글' }
   if (t.length < 6 || t.length > 40 || !POSTED.test(t) || /(?:어떻게|왜|올려\s*줘|올려야|올릴까)/.test(t)) return null
   const span = SPAN.find(([, re]) => re.test(t))
   if (!span) return null
@@ -127,3 +134,29 @@ export function postedItems(threads: readonly { status: string; postedOn: string
   ]
 }
 
+
+/** D-1047 고객을 데려온 글 — 마케팅 화면 · 글 기록표와 같은 셈(postLeads). null = 못 읽음 */
+export function bestPostResult(ask: PostedAsk, list: readonly { where: string; title: string; postedOn: string; topic: string; href: string; leads: number; signed: number }[] | null, anyLead: boolean): CommandResult {
+  const base = { kind: 'posted', heard: [ask.heard], aiText: '' }
+  const RECORDS = { label: '글 기록표 열기', path: '/marketing/threads?tab=records' }
+  if (!list) return { ...base, ok: false, title: '글 기록을 읽지 못했어요 — 잠시 뒤 다시 물어봐 주세요', rows: [], links: [RECORDS] }
+  if (!list.length)
+    return {
+      ...base,
+      ok: true,
+      title: anyLead ? '어느 글을 보고 왔는지 이을 수 있는 신청이 없어요' : '아직 글의 주소로 들어온 상담 신청이 없어요',
+      rows: [],
+      notes: ["상담 신청 링크를 만들어 끝인사에 넣어 두면, 새로 쓰는 글마다 주소가 달라져 어느 글을 보고 신청했는지 알 수 있어요(예전에 올린 글은 알 수 없어요)"],
+      links: [{ label: '상담 신청 링크 보기', path: '/marketing/basics?open=intake' }, RECORDS],
+    }
+  const top = list[0]
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t)
+  return {
+    ...base,
+    ok: true,
+    title: `고객을 데려온 글 — ‘${cut(top.title, 24)}’ ${top.leads}곳${top.signed ? ` · 계약 ${top.signed}곳` : ''}`,
+    rows: list.slice(0, 5).map((p, i) => ({ label: `${p.where}${p.postedOn ? ` ${md(p.postedOn)}` : ''}`, value: `${cut(p.title, 24)} · 신청 ${p.leads}곳${p.signed ? ` · 계약 ${p.signed}곳` : ''}`, strong: i === 0 })),
+    notes: ['글에 넣은 상담 신청 주소로 들어온 곳만 세요(댓글 · 전화로 온 문의는 빠져요)'],
+    links: [...(top.topic ? [{ label: '비슷한 글 쓰기', path: `/marketing/threads?topic=${encodeURIComponent(top.topic)}` }] : []), RECORDS],
+  }
+}

@@ -194,6 +194,9 @@ export function chooseDraft<T>(input: {
     if (!localMoved) return 'cloud'
     // 둘 다 고침 — 아래에서 적은 시각(서버 시계로 맞춘 값)을 견준다
   }
+  // D-1047 이 기기에서 비운 것([올렸어요] · [새 글])이 클라우드에 닿기 전에 화면을 옮겼다 — 이미 올린 글을 '쓰던 글' 로 되살리지 않는다.
+  // (그 뒤로 클라우드 글이 그대로이고 이 기기가 나중에 비웠을 때만 — 새 기기 · 맞춘 적 없는 기기는 아래 예전 규칙)
+  if (synced && cloud.serverAt && empty(local) && !empty(cloud.draft) && cloud.serverAt === synced.serverAt && !!localAt && localAt !== synced.localAt) return 'push'
   if (empty(cloud.draft) && !empty(local)) return cloud.at > localAt ? 'cloud' : 'push'
   if (empty(local)) return empty(cloud.draft) ? 'keep' : 'cloud'
   return cloud.at > localAt ? 'cloud' : 'push'

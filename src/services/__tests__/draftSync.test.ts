@@ -93,6 +93,9 @@ check('S4 언제 · 어디서 한 줄 — 월/일 시:분 기기', /^\d{1,2}\/\d
     pickS({ body: 'A 고침' }, '2026-11-03T05:40:00.000Z', cloudAt({ body: 'B 고침' }, '2026-11-03T05:50:00.000Z', S2), { serverAt: S1, localAt: A_AT }) === 'cloud' &&
     pickS({ body: 'A 고침' }, '2026-11-03T05:55:00.000Z', cloudAt({ body: 'B 고침' }, '2026-11-03T05:50:00.000Z', S2), { serverAt: S1, localAt: A_AT }) === 'push')
   check('S5e 이 기기 글이 비었으면 클라우드를 비우지 않음(예전 규칙 — 가져옴)', pickS({}, A_AT, cloudAt({ body: '클라우드 글' }, B_AT, S1), { serverAt: S1, localAt: A_AT }) === 'cloud')
+  // D-1047 [올렸어요] 로 비운 뒤 1.2초 안에 화면을 옮기면 비운 것이 클라우드에 닿지 않는다 → 다시 열 때 이미 올린 글이 '쓰던 글' 로 되살아나 다음 글이 예전 상담 신청 주소를 물려받았다
+  check('S5e2 이 기기에서 방금 비웠고 클라우드는 그대로 → 비운 것을 올림(이미 올린 글을 되살리지 않음)', pickS({}, '2026-11-03T06:30:00.000Z', cloudAt({ body: '이미 올린 글' }, B_AT, S1), { serverAt: S1, localAt: A_AT }) === 'push')
+  check('S5e3 비운 뒤 다른 기기에서 새 글을 적었으면 그 글을 가져옴', pickS({}, '2026-11-03T05:10:00.000Z', cloudAt({ body: '휴대폰에서 새로 쓴 글' }, B_AT, S2), { serverAt: S1, localAt: A_AT }) === 'cloud')
   check('S5f 기억이 없으면 예전 규칙 그대로', pickS({ body: 'A' }, A_AT, cloudAt({ body: 'B' }, B_AT, S2), null) === 'push')
   check('S5g 주소로 주제를 들고 왔으면 기억과 상관없이 올림', chooseDraft({ local: { ...E, topic: '소재' }, localAt: A_AT, cloud: cloudAt({ body: 'B' }, B_AT, S2), blocked: true, same: sameDraft, empty, synced: { serverAt: S1, localAt: A_AT } }) === 'push')
   writeSynced('threads', { ws: 'ws1', serverAt: S1, localAt: A_AT })

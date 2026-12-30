@@ -491,6 +491,8 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
     })
   }, [typed, query, showArchived, filterKey, today, segment])
   const archivedCount = typed.filter((r) => r.archivedAt !== null).length
+  // D-1048 찾은 이름이 보관함(또는 그 반대쪽)에 있으면 알린다 — '없다' 고 하면 같은 업체를 또 등록하게 된다
+  const elsewhere = query.trim() ? typed.filter((r) => (r.archivedAt !== null) !== showArchived && matchesClientSearch(r, query)) : []
 
   /*
    * 정렬 기준은 기억한다 — 매번 다시 고르게 하면 결국 기본값만 쓰게 된다.
@@ -1251,8 +1253,25 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
                   <div data-testid="clients-empty-filter" className="flex flex-col items-center gap-3 rounded-(--radius-panel) border border-dashed border-slate-300 bg-white px-5 py-10 text-center">
                     <p className="text-[1.2rem] font-bold text-slate-800">조건에 맞는 업체가 없습니다</p>
                     <p className="t-body break-keep text-slate-600">
-                      {query.trim() ? `'${query.trim()}' 로 찾은 업체가 없습니다. ` : ''}보기 · 검색 조건을 풀면 전체 {typed.length}곳이 보입니다.
+                      {query.trim() ? `'${query.trim()}' 로 찾은 업체가 없습니다. ` : ''}보기 · 검색 조건을 풀면 전체 {showArchived ? archivedCount : typed.length - archivedCount}곳이 보입니다.
                     </p>
+                    {elsewhere.length > 0 && (
+                      <p className="t-body break-keep font-semibold text-slate-800" data-testid="clients-elsewhere">
+                        {showArchived ? '보관하지 않은 업체' : '보관함'}에 있어요 — {elsewhere.slice(0, 3).map((r) => r.companyName).join(' · ')}
+                        {elsewhere.length > 3 ? ` 외 ${elsewhere.length - 3}곳` : ''}{' '}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilterKey('all')
+                            setSegment('all')
+                            setShowArchived(!showArchived)
+                          }}
+                          className="tap min-h-10 text-brand-700 underline underline-offset-2"
+                        >
+                          {showArchived ? '그쪽에서 보기' : '보관함에서 보기'}
+                        </button>
+                      </p>
+                    )}
                     <Button
                       variant="secondary"
                       onClick={() => {

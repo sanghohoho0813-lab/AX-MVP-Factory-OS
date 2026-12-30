@@ -126,4 +126,6 @@ dist-qa*/
 /https:/
 .goout-out/
 .greet-out/
+.postleads-out/
+.secondmonth-out/
 .taxpack-out/
