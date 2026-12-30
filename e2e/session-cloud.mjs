@@ -215,7 +215,7 @@ try {
 
   /* ---------- 1b-2 모듈 · 옆 목록 · 읽는 중(D-1069) — 못 읽은 것도, 아직 읽는 중인 것도 '없음' 이 아니다 ---------- */
   {
-    const NONE = /아직 업체가 없습니다|등록한 업체가 없어요|(?<!상담 중인 )업체가 없어요|등록된 업체가 없습니다|연락할 곳이 없는 주제|이 업체에 대한 기록이 없습니다|0건/
+    const NONE = /아직 업체가 없습니다|등록한 업체가 없어요|(?<!상담 중인 )업체가 없어요|등록된 업체가 없습니다|연락할 곳이 없는 주제|이 업체에 대한 기록이 없습니다|아직 적은 기록이 없어요|모두 다음이 정해져|0건/
     const small = async (path, name, opt = {}) => {
       const o = { ws: WS, accessDown: false, dataDown: true, downStatus: 500, clients: [clientRow()], ...opt }
       const { ctx, page, errors } = await open(o)
@@ -244,6 +244,7 @@ try {
       () => small('/patent-venture/plan', '벤처 사업계획서 고르기'),
       () => small('/sales/strategy', '영업 전략'),
       () => small(`/ops/clients/${C1}?tab=journal`, '업체 화면 업무 일기', { dataDown: false, journalDown: true, shot: 'journal-tab' }),
+      () => small('/journal/week', '주간 돌아보기', { dataDown: false, journalDown: true }),
     ]
     const lane = async () => {
       while (jobs.length) await jobs.shift()()

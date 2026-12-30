@@ -657,6 +657,8 @@ export interface BriefInput {
   birthdays?: readonly string[]
   /** D-968 내일 생일인 대표님 — 하루 마무리 한 장에(미리 축하 글을 챙기게 · 업체 이름만) */
   birthdaysTomorrow?: readonly string[]
+  /** D-1072 월요일 — 지난주에 이야기했는데 다음이 비어 있는 곳(주간 돌아보기와 같은 함수) */
+  loose?: { count: number; first: string }
 }
 
 /** 오늘 한 장 — 오늘 화면 · 일정 · 보낼 안내 판 · 돈 탭이 쓰는 값 그대로(새 계산 없음 · 문구 · 전화는 싣지 않는다) */
@@ -683,6 +685,8 @@ export function briefResult(inp: BriefInput): CommandResult {
   // D-965 오늘 생일인 대표님 — 회사 정보 '대표 생년월일' 칸의 달 · 날만(이번 달 생일 목록 D-874 와 같은 칸)
   const bd = inp.birthdays ?? []
   if (bd.length) rows.push({ label: `오늘 생일 ${bd.length}분`, value: `${bd[0]} 대표님${bd.length > 1 ? ` 외 ${bd.length - 1}분` : ''} — 축하 한마디 어때요` })
+  // D-1072 한 주를 여는 날 — 지난주에 이야기하고 다음을 안 정한 곳
+  if (inp.loose?.count) rows.push({ label: `다음이 빈 곳 ${inp.loose.count}곳`, value: `지난주에 이야기한 ${inp.loose.first}${inp.loose.count > 1 ? ` 외 ${inp.loose.count - 1}곳` : ''}` })
   // D-911 맡긴 일 — 다 된 것이 있으면 한 줄(끝내기는 사람이)
   if (inp.goals?.done) rows.push({ label: `맡긴 일 다 됨 ${inp.goals.done}개`, value: `${inp.goals.firstDone}${inp.goals.done > 1 ? ` 외 ${inp.goals.done - 1}개` : ''} — 할 일에서 끝내 주세요`, strong: true })
   const parts = [
@@ -694,6 +698,7 @@ export function briefResult(inp: BriefInput): CommandResult {
     inp.invoices ? `세금계산서 ${inp.invoices.count}건` : '',
     inp.goals?.done ? `맡긴 일 다 됨 ${inp.goals.done}개` : '',
     bd.length ? `대표님 생일 ${bd.length}분` : '',
+    inp.loose?.count ? `다음이 빈 곳 ${inp.loose.count}곳` : '',
   ].filter(Boolean)
   const quiet = rows.length === 0
   return {
@@ -708,6 +713,7 @@ export function briefResult(inp: BriefInput): CommandResult {
       ...(inp.notices.length ? [{ label: '보낼 안내 판 열기', path: '/?notices=1' }] : []),
       ...(inp.invoices ? [{ label: '세금계산서 보기', path: '/money?invoice=1' }] : []),
       ...(inp.overdue.count ? [{ label: '매출 · 비용 열기', path: '/money' }] : []),
+      ...(inp.loose?.count ? [{ label: '지난주 돌아보기', path: '/journal/week' }] : []),
     ],
     aiText: '',
   }

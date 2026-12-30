@@ -7,6 +7,7 @@ import { againNoticeNow, outboundNotices, withNoticeSent, NOTICE_KIND_WORD } fro
 import { buildDecisions } from '../decisions'
 import { noticeSection } from '../assistant/turn'
 import { briefInputOf } from '../command/briefInput'
+import { briefResult } from '../command/askCommand'
 import { clientTextResult } from '../command/clientCommand'
 import { planCommand } from '../command/router'
 import { runListAsk } from '../command/listRun'
@@ -355,6 +356,14 @@ check('X3 제안 상품 이름은 고객 글에 쓰지 않는다(남이 볼 수 
   check('JR12 말로 물은 답 = 같은 목록 · 적은 글은 싣지 않는다', list.rows.length === 3 && !/통화 —|자료 보내/.test(JSON.stringify(list)) && list.links.some((l) => l.path === '/journal/week'), list)
   const cant = runListAsk({ key: 'care', care: 'loose', heard: '' } as never, cs, T)
   check('JR13 업무 일기를 못 읽었으면 없다고 하지 않는다', cant.ok === false && /읽지 못해/.test(cant.title))
+  // 월요일 아침 한 장 — 지난주에 이야기하고 다음을 안 정한 곳(화요일부터는 말하지 않는다)
+  const MON = '2026-12-28'
+  const wkEs = [call('가', 5), call('나', 5), call('바', 4)]
+  const mon = briefResult(briefInputOf(MON, wkEs, cs))
+  const monRow = mon.rows.find((x) => x.label.startsWith('다음이 빈 곳'))
+  check('JR14 월요일 아침 한 장 — 다음이 빈 곳 2곳 · 머리 글은 수만 · 주간 돌아보기로',
+    monRow?.label === '다음이 빈 곳 2곳' && /^지난주에 이야기한 .+ 외 1곳$/.test(monRow.value) && mon.title.includes('다음이 빈 곳 2곳') && !mon.title.includes('가상사') && mon.links.some((l) => l.path === '/journal/week'), [mon.title, monRow, mon.links])
+  check('JR15 화요일에는 말하지 않는다 · 업무 일기를 못 읽었으면 세지 않는다', !briefInputOf(T, wkEs, cs).loose && !briefInputOf(MON, wkEs, cs, cs, null).loose)
 }
 
 console.log(`다시 연락: ${pass} 통과 · ${fail} 실패`)
