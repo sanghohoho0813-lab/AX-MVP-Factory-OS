@@ -227,7 +227,8 @@ async function newPage(viewport) {
   const page = await ctx.newPage()
   page.on('pageerror', (e) => errors.push(`${page.url()} :: ${String(e).slice(0, 300)}`))
   page.on('console', (m) => {
-    if (m.type() === 'error' && !/favicon|ERR_FAILED|net::|Failed to load resource/.test(m.text())) errors.push(`${page.url()} :: console ${m.text().slice(0, 300)}`)
+    // 'Estimating resolution as n' 은 글자 인식 부품이 남기는 안내 줄이다(오류 아님 · 영수증 걸음)
+    if (m.type() === 'error' && !/favicon|ERR_FAILED|net::|Failed to load resource|^Estimating resolution as \d+/.test(m.text())) errors.push(`${page.url()} :: console ${m.text().slice(0, 300)}`)
   })
   return { ctx, page }
 }

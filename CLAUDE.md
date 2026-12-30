@@ -92,7 +92,7 @@ MIRAE AI LAB OS × Customer Platform.
   모듈 · 고르기 창도 같다(D-1069) — 업체 목록은 `tools/shared/toolClientContext useClientList`(못 읽음 `missed`) + `ClientsMissed`, 모듈 기록은 `useModuleReady`(다 읽기 전에는 0 · 없음이라고 하지 않고 저장도 하지 않는다). AI 에 보낼 자료를 못 읽었으면 AI 를 부르지 않는다(`data_unread`) · 이름표(업체 목록)를 못 읽은 기억은 보내지 않는다 · 오늘 대화창은 읽는 동안 물은 말을 들고 있다가 답한다(`HomeAsk waiting`).
   같은 서류 파일을 또 고르면 말없이 '(2)' 로 넣지 않고 묻는다(`dropFiles splitKnownFiles` — 서류를 받는 창을 새로 만들면 이 함수로).
   **한 고객에게 한 통(D-1070)** — 새 안내 종류를 만들 때 다른 안내와 묶여도 되는 글이면 `piece` 를 같이 채운다(`services/outboundBundle.ts` · 저절로 묶지 않는다 · 보냄 · 되돌리기는 `noticeSend markEachSent`).
-  **영수증(D-1071)** — 읽기는 `services/finance/receiptRead.ts` 한 곳(이름표가 붙은 금액만 · 모르면 비운다) · 겹침 · 저장 · 되돌리기는 통장 내역과 같은 `matchOuts · saveOuts · undoBank` · 사진은 보내지도 저장하지도 않는다 · 읽기를 고치면 `__tests__/receiptCases.ts` 에 그 영수증 글을 먼저 적고 `test:bank`.
+  **영수증(D-1071)** — 읽기는 `services/finance/receiptRead.ts` 한 곳(이름표가 붙은 금액만 · 모르면 비운다) · 겹침 · 저장 · 되돌리기는 통장 내역과 같은 `matchOuts · saveOuts · undoBank` · 사진은 보내지도 저장하지도 않는다 · 읽기를 고치면 `__tests__/receiptCases.ts` 에 그 영수증 글을 먼저 적고 `test:bank`. 다른 화면에서 넘겨받아 한 번만 꺼내 쓰는 값(사진 · 붙여 넣은 글)은 화면이 자리 잡은 뒤에 비운다 — `useState` 첫 값으로 꺼내면 다시 그려질 때 사라진다(`cardHand heldCards · dropHeldCards`).
   `sales.proposal.lines` 가 있는 제안만 새 길을 탄다 — 없는 제안(대표 · 팀장)의 계약 셈은 예전 그대로(`salesContract hasNewOffer` — 계약 중 + 새 제안서일 때만 같은 이름도 새 계약) · 구독 고객 화면에 단추를 더하면 닫힌 창(말하기 대본 · 크레탑 · 상품표)으로 보내지 않는지 구독 계정으로 걸어 본다.
 - 업무를 끝내면 걸어 둔 돈을 묻는다(D-985) — '잔금 · 프로젝트 완료 후' 처럼 업무의 끝을 조건으로 건 돈은 업무를 '완료' 로 바꿔도 '조건 대기' 로 남아 받을 돈 · 오늘 어디에도 안 보였다.
   고르는 것은 `services/feeStatus.ts doneClaimsOf` 한 곳(그 업무에 걸린 돈은 그 업무가 완료면 — 프로젝트 완료 · 직접 조건 / 계약 전체에 걸린 돈은 프로젝트 완료 조건만 · 완료한 업무가 있고 진행 중 · 회신 대기 · 보류가 하나도 없을 때 ·
