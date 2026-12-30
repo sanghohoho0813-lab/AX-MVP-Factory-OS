@@ -10,7 +10,6 @@
  */
 import { errorText } from '../lib/errorText'
 import { AiAssist } from '../components/ai/AiAssist'
-import { grantsBundle } from '../services/aiAssist/builders'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { BellRing, Link2, Plus, Search, Users } from 'lucide-react'
@@ -154,7 +153,7 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
   // 업체 × 공고는 한 번만 계산한다(오늘 · 업체 상세 · 고객 관리가 같은 결과를 다시 쓴다)
   const index = useMemo(() => grantIndex(notices, clients, today), [notices, clients, today])
   const reach = index.byNotice
-  const assistBuild = useCallback(() => grantsBundle({ today, notices, clients, index, records }), [today, notices, clients, index, records])
+  const assistBuild = useCallback(async () => (await import('../services/aiAssist/builders')).grantsBundle({ today, notices, clients, index, records }), [today, notices, clients, index, records])
 
   const regional = useMemo(() => notices.filter((n) => inRegion(n, region, '')), [notices, region])
   const open = useMemo(() => regional.filter((n) => deadlineOf(n, today).state !== 'closed'), [regional, today])

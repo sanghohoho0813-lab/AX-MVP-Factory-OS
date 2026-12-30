@@ -16,8 +16,7 @@
  */
 
 import { useCustomerAudience } from '../../config/customerAudience'
-import { MeetingGrantTalk } from '../../components/grants/MeetingGrantTalk'
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
 import { savedBook } from '../../lib/savedBook'
@@ -33,16 +32,12 @@ import { Button } from '../../components/ui/Button'
 import { SalesTabs } from '../../components/sales/SalesTabs'
 import { rampAt } from '../../components/sales/salesColor'
 import { CopyButton, NumberedList, PillList, ScriptBlock, StageBadge } from '../../components/sales/salesParts'
-import { SalesJourneyCard } from '../../components/sales/SalesJourneyCard'
 import { LeadLevel } from '../../components/sales/LeadLevel'
-import { CretopFollowUp } from '../../components/sales/CretopFollowUp'
 import { NextStepEditor } from '../../components/ops/NextStepEditor'
-import { CretopWorkbench } from '../../tools/cretop/CretopWorkbench'
 import { ToolClientScope } from '../../tools/shared/toolClientContext'
 import type { CretopMiniUi } from '../../tools/cretop/mini/MiniApp.jsx'
-import { registerFromCretop } from '../../services/salesIntake'
-import { companyKey } from '../../services/salesCretop'
-import { withSalesPath } from '../../services/salesJourney'
+import { companyKey } from '../../services/clientMatch'
+import { withSalesPath } from '../../services/salesPath'
 import { listClients, saveClient } from '../../services/clientOpsService'
 import { readDraft, writeDraft } from '../../services/meetingDraft'
 import { apptDue, apptPath, minutesNow } from '../../services/apptDue'
@@ -89,10 +84,16 @@ import { FromPostLine } from '../../components/sales/FromPostLine'
 import { FromLine, LeftWordsLine } from '../../components/sales/LeftWordsLine'
 import { referIndex, referredBy } from '../../services/referral'
 import { customerWho } from '../../services/customerWho'
-import { DirectPickPanel } from '../../components/sales/DirectPickPanel'
 import { HintTip } from '../../components/ui/fold'
 import { hintFor } from '../../content/sectionHints'
 import { useClientSaveNews } from '../../services/clientSaveNews'
+
+// D-1055 크레탑 분석기(대표 · 팀장 1차 미팅)와 지원사업 이야기는 그 칸이 보일 때 받는다
+const CretopWorkbench = lazy(() => import('../../tools/cretop/CretopWorkbench').then((m) => ({ default: m.CretopWorkbench })))
+const SalesJourneyCard = lazy(() => import('../../components/sales/SalesJourneyCard').then((m) => ({ default: m.SalesJourneyCard })))
+const DirectPickPanel = lazy(() => import('../../components/sales/DirectPickPanel').then((m) => ({ default: m.DirectPickPanel })))
+const CretopFollowUp = lazy(() => import('../../components/sales/CretopFollowUp').then((m) => ({ default: m.CretopFollowUp })))
+const MeetingGrantTalk = lazy(() => import('../../components/grants/MeetingGrantTalk').then((m) => ({ default: m.MeetingGrantTalk })))
 
 /** D-167: 1차 미팅 준비 방법 — 고른 쪽을 이 브라우저에 남긴다(크레탑을 안 쓰는 사람은 매번 고르지 않게) */
 const PREP_MODE_KEY = 'axmvp.ui.meeting_prep_mode'
@@ -880,7 +881,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
   /** 크레탑 분석 → 이 업체 기록에 (빈 칸 채우기 · 추천 전략 · 도구 결과). 분석 이력은 작업대가 이미 남겼다 */
   const applyCretop = async (rec: ClientOpsRecord, ui: CretopMiniUi, selected: string[], msg: string): Promise<boolean> => {
     try {
-      const r = await registerFromCretop({ workspaceId, ui, existing: rec, selected, saveHistory: false })
+      const r = await (await import('../../services/salesIntake')).registerFromCretop({ workspaceId, ui, existing: rec, selected, saveHistory: false })
       setRecords((list) => list.map((x) => (x.id === r.record.id ? r.record : x)))
       showToast(`${msg}${r.filled.length > 0 ? ` — 채운 칸: ${r.filled.join(' · ')}` : ''}`)
       return true
@@ -978,12 +979,12 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
               </section>
 
               {/* 영업 흐름 — 한 줄로 접어 둔다(펼치면 걸음 · 할 일 · 작업실 도구). D-167: 숨김(대표: 오히려 헷갈린다) */}
-              {SALES_SIMPLE.showJourney && <SalesJourneyCard
+              {SALES_SIMPLE.showJourney && <Suspense fallback={null}><SalesJourneyCard
                 record={record}
                 today={today}
                 foldable
                 onPathChange={(path) => void persist(withSalesPath(record, path), path ? '계약 경로를 정했습니다.' : '계약 경로를 비웠습니다.')}
-              />}
+              /></Suspense>}
 
               {/* 차수 고르기 */}
               <div role="group" aria-label="미팅 차수" data-testid="meeting-rounds" className={`grid ${ROUNDS.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} gap-1 rounded-(--radius-control) border border-slate-200 bg-white p-1 sm:inline-flex sm:self-start`}>
@@ -1056,7 +1057,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                       </button>
                     ))}
                   </div>}
-                  {prepMode === 'direct' && <DirectPickPanel record={record} onSave={(n, m) => persist(n, m)} />}
+                  {prepMode === 'direct' && <Suspense fallback={<p role="status" className="t-sub py-4 text-slate-500">여는 중…</p>}><DirectPickPanel record={record} onSave={(n, m) => persist(n, m)} /></Suspense>}
                   {/* D-121: 1차 미팅 준비 = 크레탑 분석기 그대로(단독 판매 부품) — 분석하면 이 업체에 바로 반영 */}
                   {prepMode === 'cretop' && <section aria-label="크레탑 분석기" data-testid="meeting-cretop" className="flex flex-col gap-2">
                     <HintTip tip={hintFor('크레탑 분석기')} label="크레탑 분석기">
@@ -1067,7 +1068,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                       </h2>
                     </HintTip>
                     <ToolClientScope workspaceId={workspaceId} client={record}>
-                      <CretopWorkbench
+                      <Suspense fallback={<p role="status" className="t-sub py-6 text-center text-slate-500">크레탑 분석기를 여는 중…</p>}><CretopWorkbench
                         embedded
                         onAnalyzed={(ui) => {
                           // 다른 회사 보고서를 넣었으면 저절로 붙이지 않는다 — 맞으면 결과 막대의 '이 업체에 반영' 으로
@@ -1092,11 +1093,11 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                             {selected.length > 0 ? `고른 항목 ${selected.length}개 반영` : '이 업체에 반영'}
                           </Button>
                         )}
-                      />
+                      /></Suspense>
                     </ToolClientScope>
                   </section>}
                   {/* D-167: 이야기할 지원사업은 1차 미팅에 같이 */}
-                  <MeetingGrantTalk workspaceId={workspaceId} record={record} today={today} />
+                  <Suspense fallback={null}><MeetingGrantTalk workspaceId={workspaceId} record={record} today={today} /></Suspense>
                   <FirstMeetingScript item={item} />
                 </>
               )}
@@ -1266,7 +1267,7 @@ function LaterRoundPlan({ record, item, round, onGoFirst, onOffer }: { record: C
         이어서 물을 것 <span className="t-sub font-medium text-slate-500">· 크레탑 전략 {round === 2 ? 'D 제안 연결' : 'E 다음 액션'}</span>
       </h2>
       </HintTip>
-      <CretopFollowUp record={record} round={round} onGoFirst={onGoFirst} />
+      <Suspense fallback={null}><CretopFollowUp record={record} round={round} onGoFirst={onGoFirst} /></Suspense>
     </section>
   )
   // D-1012 구독 계정에는 크레탑 전략 · 상품·제안 화면이 없다 — 들은 말 → 제안서 한 장 → 계약 완료 창으로 잇는다

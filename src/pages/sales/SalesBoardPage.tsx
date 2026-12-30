@@ -14,7 +14,6 @@ import { undoEdits } from '../../services/clientMerge'
 import { GrowingList } from '../../components/ui/GrowingList'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AiAssist } from '../../components/ai/AiAssist'
-import { salesBundle } from '../../services/aiAssist/builders'
 import { useIsPhone } from '../../lib/useIsPhone'
 import { leftToast } from '../../services/leftClient'
 import { savedBook } from '../../lib/savedBook'
@@ -47,8 +46,7 @@ import { LINK_BUTTON } from '../../components/sales/salesStyle'
 import { createClient, editClient, listClients, normalizeClientOps, saveClient } from '../../services/clientOpsService'
 import { contractCloseDraft, contractSavedText, withContractClose, type ContractCloseDraft } from '../../services/salesContract'
 import { hasStartNotice } from '../../services/startNotice'
-import { findClientForCretop } from '../../services/salesCretop'
-import { ContractCloseSheet } from '../../components/sales/ContractCloseSheet'
+import { findClientForCretop } from '../../services/clientMatch'
 import { matchesClientSearch } from '../../services/clientOpsSearch'
 import { listRows } from '../../services/moduleData'
 import {
@@ -88,6 +86,9 @@ import { ClientTypePicker } from '../../components/ops/ClientTypePicker'
 import { HintTip } from '../../components/ui/fold'
 import { EDGE_BOX } from '../../components/ui/edge'
 import { useClientSaveNews } from '../../services/clientSaveNews'
+
+// D-1055 계약 창은 열 때 받는다
+const ContractCloseSheet = lazy(() => import('../../components/sales/ContractCloseSheet').then((m) => ({ default: m.ContractCloseSheet })))
 
 const CardIntake = lazy(() => import('../../components/sales/CardIntake').then((m) => ({ default: m.CardIntake })))
 
@@ -452,7 +453,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
     }
   }, [workspaceId])
   const recontacts = useMemo(() => (leadJournal && lookingAt === null ? recontactsOf(records, today, senderLine, journalTouch(leadJournal, today)) : []), [records, today, leadJournal, lookingAt, senderLine])
-  const assistBuild = useCallback(() => salesBundle(records, today, risks), [records, today, risks])
+  const assistBuild = useCallback(async () => (await import('../../services/aiAssist/builders')).salesBundle(records, today, risks), [records, today, risks])
   // UIX-1(D-548) AI 도우미는 머리 단추 하나(일정 · 고객 관리와 같게) — 꾸미기에서 'AI 도우미'(sales-board:assist)를 숨기면 단추도 숨는다
   const salesLayout = usePageLayout('sales-board')
   const assistShown = visibilityOf(salesLayout, 'assist') === 'show'
@@ -928,7 +929,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
         </Suspense>
       )}
       {closing && (
-        <ContractCloseSheet
+        <Suspense fallback={null}><ContractCloseSheet
           record={closing.record}
           draft={closing.draft}
           onClose={() => setClosing(null)}
@@ -937,7 +938,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
             await move(closing.record, 'contracted', true)
             return true
           }}
-        />
+        /></Suspense>
       )}
     </PageStack>
   )

@@ -8,7 +8,7 @@
  *   - 안 받은 돈이 여럿이면 고르게 한다. 지우기 · 금액 고치기는 말로 하지 않는다.
  * 규칙만 쓴다(AI 0). 영업자 이름 · 수수료는 결과에 싣지 않는다.
  */
-import { keptOf } from '../feeRefund'
+import { FEE_WORDS, hasWord } from '../feeWords'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { clientIsSubject } from '../homeAsk/todoEdit'
@@ -20,6 +20,9 @@ import { amountSay, REST_LABEL } from '../partialFee'
 import { askish } from './spoken'
 import type { CommandAction, CommandResult, CommandRow } from './types'
 import { won } from './types'
+
+// D-1055 돈 이름 · 돌려준 줄 찾기는 작은 파일에 — 수금 탭이 말 읽는 규칙까지 받지 않게(여기서 다시 내보낸다)
+export { FEE_WORDS, hasWord, refundTarget } from '../feeWords'
 
 export interface FeeCommand {
   clientId: string
@@ -34,15 +37,6 @@ export interface FeeCommand {
   heard: string
 }
 
-export const FEE_WORDS: readonly [string, RegExp, FeeItem['kind'][]][] = [
-  ['계약금', /계약금|착수금|선금|선수금/, ['deposit']],
-  ['중도금', /중도금/, ['interim']],
-  ['잔금', /잔금|잔액/, ['interim', 'success']],
-  ['성공보수', /성공\s*보수|성과\s*보수|성공\s*수수료/, ['success']],
-  // D-1019 매달 받는 돈 — 이름에 그 말이 있는 것만(종류로 짐작하지 않는다)
-  ['자문료', /자문료|고문료|자문비/, []],
-  ['기장료', /기장료|기장\s*수수료|기장비/, []],
-]
 const MONEY_WORD = /(잔금|잔액|계약금|착수금|선금|선수금|중도금|성공\s*보수|성과\s*보수|수수료|컨설팅\s*비|자문료|고문료|자문비|기장료|기장비|용역비|대금|돈|입금|수금|송금|완납|(?:\d|만|천|백|억)\s*원)/
 /** 분명히 적으라는 말 */
 const SURE = /(?:(?:입금|수금|완납)\s*(?:처리|완료|체크)|(?:입금|수금|완납)\s*(?:으로|로)\s*(?=체크|표시|처리|바꿔|해\s*줘|해줘)|받았다고|받은\s*걸로|받은\s*것으로|들어왔다고|들어온\s*걸로|입금됐다고|입금\s*된\s*걸로|받음으로|받음\s*처리)\s*(?:로|으로)?\s*(?:해|적어|처리|표시|체크|바꿔|기록|올려|넣어|$)/
@@ -83,19 +77,6 @@ export function refundSaid(text: string, clients: readonly NamedClient[] = [], a
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
   return { clientId: ids[0], word: FEE_WORDS.find(([, re]) => re.test(t))?.[0] ?? '', amount: spokenWon(t)?.won ?? null }
-}
-
-/** 돌려준 돈이 어느 줄인가 — 하나로 정해질 때만(아니면 null) */
-export function refundTarget(fees: readonly FeeItem[], word: string, amount: number | null): FeeItem | null {
-  const got = fees.filter((f) => (keptOf(f) ?? 0) > 0 && !!f.receivedAt && (amount === null || (keptOf(f) ?? 0) >= amount))
-  const byWord = word ? got.filter((f) => hasWord(f, word)) : got
-  return byWord.length === 1 ? byWord[0] : null
-}
-
-export const hasWord = (fee: FeeItem, word: string): boolean => {
-  const w = FEE_WORDS.find(([k]) => k === word)
-  if (!w) return false
-  return w[1].test(fee.label) || (!fee.monthly && !FEE_WORDS.some(([, re]) => re.test(fee.label)) && w[2].includes(fee.kind))
 }
 
 export interface FeeMatch {

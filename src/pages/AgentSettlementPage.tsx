@@ -9,7 +9,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AiAssist } from '../components/ai/AiAssist'
-import { agentsBundle } from '../services/aiAssist/builders'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Handshake } from 'lucide-react'
 import { WorkspaceScope } from '../components/workspace/WorkspaceScope'
@@ -51,7 +50,7 @@ function SettlementContent({ workspaceId }: { workspaceId: string | null }) {
 
   const rows = useMemo(() => agentLedger(records), [records])
   const totals = useMemo(() => agentLedgerTotals(rows), [rows])
-  const assistBuild = useCallback(() => agentsBundle(records, today), [records, today])
+  const assistBuild = useCallback(async () => (await import('../services/aiAssist/builders')).agentsBundle(records, today), [records, today])
 
   /*
    * D-213: 저장은 한 번에 하나씩, 저장 직전에 그 업체 기록을 새로 읽어 그 위에 체크만 얹는다.

@@ -8,7 +8,7 @@
  * 영업자 수수료는 값이 있을 때만 한 줄로 — 핵심 숫자와 다투지 않게.
  */
 import { followAmount, restOfPart, unreceive, withCashFloor, type AmountFollow } from '../../services/feeFix'
-import { refundTarget } from '../../services/command/feeCommand'
+import { refundTarget } from '../../services/feeWords'
 import { leftAs } from '../../services/leftClient'
 import { keptOf, refundProblem, refundsOf, withoutRefund, withRefund } from '../../services/feeRefund'
 import { canSplit, withPartialFee } from '../../services/partialFee'

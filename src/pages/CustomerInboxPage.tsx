@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { GrowingList } from '../components/ui/GrowingList'
 import { AiAssist } from '../components/ai/AiAssist'
-import { inboxBundle } from '../services/aiAssist/builders'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronDown, Inbox, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { useFold } from '../components/ui/fold'
@@ -120,7 +119,7 @@ function InboxContent({ workspaceId }: { workspaceId: string | null }) {
   // D-182: 연결된 업체가 컨설턴트 고객이면 카드에 표시(대표 화면)
   const consultantIds = useMemo(() => new Set(pilot ? [] : clients.filter((c) => clientTypeOf(c) === 'consultant').map((c) => c.id)), [clients, pilot])
 
-  const assistBuild = useCallback(() => inboxBundle(events, clients, todayLocalDate()), [events, clients])
+  const assistBuild = useCallback(async () => (await import('../services/aiAssist/builders')).inboxBundle(events, clients, todayLocalDate()), [events, clients])
   const visible = useMemo(() => {
     const list = events.filter((e) => matchesStatus(e, filter) && (typeFilter === 'all' || e.eventType === typeFilter))
     if (!waitingFirst) return list

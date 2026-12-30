@@ -51,7 +51,6 @@ import {
   sortClients,
   type ClientSortKey,
 } from '../services/clientOpsSort'
-import { ClientMoneySheet, ServiceStatusSheet } from '../components/ops/ClientQuickSheets'
 import { BottomSheet, ScreenTitle, type Tone } from '../components/ui/primitives'
 import { SummaryChip } from '../components/ui/SummaryChip'
 import { usePageLayout, visibilityOf } from '../lib/pageLayout'
@@ -75,7 +74,7 @@ import {
 } from '../services/clientOpsService'
 import { downloadBackup, MODULE_DATA_PREFIX, parseBackup, parseBackupToolInputs, writeToolInputs, type MergeMode } from '../services/clientOpsBackup'
 import { allowedModes, backupSourceWorkspace, checkRestoreSource, planRestore, removedNamesLine, restoreErrorLine, restoreSourceLine, type RestorePlan } from '../services/restoreGuard'
-import { exportWorkspace, workspaceSectionOf, type WorkspaceSummary } from '../services/workspaceExport'
+import type { WorkspaceSummary } from '../services/workspaceExport'
 import { BackupScopeNote } from '../components/data/BackupScopeNote'
 import {
   buildAllAlerts,
@@ -100,7 +99,6 @@ import { useClientReco } from '../components/ops/useClientReco'
 import { useGrowingCount } from '../lib/useGrowingCount'
 import { CLIENT_TYPE_LABEL, CLIENT_TYPE_VIEW_KEY, CLIENT_TYPES, clientTypeOf, isClientType, rememberClientTypeView, type ClientType } from '../services/clientType'
 import { ClientTypePicker } from '../components/ops/ClientTypePicker'
-import { BulkClientPasteSheet } from '../components/ops/BulkClientPasteSheet'
 import { clientsCsv } from '../services/clientBulkPaste'
 import { registerPrefill } from '../services/command/registerPrefill'
 import { EMPTY_DOCS_READ, applyNewClientGuess, type NewClientDocsRead, type NewClientField, type NewClientGuess } from '../services/newClientGuess'
@@ -114,6 +112,11 @@ import { refreshNavCounts } from '../components/layout/useNavCounts'
 
 // D-481 서류 한꺼번에 올리기 창(글자 읽기 · 서류 분석 엔진)은 카드에서 누를 때 받는다 — 목록 첫 화면이 이것 때문에 무거웠다
 // D-646 첫 화면에 없는 것은 쓸 때 받는다 — 등록 창의 서류 넣는 칸(서류 분류 · 글자 읽기) · 머리 [AI 도우미] 단추
+// D-1055 카드에서 빨리 여는 두 창 · 여러 업체 한 번에 등록은 누를 때 받는다
+const loadQuickSheets = () => import('../components/ops/ClientQuickSheets')
+const ServiceStatusSheet = lazy(() => loadQuickSheets().then((m) => ({ default: m.ServiceStatusSheet })))
+const ClientMoneySheet = lazy(() => loadQuickSheets().then((m) => ({ default: m.ClientMoneySheet })))
+const BulkClientPasteSheet = lazy(() => import('../components/ops/BulkClientPasteSheet').then((m) => ({ default: m.BulkClientPasteSheet })))
 const ServiceCatalogModal = lazy(() => import('../components/ops/ServiceCatalogModal').then((m) => ({ default: m.ServiceCatalogModal })))
 // D-647 받아 둔 뒤에는 창을 여는 즉시 그린다(Suspense 의 0.3초 대기 없이 — lib/lazyNow)
 const { Component: NewClientDocDrop, preload: loadNewClientDocDrop } = lazyNow(() => import('../components/ops/NewClientDocDrop').then((m) => m.NewClientDocDrop))
@@ -179,7 +182,10 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
   // D-646 등록 창의 서류 넣는 칸은 첫 화면엔 받지 않지만, 목록을 그린 뒤 한가할 때 미리 받아 둔다 — 누르면 바로 보이게
   useEffect(() => {
     // D-648 화면이 다 뜬 뒤에(느린 휴대폰에서 목록 조각과 대역을 다투지 않게 — 그 전에 창을 열면 그때 받음)
-    return preloadLater(() => void loadNewClientDocDrop().catch(() => undefined))
+    return preloadLater(() => {
+      void loadNewClientDocDrop().catch(() => undefined)
+      void loadQuickSheets().catch(() => undefined)
+    })
   }, [])
   // D-498 오늘 대화창에서 [새 업체로 등록] — 거기서 읽은 서류가 등록 창에 미리 들어온다(한 번만 꺼냄)
   const [preDocs] = useState(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('new') === '1' ? peekNewClientDocs() : []))
@@ -308,6 +314,8 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
   // D-582 여러 업체 한 번에 등록(엑셀에서 붙여넣기)
   // 첫 화면의 '엑셀 목록 붙여넣기' 는 ?bulk=1 로 온다(새 업체 등록 창의 ?new=1 과 같은 방식)
   const [bulkOpen, setBulkOpen] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('bulk') === '1')
+  const [bulkSeen, setBulkSeen] = useState(false)
+  if (bulkOpen && !bulkSeen) setBulkSeen(true)
   /** D-181: 새로 넣는 고객의 종류 — 보고 있던 쪽(대표만 고른다) */
   const [newType, setNewType] = useState<ClientType>(initialClientType)
   // D-124: 찾던 말은 주소(?q=)에 — 업체를 열었다가 뒤로 와도 그대로
@@ -605,6 +613,7 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
       setMoreOpen(false)
       setReplaceConfirm(null)
       setRestoreNote('')
+      const { workspaceSectionOf } = await import('../services/workspaceExport')
       setRestorePrompt({ clients, toolInputs: parseBackupToolInputs(text), workspace: workspaceSectionOf(text), sourceWs: backupSourceWorkspace(text, clients) })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '백업을 불러오지 못했습니다.')
@@ -621,6 +630,7 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
     setExporting(true)
     setError('')
     try {
+      const { exportWorkspace } = await import('../services/workspaceExport')
       const { line } = await exportWorkspace(workspaceId, getDataModeConfig().mode === 'supabase', today, records)
       showToast(line)
       setMoreOpen(false)
@@ -854,7 +864,8 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
         </BottomSheet>
       )}
 
-      <BulkClientPasteSheet
+      {/* 한 번 연 뒤에는 닫아도 그대로 둔다 — 붙여 넣던 표가 사라지지 않게 */}
+      {bulkSeen && <Suspense fallback={null}><BulkClientPasteSheet
         open={bulkOpen}
         records={records}
         workspaceId={workspaceId}
@@ -869,7 +880,7 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
           // 왼쪽 메뉴의 고객 수도 바로 — 화면을 옮긴 것만으로는 15초 안에 다시 세지 않는다
           refreshNavCounts(workspaceId, true)
         }}
-      />
+      /></Suspense>}
 
       {error && (
         <div
@@ -1454,7 +1465,7 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
       )}
 
       {quick?.kind === 'service' && quickRecord && (
-        <ServiceStatusSheet
+        <Suspense fallback={null}><ServiceStatusSheet
           record={quickRecord}
           serviceKey={quick.serviceKey}
           onSave={(next) => {
@@ -1466,16 +1477,16 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
           }}
           onOpenClient={() => navigate(`/ops/clients/${quickRecord.id}?tab=work&svc=${quick.serviceKey}`)}
           onClose={() => setQuick(null)}
-        />
+        /></Suspense>
       )}
       {quick?.kind === 'money' && quickRecord && (
-        <ClientMoneySheet
+        <Suspense fallback={null}><ClientMoneySheet
           record={quickRecord}
           today={today}
           onSave={quickSave}
           onOpenClient={() => navigate(`/ops/clients/${quickRecord.id}?tab=fees`)}
           onClose={() => setQuick(null)}
-        />
+        /></Suspense>
       )}
 
       {catalogOpen && (

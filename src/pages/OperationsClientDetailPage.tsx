@@ -47,7 +47,6 @@ import { usePilotMarketingScreens } from '../config/pilotMarketing'
 import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard'
 import { consentDayText, withCaseConsent } from '../services/marketing/clientCase'
-import { DocOriginalsSheet } from '../components/ops/DocOriginalsSheet'
 import { originalItems } from '../services/docOriginals'
 import { withoutProvisional } from '../services/marketingTrial'
 import { DocFolderView } from '../components/ops/DocFolderView'
@@ -173,6 +172,27 @@ const loadBulkSheet = () => import('../components/ops/BulkDocUploadSheet')
 const DocResortSheet = lazy(() => import('../components/ops/DocResortSheet').then((m) => ({ default: m.DocResortSheet })))
 const BulkDocUploadSheet = lazy(() => loadBulkSheet().then((m) => ({ default: m.BulkDocUploadSheet })))
 const DocImportModal = lazy(() => loadDocImport().then((m) => ({ default: m.DocImportModal })))
+// D-1055 탭 · 창은 열 때 받는다 — 업체 화면이 처음 열릴 때 보이지도 않는 수금 · 고객 플랫폼 · 보고서 · 계산 규칙까지 받아 가장 늦게 떴다
+const loadFeesTab = () => import('../components/ops/FeesPanel')
+const loadJournalTab = () => import('../components/ops/ClientJournalTab')
+const loadFundingTab = () => import('../components/ops/FundingSection')
+const loadPortalTab = () => import('../components/ops/PortalTab')
+const loadConsultingTab = () => import('../components/consulting/ClientConsultingTab')
+const loadFilesTab = () => import('../components/ops/FilesTab')
+const FeesPanel = lazy(() => loadFeesTab().then((m) => ({ default: m.FeesPanel })))
+const ClientJournalTab = lazy(() => loadJournalTab().then((m) => ({ default: m.ClientJournalTab })))
+const FundingSection = lazy(() => loadFundingTab().then((m) => ({ default: m.FundingSection })))
+const PortalTab = lazy(() => loadPortalTab().then((m) => ({ default: m.PortalTab })))
+const ClientConsultingTab = lazy(() => loadConsultingTab().then((m) => ({ default: m.ClientConsultingTab })))
+const ClientSharedFiles = lazy(() => loadFilesTab().then((m) => ({ default: m.ClientSharedFiles })))
+const DocOriginalsSheet = lazy(() => import('../components/ops/DocOriginalsSheet').then((m) => ({ default: m.DocOriginalsSheet })))
+const GatherSheet = lazy(() => import('../components/ops/GatherSheet').then((m) => ({ default: m.GatherSheet })))
+const ContractPlanSheet = lazy(() => import('../components/ops/ContractPlanSheet').then((m) => ({ default: m.ContractPlanSheet })))
+const ContractCloseSheet = lazy(() => import('../components/sales/ContractCloseSheet').then((m) => ({ default: m.ContractCloseSheet })))
+const ServiceCatalogModal = lazy(() => import('../components/ops/ServiceCatalogModal').then((m) => ({ default: m.ServiceCatalogModal })))
+const ClientReportSheet = lazy(() => import('../components/ops/ClientReportSheet').then((m) => ({ default: m.ClientReportSheet })))
+/** 탭을 받는 동안 한 줄 */
+const TabWait = () => <p role="status" className="t-sub py-6 text-center text-slate-500">여는 중…</p>
 const SalesJourneyCard = lazy(() => import('../components/sales/SalesJourneyCard').then((m) => ({ default: m.SalesJourneyCard })))
 import { factNoteFor, readFact, withFactValue, withProfileFieldEdit, withProfileFieldTyped } from '../services/customerFacts'
 import { todoDraftKept, TodoComposer } from '../components/journal/TodoBoard'
@@ -182,13 +202,11 @@ import { hintFromLink, openHint, sameHint, withUploadHint, withUploadLine } from
 import { ClientNowPill, ClientNowSheets } from '../components/ops/ClientNowRow'
 import { journalTouch } from '../services/recontact'
 import { gotNoticeCount, useClientNow, useLeadJournal, type NowKind } from '../components/ops/clientNow'
-import { GatherSheet } from '../components/ops/GatherSheet'
 import { twinsOf } from '../services/clientTwin'
 import { saveUploadLink } from '../services/uploadLink'
 import { DocRequestPanel } from '../components/ops/DocRequestPanel'
 import { requestFollowUpText } from '../services/recoFollowUp'
 import { addDaysLocal } from '../services/clientOpsNextAction'
-import { FundingSection } from '../components/ops/FundingSection'
 import { HANDED_EVENT, takeHandedDocs, type HandoffDoc } from '../services/docHandoff'
 import { netAmountOf } from '../services/feeMath'
 import { doneClaimText, fundingClaimText, fundingFactsOf, newDoneClaims, notDueYet, newFundingClaims } from '../services/feeStatus'
@@ -213,11 +231,8 @@ import { SALES_SIMPLE } from '../config/salesSimple'
 import { isProspect, salesStageOf, withSalesStage } from '../services/salesPipeline'
 import { leftToast, leftWhat, leftWorkOf, withLeftDropped } from '../services/leftClient'
 import { ContractCard } from '../components/ops/ContractCard'
-import { ContractPlanSheet } from '../components/ops/ContractPlanSheet'
 import { ContractStageMenu } from '../components/ops/ContractStageMenu'
-import { FeesPanel } from '../components/ops/FeesPanel'
 import { InlineConfirm } from '../components/ui/InlineConfirm'
-import { ContractCloseSheet } from '../components/sales/ContractCloseSheet'
 import { contractCloseDraft, contractSavedText, withContractClose, type ContractCloseDraft } from '../services/salesContract'
 import { hasStartNotice } from '../services/startNotice'
 import { ScrollHintRow } from '../components/ui/ScrollHintRow'
@@ -226,7 +241,6 @@ import { ToolResultsCard } from '../components/ops/ToolResultsCard'
 import { AxProjectsCard } from '../components/ops/AxProjectsCard'
 import { ClientToolsCard } from '../components/ops/ClientToolsCard'
 import { toolsNeeding } from '../config/toolRegistry'
-import { PortalTab } from '../components/ops/PortalTab'
 import {
   Badge,
   BottomSheet,
@@ -237,11 +251,8 @@ import {
   type Tone,
 } from '../components/ui/primitives'
 import { loadCustomServicesIntoCatalog } from '../services/customServiceService'
-import { ServiceCatalogModal } from '../components/ops/ServiceCatalogModal'
 import { useKakao } from '../components/ops/useKakao'
 import { takeKakao } from '../services/kakaoHand'
-import { ClientJournalTab } from '../components/ops/ClientJournalTab'
-import { ClientSharedFiles } from '../components/ops/FilesTab'
 import { DocFileActions } from '../components/ops/DocFileActions'
 import { DocKindPicker, DocShelfBar, OtherDocsPanel } from '../components/ops/DocShelfBar'
 import { CriticalIdCheck } from '../components/ops/CriticalIdCheck'
@@ -249,12 +260,10 @@ import { docReviewCounts, docShelfSummary, isOtherCell } from '../services/docSh
 import { serviceLine } from '../services/serviceLine'
 import { withoutDocumentFile } from '../services/docPlacementApply'
 import { generateId } from '../storage/localStore'
-import { ClientConsultingTab } from '../components/consulting/ClientConsultingTab'
 import { SERVICE_STATUS_LOOK } from '../components/ops/serviceStatusLook'
 import { josa } from '../lib/josa'
 import { activeApplications, withApplyDocDone } from '../services/grants/grantApply'
 import { usePortalDocRequests } from '../components/grants/usePortalDocRequests'
-import { ClientReportSheet } from '../components/ops/ClientReportSheet'
 import type { ReportPeriod } from '../services/clientReport'
 import { basicFlow, CLIENT_FLOW, flowPosition } from '../content/flowSteps'
 import { useCustomerAudience } from '../config/customerAudience'
@@ -338,9 +347,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   // D-479 서류 읽기 창 · 서류 분석은 첫 화면에서 빼고, 화면이 뜬 뒤 조용히 받아 둔다(누를 때 기다리지 않게)
   useEffect(() => {
     const t = window.setTimeout(() => {
-      void loadDocImport()
-      void loadBulkSheet()
-      void import('../services/docAutoAnalyze')
+      // D-1055 탭도 미리 — 눌렀을 때 기다리지 않게(실패해도 조용히 · 누를 때 다시 받는다)
+      for (const load of [loadFeesTab, loadJournalTab, loadFundingTab, loadPortalTab, loadConsultingTab, loadFilesTab, loadDocImport, loadBulkSheet, () => import('../services/docAutoAnalyze')]) void load().catch(() => undefined)
     }, 2500)
     return () => window.clearTimeout(t)
   }, [])
@@ -1520,7 +1528,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         onClose={() => setNowSheet(null)}
       />
       {gather && (
-        <GatherSheet
+        <Suspense fallback={null}><GatherSheet
           a={gather.a}
           others={gather.others}
           manual={gather.manual}
@@ -1533,7 +1541,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             else void load(true)
           }}
           onClose={() => setGather(null)}
-        />
+        /></Suspense>
       )}
 
       {tab === 'smart' && (
@@ -1819,7 +1827,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             <ContractCard record={record} today={today} hideTitle onSave={(next) => commit(withContract(record, next))} onPlan={() => setPlanOpen(true)} />
           </Fold>
         )}
-        {planOpen && <ContractPlanSheet record={record} everyone={everyone} today={today} onSave={commit} onClose={() => setPlanOpen(false)} />}
+        {planOpen && <Suspense fallback={null}><ContractPlanSheet record={record} everyone={everyone} today={today} onSave={commit} onClose={() => setPlanOpen(false)} /></Suspense>}
 
         <Fold panel id="overview.history" title="해 드린 일" testId="fold-history" count={doneWorks(record).length} countTone="brand">
           <WorkHistoryCard record={record} hideTitle onOpen={(key) => setTab('work', key)} />
@@ -2833,13 +2841,13 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         )}
 
         {/* D-129: 예전 '파일' 탭 — 고객과 주고받은 파일 · 칸이 없어진 서류의 파일도 서류 탭 아래에서 */}
-        <ClientSharedFiles record={record} workspaceId={workspaceId} onCommit={commit} latest={() => current() ?? record} />
+        <Suspense fallback={null}><ClientSharedFiles record={record} workspaceId={workspaceId} onCommit={commit} latest={() => current() ?? record} /></Suspense>
       </section>
 
       )}
 
       {tab === 'funding' && (
-        <FundingSection
+        <Suspense fallback={<TabWait />}><FundingSection
           record={record}
           today={today}
           onAdd={(input) => commit(withNewFunding(record, input))}
@@ -2858,12 +2866,12 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           feesHref={`/ops/clients/${record.id}?tab=fees`}
           portal={portalReq}
           workspaceId={workspaceId}
-        />
+        /></Suspense>
       )}
 
-      {tab === 'consulting' && <ClientConsultingTab record={record} workspaceId={workspaceId} />}
+      {tab === 'consulting' && <Suspense fallback={<TabWait />}><ClientConsultingTab record={record} workspaceId={workspaceId} /></Suspense>}
 
-      {tab === 'fees' && <FeesPanel key={refundAsk ? `refund:${refundAsk.at}` : 'fees'} record={record} onChange={commit} today={today} onSaved={adoptSaved} refund={refundAsk} />}
+      {tab === 'fees' && <Suspense fallback={<TabWait />}><FeesPanel key={refundAsk ? `refund:${refundAsk.at}` : 'fees'} record={record} onChange={commit} today={today} onSaved={adoptSaved} refund={refundAsk} /></Suspense>}
 
       {tab === 'ai' && (
         <Suspense fallback={<p className="t-sub text-slate-500">AI 전략실을 여는 중…</p>}>
@@ -2871,11 +2879,11 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         </Suspense>
       )}
 
-      {tab === 'portal' && <PortalTab record={record} workspaceId={workspaceId} onRecordChange={commit} latest={() => current() ?? record} />}
+      {tab === 'portal' && <Suspense fallback={<TabWait />}><PortalTab record={record} workspaceId={workspaceId} onRecordChange={commit} latest={() => current() ?? record} /></Suspense>}
 
       {tab === 'journal' && (
         <>
-          <ClientJournalTab record={record} workspaceId={workspaceId} userId={userId} onCommit={commit} latest={current} onKakao={kakao.enabled ? (text) => openKakao(text, record.id) : undefined} key={journalTick} />
+          <Suspense fallback={<TabWait />}><ClientJournalTab record={record} workspaceId={workspaceId} userId={userId} onCommit={commit} latest={current} onKakao={kakao.enabled ? (text) => openKakao(text, record.id) : undefined} key={journalTick} /></Suspense>
           <NotesSection
             record={record}
             allowAdd={false}
@@ -2888,7 +2896,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       )}
 
       {reportOpen && (
-        <ClientReportSheet
+        <Suspense fallback={null}><ClientReportSheet
           record={record}
           workspaceId={workspaceId}
           today={today}
@@ -2902,7 +2910,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               setSearchParams(next, { replace: true, state: location.state })
             }
           }}
-        />
+        /></Suspense>
       )}
 
       {appt.sheet}
@@ -2912,7 +2920,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       {monthNews.sheet(newsDue, progressNow)}
       {refer.sheet(referDue)}
 
-      {originalsOpen && <DocOriginalsSheet record={record} today={today} onClose={() => setOriginalsOpen(false)} />}
+      {originalsOpen && <Suspense fallback={null}><DocOriginalsSheet record={record} today={today} onClose={() => setOriginalsOpen(false)} /></Suspense>}
 
       {uplView && upl.state && workspaceId && (
         <UploadLinkSheet
@@ -3365,11 +3373,11 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       )}
 
       {catalogOpen && (
-        <ServiceCatalogModal
+        <Suspense fallback={null}><ServiceCatalogModal
           workspaceId={workspaceId}
           onClose={() => setCatalogOpen(false)}
           onChanged={() => void load(true)}
-        />
+        /></Suspense>
       )}
 
       {/* 업체 정보 — 개요 아래에 접어 둔다 */}
@@ -3489,7 +3497,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       )}
 
       {closing && (
-        <ContractCloseSheet
+        <Suspense fallback={null}><ContractCloseSheet
           record={record}
           draft={closing}
           onClose={() => setClosing(null)}
@@ -3508,7 +3516,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             changeStage('signed', true)
             return true
           }}
-        />
+        /></Suspense>
       )}
 
       {/* D-209: 서류 탭의 '한꺼번에 올리기' 도 화면 맨 바깥에 — 서류 탭 안에 있으면 다른 탭으로 가는 순간 창이 없어져 읽어 둔 파일이 사라졌다 */}

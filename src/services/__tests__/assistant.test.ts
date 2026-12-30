@@ -860,13 +860,52 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   const code = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
   const runtimeImports = (c: string) => [...c.matchAll(/^(?:import|export)\s+(?!type\b)[^'"]*from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1])
   const loose = runtimeImports(code('src/services/aiAssist/looseJson.ts'))
-  const panel = runtimeImports(code('src/components/ai/AiAssist.tsx'))
+  const panel = runtimeImports(code('src/components/ai/AiAssistPanel.tsx'))
   const block = runtimeImports(code('src/components/assistant/AnswerBlock.tsx'))
   check(
     "D-899 가벼운 모듈은 가볍게 — 답을 너그럽게 읽는 곳(looseJson)은 AI 부르는 길(client)을 실행 시점에 들여오지 않고 · 오른쪽 AI 도우미 · 답 그리기는 길잡이를 끌어오는 doSay 대신 doSayText · 두 가벼운 모듈(dos · doSayText)은 들여오는 것 0",
     !loose.some((p) => /\/client$/.test(p)) && !panel.some((p) => /assistant\/doSay$/.test(p)) && !block.some((p) => /assistant\/doSay$/.test(p)) && panel.some((p) => /assistant\/doSayText$/.test(p)) && runtimeImports(code('src/services/aiAssist/dos.ts')).length === 0 && runtimeImports(code('src/services/assistant/doSayText.ts')).length === 0,
     { loose, panel: panel.filter((p) => /doSay/.test(p)), block: block.filter((p) => /doSay/.test(p)) },
   )
+}
+
+// ---------- D-1055 화면마다 처음 받는 양 지키기 — 열지도 않은 판 · 탭의 코드까지 받아 업체 화면이 압축해서 718KB 를 받고 있었다 ----------
+{
+  const { existsSync, readFileSync, statSync } = await import('node:fs')
+  const { dirname, join, normalize } = await import('node:path')
+  const root = join(process.cwd(), 'src')
+  const fileOf = (from: string, spec: string): string | null => {
+    if (!spec.startsWith('.')) return null
+    const base = normalize(join(dirname(from), spec))
+    return ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx'].map((e) => base + e).find((p) => existsSync(p) && statSync(p).isFile()) ?? null
+  }
+  // 화면과 함께(static import) 받는 파일 전부 — 형만 들여오는 줄 · import() 는 빼고
+  const withPage = (page: string): string[] => {
+    const seen = new Set<string>([join(root, page)])
+    const todo = [...seen]
+    for (let f = todo.pop(); f; f = todo.pop()) {
+      if (!/\.(tsx?|jsx?)$/.test(f)) continue
+      for (const m of readFileSync(f, 'utf8').matchAll(/^(?:import|export)\s+(type\s+)?([^;'"]*?)from\s+['"]([^'"]+)['"]/gm)) {
+        const inner = /^\s*\{([^}]*)\}\s*$/.exec(m[2])
+        if (m[1] || (inner && inner[1].split(',').every((x) => !x.trim() || x.trim().startsWith('type ')))) continue
+        const to = fileOf(f, m[3])
+        if (to && !seen.has(to)) {
+          seen.add(to)
+          todo.push(to)
+        }
+      }
+    }
+    return [...seen].map((f) => f.slice(root.length + 1))
+  }
+  // 말 읽는 길잡이 · 도우미 판 · 세금 계산기 · 크레탑 엔진 · 서류 분석 — 누르거나 열 때 받는다
+  const HEAVY = ['components/ai/AiAssistPanel.tsx', 'services/homeAsk/todoCommand.ts', 'services/command/router.ts', 'services/taxCalc.ts', 'tools/cretop/engine/index.js', 'services/docAutoAnalyze.ts', 'services/clientInsights.ts']
+  const pages = ['pages/TodayCommandCenterPage.tsx', 'pages/OperationsHubPage.tsx', 'pages/OperationsClientDetailPage.tsx', 'pages/sales/SalesBoardPage.tsx', 'pages/sales/MeetingPrepPage.tsx', 'pages/MoneyPage.tsx', 'pages/GrantsPage.tsx', 'pages/CustomerInboxPage.tsx', 'pages/AgentSettlementPage.tsx', 'pages/OpsCalendarPage.tsx']
+  const found = pages.flatMap((p) => {
+    const got = withPage(p)
+    return HEAVY.filter((h) => got.includes(h)).map((h) => `${p} → ${h}`)
+  })
+  check('D-1055 자주 여는 화면 열 곳은 도우미 판 · 말 길잡이 · 계산기 · 크레탑 · 서류 분석 엔진을 화면과 함께 받지 않는다(누르거나 열 때)', found.length === 0, found)
+  check('D-1055 살펴보는 법이 맞는지 — 업체 화면이 함께 받는 파일을 세고(100개 넘음) · 업체 기록 서비스는 들어 있다', withPage('pages/OperationsClientDetailPage.tsx').length > 100 && withPage('pages/OperationsClientDetailPage.tsx').includes('services/clientOpsService.ts'))
 }
 
 // ---------- D-899 [바로 하기] 를 오늘 대화창 · 오른쪽 AI 도우미에도 — 모든 계정(구독 고객 포함)에 열린 말만 · 답 항목에서 떼기 ----------

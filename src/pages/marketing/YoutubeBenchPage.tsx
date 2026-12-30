@@ -16,7 +16,8 @@
  *    첫 화면 = 이번 주 키워드 단추(KeywordHome) + 직접 주제 한 줄. 누르면 ?pack=키 — 콘텐츠 묶음(PackView · 대표는 AI 가 세 갈래 동시에).
  *    1순위 이유 · 관련 영상 · 시장 신호 · AI 도우미 · 새로 가져오기 · CSV · 채널 설계 기준은 아래 [자세히 보기] 한 곳에(지운 것 없음).
  */
-import { AiAssist, answerText, type AssistActionResult, type AssistCtx, type AssistItemAction, type AssistResultAction } from '../../components/ai/AiAssist'
+import { answerText } from '../../services/aiAssist/answerText'
+import { AiAssist, type AssistActionResult, type AssistCtx, type AssistItemAction, type AssistResultAction } from '../../components/ai/AiAssist'
 import { radarBundle } from '../../services/aiAssist/marketingBuilders'
 import { refKind } from '../../services/aiAssist/actions'
 import type { AssistItem } from '../../services/aiAssist/client'

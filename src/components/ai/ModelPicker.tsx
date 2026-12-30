@@ -12,7 +12,7 @@ import { CHOICE_EVENT, readChoice, saveChoice, type AiChoice } from '../../servi
 import { labelOf } from './modelLabel'
 
 // W7(D-644) 펼친 설정(ModelRow)은 펼칠 때 받는다 — 단추는 머리줄 · 대화 판(앱 뼈대)에 늘 있어 AI 도우미 판 전체를 첫 화면 전에 받았다
-const ModelRow = lazy(() => import('./AiAssist').then((m) => ({ default: m.ModelRow })))
+const ModelRow = lazy(() => import('./AiAssistPanel').then((m) => ({ default: m.ModelRow })))
 import { useCustomerAudience } from '../../config/customerAudience'
 import { autoPlanFor, showsAuto, useModelPickShown } from '../../lib/modelPickPref'
 
