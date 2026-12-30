@@ -4,8 +4,11 @@
  * 고르는 순서 · 문구는 services/grants/grantDigest.ts(규칙). 여기는 그리기만 한다.
  */
 import { useMemo, useState } from 'react'
-import { ArrowLeft, Copy, FileText } from 'lucide-react'
+import { ArrowLeft, Copy, FileText, Sparkles } from 'lucide-react'
 import { Button } from '../ui/Button'
+import { AiConfirm } from '../ai/AiConfirm'
+import { assistOn, useAiAssistAccess } from '../../auth/ownerAiAccess'
+import { todayLocalDate } from '../../lib/appClock'
 import {
   DIGEST_COMMENT_MAX,
   DIGEST_LIMIT,
@@ -25,6 +28,7 @@ const FIRST = 8
 
 export function GrantDigestStep({
   companyName,
+  profile = '',
   cands,
   lastSent,
   preview,
@@ -34,6 +38,8 @@ export function GrantDigestStep({
   onSheet,
 }: {
   companyName: string
+  /** D-1072 지역 · 업종 · 업력 한 줄 — AI 에 보낼 업체 조건(이름은 보내지 않는다) */
+  profile?: string
   cands: DigestCandidate[]
   /** 이 업체에 마지막으로 알린 날('' = 한 번도 안 알림) */
   lastSent: string
@@ -69,6 +75,38 @@ export function GrantDigestStep({
       if (await onSend(items, note)) onBack()
     } finally {
       setBusy(false)
+    }
+  }
+
+  // D-1072 [AI로 의견 쓰기] — 빈 칸에만. 쓰는 동안 사람이 적은 것은 덮지 않는다
+  const aiOk = assistOn(useAiAssistAccess())
+  const [ai, setAi] = useState<{ busy: boolean; line: string; bad?: boolean }>({ busy: false, line: '' })
+  const writeWithAi = async () => {
+    if (ai.busy) return
+    const target = items.filter((x) => !x.comment.trim()).map((x) => x.match)
+    if (target.length === 0) {
+      setAi({ busy: false, line: '의견이 모두 적혀 있어요 — 비운 칸만 채워 드려요.' })
+      return
+    }
+    setAi({ busy: true, line: '' })
+    try {
+      const [{ callAssist }, { newRequestId, readChoice }, { DIGEST_ASK, digestAiContext, readDigestAi }] = await Promise.all([
+        import('../../services/aiAssist/client'),
+        import('../../services/aiAssist/store'),
+        import('../../services/grants/digestAi'),
+      ])
+      const run = await callAssist({ requestId: newRequestId(), assistId: 'grants.ask', page: 'grants', choice: readChoice(), context: digestAiContext(target, profile, todayLocalDate()), ask: DIGEST_ASK })
+      const got = readDigestAi(run.structured, target)
+      const n = Object.keys(got.comments).length
+      setComments((prev) => ({ ...prev, ...Object.fromEntries(Object.entries(got.comments).filter(([id]) => !(prev[id] ?? '').trim())) }))
+      if (got.note) setNote((prev) => (prev.trim() ? prev : got.note))
+      setAi({
+        busy: false,
+        bad: n === 0,
+        line: n === 0 ? '쓸 만한 의견을 받지 못했어요 — 다시 누르거나 직접 적어 주세요.' : `AI가 의견 ${n}개를 적었어요 — 보내기 전에 읽고 고쳐 주세요.${got.left ? ` ${got.left}개는 확실하지 않아 비워 뒀어요.` : ''}`,
+      })
+    } catch (e) {
+      setAi({ busy: false, bad: true, line: e instanceof Error && e.message ? e.message : '다시 눌러 주세요.' })
     }
   }
 
@@ -152,6 +190,27 @@ export function GrantDigestStep({
             data-testid="grant-digest-note"
             className="t-sub rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 focus:border-brand-500 focus:outline-none"
           />
+          {aiOk && items.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <AiConfirm>
+                <button
+                  type="button"
+                  onClick={() => void writeWithAi()}
+                  disabled={ai.busy}
+                  data-testid="grant-digest-ai"
+                  className="tap t-sub inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-(--radius-control) border border-violet-200 bg-white px-3 font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-60"
+                >
+                  <Sparkles aria-hidden="true" className="size-4" />
+                  {ai.busy ? 'AI가 쓰는 중…' : 'AI로 의견 쓰기'}
+                </button>
+              </AiConfirm>
+              {ai.line && (
+                <p role={ai.bad ? 'alert' : 'status'} className={`t-sub min-w-0 flex-1 basis-52 break-keep ${ai.bad ? 'text-danger-700' : 'text-slate-700'}`} data-testid="grant-digest-ai-line">
+                  {ai.line}
+                </p>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="primary" onClick={() => void send()} disabled={busy || items.length === 0} data-testid="grant-digest-send">
               <Copy aria-hidden="true" className="size-4" /> 문구 복사 · 보낸 것으로 기록

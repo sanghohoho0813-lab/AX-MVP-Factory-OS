@@ -1,7 +1,7 @@
 /**
  * qa:modfirst — MOD-1 나머지 모듈 첫 화면 · 아는 값 · 업체 바뀜 · 실패 알림.
  *
- *   P  정책자금 첫 화면: 주 단추 [이 업체 진단하기](AI 자리 단추보다 앞) · 상황 예시 3개 → 누르면 그 업체로 바로 진단 + 가정 칩
+ *   P  정책자금 첫 화면: 주 단추 [이 업체 진단하기](AI 단추보다 앞) · 상황 예시 3개 → 누르면 그 업체로 바로 진단 + 가정 칩
  *   E  고용지원금: 상황 예시 4개가 원래 대시보드보다 위 · 채용 진단을 업체로 열면(예시 없이) 직원 수가 채워져 있음
  *   L  연구소: 상황 예시 2개 · 설립 가능성 체크 — 화면 안에서 업체를 바꾸면 앞 업체 답이 남지 않고 뒤 업체 이름으로 저장되지 않음
  *   S  창업감면: 상황 예시 3개 · 업체 없이 누르면 예시 가정만 얹어 열림
@@ -63,10 +63,10 @@ const spaGo = (url) => page.evaluate((u) => {
   await go.waitFor({ timeout: 10000 })
   const order = await page.evaluate(() => {
     const g = document.querySelector('[data-testid="pf-diagnose-go"]')
-    const s = document.querySelector('[data-testid="ai-soon"]')
+    const s = document.querySelector('[data-testid="pf-ai-plan"]')
     return g && s ? !!(g.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) : null
   })
-  check('P1 정책자금 첫 화면 주 단추 [이 업체 진단하기] · 그 업체 주소 · AI 자리 단추보다 앞', (await go.innerText()).includes('이 업체 진단하기') && (await go.getAttribute('href')).includes(`client=${A.id}`) && order === true, { order })
+  check('P1 정책자금 첫 화면 주 단추 [이 업체 진단하기] · 그 업체 주소 · AI 단추보다 앞', (await go.innerText()).includes('이 업체 진단하기') && (await go.getAttribute('href')).includes(`client=${A.id}`) && order === true, { order })
   check('P1b D-627 상황 예시는 처음엔 한 줄(목록 0) · 누르면 목록', (await page.getByTestId('module-preset').count()) === 0 && (await page.getByTestId('module-presets-open').innerText()).includes('상황 예시 7가지'))
   await openPresets()
   const chips = await page.getByTestId('module-preset').evaluateAll((els) => els.map((e) => e.dataset.preset))

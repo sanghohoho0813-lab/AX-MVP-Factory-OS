@@ -135,11 +135,14 @@ export function offerOutOn(record: ClientOpsRecord): string {
   return day
 }
 
+/** 미팅 기록을 남긴 날들 — 만나서 이야기한 날 */
+export const meetingDays = (record: ClientOpsRecord): string[] => (record.sales?.meetings ?? []).map((m) => dayOf(m.at)).filter(Boolean)
+
 /** 이야기하고 단계를 옮긴 날들 · 미팅 기록 — 등록한 날(처음 단계) · 보류 · 이탈로 치운 날은 이야기한 날이 아니다 */
 function stageDays(record: ClientOpsRecord): string[] {
   const s = record.sales
   if (!s) return []
-  const days = (s.meetings ?? []).map((m) => dayOf(m.at))
+  const days = meetingDays(record)
   for (const h of s.history) if (h.to !== 'lead' && !PARKED.has(h.to)) days.push(dayOf(h.at))
   if (!PARKED.has(s.stage) && (s.history.length > 1 || s.stage !== 'lead')) days.push(dayOf(s.movedAt))
   return days

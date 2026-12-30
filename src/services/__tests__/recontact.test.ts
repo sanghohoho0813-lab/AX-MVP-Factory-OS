@@ -16,6 +16,8 @@ import { missesOf } from '../missed'
 import { talkedOn } from '../recontact'
 import { withSalesStage } from '../salesPipeline'
 import { withScenarioAnswer } from '../scenarioAnswers'
+import { hasNext, journalReview, noNextKey, reviewPeriod, startWeek, withNoNext } from '../journalReview'
+import { reviewContext } from '../journalReviewAi'
 
 let pass = 0
 let fail = 0
@@ -300,6 +302,59 @@ check('X3 제안 상품 이름은 고객 글에 쓰지 않는다(남이 볼 수 
   check('S6c 업무 일기를 못 읽었으면 목록 대신 "지금은 알 수 없어요"', runListAsk(leadAsk, [r], T, () => true, null).title.includes('지금은 알 수 없어요'))
   const p = withProposal(rec('w', { sales: sales('m1done', 40) }), { packages: ['연구소 설립'], status: '제안 완료', feeManwon: 300 } as never, at(16))
   check('S7 상품 · 제안에서 저장한 제안 → 16일 뒤', recontactOf(p, T)?.why === 'offer' && recontactOf(p, T)?.days === 16 && (recontactOf(p, T)?.text ?? '').includes('제안은 살펴보셨는지') && recontactOf(p, T)?.title === '연구소 설립 제안 뒤 16일 · 연락 없음', recontactOf(p, T))
+}
+
+
+/* ---- D-1072 주간 돌아보기 — 이야기했는데 다음이 비어 있는 곳(T = 2026-12-29 화요일) ---- */
+{
+  const wk = reviewPeriod('this', T)
+  const lw = reviewPeriod('last', T)
+  check('JR1 이번 주 = 월요일부터 오늘 · 지난주 = 월 ~ 일', wk.from === '2026-12-28' && wk.to === T && lw.from === '2026-12-21' && lw.to === '2026-12-27', [wk, lw])
+  const call = (id: string, n: number, content = '대표님과 통화 — 자료 보내 주시기로') => j({ clientId: id, entryType: 'call', entryDate: ago(n), content })
+  const base = { sales: sales('m1done', 40) }
+  const cs = [
+    rec('가', base),
+    rec('나', { ...base, nextAction: '2차 미팅', nextActionDueDate: ago(-3) }),
+    rec('다', base),
+    rec('라', { sales: sales('hold', 40) }),
+    rec('마', { status: 'active', services: { venture: { status: 'in_progress', dueDate: ago(-5) } } }),
+    rec('바', { status: 'active' }),
+    rec('사', { ...base, archivedAt: at(1) }),
+    rec('아', { ...base, decided: { [noNextKey(T)]: { a: 'no', at: at(1) } } }),
+    rec('자', base),
+    rec('차', { sales: { ...sales('m1done', 40), meetings: [{ id: 'm', at: at(1), stage: 'm1done', memo: '자금 문의', tools: [], tasks: [] }] } }),
+  ]
+  const es = [
+    call('가', 1), call('나', 1), call('다', 1), j({ clientId: '다', entryType: 'follow_up', dueDate: ago(20), content: '견적 보내기' }),
+    call('라', 1), call('마', 1), call('바', 1, '김대표님 통화 — 다음 달 이야기'), call('사', 1), call('아', 1),
+    j({ clientId: '자', entryDate: ago(1), content: '가격표 정리' }),
+    j({ clientId: '가', entryType: 'follow_up', dueDate: ago(1), content: '계약서 정리', completed: true, completedAt: at(1) }),
+    j({ clientId: null, entryType: 'note', entryDate: ago(1), content: '병원', serviceKey: 'personal' }),
+  ]
+  const r = journalReview(es, cs, T, wk)
+  const names = (x: { record: ClientOpsRecord }[]) => x.map((y) => y.record.id).sort().join('')
+  check('JR2 다음 약속 · 안 끝난 할 일 · 목표일 남은 업무가 있으면 빼고, 보류 · 보관 · 안 잡음이라고 한 곳도 뺀다', names(r.loose) === '가바차', [names(r.loose), r.talked.map((x) => x.id)])
+  check('JR3 이야기가 아닌 메모(가격표 정리)는 이야기한 곳이 아니다 · 미팅 기록은 이야기한 곳', !r.talked.some((x) => x.id === '자') && r.talked.some((x) => x.id === '차'))
+  check('JR4 세는 것 — 끝낸 할 일 1 · 기록(개인 일정 빼고)', r.done === 1 && r.notes === 9, [r.done, r.notes])
+  check('JR5 목록 글은 그날 적은 첫 줄 · 미팅 기록만 있으면 미팅', r.loose.find((x) => x.record.id === '바')?.line === '김대표님 통화 — 다음 달 이야기' && r.loose.find((x) => x.record.id === '차')?.line === '미팅')
+  const later = journalReview([call('가', 5), call('가', 1)], cs, T, lw)
+  check('JR6 지난주를 봐도 그 뒤 이야기가 마지막 날', later.loose.length === 1 && later.loose[0].date === ago(1), later.loose.map((x) => x.date))
+  check('JR7 지난 약속도 다음 약속이다([결과 남기기] 가 맡는다) · 목표일이 지난 업무만 있으면 다음이 없다',
+    hasNext(rec('카', { nextAction: '방문', nextActionDueDate: ago(3) }), false, T) && !hasNext(rec('타', { status: 'active', services: { venture: { status: 'in_progress', dueDate: ago(3) } } }), false, T))
+  const kept = withNoNext(cs[0], T, at(0))
+  check('JR8 [안 잡아도 돼요] = 확인할 것 [안 잡음] 과 같은 답 — 돌아보기 · 확인할 것 둘 다 이번 달 조용', !journalReview(es, [kept], T, wk).loose.length && !buildDecisions(kept, T, []).some((d) => d.id === noNextKey(T)))
+  check('JR9 월요일 아침 — 이번 주가 비고 지난주에 적은 것이 있으면 지난주부터', startWeek([call('가', 4)], '2026-12-28') === 'last' && startWeek([call('가', 4), call('나', 1)], '2026-12-28') === 'this' && startWeek([], T) === 'this')
+  const ctx = JSON.stringify(reviewContext(es, cs, T, r))
+  check('JR10 AI 에 보내는 것 — 대표 이름 · 전화 · 개인 일정 0', !/김대표|010-1111|병원/.test(ctx) && ctx.includes('가상사'), ctx.slice(0, 600))
+  const ask = (q: string) => planCommand(q, { clients: cs.map((c) => ({ id: c.id, companyName: c.companyName })), today: T } as never)
+  const yes = ['다음 약속 안 잡은 업체 어디야', '다음 약속 없는 고객 누구야', '다음 미팅 못 잡은 곳 있어', '놓친 후속 연락 있어', '놓친 연락 있어?']
+  const no = ['가상사 다음 약속 잡아 줘', '다음 약속 언제야', '다음 약속 뭐야', '연락 없는 고객 누구야', '다음 약속 넣어 줘', '다음 할 일 없는 업체 어디야']
+  const got = (q: string) => { const p = ask(q) as { kind?: string; ask?: { care?: string } } | null; return JSON.stringify(p ?? null).includes('"loose"') }
+  check('JR11 말로 묻기 — 다음이 빈 곳 · 다른 물음은 가로채지 않는다', yes.every(got) && !no.some(got), [yes.filter((q) => !got(q)), no.filter(got)])
+  const list = runListAsk({ key: 'care', care: 'loose', heard: '' } as never, cs, T, () => true, es)
+  check('JR12 말로 물은 답 = 같은 목록 · 적은 글은 싣지 않는다', list.rows.length === 3 && !/통화 —|자료 보내/.test(JSON.stringify(list)) && list.links.some((l) => l.path === '/journal/week'), list)
+  const cant = runListAsk({ key: 'care', care: 'loose', heard: '' } as never, cs, T)
+  check('JR13 업무 일기를 못 읽었으면 없다고 하지 않는다', cant.ok === false && /읽지 못해/.test(cant.title))
 }
 
 console.log(`다시 연락: ${pass} 통과 · ${fail} 실패`)

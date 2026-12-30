@@ -21,7 +21,8 @@ import { WorkspaceScope } from '../../components/workspace/WorkspaceScope'
 import { useToast } from '../../components/ui/toastContext'
 import { Badge, Disclosure, MetricTile, ScreenTitle, Surface, type Tone } from '../../components/ui/primitives'
 import { HelpHeading } from '../../components/ui/fold'
-import { AiSoonButton } from '../../components/ui/AiSoonButton'
+import { HandToAssistant } from '../../components/assistant/HandToAssistant'
+import { polishAsk } from '../../services/assistant/handTo'
 import { Button } from '../../components/ui/Button'
 import { SalesTabs } from '../../components/sales/SalesTabs'
 import { CopyButton, PillList, StageBadge } from '../../components/sales/salesParts'
@@ -477,6 +478,19 @@ function ProposalWork({
         ) : (
           <p className="t-sub text-slate-400">상품을 하나 이상 고르면 문서가 만들어집니다.</p>
         )}
+        {/* D-1072 대표님께 드릴 글만 — 내부용(수임료 · 영업 포인트)과 글 묶음은 맡기지 않는다 */}
+        {docText && (doc === 'visit' || doc === 'client' || doc === 'scope' || doc === 'quote') && (
+          <div>
+            <HandToAssistant
+              label="AI로 문장 다듬기"
+              testId="proposal-ai-polish"
+              make={() => {
+                const name = (ALL_DOCS.find((x) => x.key === doc)?.label ?? '글').replace(/\s*\(.*\)$/, '')
+                return { ask: polishAsk(name), clientId: record.id, file: { name: `${record.companyName} ${name}`, text: docText } }
+              }}
+            />
+          </div>
+        )}
         {doc === 'internal' && <p className="t-meta text-warning-700">내부용 — 수임료 · 영업 포인트가 들어 있어 고객에게 보내지 않습니다.</p>}
       </Surface>
 
@@ -746,7 +760,6 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
       <ScreenTitle
         title="영업 관리"
         sub={`${today} · 상품·제안 — 추천 상품 · 방문 리포트 · 필요 서류 · 월납 · 계약 준비`}
-        actions={<AiSoonButton size="sm" label="AI로 제안서 문장 다듬기" what="고른 상품과 업체 사정에 맞춰 제안서 문장을 다듬어 줍니다" />}
       />
       <SalesTabs />
 

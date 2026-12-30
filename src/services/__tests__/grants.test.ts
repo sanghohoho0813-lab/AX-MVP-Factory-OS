@@ -72,6 +72,7 @@ import { DECISION_BULK_KINDS, buildDecisions, paymentReminderMessage, undoDecisi
 import { buildClientAlerts } from '../clientOpsAlerts'
 import { applyAsks } from '../grants/applyFollow'
 import { clip, grantBriefOf } from '../grants/grantBrief'
+import { digestAiContext, readDigestAi, safeOpinion } from '../grants/digestAi'
 import { DIGEST_LIMIT, defaultDigestPicks, digestCandidates, digestExtra, digestHistory, digestMessage, digestSheet, digestSummary, noticeDay, sentIndexOf, type DigestItem } from '../grants/grantDigest'
 import type { SentRecord } from '../grants/grantStore'
 import { isGrantBookmark } from '../../types/clientOps'
@@ -1819,6 +1820,26 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   const ins = buildInsights(paidPolicy, T, [])
   const pitch = answerFor('pitch', { record: paidPolicy, today: T, notices: [], insights: ins } as never)
   check('MN43 방금 자금을 받은 업체에 보낼 제안 문구에 정책자금이 없음', !!ins.find((i) => i.key === 'policy-funding')?.busy && !pitch.copyText.includes('정책자금'), pitch.copyText)
+}
+
+
+/* ---- D-1072 [AI로 의견 쓰기] — 장담 · 공고에 없는 금액은 넣지 않는다 ---- */
+{
+  const N = (id: string, over: Partial<GrantNotice>): GrantNotice => ({ ...normalizeNotice({ title: `공고 ${id}`, agency: '경기도', applyStart: '2026-11-01', applyEnd: '2027-01-20', deadlineKind: 'date', amountText: '최대 3천만원', target: '경기도 제조 중소기업', summary: '장비 구입비의 70% 지원', url: '', rules: { ...NO_RULES, regions: ['경기'] }, ...over } as never), id })
+  const M = (n: GrantNotice) => ({ notice: n, verdict: 'fit', reasons: [{ key: 'size', label: '직원 수', state: 'unknown', text: '' }], unknownCount: 1, deadline: {} }) as never
+  const ms = [M(N('a', {})), M(N('b', {})), M(N('c', {}))] as Parameters<typeof digestAiContext>[0]
+  const n = ms[0].notice
+  const ok = ['공장 장비를 바꾸실 계획이면 볼 만합니다.', '직원 수 기준이 있어 먼저 확인해 보시면 좋겠습니다.', '최대 3천만 원까지 지원하는 사업이라 장비 계획과 함께 보시면 좋습니다.', '장비 값의 70%를 지원하는 공고입니다.', '대상이 되는지 확실하지 않아 함께 확인해 보겠습니다.']
+  const bad = ['선정됩니다. 바로 신청하세요.', '받으실 수 있는 사업입니다.', '무조건 넣으셔야 합니다.', '최대 5천만원을 지원합니다.', '장비 값의 90%를 지원합니다.', '지원받을 수 있습니다.', '선정이 확실한 공고입니다.', '']
+  check('AO1 고객에게 갈 의견 — 볼 만한 까닭 · 확인할 것 · 공고에 적힌 금액은 됨', ok.every((t) => safeOpinion(t, n)), ok.filter((t) => !safeOpinion(t, n)))
+  check('AO2 장담하는 말 · 공고에 없는 금액 · 비율은 넣지 않는다', bad.every((t) => !safeOpinion(t, n)), bad.filter((t) => safeOpinion(t, n)))
+  const r = readDigestAi({ headline: '대표님, 지금 보실 만한 공고를 골라 보내 드립니다.', items: [{ ref: 'g2', title: '공고 b', detail: ok[0] }, { title: '공고 a', detail: ok[1] }, { ref: 'g3', title: '공고 c', detail: bad[1] }, { ref: 'g9', title: '없는 공고', detail: ok[0] }] }, ms)
+  check('AO3 번호로 · 번호가 없으면 이름으로 짝짓고, 거른 것 · 모르는 공고는 비워 둔다', r.comments.b === ok[0] && r.comments.a === ok[1] && !r.comments.c && Object.keys(r.comments).length === 2 && r.left === 1 && r.note.startsWith('대표님'), r)
+  const long = readDigestAi({ headline: '무조건 됩니다', items: [{ ref: 'g1', title: 'x', detail: '가'.repeat(200) }] }, ms)
+  check('AO4 너무 긴 의견은 말 가운데서 자르지 않고 비운다 · 한마디도 장담이면 비운다', !long.comments.a && long.note === '' && long.left === 3, long)
+  check('AO5 답이 꼴이 아니면 아무것도 넣지 않는다', readDigestAi(null, ms).left === 3 && readDigestAi(null, ms).note === '')
+  const ctx = JSON.stringify(digestAiContext(ms, '경기 화성시 · 제조업 · 업력 5년', '12월 31일'))
+  check('AO6 보내는 것 — 공고 글과 지역 · 업종 · 업력만 · 확인할 조건', ctx.includes('화성시') && ctx.includes('직원 수') && ctx.includes('"g3"') && !/010-|대표자/.test(ctx), ctx.slice(0, 400))
 }
 
 console.log(`\ngrants: ${pass} passed, ${fail} failed`)

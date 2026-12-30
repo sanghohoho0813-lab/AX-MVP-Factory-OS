@@ -28,6 +28,7 @@ import { SALES_STALE_DAYS } from '../../content/salesCatalog'
 import { INSIGHT_TONE_LABEL } from '../insightLabels'
 import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow, salesStageOf, signedInMonth } from '../salesPipeline'
 import { journalTouch, recontacts } from '../recontact'
+import { journalReview, reviewPeriod } from '../journalReview'
 import type { JournalEntry } from '../../types/bridge'
 import { josa } from '../../lib/josa'
 import type { ListAsk, ListSeg, ListSpan, SegOp } from './listCommand'
@@ -415,6 +416,14 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'work') return workResult(ask, live)
   if (ask.key === 'docq') return docQueryResult(ask, live, today)
   if (ask.key === 'cert') return certResult(ask, live, today)
+  if (ask.key === 'care' && ask.care === 'loose') {
+    if (!journal) return { kind: 'client-list', ok: false, title: '업무 일기를 읽지 못해 지금은 알 수 없어요 — 잠시 뒤 다시 물어봐 주세요', heard: [ask.heard], rows: [], links: [], aiText: '' }
+    // 지난주 월요일부터 오늘까지 — 화면의 [지난주] · [이번 주] 를 합친 것
+    const span = { from: reviewPeriod('last', today).from, to: today, label: '지난주 · 이번 주' }
+    const rows = journalReview(journal, live, today, span).loose.map((x, n) => ({ name: x.record.companyName, value: `${md(x.date)}에 이야기 · 다음 비어 있음`, rank: -n }))
+    const res = listResult(ask, rows, '이야기했는데 다음이 비어 있는', { label: '주간 돌아보기 열기', path: '/journal/week' }, '', '지난주 · 이번 주에 이야기한 곳은 모두 다음이 정해져 있어요')
+    return { ...res, notes: ['지난주 월요일부터 오늘까지 업무 일기 · 미팅 기록에 적힌 곳만 봤어요', ...(rows.length ? ['주간 돌아보기에서 바로 다음 약속을 잡을 수 있어요'] : [])] }
+  }
   if (ask.key === 'care' && ask.care === 'again') {
     // 업무 일기(어제 통화 · 잡아 둔 할 일)를 못 봤으면 목록을 지어내지 않는다
     if (!journal) return { kind: 'client-list', ok: false, title: '업무 일기를 읽지 못해 지금은 알 수 없어요 — 잠시 뒤 다시 물어봐 주세요', heard: [ask.heard], rows: [], links: [board], aiText: '' }

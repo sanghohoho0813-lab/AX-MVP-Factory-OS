@@ -72,6 +72,7 @@ import type { JournalEntry } from '../types/bridge'
 import { MAX_ATTACH, UNREAD_ATTACH_TEXT, SEED_KEY, conversationFromSeed, seedOf, type ChatSeed, conversationMarkdown, docFileName, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
 import { loadConversations, loadMemories, removeConversation, removeMemory, saveConversation, saveMemory } from '../services/assistant/store'
 import type { TurnSent } from '../services/assistant/turn'
+import { HAND_PARAM, dropHand, heldHand } from '../services/assistant/handTo'
 import { overviewLabel } from '../services/assistant/overview'
 import { josa } from '../lib/josa'
 import { featureUsable, useEntitlements } from '../lib/entitlementsStore'
@@ -355,6 +356,35 @@ export function AssistantPage() {
     void send(q, [], newConv(owner, ''))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, wantAsk])
+  // D-1072 다른 화면에서 맡긴 일([AI로 사업계획서 초안] · [AI로 문장 다듬기]) — 업체 · 글을 들고 와서 새 대화로 바로 시작한다.
+  //   꺼내 쓴 뒤 비운다(새로 고쳐도 다시 시작하지 않는다) · 규칙 길잡이는 지나지 않는다(plain)
+  const wantHand = params.get(HAND_PARAM)
+  const handDone = useRef(false)
+  useEffect(() => {
+    if (!loaded || wantHand === null || handDone.current) return
+    handDone.current = true
+    const hand = heldHand()
+    dropHand()
+    setParams(
+      (p) => {
+        p.delete(HAND_PARAM)
+        return p
+      },
+      { replace: true },
+    )
+    if (!hand) return
+    setPanel(null)
+    const attach: ChatAttachment[] = hand.file ? [{ name: hand.file.name, chars: hand.file.text.length, text: hand.file.text }] : []
+    const conv = newConv(owner, hand.clientId)
+    if (access === 'no' || access === 'setup' || viewing) {
+      setDraftConv(conv)
+      setActiveId('')
+      setText(hand.ask)
+      return
+    }
+    void send(hand.ask, attach, conv, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, wantHand])
   // D-734 오늘 화면 대화창 [AI 비서에서 이어서] — 그 물음 · 답을 새 대화로(AI 다시 안 부름) · 다음 물음부터 이어서
   const wantSeed = params.get('seed')
   useEffect(() => {

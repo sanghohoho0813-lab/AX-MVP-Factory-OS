@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'journal-review',
+    date: '2026-12-31',
+    title: '이야기하고 잊은 고객을 찾아 줘요',
+    how: '일정 › [주간 돌아보기] 에 통화하거나 만났는데 다음 약속도 할 일도 없는 곳이 모여요. [다음 잡기] 를 누르면 그 자리에서 정해지고, 지난주 것도 볼 수 있어요.',
+    path: '/journal/week',
+    cta: '주간 돌아보기 열기',
+  },
+  {
     id: 'receipt',
     date: '2026-12-30',
     title: '영수증을 찍으면 비용으로 적혀요',
@@ -90,14 +98,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "오늘 화면 위쪽 '새해 인사' 를 누르세요. 분마다 부르는 말과 글이 달라요. 휴대폰에서는 [문자로 열기] 를 누르면 번호와 글이 채워진 문자 창이 열려요. 설 · 추석 앞에도 저절로 보여요.",
     path: '/?greet=1',
     cta: '새해 인사 보내기',
-  },
-  {
-    id: 'go-out',
-    date: '2026-12-30',
-    title: '약속을 휴대폰 달력에 넣고 길찾기까지 한 번에 돼요',
-    how: '업체 화면의 다음 약속에서 [길찾기 · 달력] 을 누르세요. 앱을 닫아 두어도 휴대폰 달력이 약속을 알려 줘요. 만나는 곳은 카카오맵 · 네이버지도로 바로 열려요.',
-    path: '/ops/calendar',
-    cta: '일정 보기',
   },
   {
     id: 'offer-sheet',

@@ -5,13 +5,15 @@ import { useParams } from 'react-router-dom'
 import { WorkspaceScope } from '../components/workspace/WorkspaceScope'
 import { SlidersHorizontal } from 'lucide-react'
 import { PageHeader } from '../components/ui/PageHeader'
-import { AiSoonButton } from '../components/ui/AiSoonButton'
 import { ScheduleTabs } from '../components/journal/ScheduleTabs'
 import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { useToast } from '../components/ui/toastContext'
 import { useKakao } from '../components/ops/useKakao'
 import { QuickCapture } from '../components/journal/QuickCapture'
 import { JournalList } from '../components/journal/JournalList'
+import { JournalReview } from '../components/journal/JournalReview'
+import { useViewingPilot } from '../auth/osAccess'
+import { reviewPeriod, startWeek, type ReviewWeek } from '../services/journalReview'
 import { listClients, editClient } from '../services/clientOpsService'
 import {
   JOURNAL_TYPES,
@@ -54,6 +56,9 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
   /** 거르기 칸은 접어 둔다 — 기록을 보러 온 화면이지 거르러 온 화면이 아니다 */
   const [filterOpen, setFilterOpen] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<JournalEntry | null>(null)
+  /** D-1072 주간 돌아보기 — 이번 주 · 지난주. 월요일 아침처럼 이번 주가 비었으면 지난주부터(처음 읽었을 때 한 번만 정한다) */
+  const [week, setWeek] = useState<ReviewWeek | null>(null)
+  const viewing = useViewingPilot() !== null
 
   // D-1068 처음 읽기에 실패했으면 '기록된 업무가 없습니다' 대신 [다시 불러오기]
   const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
@@ -62,6 +67,7 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
       setLoading(true)
       const [j, c] = await Promise.all([listJournal(workspaceId), listClients(workspaceId)])
       setEntries(j)
+      setWeek((w) => w ?? startWeek(j, todayLocalDate()))
       setClients(c.filter((r) => r.archivedAt === null))
       readDone()
     } catch (cause) {
@@ -86,21 +92,23 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
   })
   const clientNames = useMemo(() => new Map(clients.map((c) => [c.id, c.companyName])), [clients])
 
+  // 지난주를 보면 목록도 그 주 것(지난 일요일까지)
+  const listDay = range === 'week' && week === 'last' ? reviewPeriod('last', today).to : today
   const visible = useMemo(
     () =>
       applyJournalFilter(
         entries,
         { range, clientId: clientFilter || null, type: typeFilter || null, openFollowUpsOnly: openOnly },
-        today,
+        listDay,
       ),
-    [entries, range, clientFilter, typeFilter, openOnly, today],
+    [entries, range, clientFilter, typeFilter, openOnly, listDay],
   )
 
   const counts = useMemo(() => {
     const byType = new Map<JournalEntryType, number>()
-    for (const e of applyJournalFilter(entries, { range }, today)) byType.set(e.entryType, (byType.get(e.entryType) ?? 0) + 1)
+    for (const e of applyJournalFilter(entries, { range }, listDay)) byType.set(e.entryType, (byType.get(e.entryType) ?? 0) + 1)
     return byType
-  }, [entries, range, today])
+  }, [entries, range, listDay])
 
   // D-125: 성공 · 실패를 돌려준다 — 예전에는 실패해도 아무것도 돌려주지 않아 적던 글이 성공처럼 지워졌다
   const mutate = async (fn: () => Promise<unknown>, done?: string): Promise<boolean> => {
@@ -128,12 +136,6 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
         description={`${RANGE_TITLE[range]} — 관리자 · 다른 사람 · 고객 누구에게도 공유되지 않는 나만의 기록입니다.`}
         // U5(D-542) 일정 탭은 달력 화면과 같은 자리(넓은 PC 는 제목 옆 한 줄)
         nav={<ScheduleTabs />}
-        actions={
-          <>
-            {/* D-142: 나중에 GPT · Claude 를 붙일 자리 — 지금은 아무것도 보내지 않는다 */}
-            <AiSoonButton size="sm" label="AI로 돌아보기" what="이 기간 기록을 요약하고 놓친 후속 연락을 짚어 줍니다" />
-          </>
-        }
       />
 
       <QuickCapture
@@ -154,6 +156,19 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
           }
         }}
       />
+
+      {/* D-1072 이 주에 한 일 · 이야기했는데 다음이 비어 있는 곳(대표가 팀장 화면을 볼 때는 일기가 보이지 않으니 그리지 않는다) */}
+      {range === 'week' && !missed && week && !viewing && (
+        <JournalReview
+          entries={entries}
+          clients={clients}
+          today={today}
+          week={week}
+          onWeek={setWeek}
+          workspaceId={workspaceId}
+          onSaved={(saved) => setClients((cs) => cs.map((c) => (c.id === saved.id ? saved : c)))}
+        />
+      )}
 
       {/* 거르기 · 건수 (기간은 위 일정 탭) */}
       <div className="flex flex-wrap items-center gap-2">

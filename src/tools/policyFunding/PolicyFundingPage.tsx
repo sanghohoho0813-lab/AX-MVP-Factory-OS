@@ -13,7 +13,9 @@ import { AnswersSyncNote, sameAnswers, type AnswersSync } from '../shared/Answer
 import { useCallback, useEffect, useState, type ReactNode, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../../components/ui/PageHeader'
-import { AiSoonButton } from '../../components/ui/AiSoonButton'
+import { HandToAssistant } from '../../components/assistant/HandToAssistant'
+import { BIZPLAN_ASK } from '../../services/assistant/handTo'
+import { openToolClientPicker } from '../shared/toolClientPick'
 import { useToast } from '../../components/ui/toastContext'
 import { ModuleDashboard } from '../shared/ModuleDashboard'
 import { useModuleSection } from '../shared/ModuleRoute'
@@ -356,7 +358,7 @@ export function PolicyFundingPage() {
       <PageHeader
         title="정책자금 진단"
         actions={
-          // MOD-1 첫 화면 주 단추 = 진단(예전엔 누르면 '준비 중' 만 뜨는 AI 자리 단추 하나뿐이었다 — 그 자리는 옆에 그대로)
+          // MOD-1 첫 화면 주 단추 = 진단 · D-1072 사업계획서 초안은 AI 비서가 그 업체 자료 · 진단으로 쓴다(업체를 안 골랐으면 고르기부터)
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to={clientId ? `/tools/policy-funding/diagnosis?client=${encodeURIComponent(clientId)}` : '/tools/policy-funding/diagnosis'}
@@ -365,7 +367,7 @@ export function PolicyFundingPage() {
             >
               {clientId ? '이 업체 진단하기' : '진단하기'}
             </Link>
-            <AiSoonButton size="sm" label="AI로 사업계획서 초안" what="진단 결과와 업체 정보로 사업계획서 초안을 써 줍니다" />
+            <HandToAssistant label="AI로 사업계획서 초안" testId="pf-ai-plan" make={() => ({ ask: BIZPLAN_ASK, clientId: clientId ?? '' })} instead={clientId ? undefined : openToolClientPicker} />
           </div>
         }
         // D-354 화면 이름 · 설명은 바로 위 순서 띠(StepGuide)가 이미 보여 준다 — 같은 말을 두 번 쓰지 않고 이 모듈이 주는 것만

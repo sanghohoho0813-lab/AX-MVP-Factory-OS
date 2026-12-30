@@ -5,7 +5,6 @@ import { useMemo, useState } from 'react'
 import { ArrowRight, ClipboardCheck, Copy, Link2, ListChecks, Send } from 'lucide-react'
 import { BottomSheet } from '../ui/primitives'
 import { Button } from '../ui/Button'
-import { AiSoonButton } from '../ui/AiSoonButton'
 import { GRANT_CATEGORY_LABEL, GRANT_SOURCE_LABEL, deadlineOf, rulesText, type GrantMatch, type GrantNotice } from '../../services/grants/grantMatch'
 import { missingForMatch, profileLine } from '../../services/grants/grantProfile'
 import { CLIENT_KIND_LABEL, type ClientMatch, type GrantClient } from '../../services/grants/grantView'
@@ -239,7 +238,7 @@ export function ClientGrantPanel({
   const lastSent = sentIndex?.last.get(client.record.id) ?? ''
   const freshFit = cands.filter((c) => c.bucket === 'fresh' && c.match.verdict === 'fit').length
   if (digest && picking) {
-    return <GrantDigestStep companyName={client.record.companyName} cands={cands} lastSent={lastSent} preview={digest.preview} onSend={digest.onSend} sheet={digest.sheet} onSheet={digest.onSheet} onBack={() => setPicking(false)} />
+    return <GrantDigestStep companyName={client.record.companyName} profile={profileLine(client.profile)} cands={cands} lastSent={lastSent} preview={digest.preview} onSend={digest.onSend} sheet={digest.sheet} onSheet={digest.onSheet} onBack={() => setPicking(false)} />
   }
   return (
     <div className="flex flex-col gap-3" data-testid="client-grants">
@@ -293,7 +292,6 @@ export function ClientGrantPanel({
         <Button size="sm" variant={digest ? 'secondary' : 'primary'} onClick={onCopyAll} disabled={targeted.length === 0} data-testid="client-grants-copy">
           <Copy aria-hidden="true" className="size-4" /> 카톡 문구 복사
         </Button>
-        <AiSoonButton size="sm" label="AI로 맞춤 안내문" what="이 업체 사정에 맞춰 공고 안내 문구와 준비 서류 목록을 써 줍니다" />
         {onCopyLink && (
           <Button size="sm" variant="secondary" onClick={onCopyLink} data-testid="client-grants-link">
             <Link2 aria-hidden="true" className="size-4" /> 찾기 링크 복사
