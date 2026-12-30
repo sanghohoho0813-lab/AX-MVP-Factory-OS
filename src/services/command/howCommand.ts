@@ -86,6 +86,7 @@ const TOPICS: readonly Topic[] = [
   { key: 'fn-invoice', path: '/money?invoice=1', heard: '세금계산서 챙기는 법', re: /세금\s*계산서.{0,12}(챙기|챙겨|관리|발행|끊|기록|적)/, says: ['세금계산서 발행할 거 있어'], strict: true, not: /잘못|수정|취소|늦|안\s*(?:하|해|끊)|과세|면세|간이|개인|비용|매출|매입|못\s*받|받아도|받으면|대행|얼마|언제/ },
   { key: 'fn-me', path: '/me?open=company&at=bank', heard: '내 계좌 적는 법', re: /(?:^|\s)(?:내\s*|제\s*|우리\s*|입금\s*|받을\s*|입금\s*받을\s*)?계좌(?:\s*번호)?(?:는|를|을|은)?\s.{0,10}(적|넣|등록|바꾸|바꿔|수정|저장)/ },
   { key: 'fn-receive', path: '/money?receive=1', heard: '입금 한 번에 확인하는 법', re: /(입금|수금|받을\s*돈).{0,8}(한\s*번에|한꺼번에|몰아서|여러\s*(?:업체|곳)).{0,10}(적|넣|확인|처리|기록)|(한\s*번에|한꺼번에|몰아서)\s*(입금|수금).{0,6}(적|넣|확인|처리|기록)/, strict: true },
+  { key: 'fn-receipt', path: '/money?receipt=1', heard: '영수증으로 비용 적는 법', re: /영수증.{0,12}(적|넣|올리|올려|찍|등록|정리|입력|읽|스캔)/, says: ['영수증 찍어서 비용으로 적을래'], strict: true, not: /보관|몇\s*년|발행|발급|끊|세금\s*계산서|얼마/ },
   { key: 'fn-card', path: '/sales/board?card=1', heard: '명함으로 등록하는 법', re: /명함.{0,10}(등록|추가|저장|입력|넣|찍|읽|스캔)/, says: ['오늘 받은 명함 등록해 줘'], strict: true },
   { key: 'fn-clients-add', path: '/ops/clients?new=1', heard: '업체 등록하는 법', re: /(업체|고객|거래처|회사).{0,8}(등록|추가)/, says: ['새 업체 ○○ 등록해 줘'] },
   { key: 'fn-docs-request', path: '/ops/clients', heard: '서류 요청하는 법', re: /서류.{0,12}(요청|부탁|달라)/, says: ['○○ 서류 요청해 줘'] },

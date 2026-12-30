@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'receipt',
+    date: '2026-12-30',
+    title: '영수증을 찍으면 비용으로 적혀요',
+    how: '매출 · 비용 › [적기] › [비용 적기] › [영수증 사진으로 적기] 를 누르세요. 여러 장을 한 번에 골라도 금액 · 날짜 · 가게를 읽어 주고, 이미 적은 돈이면 두 번 세지 않게 알려 줘요.',
+    path: '/money?receipt=1',
+    cta: '영수증 넣기',
+  },
+  {
     id: 'one-letter',
     date: '2026-12-30',
     title: '한 고객에게 보낼 안내가 여럿이면 한 통으로 묶어요',
@@ -90,14 +98,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '업체 화면의 다음 약속에서 [길찾기 · 달력] 을 누르세요. 앱을 닫아 두어도 휴대폰 달력이 약속을 알려 줘요. 만나는 곳은 카카오맵 · 네이버지도로 바로 열려요.',
     path: '/ops/calendar',
     cta: '일정 보기',
-  },
-  {
-    id: 'biz-card',
-    date: '2026-12-30',
-    title: '받은 명함을 찍으면 잠재고객으로 등록돼요',
-    how: '영업 관리 › [새 잠재고객] › [명함이 있으면 찍어서 등록] 에서 명함을 찍거나 사진을 고르세요. 여러 장도 한 번에 돼요. 읽은 글자를 사진과 맞춰 보고 등록하면 첫 인사 문구까지 이어져요.',
-    path: '/sales/board?card=1',
-    cta: '명함으로 등록하기',
   },
   {
     id: 'offer-sheet',

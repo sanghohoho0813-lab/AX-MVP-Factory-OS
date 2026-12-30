@@ -3,11 +3,11 @@
  * 금액은 '2.8만' · '$20' 처럼 말하듯 적어도 읽는다. 분류 · 결제 수단 · 날짜는 누르기로.
  */
 import { useMemo, useState, type ReactNode } from 'react'
+import { Camera } from 'lucide-react'
 import { BottomSheet } from '../ui/primitives'
 import { Button } from '../ui/Button'
-import { AiSoonButton } from '../ui/AiSoonButton'
 import { ClientPickerOptions } from '../ops/ClientPickerOptions'
-import { costCategoryOf } from '../../services/finance/moneyWords'
+import { costCategoryOf, incomeCategoryOf, spentOn } from '../../services/finance/moneyWords'
 import { localDateOf } from '../../lib/appClock'
 import {
   addMonths,
@@ -115,7 +115,10 @@ export function IncomeSheet({
 }) {
   const [amountText, setAmountText] = useState(initial ? initial.amount.toLocaleString('ko-KR') : '')
   const [name, setName] = useState(initial?.name ?? '')
-  const [category, setCategory] = useState<IncomeCategory>(initial?.category ?? 'consulting')
+  // D-1071 분류를 고르기 전에는 적은 이름을 따라간다('상공회의소 강의' → 강의 · 교육)
+  const [chosen, setCategory] = useState<IncomeCategory | null>(initial?.category ?? null)
+  const said = incomeCategoryOf(name)
+  const category: IncomeCategory = chosen ?? (said === 'etc' ? 'consulting' : said)
   const [received, setReceived] = useState(initial?.received ?? true)
   const [date, setDate] = useState(initial?.date ?? today)
   const [clientId, setClientId] = useState(initial?.clientId ?? '')
@@ -245,6 +248,7 @@ export function ExpenseSheet({
   settings,
   recentNames,
   clients,
+  onReceipt,
   onSave,
   onDelete,
   onClose,
@@ -254,6 +258,8 @@ export function ExpenseSheet({
   settings: FinanceSettings
   recentNames: { name: string; category: CostCategory }[]
   clients: { id: string; name: string }[]
+  /** D-1071 영수증 사진으로 — 사진을 읽는 창으로 */
+  onReceipt?: () => void
   onSave: (v: ExpenseInput) => Promise<void>
   onDelete?: () => Promise<void>
   onClose: () => void
@@ -261,7 +267,9 @@ export function ExpenseSheet({
   const [amountText, setAmountText] = useState(initial ? amountInputText(initial.amount, initial.currency) : '')
   const [currency, setCurrency] = useState<Currency>(initial?.currency ?? 'KRW')
   const [name, setName] = useState(initial?.name ?? '')
-  const [category, setCategory] = useState<CostCategory>(initial?.category ?? 'etc')
+  // D-1071 분류를 고르기 전에는 적은 이름을 따라간다('미팅 택시' → 교통) — 고른 뒤에는 그대로
+  const [picked, setPicked] = useState<CostCategory | null>(initial?.category ?? null)
+  const category = picked ?? spentOn(name)
   const [date, setDate] = useState(initial?.date ?? today)
   const [payMethod, setPayMethod] = useState<PayMethod>(initial?.payMethod ?? 'corp_card')
   const [clientId, setClientId] = useState(initial?.clientId ?? '')
@@ -300,7 +308,12 @@ export function ExpenseSheet({
       }
     >
       <div className="flex flex-col gap-4" data-testid="expense-sheet">
-        {!initial && <AiSoonButton size="sm" label="영수증 사진으로 적기" what="영수증 · 카드 결제 문자 사진을 읽어 금액 · 날짜 · 항목을 채워 줍니다" className="self-start" />}
+        {!initial && onReceipt && (
+          <Button variant="secondary" className="self-start" onClick={onReceipt} data-testid="expense-receipt" data-guide="fn-receipt">
+            <Camera aria-hidden="true" className="size-4" />
+            영수증 사진으로 적기
+          </Button>
+        )}
         <AmountField text={amountText} onText={setAmountText} currency={currency} onCurrency={setCurrency} settings={settings} testid="expense-amount" />
         <Row label="무엇에 썼나요">
           <input id="expense-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 미팅 택시 · 네이버 광고" className={inputCls} />
@@ -312,7 +325,7 @@ export function ExpenseSheet({
                   on={name === r.name}
                   onClick={() => {
                     setName(r.name)
-                    setCategory(r.category)
+                    setPicked(r.category)
                   }}
                 >
                   {r.name}
@@ -324,7 +337,7 @@ export function ExpenseSheet({
         <Row label="분류">
           <div className="flex flex-wrap gap-1.5">
             {COST_CATEGORY_ORDER.map((c) => (
-              <Chip key={c} on={category === c} onClick={() => setCategory(c)} testid={`expense-cat-${c}`}>
+              <Chip key={c} on={category === c} onClick={() => setPicked(c)} testid={`expense-cat-${c}`}>
                 {COST_CATEGORY_LABEL[c]}
               </Chip>
             ))}

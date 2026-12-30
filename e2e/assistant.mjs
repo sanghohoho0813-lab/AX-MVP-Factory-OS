@@ -466,6 +466,10 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   // 열린 창에서 파일을 고르면 저장까지 — 끝난 뒤에만 '넣었어요'
   const nCmd4 = await page.getByTestId('as-cmd').count()
   await page.getByLabel('서류 파일 고르기').setInputFiles({ name: '벤처기업확인서_261210.txt', mimeType: 'text/plain', buffer: Buffer.from('벤처기업확인서\n기업명: 한솔테크(주)\n확인유형: 벤처투자유형\n유효기간: 2026-12-10 ~ 2029-12-09', 'utf8') })
+  // D-1069 앞에서 넣은 것과 같은 파일 — 말없이 두 벌 넣지 않고 묻는다 → [그래도 올리기]
+  await page.getByTestId('bulk-known').waitFor({ timeout: 20000 }).catch(() => {})
+  check("V4b2 앞에서 이미 넣은 파일을 또 고르면 '이미 있어요' 로 묻는다", (await page.getByTestId('bulk-known').count()) === 1 && (await page.getByTestId('as-cmd').count()) === nCmd4)
+  await page.getByTestId('bulk-known-again').click()
   await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n && [...document.querySelectorAll('[data-testid="as-cmd"]')].at(-1)?.textContent?.includes('서류함에 넣었어요'), nCmd4, { timeout: 40000 }).catch(() => undefined)
   await page.waitForTimeout(400)
   const v4c = await page.getByTestId('as-cmd').last().innerText()

@@ -46,7 +46,7 @@ import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
 import { docsNamed } from '../../services/command/tickRun'
 import { openRequests } from '../../services/docRequests'
 import { josa } from '../../lib/josa'
-import { CARD_PATH, handCards } from '../../services/cardHand'
+import { CARD_PATH, RECEIPT_PATH, handCards, handReceipts } from '../../services/cardHand'
 import { fileAsk } from '../../services/assistant/vault'
 import { CLAIM_NOTE, claimsAction } from '../../services/assistant/claim'
 import { doSaysOf, splitSteps } from '../../services/assistant/doSay'
@@ -505,11 +505,11 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     const { docPutOf } = await import('../../services/docPut')
     const put = await docPutOf(ask, said, pinned ?? '', sent.map((d) => ({ fileName: d.file.name, text: d.text, method: d.method })), clients, homeAliases())
     const nameOf = (id: string) => byId.get(id)?.companyName ?? '업체'
-    if (put.to === 'card') {
-      handCards(sent.map((d) => d.file))
+    if (put.to === 'card' || put.to === 'receipt') {
+      ;(put.to === 'card' ? handCards : handReceipts)(sent.map((d) => d.file))
       setText('')
       setDocs([])
-      navigate(CARD_PATH)
+      navigate(put.to === 'card' ? CARD_PATH : RECEIPT_PATH)
       return
     }
     if (put.to === 'many') {

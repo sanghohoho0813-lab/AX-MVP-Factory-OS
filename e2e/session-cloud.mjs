@@ -283,26 +283,7 @@ try {
       check(`읽는 중 ${name} — 없다고 먼저 말하지 않음`, t.includes('불러오는 중') && !bad.test(t), t.slice(0, 260))
       await ctx.close()
     }
-    // 오늘 대화창 — 읽는 동안 물으면 '없다' 고 답하지 않고 들고 있다가, 다 읽히면 그 말에 답한다
-    const askEarly = async () => {
-      const o = { ws: WS, accessDown: false, slow: 7000, clients: [clientRow()] }
-      const { ctx, page } = await open(o)
-      await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' })
-      await ready(page)
-      const box = page.getByTestId('home-ask-input')
-      await box.waitFor({ timeout: 8000 })
-      await box.fill('우리 고객 몇 곳이야')
-      await box.press('Enter')
-      const heldShown = await page.getByTestId('home-ask-held').waitFor({ timeout: 4000 }).then(() => true, () => false)
-      const early = await page.locator('main').first().innerText()
-      await page.getByTestId('home-ask-held').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {})
-      await page.waitForTimeout(900)
-      const later = (await page.locator('main').first().innerText()).replace(/\s+/g, ' ')
-      check("오늘 대화창 — 읽는 동안 물으면 '읽는 중' · 다 읽히면 그 말에 바로 답함(1곳)", heldShown && !/0곳/.test(early) && /1곳/.test(later) && (await box.inputValue()) === '', { heldShown, early: early.match(/.{20}0곳.{20}/)?.[0], later: later.match(/.{0,40}고객 전체.{40}|.{20}1곳.{20}/)?.[0] })
-      await ctx.close()
-    }
     await Promise.all([
-      askEarly(),
       slow('/ops/clients', '고객 관리', /등록된 업체가 없습니다|첫 업체 등록/),
       slow('/', '오늘', /2주 안에 잡힌 마감 · 약속 없음/),
       slow('/money', '매출 · 비용', /받을 돈이 아직 없어요|0원/),

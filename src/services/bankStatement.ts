@@ -15,7 +15,7 @@ import { tableDate } from './clientBulkMore'
 import { costInMonth, daysBetween, ymOf, type CostCategory, type Expense, type FinanceSettings, type Income, type IncomeCategory, type Subscription } from './finance/financeCore'
 import { payersIn } from './payerNote'
 import { keptOf, refundsOf } from './feeRefund'
-import { costCategoryOf, incomeCategoryOf } from './finance/moneyWords'
+import { spentOn, incomeCategoryOf } from './finance/moneyWords'
 
 export interface BankRow {
   /** 같은 내역을 또 넣어도 같은 이름 */
@@ -661,17 +661,6 @@ export function matchIns(rows: readonly BankRow[], input: BankInput): BankIn[] {
 /** 강사협회 · 강사료 · 강연료로 들어온 돈은 강의 매출 — 말로 적기의 낱말표(INCOME_CAT)는 비용을 가르는 데도 써서 여기에만 더한다 */
 const incomeKindOf = (text: string): IncomeCategory => (/강사|강연/.test(text) ? 'lecture' : incomeCategoryOf(text))
 
-/** 통장 · 카드 내역에만 나오는 가게 이름 — 이름만으로 무엇에 쓴 돈인지 아는 곳 */
-const SHOP: readonly [CostCategory, RegExp][] = [
-  ['meal', /스타벅스|투썸|이디야|메가\s*엠?지?씨?커피|컴포즈|빽다방|파리바게|뚜레쥬르|배달의\s*민족|배민|요기요|쿠팡이츠|식당|김밥|국밥|치킨|버거/],
-  ['travel', /주유소|칼텍스|오일뱅크|에스오일|S-?OIL|코레일|한국철도|SRT|고속도로|쏘카|호텔/i],
-  ['office', /다이소|오피스디포|알파문구|교보문고|우체국/],
-  ['telecom', /^KT|SK\s*텔레콤|SKT|LG\s*U|유플러스/i],
-]
-const spentOn = (text: string): CostCategory => {
-  const known = costCategoryOf(text)
-  return known !== 'etc' ? known : (SHOP.find(([, re]) => re.test(text))?.[0] ?? 'etc')
-}
 const CARD_BILL = /카드\s*(대금|결제|값|이용|출금)|^(신한|삼성|현대|국민|KB|케이비|롯데|하나|우리|BC|비씨|농협|NH|엔에이치|씨티|IBK|기업|SC|수협|신협|새마을금고|우체국|전북|광주|제주|부산|대구|경남|카카오|토스)\s*(은행|뱅크|페이|농협|국민|기업|비씨|BC)*\s*카드/i
 
 /** 정기 결제 이름은 우리말로 · 카드 내역은 영어로 오는 곳 */
@@ -711,7 +700,9 @@ export function matchOuts(rows: readonly BankRow[], input: BankInput): BankOut[]
   }
   const gap = (l: Line, row: BankRow) => Math.abs(daysBetween(l.date, row.date))
   const fromBank = (l: Line) => l.id.includes('_bank_')
-  const nearest = (row: BankRow, ok: (l: Line) => boolean) => lines.filter((l) => !used.has(key(l)) && gap(l, row) <= WITHIN[l.source] && ok(l)).sort((a, b) => gap(a, row) - gap(b, row))[0]
+  // D-1071 영수증 둘은 날짜가 찍혀 있다 — 날이 다르면 다른 돈(날마다 같은 커피값)
+  const otherDay = (l: Line, row: BankRow) => l.id.includes('_receipt_') && row.key.startsWith('receipt|') && l.date !== row.date
+  const nearest = (row: BankRow, ok: (l: Line) => boolean) => lines.filter((l) => !used.has(key(l)) && gap(l, row) <= WITHIN[l.source] && !otherDay(l, row) && ok(l)).sort((a, b) => gap(a, row) - gap(b, row))[0]
   for (const row of outs) {
     if (out.has(row.key)) continue
     if (input.wrote?.has(row.key)) {

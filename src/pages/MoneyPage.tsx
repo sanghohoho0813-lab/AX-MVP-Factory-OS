@@ -10,7 +10,7 @@
 import { LoadFailed } from '../components/ui/LoadFailed'
 import { useMissedRead } from '../lib/useMissedRead'
 import { errorText } from '../lib/errorText'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AiAssist } from '../components/ai/AiAssist'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight, Download, FileSpreadsheet, Landmark, Plus, Receipt, ReceiptText, Repeat } from 'lucide-react'
@@ -60,6 +60,7 @@ import { hintFor } from '../content/sectionHints'
 
 const BankSheet = lazy(() => import('../components/money/BankSheet'))
 const TaxPackSheet = lazy(() => import('../components/money/TaxPackSheet'))
+const ReceiptSheet = lazy(() => import('../components/money/ReceiptSheet'))
 
 type Tab = 'revenue' | 'cost' | 'subs'
 
@@ -167,6 +168,22 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
     if (s.incomes.length || s.removed.incomes.length) setIncomes((l) => [...s.incomes, ...l.filter((x) => !s.removed.incomes.includes(x.id) && !s.incomes.some((y) => y.id === x.id))].sort((a, b) => b.date.localeCompare(a.date)))
     if (s.expenses.length || s.removed.expenses.length) setExpenses((l) => [...s.expenses, ...l.filter((x) => !s.removed.expenses.includes(x.id) && !s.expenses.some((y) => y.id === x.id))].sort((a, b) => b.date.localeCompare(a.date)))
   }
+  // D-1071 영수증을 적었으면 닫을 때 적힌 곳(그 달 비용)을 보여 준다
+  const receiptYm = useRef('')
+  const closeReceipts = () => {
+    const wrote = receiptYm.current
+    receiptYm.current = ''
+    setParams((p) => {
+      const n = new URLSearchParams(p)
+      n.delete('receipt')
+      if (wrote) {
+        n.set('tab', 'cost')
+        if (wrote === ymOf(today)) n.delete('m')
+        else n.set('m', wrote)
+      }
+      return n
+    }, { replace: true })
+  }
   const isPast = ym < ymOf(today)
   const toGo = sum.cost.total - sum.costSoFar
   const isNow = ym === ymOf(today)
@@ -231,6 +248,12 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
       {params.get('bank') === '1' && loaded && (
         <Suspense fallback={null}>
           <BankSheet records={records} subscriptions={subs} expenses={expenses} incomes={incomes} settings={settings} workspaceId={workspaceId} onSaved={mergeBank} onClose={() => setParam('bank', '')} />
+        </Suspense>
+      )}
+      {/* D-1071 영수증 사진으로 적기 — 사진 읽는 부품은 이 창을 열 때만 */}
+      {params.get('receipt') === '1' && loaded && (
+        <Suspense fallback={null}>
+          <ReceiptSheet records={records} subscriptions={subs} expenses={expenses} settings={settings} today={today} workspaceId={workspaceId} onSaved={(x) => { mergeBank(x); if (x.expenses.length) receiptYm.current = ymOf(x.expenses.reduce((d, e) => (e.date > d ? e.date : d), '')) }} onClose={closeReceipts} />
         </Suspense>
       )}
       {/* D-1046 세무사에게 보낼 자료 — 있는 매출 · 비용 줄을 기간으로 모아 엑셀 하나로 */}
@@ -653,6 +676,10 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
           today={today}
           settings={settings}
           recentNames={recentNames}
+          onReceipt={() => {
+            setSheet(null)
+            setParam('receipt', '1')
+          }}
           clients={records.filter((r) => !r.archivedAt).map((r) => ({ id: r.id, name: r.companyName }))}
           onClose={() => setSheet(null)}
           onSave={async (v) => {

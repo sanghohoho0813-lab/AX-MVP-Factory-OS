@@ -2,7 +2,7 @@
 import type { ClientOpsRecord } from '../types/clientOps'
 import { bankId, learnable, type BankFee, type BankRow } from './bankStatement'
 import { receivePayments, undoReceive, type ReceiveDone } from './duePayments'
-import type { CostCategory, Expense, Income, IncomeCategory } from './finance/financeCore'
+import type { CostCategory, Expense, Income, IncomeCategory, PayMethod } from './finance/financeCore'
 import { listExpenses, listIncomes, removeExpense, removeIncome, saveExpense, saveIncome } from './finance/financeStore'
 
 export interface InPick {
@@ -19,6 +19,8 @@ export interface InPick {
 export interface OutPick {
   row: BankRow
   category: CostCategory
+  /** D-1071 영수증으로 적을 때 — 메모 · 결제 수단 · 어느 업체 일인지(비우면 통장 · 카드 내역 그대로) */
+  as?: { memo: string; payMethod: PayMethod; clientId: string }
 }
 export interface BankDone {
   /** 적은 줄 — 다시 고르지 않게 */
@@ -108,11 +110,12 @@ export async function saveOuts(workspaceId: string | null, picks: readonly OutPi
   }
   let n = 0
   for (const p of picks) {
-    const id = bankId('exp', workspaceId, p.row)
+    // 영수증은 손으로 적은 비용처럼 — 뒤에 넣는 통장 · 카드 내역이 '이미 적은 돈' 으로 알아본다
+    const id = p.as ? bankId('exp', workspaceId, p.row).replace('_bank_', '_receipt_') : bankId('exp', workspaceId, p.row)
     try {
       if (now.has(id)) done.kept += 1
       else
-        done.expenses.push(await saveExpense(workspaceId, { id, date: p.row.date, name: nameOf(p.row), category: p.category, amount: p.row.amount, currency: 'KRW', payMethod: card || p.row.byCard ? '' : 'transfer', memo: card ? '카드 내역' : p.row.byCard ? '통장 내역 · 카드로 씀' : '통장 내역', clientId: '' }))
+        done.expenses.push(await saveExpense(workspaceId, { id, date: p.row.date, name: nameOf(p.row), category: p.category, amount: p.row.amount, currency: 'KRW', payMethod: p.as ? p.as.payMethod : card || p.row.byCard ? '' : 'transfer', memo: p.as ? p.as.memo : card ? '카드 내역' : p.row.byCard ? '통장 내역 · 카드로 씀' : '통장 내역', clientId: p.as?.clientId ?? '' }))
       done.keys.push(p.row.key)
     } catch {
       done.failed.push(nameOf(p.row))

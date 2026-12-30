@@ -92,6 +92,7 @@ export const EXTRA_SCREENS: readonly ExtraScreen[] = [
   { parent: 'grants', label: '지원사업 신청 준비', aliases: ['신청 준비'], path: '/grants?view=applying', what: '신청하려는 공고의 준비 서류를 챙겨요.', basicHidden: true },
   { parent: 'tool-tax', label: '절세 설계', path: '/tools/tax?m=plan', what: '원하는 결과에서 거꾸로 절세 방법을 짜요.', basicHidden: true },
   { parent: 'money', label: '통장 내역으로 확인', aliases: ['통장 내역', '은행 거래내역', '입출금 내역', '거래 내역', '통장 맞춰 보기'], path: '/money?bank=1', what: '은행 거래내역을 넣으면 어느 업체에서 들어온 돈인지 짚어 줘요.' },
+  { parent: 'money', label: '영수증으로 적기', aliases: ['영수증 사진', '영수증 등록', '영수증 스캔', '영수증 찍기'], path: '/money?receipt=1', what: '영수증을 찍으면 금액 · 날짜 · 가게를 읽어 비용으로 적어요.' },
   { parent: 'help', label: '새로 생긴 기능', aliases: ['새로 생긴 것', '새 기능', '새로운 기능', '업데이트'], path: '/guide', what: '최근에 새로 생긴 기능을 한 줄씩 봐요.' },
   { parent: 'calendar', label: '업무 일기', aliases: ['일지', '전체 기록', '기록 보기'], path: '/journal', what: '그날그날 적은 기록을 한곳에서 봐요.' },
   { parent: 'sales', label: '명함으로 등록', aliases: ['명함 등록', '명함 사진', '명함 스캔', '명함 찍기'], path: '/sales/board?card=1', what: '받은 명함을 찍으면 이름 · 전화 · 회사를 읽어 잠재고객으로 등록해요.' },

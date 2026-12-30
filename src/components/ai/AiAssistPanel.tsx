@@ -44,7 +44,7 @@ import { chatDay, chatDayKey, chatDayLine, chatStamp, chatTime } from '../../lib
 import { ChatTextSize } from '../chat/ChatTextSize'
 import { HISTORY_EVENT, SCREEN_PREFIX, currentPath, emitPanelAi, liveScreenAi, onScreenAi } from '../../services/aiAssist/screenBus'
 import { PANEL_FILE_ACCEPT, PANEL_FILES_MAX, panelFileSection, panelOriginal, readPanelFile, type PanelFile } from '../../services/aiAssist/panelFiles'
-import { CARD_PATH, handCards } from '../../services/cardHand'
+import { CARD_PATH, RECEIPT_PATH, handCards, handReceipts } from '../../services/cardHand'
 import { fileAsk } from '../../services/assistant/vault'
 import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
 import { errorText } from '../../lib/errorText'
@@ -506,11 +506,11 @@ export function AssistPanel({
       const clients = await listClients(auth?.currentWorkspaceId ?? null)
       const put = await docPutOf(asked, said, focusId, sent.map((f) => ({ fileName: f.name, text: f.text })), clients)
       const nameOf = (id: string) => clients.find((c) => c.id === id)?.companyName ?? '업체'
-      if (put.to === 'card') {
-        handCards(originals)
+      if (put.to === 'card' || put.to === 'receipt') {
+        ;(put.to === 'card' ? handCards : handReceipts)(originals)
         setAsk('')
         setFiles([])
-        navigate(CARD_PATH)
+        navigate(put.to === 'card' ? CARD_PATH : RECEIPT_PATH)
         return
       }
       if (put.to === 'many') return showToast(`어느 업체 서류인지 정하지 못했어요(${put.candidates.map(nameOf).join(' · ')}) — 업체 이름을 같이 말해 주세요`)

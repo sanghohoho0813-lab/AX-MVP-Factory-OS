@@ -59,7 +59,19 @@ const overflowKeys = new Set<string>()
 
 function rawGet(key: string): string | null {
   try {
-    if (typeof localStorage === 'undefined' || overflowKeys.has(key)) return memory.get(key) ?? null
+    if (typeof localStorage === 'undefined') return memory.get(key) ?? null
+    if (overflowKeys.has(key)) {
+      // D-1071 자리가 났으면 그때 남긴다 — 다시 누른 저장이 '이미 있다' 고 넘어가 끝내 안 남는 일이 없게
+      const held = memory.get(key) ?? null
+      if (held !== null)
+        try {
+          localStorage.setItem(key, held)
+          overflowKeys.delete(key)
+        } catch {
+          /* 아직 가득 참 — 이 창에서만 들고 있는다 */
+        }
+      return held
+    }
     return localStorage.getItem(key)
   } catch {
     return memory.get(key) ?? null

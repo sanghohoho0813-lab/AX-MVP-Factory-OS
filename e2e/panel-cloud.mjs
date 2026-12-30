@@ -105,6 +105,7 @@ async function device(name, vp, mobile) {
     if (path.includes('/rest/v1/workspaces')) return route.fulfill(json([{ id: WS, name: '미래AI랩', owner_id: OWNER, created_at: '2026-01-01T00:00:00Z' }]))
     if (path.includes('/rest/v1/operations_clients')) {
       if (cloud.clientsDown) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'upstream connect error' }) })
+      if (cloud.slow) await new Promise((r) => setTimeout(r, cloud.slow))
       return route.fulfill(json(cloud.clients ?? []))
     }
     if (path.includes('/rest/v1/module_data')) {
@@ -296,6 +297,20 @@ try {
     const said = await pc.page.getByTestId('ai-assist-error').first().innerText().catch(() => '')
     check("P10 업체를 못 읽은 화면에서 물으면 AI 를 부르지 않고 '지금은 읽지 못해 묻지 않았어요'", Array.isArray(none) && none.length === 0 && /지금은 읽지 못해 묻지 않았어요/.test(said) && !/문의 번호/.test(said), { none, said })
     cloud.clientsDown = false
+    // P11 오늘 대화창 — 업체 목록을 읽는 동안 물으면 '0곳' 이라고 하지 않고 들고 있다가, 다 읽히면 그 말에 답한다
+    cloud.slow = 5000
+    await pc.page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
+    const box = pc.page.getByTestId('home-ask-input')
+    await box.waitFor({ timeout: 12000 })
+    await box.fill('우리 고객 몇 곳이야')
+    await box.press('Enter')
+    const held = await pc.page.getByTestId('home-ask-held').waitFor({ timeout: 3000 }).then(() => true, () => false)
+    const early = await pc.page.locator('main').first().innerText()
+    await pc.page.getByTestId('home-ask-held').waitFor({ state: 'detached', timeout: 15000 }).catch(() => {})
+    await pc.page.waitForTimeout(900)
+    const later = (await pc.page.locator('main').first().innerText()).replace(/\s+/g, ' ')
+    check("P11 오늘 대화창 — 읽는 동안 물으면 '읽는 중' · 다 읽히면 그 말에 답함(1곳)", held && !/0곳/.test(early) && /1곳/.test(later), { held, early: /.{20}0곳.{20}/s.exec(early)?.[0], later: later.slice(0, 500) })
+    cloud.slow = 0
   }
   check('P8 JS 오류 0(두 기기)', pc.errors.length === 0 && phone.errors.length === 0, [...pc.errors, ...phone.errors].slice(0, 3))
 } catch (e) {

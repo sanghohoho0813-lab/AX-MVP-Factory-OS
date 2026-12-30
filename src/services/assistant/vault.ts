@@ -58,6 +58,9 @@ export interface FileAskContext {
   recent?: boolean
 }
 
+/** D-1071 붙인 사진이 영수증이고 적어 달라는 말인가('이 영수증 비용으로 적어 줘 · 영수증 등록해 줘') */
+export const receiptSaid = (said: string): boolean => /영수증|카드\s*(?:결제\s*)?문자/.test(said) && /적어|적을|등록|넣어|올려|저장|기록|정리|처리|추가|입력/.test(said) && !/서류\s*함|업체\s*서류|세금\s*계산서/.test(said)
+
 /**
  * 붙인 파일로 무엇을 시켰나 — 'vault' 서류함에 넣기 · 'new' 새 업체로 등록 · null 시킨 말이 아님(대화로).
  * 규칙이다(AI 아님). 파일이 없는 말은 '서류함' 을 분명히 말했을 때만 받는다(예전 그대로).
@@ -77,6 +80,8 @@ export function fileAsk(text: string, ctx: FileAskContext = {}): 'vault' | 'new'
   if (raw.length < 2 || raw.length > 60 || askish(raw) || negated(raw)) return null
   // 존댓말 · 군말은 길잡이와 같은 한 곳에서 고쳐 읽는다('넣어 주실래요 · 좀 … · 혹시 …')
   const t = plainSpeech(trimFillers(raw)).replace(/\s+/g, ' ').trim().replace(LEAD, '').replace(/[.!~\s]+$/, '')
+  // D-1071 '이 영수증 비용으로 적어 줘' — 서류함이 아니라 영수증 창으로(갈 곳은 docPut 이 정한다)
+  if (ctx.hasFile && receiptSaid(t)) return 'new'
   if (t.length < 2 || NOT.test(t)) return null
   // '○○ 서류 올리기 창 열어 줘' — 파일이 있든 없든 그 업체 서류 올리기 창을(파일이 없으면 창에서 고른다)
   if (OPEN_UPLOAD.test(t)) return 'vault'

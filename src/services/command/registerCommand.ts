@@ -72,6 +72,13 @@ export function cardAsk(text: string): boolean {
   return /명함(?:\s*(?:\d+|한|두|세|네|다섯|여러)\s*(?:장|개))?\s*(?:을|를|으로|로|이|도|좀|사진(?:을|으로)?)*\s*(?:새\s*)?(?:(?:업체|고객|잠재\s*고객|연락처)(?:으로|로|를|을)?\s*)?(?:등록|추가|저장|입력|스캔|찍|읽|넣)/.test(t)
 }
 
+/** D-1071 '영수증 찍을게 · 영수증 3장 비용으로 적어 줘 · 영수증 사진 넣을래' — 영수증으로 적기 창을 연다(하는 법 · 발행 · 보내기 · 할 일은 아니다) */
+export function receiptAsk(text: string): boolean {
+  const t = text.replace(/\s+/g, ' ').trim().replace(/[.!~]+$/, '')
+  if (t.length < 5 || t.length > 40 || /\?$|어떻게|방법|어디|얼마|언제|몇\s*(?:장|개)(?:야|이)|발행|발급|끊|보내|부탁|요청|달라|주기로|받기|받아야|챙기|하기|알려|일정|할\s*일|내일|모레|다음\s*주|까지|요일|세금\s*계산서|서류\s*함/.test(t) || forbids(t)) return false
+  return /^(?:(?:오늘|어제|이번\s*달|지난\s*달|밀린|모은|모아\s*둔|받은|쓴|이)\s*)*(?:카드\s*)?영수증(?:\s*(?:\d+|한|두|세|네|다섯|여러)\s*(?:장|개))?\s*(?:을|를|으로|로|도|좀|사진(?:을|으로)?)*\s*(?:비용(?:으로|에)?\s*)?(?:적|등록|추가|저장|입력|스캔|찍|읽|넣|올리|올려|정리)/.test(t)
+}
+
 export function registerCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): RegisterCommand | null {
   const said = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   // D-839 '주식회사 미래상사 등록해 줘' — 회사 이름으로 시작해 '등록 · 추가' 라고 한 말은 새 업체 등록('업체' 낱말이 없어도)

@@ -6,6 +6,10 @@ import { DEFAULT_SETTINGS, monthSummary, type Expense, type Income, type Subscri
 import { createClient, editClient, listClients } from '../clientOpsService'
 import { listExpenses, listIncomes, saveExpense, saveIncome } from '../finance/financeStore'
 import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
+import { receiptAsk } from '../command/registerCommand'
+import { fileAsk, receiptSaid } from '../assistant/vault'
+import { readReceipt } from '../finance/receiptRead'
+import { RECEIPT_CASES, RECEIPT_TODAY } from './receiptCases'
 
 const store = new Map<string, string>()
 ;(globalThis as unknown as { localStorage: unknown }).localStorage ??= {
@@ -355,6 +359,40 @@ check('나간 돈 — 정기 결제 · 적은 비용 · 영업자 수수료는 �
   const got = await readTableFile({ name: 'big.xls', type: '', size: bytes.length, arrayBuffer: async () => bytes.buffer as ArrayBuffer }, '통장 내역', BANK_FILE_ROWS)
   check('긴 파일도 몇 줄을 못 읽었는지 말한다', got.ok && readBank(got.raw).rows.length === 5_000 && readBank(got.raw).cut === 300, got.ok ? [readBank(got.raw).rows.length, readBank(got.raw).cut] : got)
 }
+
+/* ── D-1071 영수증 — 사진에서 읽힌 글 → 낸 돈 · 쓴 날 · 가게 ── */
+for (const c of RECEIPT_CASES) {
+  const r = readReceipt(c.rows, c.loose, RECEIPT_TODAY)
+  const got = [r.shop, r.amount, r.date, r.category, [...r.unsure].sort().join('+'), r.canceled, r.dollar]
+  const want = [c.shop, c.amount, c.date, c.category, [...c.unsure].sort().join('+'), !!c.canceled, !!c.dollar]
+  check(`영수증: ${c.name}`, JSON.stringify(got) === JSON.stringify(want), { got, want })
+}
+
+/* ── D-1071 영수증 → 저장 · 이미 적은 돈 · 뒤에 넣는 카드 내역 ── */
+{
+  const row = (date: string, amount: number, who: string, mark = ''): BankRow => ({ key: `receipt|${date}|${amount}|${who}|${mark}`, date, dir: 'out', amount, who, note: '', byCard: true })
+  const as = { memo: '영수증', payMethod: '' as const, clientId: 'cli_x' }
+  const coffee = row('2026-12-14', 4_500, '모모커피', '09:10')
+  const d = await saveOuts('ws_r', [{ row: coffee, category: 'meal', as }], false)
+  const again = await saveOuts('ws_r', [{ row: coffee, category: 'meal', as }], false)
+  const mine = (await listExpenses('ws_r')).filter((x) => x.name === '모모커피')
+  check('영수증 저장 — 메모 · 업체 · 두 번 눌러도 한 줄', d.expenses.length === 1 && again.expenses.length === 0 && again.kept === 1 && mine.length === 1 && mine[0].memo === '영수증' && mine[0].clientId === 'cli_x' && mine[0].id.includes('_receipt_'), mine)
+  const next = matchOuts([row('2026-12-15', 4_500, '모모커피', '09:12')], input([], { expenses: mine, workspaceId: 'ws_r' }))
+  check('다음 날 같은 커피값 영수증은 다른 돈', next[0].kind === 'cost' && !next[0].doubt, next)
+  const same = matchOuts([row('2026-12-14', 4_500, '모모커피', '18:40')], input([], { expenses: mine, workspaceId: 'ws_r' }))
+  check('같은 날 같은 가게 같은 금액은 이미 적은 돈으로 알린다', same[0].kind === 'done', same)
+  const card = matchOuts(readBank(tab([['이용일', '가맹점명', '이용금액'], ['2026-12-15', '모모커피', '4,500'], ['2026-12-15', '다른식당', '9,000']])).rows, input([], { expenses: mine, workspaceId: 'ws_r' }))
+  check('영수증으로 적은 돈은 뒤에 넣은 카드 내역(하루 뒤 날짜)에서 두 번 세지 않는다', card.map((x) => x.kind).join() === 'done,cost', card)
+  const gpt: Subscription = { ...sub, id: 'gpt', name: 'ChatGPT', amount: 29_000, currency: 'KRW', billingDay: 12 }
+  const ai = matchOuts([row('2026-12-12', 29_000, 'OPENAI CHATGPT')], input([], { subscriptions: [gpt] }))
+  check('정기 결제로 세고 있는 영수증', ai[0].kind === 'done' && /정기 결제/.test(ai[0].why), ai)
+  const back = await undoBank('ws_r', d)
+  check('영수증 되돌리기', back.removed.expenses.length === 1 && (await listExpenses('ws_r')).every((x) => x.name !== '모모커피'), back)
+}
+/* 말로 — 영수증 창을 여는 말과 아닌 말 */
+for (const t of ['영수증 찍어서 비용으로 적을래', '영수증 3장 비용으로 적어 줘', '영수증 등록해 줘', '영수증 사진 넣을게', '밀린 영수증 정리할래']) check(`말: ${t}`, receiptAsk(t), t)
+for (const t of ['영수증 어떻게 넣어', '내일 영수증 정리하기 넣어 줘', '영수증 보내 달라고 문자 써 줘', '현금영수증 발행해 줘', '영수증 챙기라고 알려 줘', '한솔테크 영수증 받기 추가해 줘', '영수증 몇 년 보관해야 돼?']) check(`아닌 말: ${t}`, !receiptAsk(t), t)
+for (const [t, want] of [['이 영수증 비용으로 적어 줘', true], ['영수증 등록해줘', true], ['이 영수증 서류함에 넣어 줘', false], ['이 영수증 얼마야', false]] as const) check(`붙인 사진: ${t}`, (fileAsk(t, { hasFile: true }) === 'new' && receiptSaid(t)) === want, fileAsk(t, { hasFile: true }))
 
 console.log(`bank: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

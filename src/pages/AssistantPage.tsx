@@ -79,10 +79,10 @@ import { briefChips, suggestFor, type BriefChip } from '../services/assistant/br
 import { AUDIO_FILE_MAX_BYTES, AUDIO_FILE_MAX_SEC, audioCostOf, audioDurationOf } from '../services/assistant/audioFile'
 import { keepableUnread, ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_PDF_PAGES, AUDIO_HINT, attachFailText, attachReadOf, cleanAttachText } from '../services/assistant/attach'
 import { attachFileOf, keepAttachFile } from '../services/assistant/attachFiles'
-import { claimsAction, fileAsk, vaultTarget } from '../services/assistant/vault'
+import { claimsAction, fileAsk, receiptSaid, vaultTarget } from '../services/assistant/vault'
 import { doSaysOf, splitSteps, stepsLeft } from '../services/assistant/doSay'
 import { handNewClientDocs, type HandoffDoc } from '../services/docHandoff'
-import { CARD_PATH, handCards } from '../services/cardHand'
+import { CARD_PATH, RECEIPT_PATH, handCards, handReceipts } from '../services/cardHand'
 import { cardSaid } from '../services/docPut'
 import { docCompanyFrom } from '../services/docTarget'
 import type { DocBatchSummary } from '../services/docAutoAnalyze'
@@ -706,6 +706,11 @@ export function AssistantPage() {
             asked === 'vault' ? '아래 [파일 넣기] 로 서류를 다시 붙이기만 하면 이어서 넣어요(다시 말하지 않아도 돼요).' : '서류를 다시 붙이고 "이 서류로 업체 등록해 줘" 라고 말해 주세요.',
           ],
         })
+      } else if (asked === 'new' && receiptSaid(question)) {
+        // D-1071 영수증은 서류함이 아니라 비용으로 — 사진과 맞춰 보고 사람이 적는다
+        handReceipts(keptFiles.map((k) => k.file))
+        go = RECEIPT_PATH
+        bot = say('영수증으로 적기 창으로 넘겼어요', { rows: [{ label: '파일', value: names }], notes: ['창에서 사진과 맞춰 보고 [비용으로 적기] 를 눌러 주세요(아직 적지 않았어요).'] })
       } else if (asked === 'new' && cardSaid(question)) {
         // D-1037 명함은 서류가 아니다 — 서류함에 넣지 않고 칸만 채우는 창으로
         handCards(keptFiles.map((k) => k.file))

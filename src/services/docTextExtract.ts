@@ -610,7 +610,7 @@ const CARD_WIDTH = 1600
  * D-1037 명함 사진 한 장 — 로고 · 이름 · 번호가 여기저기 흩어져 있어 서류처럼(한 덩어리 글로) 읽으면 이름과 회사 이름을 자주 건너뛴다.
  * 흩어진 글로 한 번(text) · 서류처럼 한 번(extra) 읽어 둘 다 준다 — 맞추는 것은 bizCard.readCard. 이 기기에서만 읽는다(사진을 보내지 않는다).
  */
-export async function readCardPhoto(file: File, onProgress?: ProgressFn): Promise<{ text: string; extra: string }> {
+export async function readCardPhoto(file: File, onProgress?: ProgressFn, what: '명함' | '영수증' = '명함'): Promise<{ text: string; extra: string }> {
   onProgress?.(0, '사진 여는 중')
   const canvas = await imageToCanvas(file)
   if (!canvas) throw new OfficeReadError(imageOpenFailNote(file))
@@ -621,7 +621,7 @@ export async function readCardPhoto(file: File, onProgress?: ProgressFn): Promis
       await worker.setParameters({ tessedit_pageseg_mode: '11' as never })
       let first = (await worker.recognize(c, { rotateAuto: true })).data
       if ((first.confidence ?? 100) < TURN_CHECK_BELOW) {
-        tell?.(0.5, '명함 방향 확인 중')
+        tell?.(0.5, `${what} 방향 확인 중`)
         const tries: { deg: number; conf: number }[] = []
         for (const deg of [90, 270, 180]) {
           const r = await worker.recognize(turnedCanvas(c, deg, 1000))

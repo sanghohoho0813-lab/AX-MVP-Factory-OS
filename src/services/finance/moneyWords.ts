@@ -22,3 +22,15 @@ export const INCOME_CAT: readonly [IncomeCategory, RegExp][] = [
 
 export const costCategoryOf = (text: string): CostCategory => COST_CAT.find(([, re]) => re.test(text))?.[0] ?? 'etc'
 export const incomeCategoryOf = (text: string): IncomeCategory => INCOME_CAT.find(([, re]) => re.test(text))?.[0] ?? 'etc'
+
+/** 통장 · 카드 내역 · 영수증에 나오는 가게 이름 — 이름만으로 무엇에 쓴 돈인지 아는 곳 */
+const SHOP: readonly [CostCategory, RegExp][] = [
+  ['meal', /스타벅스|투썸|이디야|메가\s*엠?지?씨?커피|컴포즈|빽다방|파리바게|뚜레쥬르|배달의\s*민족|배민|요기요|쿠팡이츠|식당|김밥|국밥|국수|냉면|분식|횟집|초밥|한우|갈비|삼겹|족발|보쌈|해장국|감자탕|돈까스|반점|뷔페|베이커리|제과|치킨|버거/],
+  ['travel', /주유소|충전소|칼텍스|오일뱅크|에스오일|S-?OIL|코레일|한국철도|SRT|고속도로|쏘카|호텔|운수(?:\s|\(|$)/i],
+  ['office', /다이소|오피스디포|알파문구|교보문고|우체국/],
+  ['telecom', /^KT|SK\s*텔레콤|SKT|LG\s*U|유플러스/i],
+]
+export const spentOn = (text: string): CostCategory => {
+  const known = costCategoryOf(text)
+  return known !== 'etc' ? known : (SHOP.find(([, re]) => re.test(text))?.[0] ?? 'etc')
+}
