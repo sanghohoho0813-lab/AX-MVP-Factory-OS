@@ -17260,3 +17260,7 @@ qa:db · qa:pilot 은 돌리지 않음(DB · 권한 · api · 저장 방식 변�
 주차 '결제요금' · 차표 '영수액' · 간이영수증 '공급대가' · 하이패스 '충전금액' 도 읽게 했다(깎아 준 줄이 있는데 낸 돈이 안 보이면 여전히 비워 둔다). 배송비 · 출발지 · 은행 이름이 가게 이름으로 들어가던 것도 막았다.
 **확인하지 못한 것** — 시험한 사진은 영수증을 그려서 비스듬히 찍은 것처럼 만든 그림이다. **실제 종이 영수증(감열지 · 구김 · 바랜 글자)으로는 확인하지 못했다.** 그래서 읽은 값은 언제나 사진과 나란히 보이고, 사람이 눌러야 적힌다.
 
+**마지막 점검(D-1069 ~ D-1071 반영 전 · 앱 코드의 마지막 커밋은 `9e5a39a`, 그 뒤는 시험 · 문서만)** — 타입 검사 · 린트(경고만) · 빌드(노출 검사 6/6) · 단위 묶음 전부(DB 가 있어야 도는 `sql` 하나만 빼고).
+`9e5a39a` 에서: `qa:db` 통과(1,849줄) · `qa:pilot` 529 · 구독 고객 걷기 190(처음에는 189 — 글자 인식 부품의 안내 줄을 오류로 세던 시험 규칙을 고쳐 처음부터 다시) · 화면 묶음 13(e2e:mobile · card 28 · receipt 31 · sales · journey · homeask · bank · money · firstscreen · chars · board · session 80 · detail 542).
+명함 고침(두 파일)보다 앞선 `de96ba5` 에서: outbound · easy · steady · phone · squeeze · hover · guide · panelcloud · files · assist · voicecmd · assistant · wording · planner · grants · taxpack · invoice · monthly · paste. `bd43677` 에서: mkpack · uxpick · folder · originals · senior · fix · refund. `modfirst` 21 은 시험의 앞 준비를 고친 뒤 다시(주 단추는 공고가 있는 화면에서 본다).
+새해 시계(1/1 · 1/4)로 단위 묶음을 모두 돌려 빨개지는 것이 없는 것도 확인했다. **실행하지 않은 것** — 70단계 전체 게이트 · 실제 운영 계정 · 실제 종이 영수증 · 진짜 휴대폰.
