@@ -106,7 +106,11 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
       const amount = f.amount && f.amount > 0 ? ` ${money(f.amount)}` : ''
       // D-1050 다 돌려드린 돈을 '입금 확인했습니다' 라고 쓰지 않는다
       if (f.receivedAt && f.amount && keptOf(f) === 0) return []
-      if (f.receivedAt) return [`${label}${amount} · ${friendlyDate(f.receivedAt)} 입금 확인했습니다`]
+      if (f.receivedAt) {
+        // 일부를 돌려드렸으면 그 사실도 — 적힌 금액을 다 받은 것으로 읽히지 않게
+        const back = f.amount ? f.amount - (keptOf(f) ?? f.amount) : 0
+        return [`${label}${amount} · ${friendlyDate(f.receivedAt)} 입금 확인했습니다${back > 0 ? ` (그 가운데 ${money(back)} 돌려드림)` : ''}`]
+      }
       const when = whenText(f, today, f.conditionMetAt ? '' : autoMetOn(f.conditionKind, record.fundingApplications))
       return amount || when ? [`${label}${amount}${when ? ` · ${when}` : ''}`] : []
     }),

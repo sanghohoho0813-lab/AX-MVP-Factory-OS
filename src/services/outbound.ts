@@ -535,7 +535,8 @@ export const REPLY_STALE_DAYS = 60
  * 업무 상태는 바꾸지 않는다(회신이 오면 사람이 업무 탭에서).
  */
 function replyNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
-  if (contractStageOf(record.status) === 'pre') return null
+  // 종료한 업체에 '진행을 위해' 답을 재촉하지 않는다(끝난 뒤 이어서 부탁할 것이 있으면 사람이 직접)
+  if (contractStageOf(record.status) !== 'signed') return null
   const waiting = Object.entries(record.services ?? {})
     .filter(([, v]) => !!v && v.status === 'waiting_client' && !!v.waitingSince)
     .map(([key, v]) => ({ key, day: localDateOf(v.waitingSince ?? null) }))

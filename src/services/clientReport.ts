@@ -221,7 +221,8 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
   }
   for (const a of record.fundingApplications) {
     // D-157: 대표가 '도전해 볼 만함' 으로만 고른 공고는 고객 종이에 '신청 마감' 으로 적지 않는다
-    if ((a.status === 'watching' || a.status === 'preparing') && a.applyDueDate && !isGrantBookmark(a)) push(a.applyDueDate, `${sayName(a.programName) || '지원사업'} 신청 마감`)
+    // 아직 살펴보는 중인 것을 '신청 마감' 이라고 적으면 고객은 신청하는 줄 안다
+    if ((a.status === 'watching' || a.status === 'preparing') && a.applyDueDate && !isGrantBookmark(a)) push(a.applyDueDate, `${sayName(a.programName) || '지원사업'} ${a.status === 'watching' ? '신청할지 정하기(마감)' : '신청 마감'}`)
     if ((a.status === 'submitted' || a.status === 'reviewing') && a.resultDueDate) push(a.resultDueDate, `${sayName(a.programName) || '지원사업'} 결과 발표`)
   }
   for (const s of inProgress) if (s.dueDate) push(s.dueDate, `${s.label}${s.nextStep ? ` — ${s.nextStep}` : ''}`)

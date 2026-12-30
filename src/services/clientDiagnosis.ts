@@ -326,7 +326,8 @@ export function diagnosisKakao(d: DiagnosisSheet, sender = ''): string {
     for (const r of d.requests) out.push(`- ${r.label}${r.where ? ` (${r.where})` : ''}`)
     out.push('')
   }
-  out.push('자세한 진단서는 PDF로 보내 드리겠습니다.')
+  // 보내기로 한 적 없는 파일을 약속하지 않는다 — 종이 · PDF 를 드릴지는 사람이 정한다
+  out.push('궁금하신 점은 편하게 말씀해 주세요. 자세히 설명해 드리겠습니다.')
   if (sender) out.push(sender)
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }

@@ -10,7 +10,7 @@ import { SmsButton } from '../ops/SmsButton'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { ChevronRight, Copy, Plus, Printer, X } from 'lucide-react'
+import { Copy, Plus, Printer, X } from 'lucide-react'
 import { isCustomServiceKey, type ClientOpsRecord } from '../../types/clientOps'
 import { SERVICES } from '../../content/clientOpsCatalog'
 import {
@@ -34,7 +34,8 @@ import {
   type OfferDoc,
   type OfferInput,
 } from '../../services/offerSheet'
-import { VOICES_MAX, pickVoices, voicesOf } from '../../services/clientReviews'
+import { pickVoices } from '../../services/clientReviews'
+import { VoicePicker } from './VoicePicker'
 import { useBrandProfile } from '../../services/brandProfile'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Modal } from '../ui/Modal'
@@ -355,15 +356,7 @@ export function OfferSheet({
 
   const sender = { line, phone: brand.profile.phone, intro: brand.profile.intro }
   // D-1058 허락받은 다른 고객의 후기 — 고른 것도 볼 때마다 지금 기록에서(그 사이 허락을 거두었으면 빠진다)
-  const voices = useMemo(() => voicesOf(records, { except: record.id, works: d.lines.map((l) => l.name) }), [records, record.id, d.lines])
   const chosen = useMemo(() => pickVoices(records, d.voices, record.id), [records, d.voices, record.id])
-  const [voicesOpen, setVoicesOpen] = useState(false)
-  const toggleVoice = (key: string) => {
-    const now = chosen.map((v) => v.key)
-    if (now.includes(key)) return set({ voices: now.filter((k) => k !== key) })
-    if (now.length >= VOICES_MAX) return toast(`후기는 ${VOICES_MAX}개까지 넣어요`)
-    set({ voices: [...now, key] })
-  }
   const doc = buildOfferDoc(record, inputOf(d), today, sender, chosen)
   const sum = sumText(doc)
   const memo = record.sales?.meetings?.find((m) => m.text.trim())?.text.trim() ?? ''
@@ -577,37 +570,7 @@ export function OfferSheet({
                 </div>
                 <input value={d.terms} maxLength={OFFER_TERMS_MAX} aria-label="비용 조건" placeholder="직접 적어도 돼요" onChange={(e) => set({ terms: e.target.value })} className={inputClass} data-testid="offer-terms" />
               </div>
-              {voices.length > 0 && (
-                <div className="flex flex-col gap-1.5" data-testid="offer-voices">
-                  <button type="button" aria-expanded={voicesOpen} onClick={() => setVoicesOpen((v) => !v)} className="tap t-sub flex min-h-10 items-center gap-1 self-start font-semibold text-slate-700 hover:underline" data-testid="offer-voices-open">
-                    <ChevronRight aria-hidden="true" className={`size-4 ${voicesOpen ? 'rotate-90' : ''}`} /> 받은 후기 넣기(선택){chosen.length > 0 ? ` · ${chosen.length}개 넣음` : ''}
-                  </button>
-                  {voicesOpen && (
-                    <ul className="flex flex-col gap-1.5">
-                      {voices.slice(0, 5).map((v) => {
-                        const on = chosen.some((c) => c.key === v.key)
-                        return (
-                          <li key={v.key}>
-                            <button
-                              type="button"
-                              aria-pressed={on}
-                              onClick={() => toggleVoice(v.key)}
-                              className={`tap t-sub flex min-h-11 w-full flex-col gap-0.5 rounded-(--radius-control) border bg-white px-3 py-2 text-left break-keep [overflow-wrap:anywhere] ${on ? 'border-brand-600' : 'border-slate-200 hover:border-slate-400'}`}
-                              data-testid="offer-voice"
-                              data-on={on ? '1' : '0'}
-                            >
-                              <span className="line-clamp-3 text-slate-800">
-                                {on && <span aria-hidden="true">✓ </span>}“{v.text}”
-                              </span>
-                              <span className="text-slate-600">- {v.who}</span>
-                            </button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
-                </div>
-              )}
+              <VoicePicker records={records} except={record.id} works={d.lines.map((l) => l.name)} picked={d.voices ?? []} onPicked={(keys) => set({ voices: keys })} />
             </>
           )}
 

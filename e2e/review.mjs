@@ -139,6 +139,25 @@ const dlg = await flat(page.locator('[data-testid$=-case-preview]'))
 check('V3b 켜면 이름 가린 말이 붙는다', /고객이 한 말: "/.test(dlg) && !dlg.split('이름은 글에 들어가지 않아요')[1].includes(core), dlg)
 await shot('rv-05-case')
 
+/* V5 대표 · 팀장의 상품 · 제안 — 방문 리포트(대표님 공유용)에 허락받은 말(D-1066) */
+const other = all.find((c) => c[0] !== A[0])
+await edit(other[0], { status: 'waiting', sales: { stage: 'proposal', source: '소개', referrer: '', interests: [], concern: '', expectedFee: null, history: [], movedAt: '', proposal: { packages: ['연구소 설립'], feeManwon: 0, status: '제안 전', monthly: null, at: T } } })
+await go(`/sales/proposal?client=${other[0]}`)
+await page.waitForTimeout(400)
+const docOf = async () => (await T_('proposal-doc').count()) ? (await T_('proposal-doc').innerText()) : ''
+const plain = await docOf()
+await T_('offer-voices-open').click()
+await T_('offer-voice').first().click()
+await page.waitForTimeout(300)
+const withVoice = await docOf()
+check('V5a 상품 · 제안 — 허락받은 후기를 고르면 방문 리포트에 이름 가려 들어간다', plain.length > 200 && !plain.includes('먼저 함께한 분의 말씀') && withVoice.includes('■ 먼저 함께한 분의 말씀') && !withVoice.includes(core) && withVoice.indexOf('먼저 함께한') < withVoice.indexOf('다음 미팅 제안'), { plain: plain.slice(0, 120), withVoice: withVoice.slice(-500) })
+await T_('offer-voices').scrollIntoViewIfNeeded()
+await shot('rv-05b-proposal')
+check('V5b 필요 서류에는 고르기 칸이 없다 · 넘침 0', await (async () => { await page.getByTestId('proposal-docs').getByRole('button', { name: /필요 서류/ }).click(); await page.waitForTimeout(200); return (await T_('offer-voices').count()) === 0 && !(await docOf()).includes('먼저 함께한') && (await wide()) <= 0 })())
+await edit(A[0], { reviews: [{ id: 'x', at: T, text: SAID, use: 'no' }] })
+await go(`/sales/proposal?client=${other[0]}`)
+check('V5c 허락이 없는 후기는 고르기 칸에 나오지 않는다', (await T_('offer-voices').count()) === 0 && !(await docOf()).includes('먼저 함께한'))
+
 /* V4 아직 안 여쭌 후기 · 말 · 1440 */
 await edit(A[0], { reviews: [{ id: 'x', at: T, text: SAID, use: 'no' }] })
 await go(`/marketing/threads?case=${A[0]}`)

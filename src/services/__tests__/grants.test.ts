@@ -1760,5 +1760,18 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   check('MN30 고객 종이에는 판정 대신 받으신 사실 · 다음 순서에 정책자금을 새로 권하지 않음', !!on && on.text.startsWith('중진공 시설자금 — 12/22에 받으셨습니다') && !on.text.includes('추천 기관') && !paper.steps.some((x) => x.startsWith('정책자금')), JSON.stringify({ on, steps: paper.steps }))
 }
 
+// D-1066 고객 글 — 사실과 다른 말 넷
+{
+  const T = '2026-12-30'
+  const n = { id: 'gg', title: '전국 공통 지원사업', agency: '기관', applyEnd: '2027-01-20', amountText: '', url: '' }
+  const say = (verdict: string) => noticeMessage({ companyName: '우일산업', sender: '컨설턴트', match: { notice: n, verdict, reasons: [], deadline: { label: 'D-21' } } as never })
+  check('MN31 공고 안내 — 다 맞춰 본 공고만 맞는 공고라고 · 누구나 넣는 공고 · 확인이 남은 공고는 그렇게', say('fit').includes('회사에 맞는 지원사업 공고') && say('general').includes('업종 · 지역과 상관없이') && !say('general').includes('맞는 지원사업') && say('check').includes('검토해 보실 만한'), say('check').slice(0, 90))
+  const app = (status: string) => normalizeClientOps({ id: 'rp', companyName: '우일산업', status: 'active', fundingApplications: [{ id: 'w', programName: '스마트 설비 지원사업', status, applyDueDate: '2027-01-20' }] } as never)
+  const texts = (status: string) => buildClientReport(app(status), T).next.map((x) => x.text).join('|')
+  check('MN32 성과 보고서 — 살펴보는 중인 공고를 신청하는 것처럼 적지 않음', texts('watching') === '스마트 설비 지원사업 신청할지 정하기(마감)' && texts('preparing') === '스마트 설비 지원사업 신청 마감', texts('watching'))
+  const wait = (status: string) => normalizeClientOps({ id: 'ed', companyName: '끝난상사', status, services: { ax: { status: 'waiting_client', waitingSince: '2026-12-10T00:00:00.000Z' } } } as never)
+  check('MN33 종료한 업체에 진행을 위해 답을 달라고 재촉하지 않음', outboundNotices([wait('active')], T).some((x) => x.kind === 'reply') && !outboundNotices([wait('completed')], T).some((x) => x.kind === 'reply'), JSON.stringify(outboundNotices([wait('active')], T).map((x) => x.id)))
+}
+
 console.log(`\ngrants: ${pass} passed, ${fail} failed`)
 if (fail > 0) process.exit(1)

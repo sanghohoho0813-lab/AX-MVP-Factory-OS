@@ -13,6 +13,8 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
 import { savedBook } from '../../lib/savedBook'
 import { useDraftState } from '../../lib/useSessionDraft'
+import { pickVoices, voiceLine } from '../../services/clientReviews'
+import { VoicePicker } from '../../components/sales/VoicePicker'
 import { ChevronDown, ChevronRight, FileSignature, PackageSearch, Search } from 'lucide-react'
 import { WorkspaceScope } from '../../components/workspace/WorkspaceScope'
 import { useToast } from '../../components/ui/toastContext'
@@ -262,6 +264,7 @@ function ProposalWork({
       months: saved?.monthly ? String(saved.monthly.months) : '84',
       rate: saved?.monthly ? String(saved.monthly.rate) : '100',
       net: saved?.monthly?.netIncome ? String(saved.monthly.netIncome) : '',
+      voices: saved?.voices ?? [],
     }
   }, [saved, recommended])
   // D-125: 고르던 상품 · 월납 · 순이익은 이 탭에 남긴다 — 미팅 준비 탭에 다녀와도(저장 전이면) 그대로
@@ -300,13 +303,15 @@ function ProposalWork({
   const aff = premium > 0 ? affordability(premium, net, getAffordSettings(null)) : null
   const docItem = { ...item, ...(premium > 0 ? { proposalMonthlyPremium: premium, proposalMonths: months, proposalRefundRate: rate } : {}), ...(net ? { netIncome: net } : {}) }
 
+  // D-1066 허락받은 다른 고객의 후기 — 볼 때마다 지금 기록에서(그 사이 허락을 거두었으면 빠진다)
+  const voices = pickVoices(records, d.voices ?? [], record.id)
   const docText = (() => {
     if (picked.length === 0 && doc !== 'kakao' && doc !== 'docs' && doc !== 'visit') return ''
     switch (doc) {
       case 'visit':
-        return buildVisitReport(docItem, 'client', profile)
+        return buildVisitReport(docItem, 'client', profile, voices.map(voiceLine))
       case 'client':
-        return buildProposal(docItem, picked, 'client', profile)
+        return buildProposal(docItem, picked, 'client', profile, voices.map(voiceLine))
       case 'internal':
         return buildProposal(docItem, picked, 'internal', profile)
       case 'scope':
@@ -329,6 +334,7 @@ function ProposalWork({
         feeManwon: sum,
         status: d.status,
         monthly: premium > 0 ? { premium, months, rate, netIncome: net } : null,
+        ...(voices.length ? { voices: voices.map((v) => v.key) } : {}),
       }),
       '제안을 저장했습니다. 예상 수임료도 합계로 맞췄습니다.',
     )
@@ -459,6 +465,7 @@ function ProposalWork({
             </select>
           </label>
         )}
+        {(doc === 'visit' || (doc === 'client' && picked.length > 0)) && <VoicePicker records={records} except={record.id} works={picked.map((p) => p.name)} picked={d.voices ?? []} onPicked={(keys) => setD({ ...d, voices: keys })} />}
         {docText ? (
           <div className="relative rounded-(--radius-control) border border-slate-200 bg-slate-50">
             <div className="absolute top-2 right-2">

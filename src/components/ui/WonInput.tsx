@@ -80,7 +80,8 @@ export function WonInput({
             if (minus) return
           }
           const won = readOf(raw)
-          const next = /^[\d,]*$/.test(raw) ? shownOf(won) : raw
+          // 숫자만이면 자리점 · 엑셀 · 통장에서 붙여 온 '3,300,000.00' 은 원 단위로 정리해서 보인다('1.5' 는 '1.5억' 을 적는 중일 수 있다)
+          const next = /^[\d,]*$/.test(raw) || /^\s*\d[\d,]{3,}\.\d+\s*$/.test(raw) ? shownOf(won) : raw
           setText(next)
           if (showRead) setRead(/[억만천백십.]/.test(raw) ? won : null)
           if (!settle) return onValue(won)

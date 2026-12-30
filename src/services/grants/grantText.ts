@@ -513,7 +513,10 @@ export function noticeMessage(o: { companyName: string; match: GrantMatch; sende
   return [
     `${who}, 안녕하세요. ${o.sender}입니다.`,
     '',
-    `${/대표님$/.test(who) ? '대표님 회사' : '회사'}에 맞는 지원사업 공고가 있어 알려 드립니다.`,
+    // 조건을 다 맞춰 본 공고만 '맞는' 이라고 한다 — 확인할 것이 남았거나 누구나 넣을 수 있는 공고는 그렇게
+    o.match.verdict === 'general'
+      ? '업종 · 지역과 상관없이 신청할 수 있는 지원사업 공고가 있어 알려 드립니다.'
+      : `${/대표님$/.test(who) ? '대표님 회사' : '회사'}${o.match.verdict === 'check' ? '에서 검토해 보실 만한' : '에 맞는'} 지원사업 공고가 있어 알려 드립니다.`,
     '',
     `■ ${n.title}`,
     n.agency ? `· 소관: ${n.agency}` : '',
