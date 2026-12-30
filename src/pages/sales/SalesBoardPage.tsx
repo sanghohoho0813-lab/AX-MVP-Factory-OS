@@ -16,6 +16,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AiAssist } from '../../components/ai/AiAssist'
 import { useIsPhone } from '../../lib/useIsPhone'
 import { leftToast } from '../../services/leftClient'
+import { askLeftTodos, justLeft } from '../../services/leftTodos'
 import { savedBook } from '../../lib/savedBook'
 import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
@@ -530,6 +531,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
             : `${record.companyName} — ${SALES_STAGE_LABEL[stage]}${left ? ` · ${left}` : ''}`,
           { label: '되돌리기', onClick: () => void undo() },
         )
+        if (justLeft(record, next)) void askLeftTodos(workspaceId, next.id, showToast) // D-1061 이탈로 옮긴 곳의 남은 할 일
       } catch (cause) {
         // D-1025 저장이 안 됐으면 카드도 옮기기 전 칸으로 — 다시 읽기까지 실패하면 옮겨진 것처럼 남았다
         //   (연달아 옮긴 것이 모두 실패하면 마지막으로 저장된 칸으로)

@@ -231,6 +231,7 @@ import { referIndex, referredBy } from '../services/referral'
 import { SALES_SIMPLE } from '../config/salesSimple'
 import { isProspect, salesStageOf, withSalesStage } from '../services/salesPipeline'
 import { leftToast, leftWhat, leftWorkOf, withLeftDropped } from '../services/leftClient'
+import { askLeftTodos, justLeft } from '../services/leftTodos'
 import { ContractCard } from '../components/ops/ContractCard'
 import { ContractStageMenu } from '../components/ops/ContractStageMenu'
 import { InlineConfirm } from '../components/ui/InlineConfirm'
@@ -854,7 +855,11 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       setRecord(next)
       // D-1011 계약 · 이탈 · 보류로 바뀐 저장이면 열려 있던 '영업 제안 반응 확인' 할 일도 끝낸다(저장된 뒤에 · 되돌리면 다시 연다)
       const settle = (run: Promise<boolean>): Promise<boolean> => {
-        void run.then((ok) => (ok ? settleOfferFollow(workspaceId, before, next) : undefined))
+        void run.then((ok) => {
+          if (!ok) return
+          void settleOfferFollow(workspaceId, before, next)
+          if (justLeft(before, next)) void askLeftTodos(workspaceId, next.id, showToast, () => setJournalTick((n) => n + 1)) // D-1061 보관 · 이탈 · 종료한 곳의 남은 할 일
+        })
         return run
       }
       // 이미 저장 중이면 그 저장이 끝난 뒤 가장 새 기록으로 이어서 저장한다(아래 반복).

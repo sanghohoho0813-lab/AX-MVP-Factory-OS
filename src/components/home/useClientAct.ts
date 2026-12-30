@@ -199,6 +199,8 @@ export function useClientAct(deps: {
       // D-1011 말로 이탈 · 보류로 옮겼으면 열려 있던 '영업 제안 반응 확인' 할 일도 끝낸다(되돌리면 다시 연다)
       const settle = (a: ClientOpsRecord | undefined, b: ClientOpsRecord) => void import('../../services/pitchFollow').then((m) => m.settleOfferFollow(depsRef.current.workspaceId?.() ?? b.workspaceId ?? null, a, b)).then((moved) => (moved ? depsRef.current.onJournal?.() : undefined)).catch(() => undefined)
       settle(before, saved)
+      // D-1061 말로 이탈로 옮긴 곳의 남은 할 일 — 정리할지 한 번 묻는다
+      if (before) void import('../../services/leftTodos').then((m) => (m.justLeft(before, saved) ? m.askLeftTodos(depsRef.current.workspaceId?.() ?? saved.workspaceId ?? null, saved.id, showToast, depsRef.current.onJournal) : undefined)).catch(() => undefined)
       const undo = async () => {
         const back = await saveClient(out.revert(latestOf(saved)))
         depsRef.current.onSaved?.(back)

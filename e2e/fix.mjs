@@ -7,6 +7,7 @@
  *   M4 [보냈어요] 를 잘못 누름 — 알림이 사라진 뒤에도 활동 기록 [보낸 글 보기] → [안 보냈어요] → 보낼 안내에 다시
  *   M5 매달 받는 날 바꾸기 — 고른 달부터 · 받은 달은 그대로
  *   M6 업체 삭제 창 — 받은 돈이 매출에서 빠진다고 먼저 · [대신 보관하기] · 지우면 남은 할 일은 끝낸 것으로
+ *   M8 보관 · 이탈한 업체의 남은 할 일 — 한 번 묻고 [정리하기] · [되돌리기] · 보류에는 묻지 않음
  *   M7 넘침 0 · 단추 40px · JS 오류 0
  */
 import { mkdirSync } from 'node:fs'
@@ -211,6 +212,50 @@ for (const mobile of [true, false]) {
   await page.waitForTimeout(900)
   const left = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').find((e) => e.id === 'todo_del'))
   check(`${tag} M6b 지운 업체의 남은 할 일은 끝낸 것으로`, !(await one(A[0])) && left?.completed === true, left)
+
+  /* M8 D-1061 떠난 업체의 남은 할 일 — 한 번 묻고 · 정리 · 되돌리기 */
+  const B = ids.find((c) => c[0] !== A[0] && c[2] === 'active') ?? ids.find((c) => c[0] !== A[0])
+  const jk = 'axmvp.v1.ops_journal_entries'
+  const putTodos = (id) => page.evaluate(({ k, id, at }) => {
+    const base = { workspaceId: null, authorId: null, entryType: 'follow_up', entryDate: '2027-01-20', clientId: id, projectId: null, dueDate: '2027-01-21', completed: false, completedAt: null, pinned: false, createdAt: at, updatedAt: at }
+    const l = JSON.parse(localStorage.getItem(k) || '[]').filter((e) => e.clientId !== id)
+    l.push({ ...base, id: 'lt1', content: '주주명부 받기', serviceKey: null }, { ...base, id: 'lt2', content: '다시 전화', serviceKey: null }, { ...base, id: 'lt3', content: '점심 약속', serviceKey: 'personal' })
+    localStorage.setItem(k, JSON.stringify(l))
+  }, { k: jk, id, at: `${T}T00:00:00.000Z` })
+  const todoDone = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '[]').filter((e) => /^lt\d/.test(e.id)).map((e) => `${e.id}:${e.completed}`).join(), jk)
+  await putTodos(B[0])
+  await go(`/ops/clients/${B[0]}`)
+  await page.getByRole('button', { name: '더보기' }).first().click()
+  await page.getByRole('button', { name: '보관하기' }).click()
+  await page.getByRole('button', { name: '정리하기' }).waitFor({ timeout: 5000 }).catch(() => {})
+  const t8 = await toast()
+  check(`${tag} M8 보관하면 남은 할 일 2개(개인 일정 빼고)를 정리할지 묻는다 — 누르기 전에는 그대로`, /남은 할 일 2개\('[^']+' 외\)도 끝낸 것으로 정리할까요\?/.test(t8) && (await todoDone()) === 'lt1:false,lt2:false,lt3:false', [t8, await todoDone()])
+  check(`${tag} M8a 알림 — 넘침 0`, (await wide()) <= 0)
+  await shot(`fix-${tag}-8-left`)
+  await page.getByRole('button', { name: '정리하기' }).click()
+  await page.getByRole('button', { name: '되돌리기' }).waitFor({ timeout: 5000 }).catch(() => {})
+  check(`${tag} M8b 정리하면 업무 할 일만 끝낸 것으로`, (await todoDone()) === 'lt1:true,lt2:true,lt3:false', await todoDone())
+  await page.getByRole('button', { name: '되돌리기' }).click()
+  await page.waitForTimeout(500)
+  check(`${tag} M8c 되돌리면 다시 열린다`, (await todoDone()) === 'lt1:false,lt2:false,lt3:false', await todoDone())
+  // 영업 보드에서 이탈로
+  await edit(B[0], { archivedAt: null, status: 'waiting', sales: { ...((await one(B[0])).sales ?? {}), stage: 'm1', history: [], movedAt: `${T}T00:30:00.000Z` } })
+  const pick = () => page.locator(`select[aria-label="${B[1]} 영업 단계"]`).filter({ visible: true }).first()
+  await go('/sales/board')
+  await pick().selectOption('hold')
+  await page.waitForTimeout(900)
+  check(`${tag} M8d 보류(잠깐 멈춤)에는 묻지 않는다`, (await page.getByRole('button', { name: '정리하기' }).count()) === 0 && (await one(B[0])).sales.stage === 'hold')
+  await edit(B[0], { sales: { ...(await one(B[0])).sales, stage: 'm1' } })
+  await go('/sales/board')
+  await pick().selectOption('lost')
+  await page.getByRole('button', { name: '정리하기' }).waitFor({ timeout: 5000 }).catch(() => {})
+  check(`${tag} M8e 이탈로 옮기면 묻는다 · 단계 되돌리기도 같이`, (await page.getByRole('button', { name: '정리하기' }).count()) === 1 && (await page.getByRole('button', { name: '되돌리기' }).count()) === 1, await toast())
+  await shot(`fix-${tag}-8-lost`)
+  await page.getByRole('button', { name: '되돌리기' }).click()
+  await page.waitForTimeout(700)
+  await page.getByRole('button', { name: '정리하기' }).click()
+  await page.waitForTimeout(700)
+  check(`${tag} M8f 단계를 되돌린 뒤 누르면 할 일은 그대로 둔다`, (await todoDone()) === 'lt1:false,lt2:false,lt3:false' && /그대로 두었어요/.test(await toast()), [await todoDone(), await toast()])
 }
 check('M7 JS 오류 0', errs.length === 0, errs)
 await browser.close()
