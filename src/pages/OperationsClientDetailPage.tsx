@@ -412,7 +412,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const [reportOpen, setReportOpen] = useState(() => searchParams.get('report') === '1')
   // 같은 화면이 떠 있는 채 다른 업체의 ?report=1 로 와도 연다
   const reportParam = searchParams.get('report') === '1'
-  const reportPeriodParam: ReportPeriod = (['year', 'last12', 'contract'] as const).find((p) => p === searchParams.get('period')) ?? 'year'
+  const reportPeriodParam: ReportPeriod | undefined = (['lastYear', 'year', 'last12', 'contract'] as const).find((p) => p === searchParams.get('period'))
   useEffect(() => {
     if (reportParam) setReportOpen(true)
   }, [reportParam, clientId])

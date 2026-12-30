@@ -3,6 +3,7 @@
  *   서류 준비(마감 가까운 순 · 서류 n/m · 받을 것) → 결과 기다림(발표 가까운 순) → 최근 결과(선정 · 탈락 · 성공보수).
  * 줄을 누르면 그 업체의 '지원사업 신청' 탭.
  */
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Copy } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -95,7 +96,14 @@ function Group({ title, rows, records, today, empty, testId }: { title: string; 
 
 /** D-153: 올해 지원사업 성과 — 접수 · 선정(선정률) · 선정 금액 · 성공보수(받은 돈 / 건 돈) */
 function YearStats({ records, today }: { records: ClientOpsRecord[]; today: string }) {
-  const st = grantYearStats(records, Number(today.slice(0, 4)))
+  const now = Number(today.slice(0, 4))
+  const prev = grantYearStats(records, now - 1)
+  const had = prev.submitted + prev.selected + prev.rejected > 0
+  // D-1060 해가 막 바뀌어 올해가 비었으면 작년부터 보인다 — 언제든 바꿔 볼 수 있다
+  const cur = grantYearStats(records, now)
+  const [picked, setYear] = useState<number | null>(null)
+  const year = picked ?? (had && cur.submitted + cur.selected + cur.rejected === 0 ? now - 1 : now)
+  const st = year === now ? cur : prev
   const tiles: [string, string, string][] = [
     ['접수', `${st.submitted}건`, 'stat-submitted'],
     ['선정', st.selectionRate === null ? `${st.selected}건` : `${st.selected}건 · 선정률 ${Math.round(st.selectionRate * 100)}%`, 'stat-selected'],
@@ -104,7 +112,14 @@ function YearStats({ records, today }: { records: ClientOpsRecord[]; today: stri
   ]
   return (
     <section aria-label={`${st.year}년 지원사업 성과`} className="flex flex-col gap-2" data-testid="board-stats">
-      <h3 className="t-body font-semibold text-slate-900">{st.year}년 지원사업 성과</h3>
+      <div className="flex flex-wrap items-center gap-x-2">
+        <h3 className="t-body font-semibold text-slate-900">{st.year}년 지원사업 성과</h3>
+        {had && (
+          <button type="button" className="tap t-sub min-h-10 px-1.5 font-semibold text-brand-700 hover:underline" onClick={() => setYear(year === now ? now - 1 : now)} data-testid="board-stats-year">
+            {year === now ? `${now - 1}년 보기` : `${now}년 보기`}
+          </button>
+        )}
+      </div>
       <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {tiles.map(([k, v, id]) => (
           <div key={k} className="rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2.5" data-testid={id}>

@@ -21,13 +21,28 @@ import { EMPTY_SUBSIDY, sameSubsidy, subsidyLines, subsidyNote, type SubsidyBook
 import { customerWho } from './customerWho'
 import { isUsualStep } from './workStepsUsual'
 
-export type ReportPeriod = 'year' | 'last12' | 'contract'
+export type ReportPeriod = 'lastYear' | 'year' | 'last12' | 'contract'
 
 export const REPORT_PERIOD_LABEL: Record<ReportPeriod, string> = {
+  lastYear: '작년',
   year: '올해',
   last12: '최근 12개월',
   contract: '계약 뒤 전체',
 }
+
+/**
+ * D-1060 해가 바뀌면 '올해' 는 하루 이틀치다 — 한 해 성과를 드리는 철(1 ~ 3월)에는 '작년' 을 고를 수 있고, 1 · 2월에는 작년이 먼저다.
+ * 작년에 함께한 적이 없는 업체(올해 계약)는 예전 그대로.
+ */
+export function reportPeriods(record: Pick<ClientOpsRecord, 'contract' | 'createdAt'>, today: string): { list: ReportPeriod[]; first: ReportPeriod } {
+  const m = Number(today.slice(5, 7))
+  const since = dayOf(record.contract.signedAt) || dayOf(record.createdAt)
+  const had = m <= 3 && !!since && since < `${today.slice(0, 4)}-01-01`
+  return { list: had ? ['lastYear', 'year', 'last12', 'contract'] : ['year', 'last12', 'contract'], first: had && m <= 2 ? 'lastYear' : 'year' }
+}
+
+/** 고객 종이 · 카톡 글에 쓰는 기간 이름 — '작년' 대신 해를 적는다('2026년') */
+export const reportPeriodWord = (r: Pick<ClientReport, 'period' | 'from'>): string => (r.period === 'lastYear' ? `${r.from.slice(0, 4)}년` : REPORT_PERIOD_LABEL[r.period])
 
 export interface ReportMoneyLine {
   name: string
@@ -96,6 +111,7 @@ function addMonths(ymd: string, months: number): string {
 /** 기간의 시작일 — 계약 뒤 전체인데 계약일이 없으면 업체를 만든 날 */
 export function reportFrom(record: Pick<ClientOpsRecord, 'contract' | 'createdAt'>, period: ReportPeriod, today: string): string {
   if (period === 'year') return `${today.slice(0, 4)}-01-01`
+  if (period === 'lastYear') return `${Number(today.slice(0, 4)) - 1}-01-01`
   if (period === 'last12') {
     const f = addMonths(today, -12)
     const [y, m, d] = f.split('-').map(Number)
@@ -115,7 +131,7 @@ const serviceLabel = (key: ServiceKey) => serviceFullName(key)
  */
 export function buildClientReport(record: ClientOpsRecord, today: string, period: ReportPeriod = 'year', range?: { from: string; to: string }, subsidy: SubsidyBook = EMPTY_SUBSIDY, openSteps?: ReadonlySet<string>): ClientReport {
   const from = range?.from ?? reportFrom(record, period, today)
-  const to = range?.to ?? today
+  const to = range?.to ?? (period === 'lastYear' ? `${Number(today.slice(0, 4)) - 1}-12-31` : today)
   const inRange = (d: string) => !!d && d >= from && d <= to
 
   // 확보한 자금 — 선정(그 기간에 결과) · 실제 입금(그 기간에 입금)
@@ -231,7 +247,7 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 /** 카톡으로 보낼 짧은 요약 */
 export function reportKakao(r: ClientReport): string {
   const who = customerWho({ representativeName: r.representativeName }, `${r.companyName} 담당자님`)
-  const lines = [`안녕하세요, ${who}.`, `${REPORT_PERIOD_LABEL[r.period]}(${md(r.from)} ~ ${md(r.to)}) 함께 만든 성과를 정리해 드립니다.`, '']
+  const lines = [`안녕하세요, ${who}.`, `${reportPeriodWord(r)}(${md(r.from)} ~ ${md(r.to)}) 함께 만든 성과를 정리해 드립니다.`, '']
   if (r.headline.securedBasis !== 'none') lines.push(`· ${r.headline.securedBasis === 'executed' ? '확보한 자금(입금)' : '선정된 지원금'}: ${wonShort(r.headline.securedTotal)}`)
   if (r.headline.pendingTotal) lines.push(`· 선정된 지원금(입금 전): ${wonShort(r.headline.pendingTotal)}`)
   if (r.headline.selectedCount) lines.push(`· 지원사업 선정: ${r.headline.selectedCount}건`)

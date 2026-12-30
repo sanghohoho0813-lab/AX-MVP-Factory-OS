@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom'
 import { Copy, Printer } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { serviceStateOf } from '../../types/clientOps'
-import { buildClientReport, reportKakao, REPORT_PERIOD_LABEL, type ClientReport, type ReportPeriod } from '../../services/clientReport'
+import { buildClientReport, reportKakao, reportPeriods, reportPeriodWord, REPORT_PERIOD_LABEL, type ClientReport, type ReportPeriod } from '../../services/clientReport'
 import { subsidyLeftText } from '../../services/subsidyIncome'
 import { toolSayName } from '../../services/sayName'
 import { useSubsidyBook } from './useSubsidyBook'
@@ -36,7 +36,7 @@ function ReportDocument({ r, printing, sender, verdicts }: { r: ClientReport; pr
     <article className={printing ? 'px-8 py-6' : ''} data-testid={printing ? 'report-print' : 'report-preview'}>
       <header className="flex flex-wrap items-end justify-between gap-2 border-b-2 border-brand-700 pb-2">
         <div className="min-w-0">
-          <p className="text-[0.875rem] font-semibold text-brand-700">{REPORT_PERIOD_LABEL[r.period]} 함께 만든 성과</p>
+          <p className="text-[0.875rem] font-semibold text-brand-700">{reportPeriodWord(r)} 함께 만든 성과</p>
           <h2 className="text-[1.5rem] font-bold break-keep [overflow-wrap:anywhere] text-slate-900">{r.companyName} 성과 보고서</h2>
         </div>
         <p className="text-[0.875rem] text-slate-600">
@@ -134,7 +134,7 @@ export function ClientReportSheet({
   record,
   workspaceId,
   today,
-  initialPeriod = 'year',
+  initialPeriod,
   onClose,
 }: {
   record: ClientOpsRecord
@@ -148,7 +148,8 @@ export function ClientReportSheet({
   // D-162: 보고서 서명 — Pilot 은 자기 이름(대표 이름으로 나가지 않는다)
   const sender = useSenderLine()
   const { showToast } = useToast()
-  const [period, setPeriod] = useState<ReportPeriod>(initialPeriod)
+  const periods = reportPeriods(record, today)
+  const [period, setPeriod] = useState<ReportPeriod>(initialPeriod ?? periods.first)
   const subsidy = useSubsidyBook(workspaceId, record.id)
   // D-1057 내가 적은 다음 할 일은 꺼 둔 채 — 고객이 봐도 되는 것만 켜면 종이에 들어간다(예전에는 적어 둔 그대로 찍혔다)
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(() => new Set())
@@ -177,7 +178,7 @@ export function ClientReportSheet({
       >
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="기간">
-            {(Object.keys(REPORT_PERIOD_LABEL) as ReportPeriod[]).map((p) => (
+            {periods.list.map((p) => (
               <button
                 key={p}
                 type="button"

@@ -10,6 +10,7 @@ import { resendText } from '../docRequests'
 import { applyNews, grantDocRequestMessage } from '../grants/grantApply'
 import { customerLine } from '../clientDiagnosis'
 import { companyWho } from '../customerWho'
+import { buildClientReport, reportKakao, reportPeriods, reportPeriodWord } from '../clientReport'
 import { careMessage } from '../clientCare'
 import { answerFor } from '../clientAdvisor'
 import { planCommand } from '../command/router'
@@ -118,6 +119,11 @@ check('고객 없이 하는 만남', ['세무사 미팅', '팀 회의', '내부 
 }
 /* D-1060 해가 바뀔 때 */
 {
+  const rp = rec({ fundingApplications: [{ id: 'a', programName: '수출바우처', institution: '', status: 'selected', applyDueDate: '', resultDueDate: '', submittedAt: '2026-09-01', resultAt: '2026-12-31', requestedAmount: null, approvedAmount: 30_000_000, note: '', createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }] })
+  const jan = reportPeriods(rp, '2027-01-02')
+  const paper = buildClientReport(rp, '2027-01-02', jan.first)
+  check('1월의 성과 보고서는 작년 한 해가 먼저', jan.first === 'lastYear' && jan.list.length === 4 && paper.from === '2026-01-01' && paper.to === '2026-12-31' && paper.money.length === 1 && reportPeriodWord(paper) === '2026년' && /2026년\(1\/1 ~ 12\/31\) 함께 만든 성과/.test(reportKakao(paper)), [jan, paper.from, paper.to, reportKakao(paper)])
+  check('12월 · 4월 · 올해 계약한 곳은 예전 그대로', reportPeriods(rp, '2026-12-30').first === 'year' && reportPeriods(rp, '2026-12-30').list.length === 3 && reportPeriods(rp, '2027-04-01').list.length === 3 && reportPeriods(rec({ contract: { signedAt: '2027-01-02' } }), '2027-01-05').first === 'year' && reportPeriods(rp, '2027-03-02').first === 'year')
   const C = [{ id: 'c1', companyName: '한솔테크(주)', representativeName: '김한솔' }] as never
   const plan = (t: string, today = '2027-01-02') => planCommand(t, { today, clients: C, nowMin: 540 }) as unknown as { kind: string; ask?: unknown; items?: { date: string }[]; cmd?: { name?: string; date?: string } } | null
   check('작년 성과', JSON.stringify(plan('작년 성과 알려 줘')?.ask) === JSON.stringify({ span: 'lastYear', heard: '작년 성과' }) && JSON.stringify(perfRange('lastYear', '2027-01-02')) === JSON.stringify({ from: '2026-01-01', to: '2026-12-31', months: Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`), label: '2026년' }))
