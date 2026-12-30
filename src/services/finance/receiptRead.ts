@@ -41,10 +41,12 @@ const plainEnd = (line: string): number[] => {
   return m ? [Number(m[1])] : []
 }
 
-const NOT_PAID = /부\s*가\s*(?:가\s*치\s*)?세|공\s*급|과\s*세|면\s*세|할\s*인|거\s*스\s*름|받\s*은|잔\s*액|잔\s*여|누\s*적|포\s*인\s*트|적\s*립|봉\s*사\s*료|단\s*가|상\s*품\s*가|상\s*품\s*금|주\s*문\s*금\s*액|배\s*송|한\s*도|쿠\s*폰|보\s*증\s*금|미\s*수|원\s*거\s*래|취\s*소|환\s*불/
-const PAID = /(?:결\s*제|승\s*인|청\s*구|받\s*을|받\s*으\s*실|내\s*실|지\s*불|납\s*부|판\s*매|이\s*용)\s*(?:하\s*신|하\s*실|할)?\s*금\s*액|총\s*결\s*제|결\s*제\s*합\s*계|카\s*드\s*(?:결\s*제|금\s*액)|(?:신\s*용|체\s*크)\s*카\s*드/
-const BEST = /결\s*제\s*(?:하\s*신\s*)?금\s*액|총\s*결\s*제|받\s*(?:으\s*실|을)\s*금\s*액|승\s*인\s*금\s*액/
+const NOT_PAID = /부\s*가\s*(?:가\s*치\s*)?세|공\s*급(?!\s*대\s*가)|과\s*세|면\s*세|할\s*인|거\s*스\s*름|받\s*은|잔\s*액|잔\s*여|누\s*적|포\s*인\s*트|적\s*립|봉\s*사\s*료|단\s*가|상\s*품\s*가|상\s*품\s*금|주\s*문\s*금\s*액|배\s*송|한\s*도|쿠\s*폰|보\s*증\s*금|미\s*수|원\s*거\s*래|취\s*소|환\s*불/
+const PAID = /(?:결\s*제|승\s*인|청\s*구|받\s*을|받\s*으\s*실|내\s*실|지\s*불|납\s*부|판\s*매|이\s*용)\s*(?:하\s*신|하\s*실|할)?\s*금\s*액|총\s*결\s*제|결\s*제\s*합\s*계|(?:결\s*제|정\s*산|납\s*부|청\s*구)\s*요\s*금|영\s*수\s*(?:금\s*)?액|공\s*급\s*대\s*가|충\s*전\s*금\s*액|카\s*드\s*(?:결\s*제|금\s*액)|(?:신\s*용|체\s*크)\s*카\s*드/
+const BEST = /결\s*제\s*(?:하\s*신\s*)?금\s*액|총\s*결\s*제|받\s*(?:으\s*실|을)\s*금\s*액|승\s*인\s*금\s*액|결\s*제\s*요\s*금|영\s*수\s*(?:금\s*)?액/
 const TOTAL = /합\s*계|총\s*(?:금\s*)?액|총\s*계|(?:^|\s)total\b/i
+/** 차표 · 호출 택시 — 낸 돈 이름이 따로 없을 때만, 깎아 준 줄이 없을 때만 */
+const FARE = /(?:운\s*행|운\s*임|이\s*용|주\s*차|미\s*터)\s*요\s*금/
 
 /** 이름이 있는 줄의 금액 — 그 줄에 없으면 바로 다음 줄이 숫자뿐일 때 그 숫자(흩어져 읽힌 글) */
 function labelled(lines: readonly string[], re: RegExp): number[] {
@@ -77,10 +79,11 @@ function amountOf(lines: readonly string[]): { amount: number; firm: boolean } {
   const best = labelled(lines, BEST)
   const paid = labelled(lines, PAID)
   const total = labelled(lines, TOTAL)
-  const amount = lastOf(best) ?? lastOf(paid) ?? lastOf(total) ?? 0
+  const fare = lines.some((l) => /할\s*인|쿠\s*폰/.test(l)) ? [] : labelled(lines, FARE)
+  const amount = lastOf(best) ?? lastOf(paid) ?? lastOf(total) ?? lastOf(fare) ?? 0
   if (!amount) return { amount: 0, firm: false }
   const all = [...paid, ...total]
-  const supply = lineWith(lines, /공\s*급|과\s*세\s*(?:물\s*품)?\s*(?:가\s*액|금\s*액)?/)
+  const supply = lineWith(lines, /공\s*급(?!\s*대\s*가)|과\s*세\s*(?:물\s*품)?\s*(?:가\s*액|금\s*액)?/)
   const vat = lineWith(lines, /부\s*가\s*(?:가\s*치\s*)?세/)
   const tip = lineWith(lines, /봉\s*사\s*료/)
   const free = lineWith(lines, /면\s*세/)
@@ -141,10 +144,10 @@ function dateOf(passes: readonly (readonly string[])[], today: string): { date: 
 /* 가게                                                                  */
 /* ------------------------------------------------------------------ */
 
-const NAMED = /(?:가\s*맹\s*점\s*(?:명|이름)?|상\s*호\s*(?:명)?|매\s*장\s*(?:명)?|점\s*포\s*명|판\s*매\s*(?:자|처)|사\s*용\s*처|업\s*체\s*명)\s*[:：]\s*(.+)/
+const NAMED = /(?:가\s*맹\s*점\s*(?:명|이름)?|상\s*호\s*(?:명)?|매\s*장\s*(?:명)?|점\s*포\s*명|판\s*매\s*(?:자|처)|사\s*용\s*처|업\s*체\s*명)\s*[:：]\s*(.+)|^상\s*호\s+(\S.*?)\s+(?:성\s*명|대\s*표)/
 /** 가게 이름이 아닌 줄 — 제목 · 주소 · 번호 · 이름표 */
 const NOT_SHOP =
-  /영\s*수\s*증|매\s*출\s*전\s*표|취\s*소|고\s*객\s*용|가\s*맹\s*점\s*용|회\s*원\s*용|신\s*용\s*카\s*드|현\s*금|체\s*크\s*카\s*드|승\s*인|주\s*문|계\s*산\s*서|재\s*발\s*행|발\s*신|receipt|invoice|web|date\s|^(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|충청|전북|전남|전라|경북|경남|경상|제주)(?:\s|특|광|시|도)|(?:로|길)\s*\d|\d+\s*(?:층|호)(?:\s|$)|차\s*량|대\s*표\s*(?:자|이사)?\s*[:：]|사\s*업\s*자|카\s*드\s*(?:번|종)|일\s*시|할\s*부|합\s*계|금\s*액|부\s*가|공\s*급|단\s*가|수\s*량|요\s*금|결\s*제|문\s*의|감\s*사|어\s*서|교\s*환|누\s*적|입\s*차|출\s*차|테\s*이\s*블|번\s*호|전\s*화|주\s*소/i
+  /영\s*수\s*증|매\s*출\s*전\s*표|취\s*소|고\s*객\s*용|가\s*맹\s*점\s*용|회\s*원\s*용|신\s*용\s*카\s*드|현\s*금|체\s*크\s*카\s*드|승\s*인|주\s*문|계\s*산\s*서|재\s*발\s*행|발\s*신|receipt|invoice|web|date\s|^(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|충청|전북|전남|전라|경북|경남|경상|제주)(?:\s|특|광|시|도)|(?:로|길)\s*\d|\d+\s*(?:층|호)(?:\s|$)|차\s*량|대\s*표\s*(?:자|이사)?\s*[:：]|사\s*업\s*자|카\s*드\s*(?:번|종)|일\s*시|할\s*부|합\s*계|금\s*액|부\s*가|공\s*급|단\s*가|수\s*량|요\s*금|결\s*제|문\s*의|감\s*사|어\s*서|교\s*환|누\s*적|입\s*차|출\s*차|배\s*송|배\s*달\s*(?:팁|비)|쿠\s*폰|할\s*인|^(?:출\s*발|도\s*착)\s|충\s*전|^\S*(?:뱅\s*크|은\s*행|카\s*드|페\s*이)$|테\s*이\s*블|번\s*호|전\s*화|주\s*소/i
 const tidyShop = (s: string): string =>
   s
     .replace(/\s{2,}(?:대표|전화|TEL|사업자).*$/i, '')
@@ -160,7 +163,7 @@ const hangul = (s: string) => (s.match(/[가-힣]/g) ?? []).length
 function shopIn(lines: readonly string[]): { shop: string; named: boolean } {
   for (const l of lines) {
     const m = NAMED.exec(l)
-    const v = m ? tidyShop(m[1]) : ''
+    const v = m ? tidyShop(m[1] ?? m[2]) : ''
     if (v.length > 1) return { shop: v, named: true }
   }
   for (const l of lines.slice(0, 12)) {
@@ -193,6 +196,10 @@ const linesOf = (t: string) =>
     .filter(Boolean)
 const flat = (s: string) => s.replace(/[\s()㈜·.,-]/g, '').toLowerCase()
 
+const CANCEL = /취\s*소\s*(?:전\s*표|금\s*액|승\s*인|매\s*출|거\s*래)|(?:승\s*인|매\s*출|거\s*래|결\s*제|카\s*드)\s*취\s*소/
+/** 거의 모든 영수증 아래에 있는 취소하는 법 안내('결제취소 시 영수증과 카드를 지참 …') · '취소금액 0' — 취소한 전표가 아니다 */
+const CANCEL_HOW = /취\s*소\s*(?:시(?!\s*[각간])|는|은|를|및|하|요\s*청|문\s*의|가\s*능|불\s*가|수\s*수\s*료|규\s*정|안\s*내)|이\s*내|지\s*참|문\s*의|바\s*랍|니\s*다|[세어]\s*요|경\s*우|취\s*소\s*금\s*액\s*[:：]?\s*0\s*원?\s*$/
+
 /** rows — 줄 그대로 읽은 글(금액 이름과 숫자가 한 줄) · loose — 흩어진 글로 한 번 더 읽은 것(맞춰 보는 데) */
 export function readReceipt(rows: string, loose: string, today: string): ReceiptRead {
   const a = linesOf(rows)
@@ -219,7 +226,7 @@ export function readReceipt(rows: string, loose: string, today: string): Receipt
     if (other && other !== amount) firm = false
   }
   const dollar = !amount && /\$\s?\d|USD/i.test(text)
-  const canceled = /취\s*소\s*(?:전\s*표|금\s*액|승\s*인|매\s*출|거\s*래)|(?:승\s*인|매\s*출|거\s*래|결\s*제|카\s*드)\s*취\s*소/.test(text) || amount < 0
+  const canceled = [...a, ...b].some((l) => CANCEL.test(l) && !CANCEL_HOW.test(l)) || amount < 0
   amount = Math.abs(amount)
   if (amount && !firm) unsure.push('amount')
 
@@ -234,7 +241,7 @@ export function readReceipt(rows: string, loose: string, today: string): Receipt
   const approve = /승\s*인\s*(?:번\s*호)?\s*[:：]?\s*(\d{6,12})/.exec(text)?.[1] ?? ''
   const time = /(?<!\d)(\d{1,2}:\d{2}(?::\d{2})?)(?!\d)/.exec(a.find((l) => /20\d{2}\s*[-./년]|\d{1,2}[/.]\d{1,2}\s+\d{1,2}:/.test(l)) ?? '')?.[1] ?? ''
   const byName = spentOn(shop)
-  const category = byName !== 'etc' ? byName : /승\s*차|주\s*행\s*(?:거\s*리|요\s*금)|주\s*차\s*(?:요\s*금|시\s*간)|휘\s*발\s*유|경\s*유|통\s*행\s*료/.test(text) ? 'travel' : 'etc'
+  const category = byName !== 'etc' ? byName : /승\s*차|(?:주|운)\s*행\s*(?:거\s*리|요\s*금)|하\s*이\s*패\s*스|차\s*량\s*번\s*호|주\s*차\s*(?:요\s*금|시\s*간)|휘\s*발\s*유|경\s*유|통\s*행\s*료/.test(text) ? 'travel' : 'etc'
   return { shop, amount, date: when.date, mark: approve || time, cash: /현\s*금\s*(?:영\s*수\s*증|결\s*제)|(?:^|\n)\s*현\s*금\s+[\d,]+/.test(text), canceled, dollar, category, unsure }
 }
 
