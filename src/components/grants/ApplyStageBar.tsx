@@ -2,6 +2,7 @@
  * 신청 건의 다음 단계 한 줄 (D-152) — 접수했어요 → 결과(선정 · 탈락) → 성공보수 수금에 걸기.
  * 상태 고르기 칸(FundingSection)은 그대로 두고, 자주 하는 다음 걸음만 단추로 꺼내 놓는다.
  */
+import { SmsButton } from '../ops/SmsButton'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Copy, Megaphone, Send, Wallet, XCircle } from 'lucide-react'
@@ -204,6 +205,7 @@ function NewsRow({ record, app, kind, publish, onUpdate }: { record: ClientOpsRe
       >
         <Copy aria-hidden="true" className="size-4" /> 카톡 문구
       </Button>
+      <SmsButton look="sm" phone={record.contactPhone} text={news.kakao} name={record.companyName} testId="apply-news-sms" />
       {publish &&
         (posted ? (
           <span className="t-sub font-semibold text-success-700" data-testid="apply-news-posted">고객 화면에 올림</span>

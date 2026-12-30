@@ -9,6 +9,7 @@
  *   N6 종이 — 고객에게 보일 것만 · N7 390/1440 넘침 0 · 단추 40px · JS 오류 0
  */
 import { mkdirSync } from 'node:fs'
+import { smsGood, smsOf } from './smsCheck.mjs'
 import { chromium } from 'playwright'
 import { seedScript } from './seed.mjs'
 
@@ -136,6 +137,8 @@ await page.waitForTimeout(600)
 await shot('mn-05-text')
 const shown = (await T_('news-text').innerText()).trim()
 check('N3a 글 — 인사 · 묶음 · 켠 줄만', /^안녕하세요, .+님\. /.test(shown) && shown.includes('[12월에 한 일]') && shown.includes('· 사업계획서 초안 작성') && shown.includes('· 정책자금 신청 서류 점검') && !/통화드린|이사회|자문료|독촉/.test(shown), shown)
+const smNews = await smsOf(page, 'news-sms')
+check('N3s 휴대폰 [문자로 열기] = 보이는 글', smsGood(smNews, shown), smNews)
 await T_('news-copy').click()
 await page.waitForTimeout(300)
 const clip = (await page.evaluate(() => navigator.clipboard.readText())).trim()

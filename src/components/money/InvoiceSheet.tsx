@@ -1,4 +1,5 @@
 /** D-1029 세금계산서 챙기기 — 처음 한 번만 묻고, 받은 돈마다 언제까지 발행할지 · 옮겨 적을 정보 · [발행했어요]. 규칙은 services/taxInvoice(발행은 홈택스에서 사람이) */
+import { SmsButton } from '../ops/SmsButton'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, ExternalLink } from 'lucide-react'
@@ -285,9 +286,12 @@ function InvoiceInfo({
           정보 복사
         </button>
         {buyer.missing.length > 0 && (
+          <>
           <button type="button" onClick={() => void onCopy(invoiceAskText(customerWho(record), sender, buyer.missing), '부탁 글을 복사했어요 — 고객에게 보내세요')} className={SMALL} data-testid="invoice-ask-copy">
             고객에게 부탁할 글 복사
           </button>
+          <SmsButton look="link" phone={record.contactPhone} text={invoiceAskText(customerWho(record), sender, buyer.missing)} name={record.companyName} label="부탁 글 문자로" testId="invoice-ask-sms" />
+          </>
         )}
         <Link to={`/ops/clients/${record.id}?tab=fees`} onClick={onLeave} className="tap t-sub inline-flex min-h-10 items-center px-1 font-semibold text-slate-600 hover:text-brand-700 hover:underline">
           업체 수금 보기

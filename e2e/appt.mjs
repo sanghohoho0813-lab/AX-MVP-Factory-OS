@@ -8,6 +8,7 @@
  *   H 하루 마무리 '결과 안 적은 약속' · I 창을 연 사이 약속이 바뀌면 덮지 않음 · J 저장 실패하면 적은 말이 남음 · K 자세히 적기 → 미팅 준비에 이어서
  *   L 아직 시각 전인 오늘 약속은 묻지 않음 · M 390 넘침 0 · 40px · N AI 비서에서 말해도 같은 창 · P 들은 말까지 한 번에 말하면 기록 판에서 약속도 닫음
  */
+import { smsGood, smsOf } from './smsCheck.mjs'
 import { chromium } from 'playwright'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -606,6 +607,8 @@ async function missedFlow() {
   const low = await page.locator('[data-testid=appt-sheet] button, [data-testid=appt-sheet] select, [data-testid=appt-save]').evaluateAll((els) => els.filter((e) => e.offsetParent !== null).map((e) => ({ t: (e.innerText || e.getAttribute('aria-label') || '').slice(0, 20), h: Math.round(e.getBoundingClientRect().height) })).filter((x) => x.h < 40))
   check('U4 390 — 옆 넘침 0 · 누르는 곳 40px · 새로 나온 글자 150자 이하', (await over()) <= 0 && low.length === 0 && c1 - c0 <= 150, { over: await over(), low, c0, c1 })
   await shot(page, 'ph-missed')
+  const smMiss = await smsOf(page, 'appt-missed-sms')
+  check('U4s 휴대폰 [문자로 열기] = 남길 문자', smsGood(smMiss, sms), smMiss)
   await page.getByTestId('appt-missed-copy').click()
   await settle(200)
   const clip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''))

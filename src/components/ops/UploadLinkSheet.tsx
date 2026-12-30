@@ -6,6 +6,7 @@
  *  - 넣기는 서류 올리기와 같은 길(uploadLinkAccept) — 덮지 않고 '(2)' 칸 · 글자 읽어 회사 정보 · 되돌리기.
  *  - 0031 전 · 로컬 모드 · 쓸 수 없는 사람(허락 없는 대표 등)은 상태가 none/missing → 아무것도 안 그린다.
  */
+import { SmsButton } from './SmsButton'
 import { ontoNow, undoEdits } from '../../services/clientMerge'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, Copy, Inbox, Link2, Send } from 'lucide-react'
@@ -438,6 +439,7 @@ function ReadyView({
             카톡 문구 복사
           </Button>
         )}
+        {!link.expired && <SmsButton phone={record.contactPhone} text={message} name={record.companyName} onOpen={() => setCopied(true)} testId="upload-link-sms" />}
         {canMark && (
           <Button variant={copied && !sent.done ? 'primary' : 'secondary'} disabled={sent.busy || !!sent.done} onClick={() => void markSent()} data-testid="upload-link-sent">
             {sent.done ? <Check aria-hidden="true" className="size-4" /> : null}

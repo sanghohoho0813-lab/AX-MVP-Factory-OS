@@ -1,3 +1,4 @@
+import { SmsButton } from './SmsButton'
 import { useEffect, useRef, useState } from 'react'
 import { CalendarCheck, Check, ClipboardCopy, Link2, Phone, X } from 'lucide-react'
 import { Button } from '../ui/Button'
@@ -111,11 +112,14 @@ export function MessageModal({
   onClose,
   followUp,
   tool,
+  to,
 }: {
   title: string
   description: string
   text: string
   onClose: () => void
+  /** D-1049 받는 분 — 휴대폰이면 [문자로 열기] */
+  to?: { phone: string | null | undefined; name: string }
   /** D-656 문구를 바꾸는 도구 하나(예: 올리기 링크 붙이기) — run 이 끝나면 부모가 text 를 새로 준다. 성공하면 보일 글 · 실패면 false */
   tool?: { label: string; run: () => Promise<string | false> }
   /** D-314 보낸 뒤 할 일 — 누르면 run(성공하면 보일 글 · 실패면 false). 없으면 단추를 그리지 않는다 */
@@ -218,12 +222,13 @@ export function MessageModal({
         {/* D-661 차례대로 — ① 복사 → ② 보냈어요(있을 때). 보낼 안내 · 올리기 링크 판과 같은 순서 · 복사한 뒤에는 [보냈어요 …] 가 주 단추 */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-5 py-3.5">
           <span className="min-w-0 flex-[1_1_12rem] text-[0.875rem] break-keep text-slate-500">복사해서 카카오톡·문자·메일에 붙여넣으세요.</span>
-          <div className="ml-auto flex shrink-0 gap-2">
+          <div className="ml-auto flex shrink-0 flex-wrap justify-end gap-2">
             {!followUp && (
               <Button variant="secondary" onClick={onClose}>
                 닫기
               </Button>
             )}
+            {to && <SmsButton phone={to.phone} text={text} name={to.name} onOpen={() => setCopiedOnce(true)} testId="message-sms" />}
             <Button variant={followUp && copiedOnce ? 'secondary' : 'primary'} onClick={() => void copy()} data-testid="message-copy">
               <ClipboardCopy aria-hidden="true" className="size-4" />
               {copied ? '복사했습니다' : '복사'}

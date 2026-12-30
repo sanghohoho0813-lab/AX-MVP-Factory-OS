@@ -6,7 +6,7 @@ import { MessageSquareText } from 'lucide-react'
 import { smsHref } from '../../lib/smsLink'
 import { useIsPhone } from '../../lib/useIsPhone'
 
-export function SmsButton({ phone, text, name, primary = false, onOpen, testId = 'sms-open' }: { phone: string | null | undefined; text: string; name: string; primary?: boolean; onOpen?: () => void; testId?: string }) {
+export function SmsButton({ phone, text, name, primary = false, look = 'button', onOpen, testId = 'sms-open', label = '문자로 열기' }: { /** 글자 단추 줄 사이에 넣을 때 'link' · 작은 단추 줄이면 'sm' */ look?: 'button' | 'sm' | 'link'; label?: string; phone: string | null | undefined; text: string; name: string; primary?: boolean; onOpen?: () => void; testId?: string }) {
   const isPhone = useIsPhone()
   const href = isPhone ? smsHref(phone, text) : ''
   if (!href) return null
@@ -16,9 +16,13 @@ export function SmsButton({ phone, text, name, primary = false, onOpen, testId =
       onClick={onOpen}
       aria-label={`${name} 문자로 열기`}
       data-testid={testId}
-      className={`btn-fit t-body inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-(--radius-control) border px-4 font-medium whitespace-nowrap ${primary ? 'border-brand-600 bg-brand-600 text-white hover:border-brand-700 hover:bg-brand-700' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'}`}
+      className={
+        look === 'link'
+          ? 'tap t-sub inline-flex min-h-10 items-center gap-1 font-semibold text-brand-700 hover:underline'
+          : `btn-fit inline-flex shrink-0 items-center justify-center rounded-(--radius-control) border font-medium whitespace-nowrap ${look === 'sm' ? 't-sub h-10 gap-1.5 px-3' : 't-body h-11 gap-2 px-4'} ${primary ? 'border-brand-600 bg-brand-600 text-white hover:border-brand-700 hover:bg-brand-700' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'}`
+      }
     >
-      <MessageSquareText aria-hidden="true" className="size-4" /> 문자로 열기
+      <MessageSquareText aria-hidden="true" className="size-4" /> {label}
     </a>
   )
 }

@@ -6,6 +6,7 @@
  *  - 읽은 것은 글에 있는 것만 — 없는 날짜 · 반응을 지어내지 않는다. 규칙 계산(AI 아님) · 외부 발송 0.
  *  - 저장은 부르는 훅(useApptResult)이 한 길로 한다.
  */
+import { SmsButton } from './SmsButton'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
@@ -382,6 +383,8 @@ export function ApptResultSheet({
             <div className="flex flex-col gap-1">
               <div className="flex min-h-10 items-center justify-between gap-2">
                 <span className="t-sub font-semibold text-slate-700">남길 문자(선택)</span>
+                <span className="flex items-center gap-4">
+                  <SmsButton look="link" phone={record.contactPhone} text={smsText} name={record.companyName} testId="appt-missed-sms" />
                 <button
                   type="button"
                   onClick={() => void copyText(smsText).then((ok) => setCopied(ok ? 'ok' : 'no'))}
@@ -390,6 +393,7 @@ export function ApptResultSheet({
                 >
                   {copied === 'ok' ? '복사했어요' : '문구 복사'}
                 </button>
+                </span>
               </div>
               <p className="t-sub rounded-(--radius-control) border border-slate-200 px-3 py-2 break-keep whitespace-pre-line text-slate-800 select-text" data-testid="appt-missed-text">
                 {smsText}

@@ -12,6 +12,7 @@
  *   V9 390 · 1440 넘침 0 · 단추 40px · JS 오류 0
  */
 import { mkdirSync } from 'node:fs'
+import { smsGood, smsOf } from './smsCheck.mjs'
 import { chromium } from 'playwright'
 import { seedScript } from './seed.mjs'
 
@@ -107,6 +108,8 @@ const miss = await flat(T_('invoice-missing'))
 await T_('invoice-ask-copy').click()
 const askText = await clip()
 await shot('iv-04-missing')
+const smAsk = await smsOf(page, 'invoice-ask-sms')
+check('V3g 부탁할 글 [문자로 열기] = 복사 글(휴대폰 번호가 없는 곳은 단추 0)', smAsk === null || smsGood(smAsk, askText), smAsk)
 check('V3c 모자란 정보 — 짚어 주고 · 고객에게 부탁할 글(사업자등록증 · 이메일 · 금액 0)', miss.includes('사업자등록번호') && miss.includes('받을 이메일') && askText.includes('사업자등록증') && askText.includes('이메일 주소') && !askText.includes('원'), { miss, askText })
 check('V3d 창 단추 40px · 넘침 0', infoSmall.length === 0 && (await wide()) <= 0, infoSmall)
 

@@ -7,6 +7,7 @@
  *   진짜 주소로 신청 → 저절로 이어지는 것은 구독 계정 걷기(CUSTWALK_ONLY=refer)
  */
 import { mkdirSync } from 'node:fs'
+import { smsGood, smsOf } from './smsCheck.mjs'
 import { chromium } from 'playwright'
 import { seedScript } from './seed.mjs'
 
@@ -93,6 +94,9 @@ check('F1e 사례금 · 할인 · 판정 · 금액 이야기 0', !/사례|수수
 check('F1f 창 — 390 넘침 0 · 단추 40px', (await wide()) <= 0 && (await small('[role=dialog]')).length === 0, await small('[role=dialog]'))
 
 /* F2 복사 둘 */
+const sm1 = await smsOf(page, 'refer-ask-sms')
+const sm2 = await smsOf(page, 'refer-forward-sms')
+check('F1g 휴대폰 [문자로 열기] — 부탁 글 · 전달할 글이 그대로 담긴다', smsGood(sm1, ask) && smsGood(sm2, forward), { sm1, sm2 })
 await T_('refer-copy-ask').click()
 await page.waitForTimeout(250)
 check('F2a [복사] = 보이는 글', (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r/g, '') === ask)

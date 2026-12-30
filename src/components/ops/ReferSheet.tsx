@@ -5,7 +5,8 @@
  * 두 글을 나눈 까닭: 카톡에서는 받은 말풍선을 '그대로 전달' 하므로, 부탁하는 말이 섞이면 전달할 수가 없다.
  * 보내는 것은 사람이다(외부 발송 0). 사례금 · 할인 약속은 넣지 않는다 — 소개를 적은 분의 이름도 전달 글에 넣지 않는다.
  */
-import { useContext, useMemo, useState } from 'react'
+import { SmsButton } from './SmsButton'
+import { useContext, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Check, ChevronRight, Copy } from 'lucide-react'
@@ -27,17 +28,20 @@ import { useToast } from '../ui/toastContext'
 
 const areaClass = 't-body w-full resize-y rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 break-keep text-slate-800 focus:border-brand-500 focus:outline-none'
 
-function CopyBox({ id, step, title, value, onChange, copied, onCopy, primary, rows }: { id: string; step: number; title: string; value: string; onChange: (v: string) => void; copied: boolean; onCopy: () => void; primary: boolean; rows: number }) {
+function CopyBox({ id, step, title, value, onChange, copied, onCopy, primary, rows, sms }: { /** 휴대폰이면 [문자로 열기] */ sms?: ReactNode; id: string; step: number; title: string; value: string; onChange: (v: string) => void; copied: boolean; onCopy: () => void; primary: boolean; rows: number }) {
   return (
     <section className="flex flex-col gap-1.5" data-testid={`refer-box-${id}`}>
       <div className="flex min-h-10 flex-wrap items-center justify-between gap-2">
         <h3 className="t-card font-semibold break-keep text-slate-900">
           <span className="text-brand-700 tabular-nums">{step}</span> {title}
         </h3>
-        <Button size="sm" variant={primary ? 'primary' : 'secondary'} onClick={onCopy} disabled={!value.trim()} data-testid={`refer-copy-${id}`}>
-          {copied ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
-          {copied ? '복사했어요' : '복사'}
-        </Button>
+        <span className="flex items-center gap-2">
+          {value.trim() !== '' && sms}
+          <Button size="sm" variant={primary ? 'primary' : 'secondary'} onClick={onCopy} disabled={!value.trim()} data-testid={`refer-copy-${id}`}>
+            {copied ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
+            {copied ? '복사했어요' : '복사'}
+          </Button>
+        </span>
       </div>
       <textarea aria-label={title} value={value} rows={rows} maxLength={1000} onChange={(e) => onChange(e.target.value)} className={areaClass} data-testid={`refer-text-${id}`} />
     </section>
@@ -157,8 +161,8 @@ export function ReferSheet({
             {moment.why} — 부탁드리기 좋은 때예요
           </p>
         )}
-        <CopyBox id="ask" step={1} title="대표님께 보낼 글" value={askText} onChange={setAsk} copied={copied.ask} onCopy={() => void copy('ask', askText)} primary={!copied.ask} rows={8} />
-        <CopyBox id="forward" step={2} title="그대로 전달할 글 — 따로 보내세요" value={forwardText} onChange={setForward} copied={copied.forward} onCopy={() => void copy('forward', forwardText)} primary={copied.ask && !copied.forward} rows={5} />
+        <CopyBox id="ask" step={1} title="대표님께 보낼 글" value={askText} onChange={setAsk} copied={copied.ask} onCopy={() => void copy('ask', askText)} primary={!copied.ask} rows={8} sms={<SmsButton look="sm" phone={record.contactPhone} text={askText} name={record.companyName} onOpen={() => setCopied((c) => ({ ...c, ask: true }))} testId="refer-ask-sms" />} />
+        <CopyBox id="forward" step={2} title="그대로 전달할 글 — 따로 보내세요" value={forwardText} onChange={setForward} copied={copied.forward} onCopy={() => void copy('forward', forwardText)} primary={copied.ask && !copied.forward} rows={5} sms={<SmsButton look="sm" phone={record.contactPhone} text={forwardText} name={record.companyName} onOpen={() => setCopied((c) => ({ ...c, forward: true }))} testId="refer-forward-sms" />} />
         {status === 'off' && (
           <p className="t-sub break-keep text-slate-700" data-testid="refer-link-failed">
             상담 신청 주소를 읽지 못했어요.{' '}

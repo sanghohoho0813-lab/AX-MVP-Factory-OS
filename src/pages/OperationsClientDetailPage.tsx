@@ -3472,6 +3472,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           title={message.title}
           description={message.description}
           text={messageText}
+          to={{ phone: record.contactPhone, name: record.companyName }}
           onClose={() => setMessage(null)}
           tool={linkTool}
           followUp={(() => {

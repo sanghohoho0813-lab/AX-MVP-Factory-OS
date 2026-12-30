@@ -10,6 +10,7 @@
  *   G7 말 — '연락 끊긴 잠재고객 누구야' · '한솔테크 다시 연락 문구 줘'
  *   G8 390 — 넘침 0 · 단추 40px 이상 · G9 화면 오류 0
  */
+import { smsGood, smsOf } from './smsCheck.mjs'
 import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -190,6 +191,8 @@ const undo = async (page) => {
   await sig.getByTestId('again-list').waitFor()
   await sig.getByTestId('again-list').scrollIntoViewIfNeeded()
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'again-board-390.png') })
+  const smAgain = await smsOf(sig.locator('[data-testid="again-row"]').first(), 'again-sms')
+  check('G8s 390 [문자로 열기] — 받는 분 번호 · 글이 담긴다', /^01\d{8,9}$/.test(smAgain?.to ?? '') && smAgain.text.length > 30, smAgain)
   const small2 = await sig.getByTestId('again-list').locator('button').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 40).map((e) => `${e.textContent.trim().slice(0, 14)}:${Math.round(e.getBoundingClientRect().height)}`))
   const over2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   check('G8b 390 영업 보드 — 넘침 0 · 단추 40px 이상 · 처음 다섯 줄', small2.length === 0 && over2 <= 0 && (await sig.getByTestId('again-row').count()) === 5, { small2, over2 })

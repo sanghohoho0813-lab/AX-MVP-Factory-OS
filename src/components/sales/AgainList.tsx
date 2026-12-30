@@ -2,6 +2,7 @@
  * D-1026 다시 연락할 곳 — 영업 보드의 목록. 오늘 '보낼 안내' 의 '다시 연락' 과 같은 함수 · 같은 글 · 같은 [보냈어요].
  * 오늘에는 하루 세 곳만 올리지만 여기서는 모두 본다(연락한 적 없는 곳 · 이탈한 곳까지).
  */
+import { SmsButton } from '../ops/SmsButton'
 import { useContext, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -80,6 +81,7 @@ export function AgainList({
                   {copied === r.id ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
                   연락 문구
                 </button>
+                <SmsButton look="link" phone={notice.phone} text={notice.text} name={r.companyName} testId="again-sms" />
                 <button
                   type="button"
                   disabled={busy === r.id}

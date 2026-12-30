@@ -5,6 +5,7 @@
  *  - 고친 글 · 켜고 끈 것 · 직접 적은 줄은 닫아도 이 탭에 남는다(보내면 지운다).
  *  - 보내는 것은 사람이다 — [문구 복사] · [인쇄] 뒤 [보냈어요] 로 적는다(보낼 안내와 같은 저장 · 되돌리기).
  */
+import { SmsButton } from './SmsButton'
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronRight, Copy, Pencil, Plus, Printer, X } from 'lucide-react'
@@ -304,6 +305,7 @@ export function MonthNewsSheet({
               >
                 <Printer aria-hidden="true" className="size-4" /> 인쇄
               </Button>
+              {!settling && <SmsButton phone={record.contactPhone} text={text} name={record.companyName} onOpen={() => setTook(true)} testId="news-sms" />}
               <Button variant={took ? 'secondary' : 'primary'} onClick={() => void copy()} disabled={busy || settling} data-testid="news-copy">
                 <Copy aria-hidden="true" className="size-4" /> 문구 복사
               </Button>

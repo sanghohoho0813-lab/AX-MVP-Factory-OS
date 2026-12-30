@@ -4,6 +4,7 @@
  * 업체의 신청 건 하나에 붙는다. 서류함에 있는 서류는 서류함을 보고 저절로(마감일 기준),
  * 신청서 · 사업계획서처럼 서류함에 없는 것은 체크해서 챙긴다. 모자란 것만 카톡 문구로 복사.
  */
+import { SmsButton } from '../ops/SmsButton'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Send, AlertTriangle, CheckCircle2, Copy, ExternalLink, FolderOpen, XCircle } from 'lucide-react'
@@ -127,6 +128,7 @@ export function GrantApplyChecklist({
         <Button size="sm" variant={r.needFromClient.length ? 'primary' : 'secondary'} onClick={() => void copy()} data-testid="apply-copy">
           <Copy aria-hidden="true" className="size-4" /> {r.needFromClient.length ? `서류 요청 카톡 문구 (${r.needFromClient.length}가지)` : '다 받았다는 카톡 문구'}
         </Button>
+        <SmsButton look="sm" phone={record.contactPhone} text={grantDocRequestMessage(record, app, today)} name={record.companyName} testId="apply-sms" />
         {portal && toAsk.length > 0 && (
           <Button size="sm" variant="secondary" disabled={asking} onClick={() => void ask()} data-testid="apply-portal">
             <Send aria-hidden="true" className="size-4" /> 고객 화면에 요청 ({toAsk.length}가지)

@@ -13,6 +13,7 @@
  *   N10 JS 오류 0
  */
 import { mkdirSync } from 'node:fs'
+import { smsGood, smsOf } from './smsCheck.mjs'
 import { chromium } from 'playwright'
 import { seedScript } from './seed.mjs'
 
@@ -221,6 +222,9 @@ await mrow.waitFor({ timeout: 8000 }).catch(() => {})
 const btnH = await mrow.locator('button, a').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
 check('N9a 390 안부 재계약 줄 — 급함(7일 밖이라 아님) · 넘침 0 · 단추 40px 이상', (await over()) <= 0 && btnH.length >= 5 && btnH.every((x) => x >= 40), { over: await over(), btnH })
 await shot(mp, 'rn-m-01-today', false)
+const smCare = await smsOf(mrow, 'care-sms')
+const careNo = await mp.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients')).find((c) => c.id === 'cli_hansol').contactPhone ?? '')
+check('N9s 390 재계약 문구 [문자로 열기](휴대폰 번호가 있을 때만) · 금액 수수료 0', /^01/.test(careNo) ? smCare?.to === careNo.replace(/\D/g, '') && smCare.text.includes('마무리됩니다') && !/수수료/.test(smCare.text) : smCare === null, { smCare, careNo })
 await mrow.getByTestId('care-renewed').click()
 await mp.getByTestId('renew-sheet').waitFor()
 await mp.waitForTimeout(400)

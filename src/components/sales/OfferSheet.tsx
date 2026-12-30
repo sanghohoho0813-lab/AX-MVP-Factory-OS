@@ -6,6 +6,7 @@
  *  - 인쇄 · 복사하면 3일 뒤 '영업 제안 반응 확인' 할 일 한 줄. 고객이 받았다고 적지는 않는다(전달 · 반응은 그 할 일에서 사람이).
  *  - 적던 것은 닫아도 이 탭에 남는다. 화면은 창(Modal), 종이는 body 바로 아래 .print-document.print-solo(진단서와 같은 틀).
  */
+import { SmsButton } from '../ops/SmsButton'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -373,6 +374,14 @@ export function OfferSheet({
       setBusy(false)
     }
   }
+  const smsOpened = async () => {
+    setBusy(true)
+    try {
+      await handed('문자 앱에 제안서 글을 담았어요')
+    } finally {
+      setBusy(false)
+    }
+  }
   const print = async () => {
     if (busy || settling) return
     setBusy(true)
@@ -403,6 +412,7 @@ export function OfferSheet({
               <Button variant="secondary" onClick={() => void copy()} disabled={busy || settling} data-testid="offer-copy">
                 <Copy aria-hidden="true" className="size-4" /> 카톡 글
               </Button>
+              {!busy && !settling && <SmsButton phone={record.contactPhone} text={offerKakao(doc)} name={record.companyName} onOpen={() => void smsOpened()} testId="offer-sms" />}
               <Button variant="primary" onClick={() => void print()} disabled={busy || settling} data-testid="offer-print-button">
                 <Printer aria-hidden="true" className="size-4" /> 인쇄 · PDF
               </Button>

@@ -14,6 +14,7 @@
  *   D11 390 — 판 · 목록 넘침 0 · 단추 40px 이상
  *   D12 JS 오류 0
  */
+import { smsGood, smsOf } from './smsCheck.mjs'
 import { chromium } from 'playwright'
 import { seedScript } from './seed.mjs'
 
@@ -190,6 +191,8 @@ await mp.getByRole('button', { name: '더보기', exact: true }).first().click()
 await mp.getByTestId('more-doc-request').click()
 const md = mp.getByRole('dialog', { name: '서류 요청 문구' })
 await md.waitFor()
+const smDoc = await smsOf(md, 'message-sms')
+check('D11s 390 서류 요청 문구 [문자로 열기] = 보이는 글(번호를 적어 둔 곳만)', smDoc === null ? !(await mp.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients')).some((c) => location.pathname.endsWith(c.id) && /^01/.test(c.contactPhone ?? '')))) : (await md.locator('pre, textarea').first().evaluate((e) => e.value ?? e.textContent)).replace(/\s/g, '').includes(smDoc.text.replace(/\s/g, '').slice(0, 60)), smDoc)
 await md.getByTestId('message-followup').click()
 await md.getByTestId('message-followup-done').waitFor()
 await md.getByRole('button', { name: '닫기' }).last().click()

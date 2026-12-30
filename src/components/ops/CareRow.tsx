@@ -2,6 +2,7 @@
  * 계약 고객 한 곳을 챙기는 줄 — 안부 · 1주년 · 재계약(D-155 · D-684). 오늘 화면 '안부 챙길 계약 고객' 과 업체 화면 '지금 할 것 › 계약 끝'(D-1013)이 같은 줄을 쓴다.
  * 저장은 `editClient`(누른 순간 저장된 기록 위에 고침만) — 화면이 들고 있던 옛 기록으로 되덮지 않는다.
  */
+import { SmsButton } from './SmsButton'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -88,6 +89,7 @@ export function CareRow({
           >
             <Copy aria-hidden="true" className="size-4" /> {it.reason === 'renewal' ? '재계약 문구' : '안부 카톡'}
         </Button>
+        {subsidy.state !== 'loading' && <SmsButton look="sm" phone={rec.contactPhone} text={careMessage(rec, it, today, sender, subsidy.books.get(it.clientId))} name={it.companyName} testId="care-sms" />}
         {(it.reason === 'anniversary' || it.reason === 'renewal') && (
           <Link
             // D-212: 1주년 카톡이 '지난 1년' 을 말하니 보고서도 최근 12개월로 연다(예전: 올해 — 2월이면 거의 빈 종이)
