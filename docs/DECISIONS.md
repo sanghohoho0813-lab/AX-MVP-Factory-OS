@@ -17207,3 +17207,6 @@ qa:db · qa:pilot 은 돌리지 않음(DB · 권한 · api · 저장 방식 변�
 **시험** — `qa:session` 에 열 화면(오늘 · 고객 관리 · 영업 보드 · 매출·비용 · 확인할 것 · 상담신청함 · 업무 일기 · 미팅 준비 · 상품·제안 · 업체 화면): 못 읽음 → 없다고 하지 않음 → [다시 불러오기] → 원래 화면 · 오류 0 · 390 넘침 0 · 인터넷이 돌아오면 저절로. 51 통과 · 0 실패.
 
 **남은 것** — 모듈의 업체 고르기 창 · 새해 인사 창 · AI 비서 · 특허·벤처 목록은 같은 때 아직 '업체가 없어요' 라고 할 수 있다.
+
+**마지막 점검(D-1068 반영 전 · 앱 코드는 `6bddeed`)** — 타입 검사 · 빌드(노출 검사 6/6) · 단위 묶음 전부(DB 가 있어야 도는 `sql` 하나만 빼고) · `qa:session` 51 통과 · 화면 묶음 19개(steady · flow · journey · sales · money · detail · todos · homeask · appt · contract · simple · planner · firstscreen · wayfinding · portalreq · phoneday · offer · many · clientcase) 실패 0 · 진짜 DB 의 구독 고객 걷기 한 묶음(monthly) 6 통과.
+`qa:db` · `qa:pilot` 전체는 이 고침 뒤에 다시 돌리지 않았다(DB · 권한 · 저장은 건드리지 않았다 — 바로 앞 `f2bd677` 에서 통과).
