@@ -299,6 +299,11 @@ function sayLines(ins: Insight, topic: string): string[] {
     out.push('대신 먼저 말씀드린 것부터 챙기시는 게 좋겠어요.')
     return out
   }
+  // D-1066 이미 진행 중이거나 얼마 전에 나온 자금 — 처음 권하는 말로 시작하지 않는다
+  if (ins.busy) {
+    out.push(`대표님, ${ins.busy.customer}.`)
+    return out
+  }
   if (ins.tone === 'done') {
     out.push(`대표님, ${label} — ${spoken(ins.headline)}`)
     return out

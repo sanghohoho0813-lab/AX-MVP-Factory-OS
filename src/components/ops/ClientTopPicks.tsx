@@ -22,7 +22,7 @@ import { Badge, type Tone } from '../ui/primitives'
 import { Button } from '../ui/Button'
 import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
 import { useGrantNotices } from '../grants/useGrants'
-import { INSIGHT_TONE_LABEL, buildInsights, isPick, missingForPicks, topPicks, waitingLabels, waitingNames, type Insight, type InsightTone } from '../../services/clientInsights'
+import { INSIGHT_TONE_LABEL, buildInsights, isOffer, missingForPicks, topPicks, waitingLabels, waitingNames, type Insight, type InsightTone } from '../../services/clientInsights'
 import { pendingFacts } from '../../services/customerFacts'
 import { recoRequestMessage } from '../../services/recoRequest'
 import { diagnosisNote } from '../../services/clientDiagnosis'
@@ -80,7 +80,7 @@ export function TopPicksCard({
   pendingKeys?: ReadonlySet<string>
 }) {
   const picks = topPicks(insights)
-  const more = insights.filter(isPick).length - picks.length
+  const more = insights.filter(isOffer).length - picks.length
   const allNeed = missingForPicks(insights)
   const waiting = pendingKeys ? waitingNames(allNeed, pendingKeys) : []
   const need = allNeed.filter((m) => !waiting.includes(m))

@@ -125,7 +125,7 @@ export function TodayPicks({
       for (const { c } of shown) {
         try {
           const ins = m.buildInsights(c, today, [], (k) => k !== 'grants' && featureUsable(ent, k), true)
-          const names = [...new Set([...ins.filter(m.isPick).flatMap((i) => i.missing), ...m.missingForPicks(ins, 3)])]
+          const names = [...new Set([...ins.filter(m.isOffer).flatMap((i) => i.missing), ...m.missingForPicks(ins, 3)])]
           // 이름만 짧게('체납 확인 — 국세 납세증명서 · …' → '체납 확인') · 셋까지 — 자세한 것은 그 업체 맞춤 추천에
           out.set(c.id, [...new Set(m.waitingLabels(names).map((n) => n.split(' — ')[0].trim()).filter(Boolean))].slice(0, 3))
         } catch {

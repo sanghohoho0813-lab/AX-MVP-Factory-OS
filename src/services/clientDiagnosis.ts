@@ -13,7 +13,7 @@ import { localDateOf } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
 import { clientFacts } from '../tools/shared/clientPrefill'
 import { regionOf } from './clientOpsProfile'
-import { isPick, manwonText, topPicks, type Insight, type InsightTone } from './clientInsights'
+import { isOffer, manwonText, topPicks, type Insight, type InsightTone } from './clientInsights'
 import { policyBonus } from './policyEvidence'
 import { requestItemsFrom, type RequestItem } from './recoRequest'
 import { customFactValue } from './customerFacts'
@@ -101,7 +101,9 @@ export const SHEET_TONE: Record<InsightTone, string> = { good: '가능성 높음
 function lineOf(i: Insight): DiagnosisLine {
   // 자료가 더 필요한 모듈 — 화면 안내('…을 알면 판정해요 · 올리면 …') 대신 받을 자료 이름으로
   const text =
-    i.tone === 'need'
+    i.busy
+      ? i.busy.customer
+      : i.tone === 'need'
       ? i.missing.length
         ? `필요한 자료: ${i.missing.join(' · ')}`
         : customerLine(i.headline)
@@ -235,7 +237,7 @@ export function buildDiagnosis(record: ClientOpsRecord, insights: readonly Insig
   const steps: string[] = []
   if (requests.length) steps.push(`아래 자료 ${requests.length}가지를 보내 주세요 — 받는 대로 나머지 진단을 마저 해 드립니다.`)
   for (const p of topPicks(insights)) steps.push(p.action && !SCREEN_TALK.test(customerText(p.action)) ? customerText(p.action) : `${p.label} — 진행 여부를 함께 정하고 준비를 시작합니다.`)
-  const moreGood = insights.filter(isPick).length - picks.length
+  const moreGood = insights.filter(isOffer).length - picks.length
   if (moreGood > 0) steps.push(`검토해 볼 만한 것 ${moreGood}가지는 위 결과를 보고 순서를 정합니다.`)
   steps.push('진행하는 것마다 마감 · 서류를 저희가 챙기고, 결과가 나오면 다시 정리해 드립니다.')
 

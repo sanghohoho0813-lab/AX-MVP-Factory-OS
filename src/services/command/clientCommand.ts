@@ -453,7 +453,7 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
 export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>, record: ClientOpsRecord, insights: readonly Insight[], pitch = '', lastReply = '', replySaid = false): CommandResult {
   const name = record.companyName
   const want = new Set(ask.modules)
-  const picks = (want.size ? insights.filter((x) => want.has(x.key)) : insights.filter((x) => x.tone === 'good' || x.tone === 'maybe')).slice(0, 3)
+  const picks = (want.size ? insights.filter((x) => want.has(x.key)) : insights.filter((x) => (x.tone === 'good' || x.tone === 'maybe') && !x.busy)).slice(0, 3)
   const smart = { label: '맞춤 추천 보기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=smart` }
   if (!picks.length) {
     return {
@@ -471,6 +471,8 @@ export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>
   for (const [i, x] of picks.entries()) {
     rows.push({ label: `${x.label} · ${TONE_LABEL[x.tone]}`, value: x.headline, strong: i === 0 })
     if (x.amount) rows.push({ label: `${x.label} 금액`, value: x.amount })
+    // D-1066 이미 진행 중이거나 얼마 전에 나온 자금 — 새로 권하기 전에 그 사실부터
+    if (x.busy) notes.unshift(`${x.label} — ${x.busy.card}`)
     if (x.missing.length) notes.push(`${x.label} — 더 필요한 것: ${x.missing.slice(0, 4).join(' · ')}`)
     // D-999 곧 넘는 문턱 — 카드와 같은 글(그날 뒤 같은 진단에서 후보가 빠진다)
     if (x.soon) notes.push(`${x.label} — ${x.soon.why}`)

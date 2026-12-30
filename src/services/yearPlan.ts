@@ -193,7 +193,7 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
   }
 
   // 3. 먼저 제안할 것 — 이번 달 시작 · 세액공제는 신고 달 · 경정청구 마감 · 정책자금은 새해 공고
-  const picks = insights.filter((i) => (i.tone === 'good' || i.tone === 'maybe') && i.key !== 'grants' && i.key !== 'cretop')
+  const picks = insights.filter((i) => (i.tone === 'good' || i.tone === 'maybe') && !i.busy && i.key !== 'grants' && i.key !== 'cretop')
   const taxBits: string[] = []
   for (const p of picks) {
     push({

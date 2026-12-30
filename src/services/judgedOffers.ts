@@ -9,7 +9,7 @@
  * 규칙 계산이다(AI 아님).
  */
 import type { ClientOpsRecord } from '../types/clientOps'
-import { buildInsights, isPick, type Insight } from './clientInsights'
+import { buildInsights, isOffer, type Insight } from './clientInsights'
 import { talkTopic } from './consultTalk'
 import { heardTax } from './heardNeeds'
 import { wonOf } from './customerFacts'
@@ -65,7 +65,7 @@ export function offersFrom(insights: readonly Insight[], record: Pick<ClientOpsR
     if (!same) out.push({ ...t, why, score })
     else if (score > same.score) Object.assign(same, { why, score })
   }
-  for (const ins of insights) if (isPick(ins)) add(targetOf(ins), ins.headline, ins.heard ? JUDGED_SCORE.heard : ins.tone === 'good' ? JUDGED_SCORE.good : JUDGED_SCORE.maybe)
+  for (const ins of insights) if (isOffer(ins)) add(targetOf(ins), ins.headline, ins.heard ? JUDGED_SCORE.heard : ins.tone === 'good' ? JUDGED_SCORE.good : JUDGED_SCORE.maybe)
   // 절세 카드는 머리글 하나만 보인다 — 말씀하신 것이 둘이면(가지급금 · 퇴직금) 둘 다
   // 서류로 0원이 확인된 가지급금은 뺀다
   const noLoan = wonOf(String(record.taxProfile?.loanBalance ?? '')) === 0

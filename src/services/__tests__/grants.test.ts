@@ -55,7 +55,9 @@ import { documentsOf } from '../grants/grantText'
 import { buildClientSchedule } from '../clientOpsSchedule'
 import { doneClaimsOf, feeStateOf, fundingFactsOf } from '../feeStatus'
 import { outboundNotices } from '../outbound'
-import { recommendNextSteps } from '../clientInsights'
+import { buildInsights, cardRecoChips, recommendNextSteps, topPicks } from '../clientInsights'
+import { buildDiagnosis } from '../clientDiagnosis'
+import { policyOngoing } from '../policyOngoing'
 import { buildClientReport } from '../clientReport'
 import { withFee } from '../clientOpsService'
 import { depositPatch, depositsOf } from '../grants/deposits'
@@ -1738,6 +1740,24 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   const before = [{ id: 'g1', programName: '스마트 설비 지원사업', status: 'preparing' }]
   const todo = pitchReplyNext('yes', ['스마트 설비 지원사업'], 'grants')!.content
   check('MN25 접수하면 그 공고의 신청 준비 할 일만 끝난 일 · 아직 준비 중 · 다른 공고 · 고쳐 쓴 글은 그대로', applyPrepSettled(todo, before, [{ id: 'g1', status: 'submitted' }]) && !applyPrepSettled(todo, before, [{ id: 'g1', status: 'preparing' }]) && !applyPrepSettled(todo, [{ ...before[0], programName: '수출 바우처' }], [{ id: 'g1', status: 'submitted' }]) && !applyPrepSettled('사업계획서 쓰기', before, [{ id: 'g1', status: 'submitted' }]))
+}
+
+// D-1066 이미 진행 중이거나 얼마 전에 나온 정책자금은 '먼저 제안할 것' 에 다시 올리지 않는다
+{
+  const base = { id: 'pg1', companyName: '우일산업', status: 'active', establishedAt: '2021-03-02', businessCategory: '제조업', businessItem: '금속 부품', industry: '제조업', employeeCount: '12', revenueRecent: '2500000000', taxProfile: { revenue: '2500000000' } }
+  const withApp = (a: Record<string, unknown> | null) => normalizeClientOps({ ...base, fundingApplications: a ? [{ id: 'x1', programName: '중진공 시설자금', status: 'selected', ...a }] : [] } as never)
+  const T = '2026-12-30'
+  const card = (r: ClientOpsRecord) => buildInsights(r, T, []).find((i) => i.key === 'policy-funding') as Insight
+  const first = withApp(null)
+  const paid = withApp({ resultAt: '2026-12-01', executedAmount: 100_000_000, executedAt: '2026-12-22' })
+  const waiting = withApp({ status: 'reviewing', submittedAt: '2026-12-10' })
+  check('MN26 신청한 자금이 없으면 예전 그대로(먼저 제안할 것에 정책자금)', topPicks(buildInsights(first, T, [])).some((i) => i.key === 'policy-funding') && !card(first).busy && !!card(first).action, JSON.stringify(card(first)))
+  check('MN27 12/22 에 나온 업체 — 판정은 그대로 · 사실 한 줄이 먼저 · 먼저 제안할 것과 추천 띠에서 빠짐', card(paid).headline === card(first).headline && card(paid).detail.startsWith('12/22 중진공 시설자금 1억원이 나왔어요') && !topPicks(buildInsights(paid, T, [])).some((i) => i.key === 'policy-funding') && !cardRecoChips(paid, T, 0).some((c) => c.key === 'policy-funding') && card(paid).action === null && !card(paid).request, JSON.stringify(card(paid)))
+  check('MN28 심사를 기다리는 중 — 신청 서류를 또 부탁하지 않음 · 1년이 지나면 다시 제안', card(waiting).detail.startsWith('중진공 시설자금 심사 결과를 기다리는 중이에요') && !card(waiting).request && !!policyOngoing(paid, '2027-12-22') && !policyOngoing(paid, '2027-12-23'), JSON.stringify(card(waiting)))
+  check('MN29 떨어진 건 · 지원사업 · 이름을 모르는 건 · 반년 넘게 손대지 않은 건은 정책자금이라고 보지 않음', !policyOngoing(withApp({ status: 'rejected', resultAt: '2026-12-01' }), T) && !policyOngoing(withApp({ programName: '수출 지원사업', status: 'reviewing', submittedAt: '2026-12-10' }), T) && !policyOngoing(withApp({ programName: '', status: 'reviewing', submittedAt: '2026-12-10' }), T) && !policyOngoing(withApp({ status: 'reviewing', submittedAt: '2026-03-10' }), T))
+  const paper = buildDiagnosis(paid, buildInsights(paid, T, []), T)
+  const on = paper.others.find((l) => l.key === 'policy-funding')
+  check('MN30 고객 종이에는 판정 대신 받으신 사실 · 다음 순서에 정책자금을 새로 권하지 않음', !!on && on.text.startsWith('중진공 시설자금 — 12/22에 받으셨습니다') && !on.text.includes('추천 기관') && !paper.steps.some((x) => x.startsWith('정책자금')), JSON.stringify({ on, steps: paper.steps }))
 }
 
 console.log(`\ngrants: ${pass} passed, ${fail} failed`)

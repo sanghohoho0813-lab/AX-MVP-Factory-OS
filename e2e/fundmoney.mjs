@@ -241,6 +241,19 @@ for (const mobile of [true, false]) {
   const b = r.fees.find((f) => f.label === '정책자금 성공보수')
   check(`F6 ${w} 계약 완료 — 정책자금 성공보수는 자금이 들어온 뒤 · 착수금은 받을 날에`, on === 'true' && a?.amount === 1_500_000 && b?.amount === 3_000_000 && b.conditionKind === 'funding_executed' && !b.dueDate && b.kind === 'success' && !a.conditionKind, { on, a, b })
   check(`F7 ${w} 영업 보드 넘침 0`, (await wide()) <= 0, await wide())
+
+  // F10 얼마 전에 자금이 나온 업체 — 같은 자금을 '먼저 제안할 것' 에 다시 올리지 않는다(카드 · 판정은 그대로)
+  const seen = async (apps) => {
+    await edit('cli_wooil', { fees: [], docRequests: [], establishedAt: '2021-03-02', businessCategory: '제조업', businessItem: '금속 부품', employeeCount: '12', revenueRecent: '2500000000', fundingApplications: apps })
+    await go('/ops/clients/cli_wooil?tab=smart')
+    await page.getByTestId('top-picks').waitFor()
+    await page.waitForTimeout(700)
+    return page.evaluate(() => ({ top: document.querySelector('[data-testid="top-picks"]')?.innerText.replace(/\s+/g, ' ') ?? '', all: document.querySelector('main')?.innerText.replace(/\s+/g, ' ') ?? '' }))
+  }
+  const fresh = await seen([])
+  const after = await seen([{ ...APP, id: 'fac', programName: '중진공 시설자금', approvedAmount: 100_000_000, executedAmount: 100_000_000, executedAt: '2026-12-22' }])
+  await shot('smart-after')
+  check(`F10 ${w} 자금이 나온 업체는 맨 위에서 정책자금을 다시 권하지 않음 · 신청한 적 없으면 예전 그대로`, /정책자금/.test(fresh.top) && !/정책자금/.test(after.top), { fresh: fresh.top.slice(0, 260), after: after.top.slice(0, 260) })
   await page.context().close()
 }
 check('F7 JS 오류 0', errs.length === 0, errs)

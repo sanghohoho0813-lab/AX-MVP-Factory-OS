@@ -28,6 +28,7 @@ import { policyInputFromFacts } from '../tools/policyFunding/clientInput'
 import { prefillPolicyInput, savedPolicyFor } from '../tools/policyFunding/lib/clientSaved'
 import { policyCliff } from '../tools/policyFunding/lib/policyCliff'
 import { policyEvidence } from './policyEvidence'
+import { policyOngoing } from './policyOngoing'
 import { policyApplyAsk, policyApplyMessage } from './policyApply'
 import { judge } from '../tools/startupTax/lib/judgement'
 import { EMPTY_FORM, openSavedForm } from '../tools/startupTax/lib/formDefaults'
@@ -74,6 +75,8 @@ export interface Insight {
   soon?: { on: string; why: string; customer?: string }
   /** D-1009 대표님이 상담에서 하신 말로 나온 추천 — 고객에게 읽을 첫 문장(말하기 대본) */
   heard?: string
+  /** D-1066 이미 진행 중이거나 얼마 전에 나온 것(정책자금) — 카드 · 판정은 그대로 두고 '먼저 제안할 것' 에서는 뺀다. customer = 고객 종이에 판정 대신 적는 한 줄 */
+  busy?: { card: string; customer: string }
 }
 
 /** 원 → '1,440만원' · 1억 이상은 '1.2억원' */
@@ -174,7 +177,9 @@ const policyInsight: Provider = ({ record, facts, today }) => {
   // D-311 준비 서류 — 서류함에 있는 것은 '확보'. 서류함에 하나라도 있을 때만(새 업체에 '1/14' 를 보이지 않게)
   const docsLine = policyDocsLine(r.documentChecks ?? [], (ev.input.haveDocs ?? []).length > 0)
   // D-313 판정이 났으면(볼 만함 · 바로 제안) 아직 받을 신청 서류를 카톡 문구로
-  const ask = tone === 'good' || tone === 'maybe' ? policyApplyAsk(r.documentChecks ?? [], ev.want) : null
+  // D-1066 심사를 기다리는 중 · 나온 지 1년 안이면 — 판정은 그대로 두고, 사실을 먼저 말하고 새로 권하는 말(다음 행동 · 신청 서류 부탁)은 뺀다
+  const now = policyOngoing(record, today)
+  const ask = (tone === 'good' || tone === 'maybe') && (!now || now.state === 'preparing') ? policyApplyAsk(r.documentChecks ?? [], ev.want) : null
   const askText = ask ? policyApplyMessage(record, ask, r.topAgency) : ''
   // D-999 곧 넘는 문턱(업력 1 · 3 · 7년 · 대표 만 40세) — 판정이 났을 때만 · 같은 진단을 그 칸만 바꿔 다시 돌려 빠지는 후보가 있을 때만
   // 저장된 진단 답이 업력 · 대표 나이 칸을 붙들고 있으면(기본값이 아니거나 사람이 고침) 날이 지나도 카드가 그대로 — 그 문턱은 말하지 않는다
@@ -186,6 +191,7 @@ const policyInsight: Provider = ({ record, facts, today }) => {
     tone,
     headline: `진행 가능성 ${level} · 추천 기관 ${r.topAgency}`,
     detail: [
+      now?.text ?? '',
       more.length ? `${why} · ${josa(more.join(' · '), '을/를')} 알면 더 정확해요${noHeadcount ? '(지금은 직원 1~4명 · 소상공인으로 가정)' : ''}` : why,
       cliff?.card ?? '',
       ...ev.notes.slice(0, 3),
@@ -201,7 +207,8 @@ const policyInsight: Provider = ({ record, facts, today }) => {
     ],
     openPath: open,
     openLabel: '정책자금 진단 열기',
-    action: tone === 'good' || tone === 'maybe' ? `정책자금 상담 — ${r.topAgency} 쪽으로 준비` : null,
+    action: (tone === 'good' || tone === 'maybe') && !now ? `정책자금 상담 — ${r.topAgency} 쪽으로 준비` : null,
+    ...(now ? { busy: { card: now.text, customer: now.customer } } : {}),
     ...(cliff ? { soon: { on: cliff.on, why: cliff.why, customer: cliff.customer } } : {}),
     ...(ask && askText
       ? {
@@ -900,6 +907,9 @@ export const INSIGHT_PROVIDERS: { key: string; run: Provider }[] = [
 
 const TONE_RANK: Record<InsightTone, number> = { good: 0, maybe: 1, done: 2, need: 3, no: 4 }
 
+/** 줄 차례 — 판정이 좋은 것 먼저 · 이미 진행 중이거나 얼마 전에 나온 것은 새로 제안할 것들 뒤로(D-1066) */
+const orderOf = (x: Pick<Insight, 'tone' | 'busy'>): number => TONE_RANK[x.tone] + (x.busy && isPick(x) ? 1.5 : 0)
+
 /** D-238: 붙인 결과가 있으면 '지난번' 한 줄 — 판정 글이 이미 그 결과(크레탑 · 연구소 진단)면 같은 말을 두 번 쓰지 않는다 */
 function withLast(ins: Insight, record: ClientOpsRecord): Insight {
   if (ins.key === 'grants') return ins
@@ -926,7 +936,7 @@ export function buildInsights(record: ClientOpsRecord, today: string, notices: r
       // 한 모듈 엔진이 이 업체 값으로 실패해도 맞춤 추천 전체가 멈추지 않는다
     }
   }
-  return out.map((x, i) => ({ x, i })).sort((a, b) => TONE_RANK[a.x.tone] - TONE_RANK[b.x.tone] || a.i - b.i).map((v) => v.x)
+  return out.map((x, i) => ({ x, i })).sort((a, b) => orderOf(a.x) - orderOf(b.x) || a.i - b.i).map((v) => v.x)
 }
 
 /* ------------------------------------------------------------------ */
@@ -935,6 +945,9 @@ export function buildInsights(record: ClientOpsRecord, today: string, notices: r
 
 /** 제안할 만한 판정인가 — 가능성 높음 · 검토해 볼 만함만(분석 있음 · 정보 더 필요 · 어려움은 제안이 아니다) */
 export const isPick = (i: Pick<Insight, 'tone'>): boolean => i.tone === 'good' || i.tone === 'maybe'
+
+/** 새로 제안할 것인가 — 판정이 좋고, 이미 진행 중이거나 얼마 전에 나온 것이 아니다(D-1066) */
+export const isOffer = (i: Pick<Insight, 'tone' | 'busy'>): boolean => isPick(i) && !i.busy
 
 /**
  * D-345 서류를 올린 직후 — 올리기 전에는 '정보가 더 필요해요'(또는 없던) 모듈이 이번에 판정이 난 것.
@@ -951,7 +964,7 @@ export function insightChanges(before: readonly Insight[], after: readonly Insig
 
 /** 업체 상세 맨 위 — 먼저 제안할 것 많아야 n개(판정은 이미 좋은 것 먼저 · 같으면 모듈 순서) */
 export function topPicks(insights: readonly Insight[], n = 3): Insight[] {
-  return insights.filter(isPick).slice(0, n)
+  return insights.filter(isOffer).slice(0, n)
 }
 
 /**
@@ -1001,7 +1014,7 @@ export interface RecoChip {
  * (업체마다 공고 1,000건을 다시 대 보지 않는다).
  */
 export function cardRecoChips(record: ClientOpsRecord, today: string, grantFit: number, usable: (key: string) => boolean = () => true): RecoChip[] {
-  const ins = buildInsights(record, today, [], (k) => k !== 'grants' && usable(k), true).filter(isPick)
+  const ins = buildInsights(record, today, [], (k) => k !== 'grants' && usable(k), true).filter(isOffer)
   // D-384 신고서에 빠진 공제가 드러난 카드(경정청구 세무사와 검토)는 띠에도 '· 경정청구' — 고객 관리에서 돌려받을 세금이 있는 업체가 바로 보이게
   const refund = (i: Insight) => /경정청구 세무사와 검토/.test(i.action ?? '')
   const chips: RecoChip[] = ins.map((i) => ({ key: i.key, label: refund(i) ? `${i.label} · 경정청구` : i.label, tone: i.tone as RecoChip['tone'], ...(i.soon ? { soon: { on: i.soon.on, why: i.soon.why } } : {}) }))
