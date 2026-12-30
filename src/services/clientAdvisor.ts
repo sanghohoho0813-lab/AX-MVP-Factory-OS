@@ -443,7 +443,8 @@ const ANSWERS: Record<string, (ctx: AdvisorContext) => AdvisorAnswer> = {
     a.verdict = ins.length ? { tone: 'good', text: `제안할 거리 ${ins.length}가지` } : { tone: 'need', text: '서류를 받으면 제안할 거리를 골라 드려요' }
     a.copyText = [
       `${ceo(ctx.record)}, 안녕하세요. ${name(ctx.record)} 자료로 검토해 보니 아래를 함께 준비해 보시면 좋겠습니다.`,
-      ...ins.slice(0, 4).map((i) => `· ${i.label} — ${i.headline}`),
+      // D-1059 판정 카드의 머리글('…만 넣으면 바로 판정돼요 · 가능성 높음 · 예상 금액')은 우리 화면 말이다 — 고객에게는 무엇을 볼지만
+      ...ins.slice(0, 4).map((i) => `· ${i.label}`),
       '자세한 내용은 통화로 설명드리겠습니다. 편하신 시간 알려 주세요.',
     ].join('\n')
     return a

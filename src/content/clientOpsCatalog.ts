@@ -4,6 +4,7 @@
  * 화면·서비스는 반드시 이 목록을 참조한다. 개수를 하드코딩하지 않는다.
  */
 
+import { sayName } from '../services/sayName'
 import type {
   DocumentKey,
   FeeKind,
@@ -243,16 +244,17 @@ export function serviceMeta(key: ServiceKey): ServiceMeta {
 /**
  * D-1013 고객에게 가는 글(완료 안내 · 회신 부탁 · 보고서 · 수금 항목 이름)에 쓰는 업무 이름.
  * 직접 만든 항목은 적은 이름 그대로 — 칩에 쓰는 짧은 이름은 앞 글자만 자른 것이라 고객 글에 '경영 컨 일을 마무리했습니다' 처럼 나갔다.
+ * 이름 칸에 같이 적은 우리끼리 메모('명의신탁 주식 회수 (세무사 연결 20%)')는 뗀다(D-1059 sayName).
  * 내려 둔 항목도 이름으로(예전에는 고객 보고서에 'custom_…' 열쇠가 그대로 나갔다). 모르면 ''.
  */
 export function serviceCallName(key: ServiceKey): string {
   const m = knownMeta(key)
-  return m ? (isCustomServiceKey(key) ? m.label : m.shortLabel) : ''
+  return m ? (isCustomServiceKey(key) ? sayName(m.label) : m.shortLabel) : ''
 }
 
 /** 업무의 온전한 이름 — 모르면 '업무' */
 export function serviceFullName(key: ServiceKey): string {
-  return knownMeta(key)?.label ?? '업무'
+  return sayName(knownMeta(key)?.label) || '업무'
 }
 
 /* 업무 상태 표시 */

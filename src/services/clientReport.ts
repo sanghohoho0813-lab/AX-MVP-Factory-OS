@@ -13,6 +13,7 @@ import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
 import { isCustomDocumentKey, isGrantBookmark } from '../types/clientOps'
 import { openDoc } from './openDoc'
 import { SERVICE_STATUS_LABEL, serviceFullName } from '../content/clientOpsCatalog'
+import { sayName } from './sayName'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { daysLeftFrom, documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { localDateOf } from '../lib/appClock'
@@ -121,7 +122,7 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
   const money: ReportMoneyLine[] = []
   // 한 사업은 한 줄 — 입금됐으면 입금(선정일 함께), 아니면 선정
   for (const a of record.fundingApplications) {
-    const name = a.programName || '지원사업'
+    const name = sayName(a.programName) || '지원사업'
     const selectedIn = a.status === 'selected' && inRange(dayOf(a.resultAt)) && (a.approvedAmount ?? 0) > 0
     if ((a.executedAmount ?? 0) > 0 && inRange(dayOf(a.executedAt ?? ''))) {
       money.push({ name, kind: 'executed', amount: a.executedAmount as number, date: dayOf(a.executedAt ?? ''), ...(dayOf(a.resultAt) ? { selectedAt: dayOf(a.resultAt) } : {}) })
@@ -190,8 +191,8 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
   }
   for (const a of record.fundingApplications) {
     // D-157: 대표가 '도전해 볼 만함' 으로만 고른 공고는 고객 종이에 '신청 마감' 으로 적지 않는다
-    if ((a.status === 'watching' || a.status === 'preparing') && a.applyDueDate && !isGrantBookmark(a)) push(a.applyDueDate, `${a.programName || '지원사업'} 신청 마감`)
-    if ((a.status === 'submitted' || a.status === 'reviewing') && a.resultDueDate) push(a.resultDueDate, `${a.programName || '지원사업'} 결과 발표`)
+    if ((a.status === 'watching' || a.status === 'preparing') && a.applyDueDate && !isGrantBookmark(a)) push(a.applyDueDate, `${sayName(a.programName) || '지원사업'} 신청 마감`)
+    if ((a.status === 'submitted' || a.status === 'reviewing') && a.resultDueDate) push(a.resultDueDate, `${sayName(a.programName) || '지원사업'} 결과 발표`)
   }
   for (const s of inProgress) if (s.dueDate) push(s.dueDate, `${s.label}${s.nextStep ? ` — ${s.nextStep}` : ''}`)
   for (const { meta, view } of documentsWithExpiry(record, today)) 

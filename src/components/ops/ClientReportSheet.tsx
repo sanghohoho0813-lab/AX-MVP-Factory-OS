@@ -10,6 +10,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { serviceStateOf } from '../../types/clientOps'
 import { buildClientReport, reportKakao, REPORT_PERIOD_LABEL, type ClientReport, type ReportPeriod } from '../../services/clientReport'
 import { subsidyLeftText } from '../../services/subsidyIncome'
+import { toolSayName } from '../../services/sayName'
 import { useSubsidyBook } from './useSubsidyBook'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { formatKrwCompact } from '../../lib/format'
@@ -22,7 +23,7 @@ const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
 const ymd = (d: string) => (d ? `${d.slice(0, 4)}. ${Number(d.slice(5, 7))}. ${Number(d.slice(8, 10))}.` : '')
 const md = (d: string) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '')
 
-function ReportDocument({ r, printing, sender }: { r: ClientReport; printing?: boolean; sender: string }) {
+function ReportDocument({ r, printing, sender, verdicts }: { r: ClientReport; printing?: boolean; sender: string; /** D-1059 분석 결과 글(판정 · 예상 금액)까지 — 직접 켰을 때만 */ verdicts: boolean }) {
   const tiles: [string, string][] = [
     [r.headline.securedBasis === 'selected' ? '선정된 지원금' : '확보한 자금', r.headline.securedBasis === 'none' ? '—' : formatKrwCompact(r.headline.securedTotal)],
     ['지원사업 선정', `${r.headline.selectedCount}건`],
@@ -101,12 +102,12 @@ function ReportDocument({ r, printing, sender }: { r: ClientReport; printing?: b
 
       {r.tools.length > 0 && (
         <>
-          <H>분석 · 판정 요약</H>
+          <H>{verdicts ? '분석 · 판정 요약' : '함께 검토한 것'}</H>
           <ul className="flex flex-col gap-2 text-[0.9375rem]">
             {r.tools.map((t, i) => (
               <li key={i} className="avoid-break [overflow-wrap:anywhere]">
-                <b className="font-semibold">{t.title}</b> <span className="text-slate-600">· {t.verdict} ({md(t.date)})</span>
-                {t.summary && <span className="block whitespace-pre-line text-slate-700">{t.summary}</span>}
+                <b className="font-semibold">{toolSayName(t.title)}</b> <span className="text-slate-600">· {verdicts ? `${t.verdict} ` : ''}({md(t.date)})</span>
+                {verdicts && t.summary && <span className="block whitespace-pre-line text-slate-700">{t.summary}</span>}
               </li>
             ))}
           </ul>
@@ -152,6 +153,8 @@ export function ClientReportSheet({
   // D-1057 내가 적은 다음 할 일은 꺼 둔 채 — 고객이 봐도 되는 것만 켜면 종이에 들어간다(예전에는 적어 둔 그대로 찍혔다)
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(() => new Set())
   const r = useMemo(() => buildClientReport(record, today, period, undefined, subsidy.book, openSteps), [record, today, period, subsidy.book, openSteps])
+  // D-1059 분석 결과 글에는 '진행 가능성 낮음 · 연간 약 1,200만원' 같은 판정 · 예상 금액이 들어 있다 — 이름만 넣고, 글은 직접 켤 때만
+  const [verdicts, setVerdicts] = useState(false)
   const own = r.inProgress.filter((d) => d.own && d.key)
   const left = subsidyLeftText(subsidy.book, r.subsidyOverlap, r.subsidyShort)
   return (
@@ -212,6 +215,12 @@ export function ClientReportSheet({
               ))}
             </div>
           )}
+          {r.tools.length > 0 && (
+            <label className="tap flex min-h-11 cursor-pointer items-center gap-2.5 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-1.5" data-testid="report-verdicts">
+              <input type="checkbox" checked={verdicts} onChange={() => setVerdicts((v) => !v)} className="size-5 shrink-0 accent-brand-600" />
+              <span className="t-sub min-w-0 break-keep text-slate-800">분석 결과 글도 넣기 — 판정 · 예상 금액이 들어 있어요</span>
+            </label>
+          )}
           {subsidy.state === 'failed' && (
             <p className="t-sub flex flex-wrap items-center gap-x-2 break-keep text-warning-800" data-testid="report-subsidy-failed">
               고용지원금 기록을 읽지 못해 받은 고용지원금은 빠져 있어요.
@@ -225,14 +234,14 @@ export function ClientReportSheet({
             </p>
           )}
           <div className="rounded-(--radius-control) border border-slate-200 bg-white p-4">
-            <ReportDocument r={r} sender={sender} />
+            <ReportDocument r={r} sender={sender} verdicts={verdicts} />
           </div>
         </div>
       </Modal>
       {/* 인쇄 종이는 화면 맨 바깥(body 바로 아래)에 — 인쇄할 때 나머지 화면을 통째로 빼서 빈 쪽이 생기지 않게(index.css .print-solo) */}
       {createPortal(
         <div className="print-document print-solo hidden bg-white text-slate-900 print:block" aria-hidden="true">
-          <ReportDocument r={r} printing sender={sender} />
+          <ReportDocument r={r} printing sender={sender} verdicts={verdicts} />
         </div>,
         document.body,
       )}

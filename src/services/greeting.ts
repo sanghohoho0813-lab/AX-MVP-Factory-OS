@@ -12,6 +12,7 @@
  */
 import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
 import { serviceCallName } from '../content/clientOpsCatalog'
+import { PRIVATE_WORK } from './sayName'
 import { localDateOf } from '../lib/appClock'
 import { phoneDigits } from './clientTwin'
 import { customerWho } from './customerWho'
@@ -164,9 +165,6 @@ export function greetRows(records: readonly ClientOpsRecord[], season: GreetSeas
 /* 뭐라고                                                                */
 /* ------------------------------------------------------------------ */
 
-/** 문자 알림에 뜨면 곤란한 일 — 이름을 쓰지 않는다 */
-const PRIVATE = /가지급금|가수금|승계|상속|증여|지분|주식|배당|퇴직|정관|차명|명의|세무\s*조사|경정|체납|압류|소송|분쟁|회생|파산|구조\s*조정|해고|이혼/
-
 /** 그 해에 끝낸 일의 이름(남이 봐도 되는 것만) — hidden 은 끝냈지만 이름을 숨긴 일이 있나 */
 function doneIn(records: readonly ClientOpsRecord[], year: string): { names: string[]; hidden: boolean } {
   const names: string[] = []
@@ -175,7 +173,7 @@ function doneIn(records: readonly ClientOpsRecord[], year: string): { names: str
     for (const [key, v] of Object.entries(r.services ?? {})) {
       if (v?.status !== 'done' || dayOf(v.completedAt).slice(0, 4) !== year) continue
       const n = serviceCallName(key).trim()
-      if (!n || PRIVATE.test(n)) hidden = true
+      if (!n || PRIVATE_WORK.test(n)) hidden = true
       else if (!names.includes(n)) names.push(n)
     }
   return { names: names.slice(0, 2), hidden: hidden || names.length > 0 }

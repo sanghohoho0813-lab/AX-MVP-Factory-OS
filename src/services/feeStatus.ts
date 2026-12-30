@@ -146,12 +146,12 @@ export function laterOfSameMonthly(fee: Pick<FeeItem, 'id' | 'monthly' | 'dueDat
 }
 
 /** 매달 받는 돈이 여러 달 밀렸으면 같이(받는 날이 막 지난 달은 아직 밀린 것이 아니다) — '자문료 1월분 · 2월분' 60만원(newest = 그중 가장 늦은 달의 받는 날). 한 달이거나 한 번 받는 돈이면 그 줄 그대로 */
-export function lateTogether(fee: Pick<FeeItem, 'id' | 'monthly' | 'label' | 'amount' | 'dueDate'>, fees: readonly FeeItem[], today: string): { label: string; amount: number | null; newest: string } {
+export function lateTogether(fee: Pick<FeeItem, 'id' | 'monthly' | 'label' | 'amount' | 'dueDate'>, fees: readonly FeeItem[], today: string): { label: string; amount: number | null; newest: string; /** 묶은 줄 수 */ count: number } {
   const late = fee.monthly ? fees.filter((f) => f.monthly === fee.monthly && !f.receivedAt && f.dueDate !== '' && f.dueDate <= today && !quietMonth(f, today)).sort((a, b) => a.dueDate.localeCompare(b.dueDate)) : []
-  if (late.length < 2) return { label: fee.label, amount: fee.amount, newest: fee.dueDate }
+  if (late.length < 2) return { label: fee.label, amount: fee.amount, newest: fee.dueDate, count: 1 }
   const month = (l: string) => /\d{1,2}월\s*분$/.exec(l)?.[0] ?? l
   const label = late.length <= 3 ? [late[0].label, ...late.slice(1).map((f) => month(f.label))].join(' · ') : `${late[0].label} ~ ${month(late[late.length - 1].label)} ${late.length}번`
-  return { label, amount: late.reduce((s, f) => s + (f.amount ?? 0), 0) || null, newest: late[late.length - 1].dueDate }
+  return { label, amount: late.reduce((s, f) => s + (f.amount ?? 0), 0) || null, newest: late[late.length - 1].dueDate, count: late.length }
 }
 
 /** '못 받은 돈' 에서 뺄 것 — 조건 대기 · 매달 받는 돈의 아직 안 온 달 */

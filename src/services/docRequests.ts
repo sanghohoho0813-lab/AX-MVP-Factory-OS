@@ -9,6 +9,7 @@
  *  - 저장은 업체 기록(payload) 안의 선택 칸 하나(docRequests) — DB 변경 없음. 할 일은 예전처럼 업무 일기(D-314).
  *  - '받음' 판단은 규칙(서류 칸 이름 짝)이다 — AI 아님. 확실하지 않은 줄은 사람이 체크한다. 칸을 지우거나 덮지 않는다.
  */
+import { sayName } from './sayName'
 import { customerWho } from './customerWho'
 import type { ClientOpsRecord, DocRequest, DocRequestItem, DocumentKey } from '../types/clientOps'
 import { allDocumentMetas } from './clientOpsDocuments'
@@ -402,12 +403,22 @@ export function resendText(
   const pending = requestProgress(record, req, today).pending
   if (!pending.length) return ''
   const name = customerWho(record)
-  const body = pending.map((v, i) => [`${i + 1}. ${v.item.label}`, v.item.where ? `   - ${v.item.where}` : ''].filter(Boolean).join('\n')).join('\n')
-  const md = `${Number(req.sentAt.slice(5, 7))}월 ${Number(req.sentAt.slice(8, 10))}일`
+  const body = pending.map((v, i) => [`${i + 1}. ${sayName(v.item.label) || v.item.label}`, v.item.where ? `   - ${v.item.where}` : ''].filter(Boolean).join('\n')).join('\n')
+  // D-1059 언제 부탁한 것인지 — 다시 부탁했으면 그날로, 주시기로 한 날이 지났으면 그 약속으로. 두 달 넘은 부탁은 날짜 대신 '앞서'(작년 12월을 올해처럼 읽지 않게)
+  const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`
+  const last = req.resentAt || req.sentAt
+  const when =
+    !req.resentAt && req.dueOn && req.dueOn < today
+      ? `${md(req.dueOn)}까지 주시기로 하신`
+      : dayDiff(last, today) > 60
+        ? '앞서 부탁드린'
+        : req.resentAt && req.resentAt !== req.sentAt
+          ? `${md(req.resentAt)}에 다시 부탁드린`
+          : `${md(req.sentAt)}에 부탁드린`
   return [
     `안녕하세요, ${name}.`,
     '',
-    `${md}에 부탁드린 자료 중 아래 ${pending.length}가지가 아직 도착하지 않아 다시 부탁드립니다.`,
+    `${when} 자료 중 아래 ${pending.length}가지가 아직 도착하지 않아 다시 부탁드립니다.`,
     '',
     body,
     // D-656 열린 올리기 링크가 있으면 주소 한 줄 — 서류함 [다시 요청] · 오늘 '보낼 안내' 가 같은 글

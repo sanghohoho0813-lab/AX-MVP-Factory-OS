@@ -19,6 +19,10 @@ import { requestItemsFrom, type RequestItem } from './recoRequest'
 import { customFactValue } from './customerFacts'
 import { vatYearOverYear } from './vatReturnDoc'
 import { talkCard } from './consultTalk'
+import { splitNextTime } from './clientOpsNextAction'
+import { customerWho } from './customerWho'
+import { apptSayName, isOthersMeet } from './sayName'
+import { josa } from '../lib/josa'
 
 export interface DiagnosisLine {
   key: string
@@ -61,6 +65,8 @@ export interface DiagnosisSheet {
   ours: string[]
   /** 다음 순서 */
   steps: string[]
+  /** 부르는 말(담당자만 아는 곳은 담당자로 · customerWho) */
+  who?: string
   notes: string[]
 }
 
@@ -76,6 +82,18 @@ export function customerText(s: string): string {
     .trim()
 }
 
+/** 우리 화면을 쓰는 사람에게 하는 말('… 넣으면 · 올리면 · 3칸') — 고객 종이 · 문자에는 쓰지 않는다 */
+const SCREEN_TALK = /넣으면|올리면|누르면|눌러|화면|모듈|\d+칸|판정돼요|판정해요/
+
+/** D-1059 판정 한 줄을 고객 말로 — '직원 수만 넣으면 바로 판정돼요' 는 '직원 수를 알려 주시면 확인해 드릴게요' */
+export function customerLine(headline: string): string {
+  const s = customerText(headline).replace(/^(?:.*— )?([^—]+?)만 넣으면 바로 판정돼요$/, (_, what: string) => `${josa(what.trim(), '을/를')} 알려 주시면 확인해 드릴게요`)
+  if (!SCREEN_TALK.test(s)) return s
+  // 앞마디가 고객에게 해도 되는 말이면 그것만
+  const head = s.split(' — ')[0].trim()
+  return head !== s && !SCREEN_TALK.test(head) ? head : ''
+}
+
 const ORDER: Record<InsightTone, number> = { good: 0, maybe: 1, need: 2, done: 3, no: 4 }
 /** 종이에 쓰는 짧은 판정 이름(한 줄에 들어가게) */
 export const SHEET_TONE: Record<InsightTone, string> = { good: '가능성 높음', maybe: '검토해 볼 만함', need: '자료 필요', done: '분석 있음', no: '지금은 어려움' }
@@ -86,9 +104,9 @@ function lineOf(i: Insight): DiagnosisLine {
     i.tone === 'need'
       ? i.missing.length
         ? `필요한 자료: ${i.missing.join(' · ')}`
-        : customerText(i.headline)
-      : customerText(i.headline)
-  return { key: i.key, label: i.label, tone: i.tone, toneLabel: SHEET_TONE[i.tone], text, amount: i.amount ? customerText(i.amount) : '' }
+        : customerLine(i.headline)
+      : customerLine(i.headline)
+  return { key: i.key, label: i.label, tone: i.tone, toneLabel: SHEET_TONE[i.tone], text: text || '회사 상황에 맞춰 함께 확인해 드릴 것', amount: i.amount ? customerText(i.amount) : '' }
 }
 
 const won = (n: number) => manwonText(n)
@@ -216,13 +234,15 @@ export function buildDiagnosis(record: ClientOpsRecord, insights: readonly Insig
 
   const steps: string[] = []
   if (requests.length) steps.push(`아래 자료 ${requests.length}가지를 보내 주세요 — 받는 대로 나머지 진단을 마저 해 드립니다.`)
-  for (const p of topPicks(insights)) steps.push(p.action ? customerText(p.action) : `${p.label} — 진행 여부를 함께 정하고 준비를 시작합니다.`)
+  for (const p of topPicks(insights)) steps.push(p.action && !SCREEN_TALK.test(customerText(p.action)) ? customerText(p.action) : `${p.label} — 진행 여부를 함께 정하고 준비를 시작합니다.`)
   const moreGood = insights.filter(isPick).length - picks.length
   if (moreGood > 0) steps.push(`검토해 볼 만한 것 ${moreGood}가지는 위 결과를 보고 순서를 정합니다.`)
   steps.push('진행하는 것마다 마감 · 서류를 저희가 챙기고, 결과가 나오면 다시 정리해 드립니다.')
 
   return {
     companyName: record.companyName || facts.companyName || '대표님 회사',
+    // 이름은 회사 이름 줄에 이미 있다 — 대표님은 '대표님', 담당자만 아는 곳은 담당자로
+    who: customerWho(record).replace(/^.*대표님$/, '대표님'),
     today,
     since: diagnosisSince(record.diagnosisGiven, [...picks, ...others], requests, today),
     snapshot,
@@ -258,7 +278,7 @@ const dayK = (iso: string): string => {
  * 고객에게 가는 글 — 업무 일기 · 미팅 메모 · 수수료 · 영업자는 넣지 않는다. 새 숫자 0(진단서 금액 그대로).
  */
 export function meetingFollowUp(d: DiagnosisSheet, next: { date: string; text: string } | null, sender = '', /** D-659 열린 올리기 링크 안내 줄(없으면 []) — '보내 주실 자료' 바로 아래 */ uploadLines: readonly string[] = []): string {
-  const out: string[] = [`대표님, 오늘 시간 내 주셔서 감사합니다. ${d.companyName} 건 오늘 말씀드린 내용을 정리해 드려요.`, '']
+  const out: string[] = [`${d.who || '대표님'}, 오늘 시간 내 주셔서 감사합니다. ${d.companyName} 건 오늘 말씀드린 내용을 정리해 드려요.`, '']
   if (d.picks.length) {
     out.push('■ 오늘 말씀드린 것')
     d.picks.forEach((p, i) => out.push(`${i + 1}. ${p.label} — ${p.text}${p.amount ? ` (${p.amount})` : ''}`))
@@ -271,8 +291,12 @@ export function meetingFollowUp(d: DiagnosisSheet, next: { date: string; text: s
     out.push('')
   }
   out.push('■ 다음 순서')
-  const meet = next && next.date >= d.today && MEET_WORDS.test(next.text) ? next : null
-  if (meet) out.push(`- 다음 만남: ${dayK(meet.date)} · ${meet.text.trim().slice(0, 40)}`)
+  const meet = next && next.date >= d.today && MEET_WORDS.test(next.text) && !isOthersMeet(next.text) ? next : null
+  // D-1059 약속 칸에 같이 적은 메모('— 깎아 달라고 함')는 문자에 넣지 않는다 — 만남 이름과 시각만
+  if (meet) {
+    const { base, time } = splitNextTime(meet.text)
+    out.push(`- 다음 만남: ${dayK(meet.date)} · ${apptSayName(base || meet.text)}${time ? ` · ${time}` : ''}`)
+  }
   out.push(d.requests.length ? '- 자료 받는 대로 결과를 정리해서 연락드리겠습니다.' : '- 진행하실 것을 정해 주시면 마감 · 서류는 저희가 챙기겠습니다.')
   out.push('', `※ ${d.notes[0]}`)
   if (sender) out.push(sender)

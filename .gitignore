@@ -43,6 +43,7 @@ dist-ssr
 .savesafedb-out
 .refer-out
 .review-out
+.say-out
 .again-out
 .progress-out
 .persistence-out

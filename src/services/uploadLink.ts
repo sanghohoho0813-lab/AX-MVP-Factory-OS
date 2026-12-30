@@ -7,6 +7,7 @@
  *  - 공개 화면(/up/<20자리>)은 로그인 없이 — 공개 함수 셋 + 보관함 넣기만 부른다. 로그인해 둔 브라우저에서 열어도
  *    그 사람 자격으로 올리지 않게 세션 없는 연결을 쓴다(getAnonSupabaseClient).
  */
+import { sayName } from './sayName'
 import { customerWho, type WhoRecord } from './customerWho'
 import { getDataModeConfig } from '../data/dataMode'
 import { getAnonSupabaseClient, getSupabaseClient } from '../lib/supabase/client'
@@ -131,7 +132,7 @@ export function koDate(iso: string): string {
 export function uploadRequestText(input: { who?: WhoRecord; link: Pick<UploadLinkInfo, 'slug' | 'docs' | 'expiresAt'>; origin?: string }): string {
   const who = customerWho(input.who ?? {})
   const until = koDate(input.link.expiresAt)
-  const docs = input.link.docs.map((d, i) => `${i + 1}. ${d.label}`)
+  const docs = input.link.docs.map((d, i) => `${i + 1}. ${sayName(d.label) || d.label}`)
   return [
     `안녕하세요, ${who}.`,
     '',
@@ -222,7 +223,8 @@ async function call(fn: string, args: Record<string, unknown>): Promise<UploadSt
 }
 
 export const saveUploadLink = (workspaceId: string, clientId: string, docs: UploadDoc[], days: number, note = '') =>
-  call('upload_link_save', { p_ws: workspaceId, p_client: clientId, p_docs: docs.slice(0, UPLOAD_DOCS_MAX), p_days: days, p_note: note })
+  call('upload_link_save', { p_ws: workspaceId, p_client: clientId, p_docs: docs.slice(0, UPLOAD_DOCS_MAX).map((d) => ({ ...d, label: sayName(d.label) || d.label })), // 고객 화면에 그대로 보이는 이름 — 같이 적은 메모는 뗀다
+    p_days: days, p_note: note })
 export const rotateUploadLink = (workspaceId: string, clientId: string) => call('upload_link_rotate', { p_ws: workspaceId, p_client: clientId })
 export const offUploadLink = (workspaceId: string, clientId: string) => call('upload_link_off', { p_ws: workspaceId, p_client: clientId })
 

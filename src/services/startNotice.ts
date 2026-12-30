@@ -12,6 +12,7 @@ import { feeRoot, feeSayName } from './feeParts'
 import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
 import { contractStageOf } from '../types/clientOps'
 import { serviceCallName } from '../content/clientOpsCatalog'
+import { sayTerms } from './sayName'
 import { friendlyDate } from './clientOpsNextAction'
 import { openRequests, requestProgress } from './docRequests'
 import { workNameKey } from './contractWork'
@@ -62,7 +63,7 @@ function whenText(f: FeeItem, today: string, met: string): string {
     if (f.conditionKind === 'funding_executed') return '정책자금이 입금되면'
     if (f.conditionKind === 'funding_50m') return '정책자금이 5천만원 이상 입금되면'
     if (f.conditionKind === 'funding_100m') return '정책자금이 1억원 이상 입금되면'
-    return (f.conditionText ?? '').trim()
+    return sayTerms(f.conditionText)
   }
   if (!DAY.test(f.dueDate)) return ''
   return f.dueDate >= today ? `${friendlyDate(f.dueDate)}까지` : `예정일 ${friendlyDate(f.dueDate)}`
@@ -88,8 +89,9 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
     const name = serviceCallName(key)
     const st = record.services[key]?.status
     if (!name || !st || st === 'not_started' || st === 'not_applicable') return []
-    const scope = offered.find((l) => workNameKey(l.name) === workNameKey(name))?.scope.trim() ?? ''
-    return [scope ? `${name} — ${scope}` : name]
+    const scope = offered.find((l) => workNameKey(l.name) === workNameKey(name))?.scope ?? ''
+    const say = sayTerms(scope)
+    return [say ? `${name} — ${say}` : name]
   })
 
   // D-1039 일부만 먼저 받아 나눈 나머지도 이 계약의 돈이다 — 빠지면 고객에게 합계를 적게 말한다

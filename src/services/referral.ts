@@ -11,6 +11,7 @@
  */
 import { contractStageOf, isGrantBookmark, type ClientOpsRecord } from '../types/clientOps'
 import { serviceCallName } from '../content/clientOpsCatalog'
+import { publicName, sayName } from './sayName'
 import { localDateOf } from '../lib/appClock'
 import { isReferCode, referCode, withBy } from '../lib/referTag'
 import { MOVED_IN_TEXT } from './clientOpsActivity'
@@ -197,7 +198,7 @@ export function recentGood(record: ClientOpsRecord, today: string, told = false)
   for (const a of record.fundingApplications ?? []) {
     if (isGrantBookmark(a)) continue
     const day = dayOf(a.executedAt)
-    if ((a.executedAmount ?? 0) > 0 && inWindow(day)) found.push({ why: `${md(day)} ${a.programName.trim() || '지원사업'} 입금`, day, work: a.programName.trim() })
+    if ((a.executedAmount ?? 0) > 0 && inWindow(day)) found.push({ why: `${md(day)} ${a.programName.trim() || '지원사업'} 입금`, day, work: sayName(a.programName) })
   }
   return found.sort((a, b) => a.day.localeCompare(b.day)).at(-1) ?? null
 }
@@ -236,7 +237,7 @@ export function referAskText(record: ClientOpsRecord, sender: string, moment: Re
   const me = sender.trim()
   return [
     `안녕하세요, ${customerWho(record)}.${me ? ` ${me}입니다.` : ''}`,
-    moment?.work ? `${moment.work} 일을 믿고 맡겨 주셔서 감사합니다.` : '늘 믿고 맡겨 주셔서 감사합니다.',
+    publicName(moment?.work) ? `${publicName(moment?.work)} 일을 믿고 맡겨 주셔서 감사합니다.` : '늘 믿고 맡겨 주셔서 감사합니다.',
     '혹시 주변에 비슷한 고민을 하시는 대표님이 계시면 아래 글을 그대로 전해 주시겠어요?',
     hasLink ? '이름과 연락처만 남기시면 제가 직접 연락드리겠습니다.' : '연락 주시는 분께는 제가 정성껏 상담해 드리겠습니다.',
     '떠오르는 분이 안 계시면 편하게 넘기셔도 괜찮습니다. 감사합니다.',

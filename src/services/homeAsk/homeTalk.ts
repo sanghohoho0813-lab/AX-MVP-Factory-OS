@@ -463,7 +463,9 @@ export function dateOfTalk(clause: string, today: string): string {
     const nextMonth = /다음\s*달\s*(\d{1,2})\s*일/.exec(c)
     const after = /(\d{1,2})\s*(일|주)\s*(뒤|후)/.exec(c)
     const y = Number(today.slice(0, 4))
-    if (md) {
+    // '작년 12월 3일' 은 앞날이 아니다(해를 버려 다가오는 12월 3일로 읽던 것)
+    if (md && /(?:작년|지난\s*해|전년)\s*\d{1,2}\s*월/.test(c)) d = ''
+    else if (md) {
       // D-844 '내년 12월 20일' — 올해 그날이 아직 안 왔어도 내년이다
       const nextYear = /(?:내년|명년)\s*\d{1,2}\s*월\s*\d{1,2}\s*일/.test(c)
       d = realIso(nextYear ? y + 1 : y, Number(md[1]), Number(md[2]))

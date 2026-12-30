@@ -182,7 +182,8 @@ export function pastDateOf(text: string, today: string): { date: string; said: s
     return d <= today ? { date: d, said: m[0] } : null
   }
   // 'X요일' 만 — 가장 가까운 지난 그 요일(오늘이 그 요일이면 지난주)
-  if ((m = /(?<![가-힣])([월화수목금토일])요일(?:날)?/.exec(text))) return { date: minus(today, (dow - DOW_IDX[m[1]] + 7) % 7 || 7), said: m[0] }
+  // '지난 금요일' 의 '지난' 도 날짜 말이다(이름에 '지난 주차비' 로 남던 것)
+  if ((m = /(?<![가-힣])(?:지난\s*|저번\s*)?([월화수목금토일])요일(?:날)?/.exec(text))) return { date: minus(today, (dow - DOW_IDX[m[1]] + 7) % 7 || 7), said: m[0] }
   if ((m = /(?:지난\s*달|저번\s*달|전달)\s*(\d{1,2})\s*일(?:날)?/.exec(text))) {
     const d = lastMonth(Number(m[1]))
     return d ? { date: d, said: m[0] } : null
@@ -192,7 +193,7 @@ export function pastDateOf(text: string, today: string): { date: string; said: s
     const d = ymd(Number(m[1]), Number(m[2]), Number(m[3]))
     return d && d <= today ? { date: d, said: m[0] } : null
   }
-  if ((m = /(작년\s*|지난해\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:날)?/.exec(text)) || (m = /()(?<![\d/.])(\d{1,2})\/(\d{1,2})(?![\d/])/.exec(text))) {
+  if ((m = /(작년\s*|지난해\s*)?(?:지난\s+)?(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:날)?/.exec(text)) || (m = /()(?<![\d/.])(\d{1,2})\/(\d{1,2})(?![\d/])/.exec(text))) {
     let d = ymd(m[1] ? Y - 1 : Y, Number(m[2]), Number(m[3]))
     // 올해 그날이 아직 안 왔으면 작년 그날
     if (d && d > today) d = ymd(Y - 1, Number(m[2]), Number(m[3]))

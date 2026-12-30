@@ -16,6 +16,7 @@ import { offerSent } from './pitchState'
 import { scenarioAnswer, type QuestionKey } from './scenarioAnswers'
 import { withProposal } from './proposalRecord'
 import { VOICES_MAX, type Voice } from './clientReviews'
+import { customerWho } from './customerWho'
 import { wonOf } from '../lib/format'
 
 /** 한 장에 담는 항목 수 · 글자 수 */
@@ -178,6 +179,8 @@ export interface OfferSender {
 
 export interface OfferDoc {
   companyName: string
+  /** 부르는 말 — 담당자만 아는 곳은 담당자로 */
+  who?: string
   today: string
   heard: string[]
   lines: SalesOfferLine[]
@@ -209,6 +212,7 @@ export function buildOfferDoc(record: ClientOpsRecord, input: OfferInput, today:
   const { voices: _, ...c } = cleanOffer(input)
   return {
     companyName: record.companyName,
+    who: customerWho(record),
     today,
     ...c,
     ...offerSums(c.lines),
@@ -245,7 +249,7 @@ export function offerTotalText(d: Pick<OfferDoc, 'total' | 'monthly' | 'open'>):
 
 /** 카톡으로 보낼 글 — 종이와 같은 내용 */
 export function offerKakao(d: OfferDoc): string {
-  const out: string[] = [`[${d.companyName}] 제안서`, '', '대표님, 상담 때 말씀 나눈 내용으로 제안드립니다.', '']
+  const out: string[] = [`[${d.companyName}] 제안서`, '', `${d.who || '대표님'}, 상담 때 말씀 나눈 내용으로 제안드립니다.`, '']
   if (d.heard.length) out.push('■ 말씀하신 것', ...d.heard.map((h) => `- ${h}`), '')
   out.push('■ 해 드릴 일')
   d.lines.forEach((l, i) => out.push(`${i + 1}. ${l.name}${l.scope ? ` — ${l.scope}` : ''} (${offerFeeText(l.fee, l.monthly)})`))

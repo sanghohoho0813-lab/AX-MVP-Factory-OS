@@ -6,6 +6,7 @@
  */
 
 import { customerWho } from './customerWho'
+import { publicName, sayName } from './sayName'
 import type { ClientOpsRecord, DocumentKey, ServiceKey } from '../types/clientOps'
 import { serviceStateOf } from '../types/clientOps'
 import {
@@ -102,7 +103,7 @@ export function buildDocumentRequestMessage(
   }
 
   const purpose = (() => {
-    const all = new Set(lines.flatMap((l) => l.neededFor))
+    const all = new Set(lines.flatMap((l) => l.neededFor).map(publicName).filter(Boolean))
     const list = [...all]
     if (list.length === 0) return '진행'
     if (list.length === 1) return list[0]
@@ -112,7 +113,7 @@ export function buildDocumentRequestMessage(
   const body = lines
     .map((l, i) => {
       const tail = l.reason === 'expired' ? ' (기존 서류는 유효기간이 지나 새 발급본이 필요합니다)' : ''
-      return `${i + 1}. ${l.label}${tail}\n   - ${l.where}`
+      return `${i + 1}. ${sayName(l.label) || l.label}${tail}\n   - ${l.where}`
     })
     .join('\n')
 

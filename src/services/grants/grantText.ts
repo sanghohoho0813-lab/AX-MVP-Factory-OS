@@ -484,16 +484,16 @@ export function parseBizinfoJson(text: string): BizinfoParse {
 /* 영업 문구 (카톡 · 문자)                                                */
 /* ------------------------------------------------------------------ */
 
-export function shareMessage(o: { companyName: string; profileLine: string; matches: GrantMatch[]; link: string; sender: string; max?: number }): string {
+export function shareMessage(o: { companyName: string; profileLine: string; matches: GrantMatch[]; link: string; sender: string; max?: number; /** 부르는 말(companyWho) — 없으면 '회사 대표님' */ who?: string }): string {
   const max = o.max ?? 5
   const fit = o.matches.filter((m) => m.verdict === 'fit')
   const check = o.matches.filter((m) => m.verdict === 'check')
   const top = [...fit, ...check].slice(0, max)
-  const who = o.companyName.trim() ? `${o.companyName.trim()} 대표님` : '대표님'
+  const who = o.who || (o.companyName.trim() ? `${o.companyName.trim()} 대표님` : '대표님')
   const lines = [
     `${who}, 안녕하세요. ${o.sender}입니다.`,
     '',
-    `대표님 회사 조건${o.profileLine ? `(${o.profileLine})` : ''}으로 지금 신청할 수 있는 지원사업을 찾아봤습니다.`,
+    `${/대표님$/.test(who) ? '대표님 회사' : '회사'} 조건${o.profileLine ? `(${o.profileLine})` : ''}으로 지금 신청할 수 있는 지원사업을 찾아봤습니다.`,
     `조건이 맞는 사업 ${fit.length}건${check.length ? `, 한두 가지만 확인하면 되는 사업 ${check.length}건` : ''}입니다.`,
     '',
     ...top.map((m) => `· ${m.notice.title} — ${m.deadline.label}${m.verdict === 'check' ? ' (확인 필요)' : ''}`),
@@ -505,15 +505,15 @@ export function shareMessage(o: { companyName: string; profileLine: string; matc
 }
 
 /** 공고 하나를 여러 업체에 알릴 때 — 업체마다 한 통 */
-export function noticeMessage(o: { companyName: string; match: GrantMatch; sender: string }): string {
+export function noticeMessage(o: { companyName: string; match: GrantMatch; sender: string; who?: string }): string {
   const n = o.match.notice
-  const who = o.companyName.trim() ? `${o.companyName.trim()} 대표님` : '대표님'
+  const who = o.who || (o.companyName.trim() ? `${o.companyName.trim()} 대표님` : '대표님')
   const okReasons = o.match.reasons.filter((r) => r.state === 'ok' && r.key !== 'region').map((r) => r.text.split(' — ')[0])
   const unknown = o.match.reasons.filter((r) => r.state === 'unknown').map((r) => r.label)
   return [
     `${who}, 안녕하세요. ${o.sender}입니다.`,
     '',
-    `대표님 회사에 맞는 지원사업 공고가 있어 알려 드립니다.`,
+    `${/대표님$/.test(who) ? '대표님 회사' : '회사'}에 맞는 지원사업 공고가 있어 알려 드립니다.`,
     '',
     `■ ${n.title}`,
     n.agency ? `· 소관: ${n.agency}` : '',

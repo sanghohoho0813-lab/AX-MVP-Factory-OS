@@ -13,6 +13,7 @@
  *  선정 · 승인을 약속하지 않는다. 짐작한 때(해마다 · 결산 기준)는 approx 로 표시해 '확인' 이라고 쓴다.
  */
 import type { ClientOpsRecord } from '../types/clientOps'
+import { companyWho, customerWho } from './customerWho'
 import type { Insight } from './clientInsights'
 import type { GrantMatch } from './grants/grantMatch'
 import { buildClientSchedule, type ScheduleEvent } from './clientOpsSchedule'
@@ -51,6 +52,8 @@ export interface YearMonth {
 
 export interface YearPlan {
   companyName: string
+  /** 부르는 말('가람정밀(주) 대표님') */
+  who?: string
   /** '2026년 11월 ~ 2027년 10월' */
   range: string
   months: YearMonth[]
@@ -233,6 +236,7 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
   const last = addMonths(start, 11)
   return {
     companyName: record.companyName || '(이름 없음)',
+    who: record.companyName ? companyWho(record) : customerWho(record),
     range: `${monthName(start, true)} ~ ${monthName(last, true)}`,
     months,
     total: items.length,
@@ -255,7 +259,7 @@ export function yearItemText(x: YearItem): string {
 
 /** 카톡 요약 — 일이 있는 달만 */
 export function yearPlanKakao(p: YearPlan, sender = ''): string {
-  const lines = [`${p.companyName} 대표님, 앞으로 1년 자금 일정을 정리했어요(${p.range}).`]
+  const lines = [`${p.who || `${p.companyName} 대표님`}, 앞으로 1년 자금 일정을 정리했어요(${p.range}).`]
   for (const m of p.months) {
     if (!m.items.length) continue
     lines.push('', `[${m.label}]`)

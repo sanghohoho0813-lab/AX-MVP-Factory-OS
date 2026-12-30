@@ -2,6 +2,7 @@
  * 지원사업 알림 — 불러오기 · 알리기(카톡 문구 · 찾기 링크 · 고객 화면) (D-141).
  * 알림 화면 · 업체 상세 · 오늘이 같은 동작을 쓴다. 알릴 때마다 '보낸 기록' 을 남긴다(다시 보낼 때 날짜가 보인다).
  */
+import { companyWho } from '../../services/customerWho'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthContext } from '../../auth/authContext'
 import { brand } from '../../brand/brand.config'
@@ -153,7 +154,7 @@ export function useGrantActions(o: {
 
   const copyNotice = useCallback(
     async (client: GrantClient, match: GrantMatch) => {
-      const ok = await copyText(noticeMessage({ companyName: client.record.companyName, match, sender }))
+      const ok = await copyText(noticeMessage({ companyName: client.record.companyName, who: companyWho(client.record), match, sender }))
       toast(ok ? `${client.record.companyName} — 카톡 문구를 복사했습니다` : '복사하지 못했습니다')
       if (!ok) return
       await remember(client.record.id, [match.notice.id], 'kakao')
@@ -165,7 +166,7 @@ export function useGrantActions(o: {
   const copyAll = useCallback(
     async (client: GrantClient, matches: GrantMatch[]) => {
       const link = pilot ? '' : finderLink(window.location.origin, client.profile)
-      const text = shareMessage({ companyName: client.record.companyName, profileLine: profileLine(client.profile), matches, link, sender })
+      const text = shareMessage({ companyName: client.record.companyName, who: companyWho(client.record), profileLine: profileLine(client.profile), matches, link, sender })
       const ok = await copyText(text)
       toast(ok ? `${client.record.companyName} — 맞는 공고 ${matches.length}건 문구를 복사했습니다` : '복사하지 못했습니다')
       if (!ok) return
@@ -178,7 +179,7 @@ export function useGrantActions(o: {
   )
 
   /** D-623 골라서 보내기 — 미리 보기 글(보내는 글과 같은 함수) */
-  const digestText = useCallback((client: GrantClient, items: readonly DigestItem[], note: string) => digestMessage({ companyName: client.record.companyName, sender, items, note }), [sender])
+  const digestText = useCallback((client: GrantClient, items: readonly DigestItem[], note: string) => digestMessage({ companyName: client.record.companyName, who: companyWho(client.record), sender, items, note }), [sender])
 
   /** D-623 고른 공고 · 한 줄 의견을 한 통으로 복사하고, 그때의 공고 이름 · 의견까지 보낸 기록에 남긴다 */
   const sendDigest = useCallback(

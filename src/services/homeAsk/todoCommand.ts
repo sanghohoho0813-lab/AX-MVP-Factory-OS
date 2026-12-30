@@ -1004,7 +1004,9 @@ export function todoDayLabel(it: Pick<TodoCommandItem, 'date' | 'daily'>, today:
   const d = new Date(`${today}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + 1)
   if (it.date === d.toISOString().slice(0, 10)) return '내일'
-  return `${Number(it.date.slice(5, 7))}/${Number(it.date.slice(8))}`
+  // D-1060 열 달도 더 남은 날은 해까지 — 며칠 전에 지난 날을 말한 것일 수 있다('12월 29일' 을 1월 2일에)
+  const far = Date.parse(`${it.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`) > 300 * 86_400_000
+  return `${far ? `${it.date.slice(0, 4)}.` : ''}${Number(it.date.slice(5, 7))}/${Number(it.date.slice(8))}`
 }
 
 /** '오늘 2 · 내일 1 · 매일 1' */

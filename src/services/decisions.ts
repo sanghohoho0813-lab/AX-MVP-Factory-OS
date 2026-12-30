@@ -41,7 +41,7 @@ import { isMovedIn, withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
 import { apptPath } from './apptDue'
 import { salesStageOf } from './salesPipeline'
-import { feeFamily } from './feeParts'
+import { feeFamily, feeSayName, feeToldOn } from './feeParts'
 import { leftFeesText, leftWorkOf, withLeftDropped, withoutLeft } from './leftClient'
 import { againBoardOnly, recontactOf, type ContactTouch } from './recontact'
 import { SERVICES, allServiceMetas } from '../content/clientOpsCatalog'
@@ -158,9 +158,10 @@ const serviceName = (key: string): string | null => (SERVICES.find((m) => m.key 
 
 /** 받을 돈 — 입금 요청 문구(고객에게 보내는 말 · 안쪽 말 없음) */
 export function paymentReminderMessage(record: ClientOpsRecord, label: string, amount: number | null, dueDate: string): string {
-  const who = customerWho(record, `${record.companyName} 대표님`)
-  const what = `${label || '용역 대금'}${amount ? ` ${won(amount)}` : ''}`
-  return `${who}, 안녕하세요. ${what}의 입금 예정일(${Number(dueDate.slice(5, 7))}월 ${Number(dueDate.slice(8, 10))}일)이 지나 확인차 연락드립니다. 이미 보내셨다면 말씀 부탁드리고, 아직이시면 편하실 때 입금 부탁드립니다. 감사합니다.`
+  const what = `${feeSayName(label) || '용역 대금'}${amount ? ` ${won(amount)}` : ''}`
+  // 여러 달 밀린 매달 돈은 날을 말하지 않는다(dueDate '')
+  const when = dueDate ? `의 입금 예정일(${Number(dueDate.slice(5, 7))}월 ${Number(dueDate.slice(8, 10))}일)이 지나 확인차` : ' 입금이 아직 확인되지 않아'
+  return `${customerWho(record)}, 안녕하세요. ${what}${when} 연락드립니다. 이미 보내셨다면 말씀 부탁드리고, 아직이시면 편하실 때 입금 부탁드립니다. 감사합니다.`
 }
 
 /** D-1026 업체마다 업무 일기에 적힌 마지막 연락(recontact journalTouch) — 못 읽었거나 남의 화면이면 null(그때는 '다시 연락' 을 묻지 않는다) */
@@ -354,6 +355,11 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
       // D-1019 매달 받는 돈은 며칠 틈을 두고 · 여러 달 밀려도 한 줄로
       .filter((f) => feeStateOf(f, today, funding) === 'overdue' && !quietMonth(f, today) && !laterOfSameMonthly(f, record.fees))
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+      // D-1059 '보낼 안내' 에서 [보냈어요] 한 지 이레 안이면 같은 돈을 또 묻지 않는다(그 뒤 아직이면 다시)
+      .filter((f) => {
+        const told = feeToldOn(record, f)
+        return !told || daysBetween(told, today) >= 7
+      })
       .slice(0, 2)
     for (const f of late) {
       const days = daysBetween(f.dueDate, today)
@@ -365,7 +371,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
         why: `받기로 한 날(${md(f.dueDate)})이 ${days}일 지났습니다`,
         yesLabel: '요청 문구 복사',
         noLabel: '나중에',
-        effect: { type: 'copy', text: paymentReminderMessage(record, owed.label, owed.amount, f.dueDate), log: `입금 요청 문구 복사 · ${owed.label || '수금'}` },
+        effect: { type: 'copy', text: paymentReminderMessage(record, owed.label, owed.amount, owed.count > 1 ? '' : f.dueDate), log: `입금 요청 문구 복사 · ${owed.label || '수금'}` },
         openPath: `/ops/clients/${record.id}?tab=fees`,
         rank: 18,
         doneText: '입금 요청 문구를 복사했습니다 — 카톡에 붙여 보내세요',

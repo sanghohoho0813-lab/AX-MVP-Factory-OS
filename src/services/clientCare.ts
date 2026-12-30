@@ -25,6 +25,9 @@ import { localDateOf, nowDate } from '../lib/appClock'
 import { koCompare } from '../lib/koCompare'
 import { RENEWAL_AFTER, RENEWAL_AHEAD, addDay, renewalState, renewalText } from './contractRenewal'
 import { customerWho } from './customerWho'
+import { publicName } from './sayName'
+import { friendlyDate } from './clientOpsNextAction'
+import { josa } from '../lib/josa'
 import { greetWordOf, isGreetKey } from './greetMark'
 
 export const CARE_QUIET_DAYS = 30
@@ -262,10 +265,13 @@ export function careMessage(record: ClientOpsRecord, item: CareItem, today: stri
   const done: string[] = []
   if (r.headline.securedBasis !== 'none') done.push(`${r.headline.securedBasis === 'executed' ? '자금 확보' : '지원사업 선정'} ${wonShort(r.headline.securedTotal)}`)
   if (r.headline.pendingTotal) done.push(`지원사업 선정 ${wonShort(r.headline.pendingTotal)}`)
-  if (r.done.length) done.push(r.done.slice(-3).map((d) => d.label).join(' · '))
-  if (done.length) lines.push(`${item.reason === 'anniversary' ? '지난 1년' : '그동안'} 함께 ${done.join(', ')}까지 해 왔습니다.`)
-  const next = r.next[0]
-  if (next) lines.push(`다음으로 ${md(next.date)} ${next.text} 챙기고 있습니다.`)
+  // 문자 알림에 뜨면 곤란한 일(가지급금 · 명의신탁)은 이름을 부르지 않는다
+  const works = r.done.map((d) => publicName(d.label)).filter(Boolean).slice(-3)
+  if (works.length) done.push(works.join(' · '))
+  if (done.length) lines.push(`${item.reason === 'anniversary' ? '지난 1년' : '그동안'} 함께한 일은 ${done.join(', ')}입니다.`)
+  // D-1059 신청 마감 · 결과 발표만 — 업무 목표일 · 서류 유효기간은 우리가 챙길 일이라 안부에 적지 않는다
+  const next = r.next.find((x) => /(?:신청 마감|결과 발표)$/.test(x.text))
+  if (next) lines.push(`${friendlyDate(next.date)} ${josa(next.text, '을/를')} 챙기고 있습니다.`)
   lines.push(
     item.reason === 'renewal'
       ? '그동안의 성과를 한 장으로 정리해 드리고, 다음 계약 기간에 이어서 챙길 것도 말씀드리고 싶습니다. 편하신 때 30분 뵐 수 있을까요?'

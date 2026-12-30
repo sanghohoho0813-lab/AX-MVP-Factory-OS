@@ -18,6 +18,7 @@
 import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
 import { isGrantBookmark } from '../types/clientOps'
 import { SERVICE_STATUS_LABEL, serviceFullName } from '../content/clientOpsCatalog'
+import { sayName, toolSayName } from './sayName'
 import { buildClientReport, reportFrom, wonShort } from './clientReport'
 import { subsidyLeftText, type SubsidyBook } from './subsidyIncome'
 import { documentStatus, documentsWithExpiry } from './clientOpsAlerts'
@@ -243,7 +244,8 @@ export function buildReportDraft(input: {
   }
   // D-1052 업무 순서에서 끝낸 걸음 — 직원이 적은 글이라 꺼 둔 채
   for (const s of stepsDoneIn(record, period.from, period.to).slice(-12)) done.push(line(`${serviceLabel(s.key)}: ${s.text}`, { date: s.on, on: false, internal: true, source: { type: 'service', id: `${String(s.key)}:step:${s.id}`, at: s.on } }))
-  for (const t of rep.tools) done.push(line(`${t.title} — ${t.verdict}`, { date: t.date, source: { type: 'tool', id: t.title, at: t.date } }))
+  // D-1059 판정 말 · 예상 금액('진행 가능성 낮음 · 연간 약 1,200만원')은 고객 글에 쓰지 않는다 — 무엇을 검토했는지만, 그것도 꺼 둔 채(직접 켜야 나간다)
+  for (const t of rep.tools) done.push(line(`${toolSayName(t.title)} 검토`, { on: false, date: t.date, source: { type: 'tool', id: t.title, at: t.date } }))
   // D-972 맞춤 진단서 — 이 기간에 뽑은 것 가운데 가장 최근 하나. '전달' 만 적는다(판정 말 · 금액 · 요청 자료는 적지 않는다 · 먼저 살펴볼 것 이름 셋까지)
   // D-974 기록이 아는 것은 인쇄 · 복사뿐이라 꺼 둔 채로 둔다 — 실제로 드렸으면 담당자가 켠다(고객에게 가는 글에 안 드린 것을 '전달' 이라 쓰지 않게)
   const given = (record.diagnosisGiven ?? [])
@@ -281,8 +283,8 @@ export function buildReportDraft(input: {
     if (date && DAY.test(date) && date >= today && date <= until) next.push(line(text, { date, source }))
   }
   for (const a of record.fundingApplications) {
-    if ((a.status === 'watching' || a.status === 'preparing') && a.applyDueDate && !isGrantBookmark(a)) pushNext(a.applyDueDate, `${a.programName || '지원사업'} 신청 마감`, { type: 'funding', id: a.id })
-    if ((a.status === 'submitted' || a.status === 'reviewing') && a.resultDueDate) pushNext(a.resultDueDate, `${a.programName || '지원사업'} 결과 발표 예정`, { type: 'funding', id: a.id })
+    if ((a.status === 'watching' || a.status === 'preparing') && a.applyDueDate && !isGrantBookmark(a)) pushNext(a.applyDueDate, `${sayName(a.programName) || '지원사업'} 신청 마감`, { type: 'funding', id: a.id })
+    if ((a.status === 'submitted' || a.status === 'reviewing') && a.resultDueDate) pushNext(a.resultDueDate, `${sayName(a.programName) || '지원사업'} 결과 발표 예정`, { type: 'funding', id: a.id })
   }
   for (const [key, st] of Object.entries(record.services) as [ServiceKey, ClientOpsRecord['services'][ServiceKey]][]) {
     if (st && (st.status === 'in_progress' || st.status === 'waiting_client') && st.dueDate) pushNext(dayOf(st.dueDate), `${serviceLabel(key)} 목표일`, { type: 'service', id: String(key) })

@@ -24,7 +24,8 @@ import { withActivity } from '../clientOpsActivity'
 import type { GrantNotice } from './grantMatch'
 import { nowDate } from '../../lib/appClock'
 import { rejectedTwinOf } from './grantRetry'
-import { customerWho } from '../customerWho'
+import { customerWho, type WhoRecord } from '../customerWho'
+import { sayName } from '../sayName'
 
 /** 공고 글에 제출서류가 없을 때 — 정부 지원사업에 흔히 내는 것 */
 export const DEFAULT_APPLY_DOCS: readonly string[] = [
@@ -297,6 +298,13 @@ export function withApplyDocs(record: ClientOpsRecord, appId: string, docs: Appl
 }
 
 const DOW = ['일', '월', '화', '수', '목', '금', '토']
+/** 마감 하루 전 — 서류를 언제까지 받아야 하나 */
+function dayBefore(due: string): string {
+  const t = new Date(`${due}T00:00:00Z`)
+  t.setUTCDate(t.getUTCDate() - 1)
+  return `${t.getUTCMonth() + 1}월 ${t.getUTCDate()}일(${DOW[t.getUTCDay()]})`
+}
+
 function dueLine(app: FundingApplication, today: string): string {
   if (!app.applyDueDate) return ''
   const [y, m, d] = app.applyDueDate.split('-').map(Number)
@@ -326,7 +334,8 @@ export function grantDocRequestMessage(record: ClientOpsRecord, app: FundingAppl
   const r = applyReadiness(record, app, today)
   const who = customerWho(record, `${record.companyName} 담당자님`)
   const due = dueLine(app, today)
-  const head = [`안녕하세요, ${who}.`, `'${app.programName}' 신청을 준비하고 있습니다.${due ? `\n마감: ${due}` : ''}`]
+  const past = r.daysLeft !== null && r.daysLeft < 0
+  const head = [`안녕하세요, ${who}.`, `'${sayName(app.programName) || '지원사업'}' 신청을 준비하고 있습니다.${due && !past ? `\n마감: ${due}` : ''}`]
   if (r.needFromClient.length === 0) {
     return [...head, '', '필요한 서류는 모두 받았습니다. 신청서 작성이 끝나면 다시 연락드리겠습니다.'].join('\n')
   }
@@ -343,7 +352,12 @@ export function grantDocRequestMessage(record: ClientOpsRecord, app: FundingAppl
     ...lines,
     ...(have.length ? ['', `이미 받은 서류: ${have.join(' · ')}`] : []),
     '',
-    r.daysLeft !== null && r.daysLeft <= 7 ? '마감이 가까워 가능하면 이번 주 안에 부탁드립니다. 감사합니다.' : '감사합니다.',
+    // D-1059 마감이 내일인데 '이번 주 안에' 라고 하지 않는다 · 지난 마감은 재촉하지 않는다
+    r.daysLeft === null || past || r.daysLeft > 7
+      ? '감사합니다.'
+      : r.daysLeft <= 1
+        ? `마감이 ${r.daysLeft === 0 ? '오늘' : '내일'}이라 가능하시면 지금 바로 부탁드립니다. 감사합니다.`
+        : `마감이 가까워 가능하면 ${dayBefore(app.applyDueDate)}까지 부탁드립니다. 감사합니다.`,
   ].join('\n')
 }
 
@@ -520,10 +534,10 @@ export type ApplyNewsKind = 'submitted' | 'selected' | 'rejected'
 /**
  * 고객에게 알릴 소식 — 고객 화면 소식 · 카톡에 같은 글. 고객에게 보이는 글이라 우리 쪽 사정(성공보수 · 요율 · 메모)은 넣지 않는다.
  */
-export function applyNews(record: Pick<ClientOpsRecord, 'representativeName' | 'companyName'>, app: FundingApplication, kind: ApplyNewsKind): { title: string; body: string; kakao: string } {
+export function applyNews(record: Pick<ClientOpsRecord, 'representativeName' | 'companyName'> & WhoRecord, app: FundingApplication, kind: ApplyNewsKind, today?: string): { title: string; body: string; kakao: string } {
   // D-1032 손으로 적은 건은 정책자금(대출 · 보증)일 수 있다 — '협약 · 지원금 수령' 이라고 하지 않는다
   const byHand = !app.docs && !app.noticeId
-  const name = app.programName || '지원사업'
+  const name = sayName(app.programName) || '지원사업'
   const dayText = (iso?: string | null) => {
     if (!iso) return ''
     const [y, m, d] = iso.split('-').map(Number)
@@ -533,7 +547,8 @@ export function applyNews(record: Pick<ClientOpsRecord, 'representativeName' | '
   let body = ''
   if (kind === 'submitted') {
     title = `'${name}' 신청을 접수했습니다`
-    body = app.resultDueDate ? `결과 발표는 ${dayText(app.resultDueDate)} 예정입니다. 결과가 나오면 바로 알려 드리겠습니다.` : '결과가 나오면 바로 알려 드리겠습니다.'
+    // 발표일이 지났으면 '예정입니다' 라고 하지 않는다
+    body = app.resultDueDate && (!today || app.resultDueDate >= today) ? `결과 발표는 ${dayText(app.resultDueDate)} 예정입니다. 결과가 나오면 바로 알려 드리겠습니다.` : '결과가 나오면 바로 알려 드리겠습니다.'
   } else if (kind === 'selected' && byHand) {
     title = `'${name}' 신청이 승인되었습니다`
     body = `${app.approvedAmount ? `확정 금액은 ${app.approvedAmount.toLocaleString('ko-KR')}원입니다. ` : ''}약정부터 입금까지 이어서 안내드리겠습니다. 축하드립니다.`

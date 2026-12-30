@@ -18,6 +18,7 @@
  *  우리는 돌려준 날만 안다 — 그날로 기한을 세되, 계약을 없앤 날이 다르면 그날로 적으라고 화면에 알린다.
  */
 import { bareFeeLabel, feeRoot } from './feeParts'
+import { sayName } from './sayName'
 import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
 import { withActivity } from './clientOpsActivity'
 import { editClient, withFee } from './clientOpsService'
@@ -257,7 +258,8 @@ export function invoiceCopyText(r: ClientOpsRecord, row: Pick<InvoiceRow, 'label
     ...(row.refundId ? ['종류: 수정 세금계산서'] : []),
     `작성일자: ${row.base}`,
     ...invoiceBuyer(r).rows.map((x) => `${x.label}: ${x.value}`),
-    `품목: ${row.label}`,
+    // D-1059 품목은 고객이 받는 종이에 찍힌다 — 이름에 같이 적은 우리끼리 메모는 뗀다
+    `품목: ${sayName(row.label) || '대금'}`,
     ...(s ? [`공급가액: ${wonText(s.supply)}`, `세액: ${wonText(s.tax)}`, `합계: ${wonText(s.total)}`] 
       : [`금액: ${wonText(row.amount)}`]),
     ...(row.refundId && row.first ? [`비고: 처음 세금계산서 ${row.first}`] : []),

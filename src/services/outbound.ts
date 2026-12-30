@@ -27,6 +27,7 @@ import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
 import { customerWho } from './customerWho'
+import { apptSayName, isOthersMeet, publicName, sayTerms } from './sayName'
 import { HELLO_NEXT_ACTION, leftWords, type LeftWords } from './leftWords'
 import { metLines, readCardTodo } from './cardMet'
 import { twinOf } from './clientTwin'
@@ -36,6 +37,7 @@ import type { JournalEntry } from '../types/bridge'
 import { startSentOn } from './contractStart'
 import { typedPlaceOf } from './apptKind'
 import { feeFamily, feeSayName, feeToldOn, lastPartPaid } from './feeParts'
+import { lateFeeAsk, wonShortText } from './feeAsk'
 import { startBody, startParts } from './startNotice'
 
 export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review'
@@ -134,21 +136,7 @@ export function daysBetween(from: string, to: string): number {
 /** '홍길동 대표님' · '이과장님' · '대표님' — 부르는 말은 customerWho 한 곳(D-1014) */
 export const noticeWho = customerWho
 
-const won = (n: number): string => `${Math.round(n).toLocaleString('ko-KR')}원`
-
-/** '3,300,000원' 대신 읽기 쉬운 '330만원'(만 단위로 딱 떨어질 때만) */
-export function wonShortText(n: number): string {
-  if (n >= 10_000 && n % 10_000 === 0) {
-    const man = n / 10_000
-    if (man >= 10_000) {
-      const eok = Math.floor(man / 10_000)
-      const rest = man % 10_000
-      return rest ? `${eok.toLocaleString('ko-KR')}억 ${rest.toLocaleString('ko-KR')}만원` : `${eok.toLocaleString('ko-KR')}억원`
-    }
-    return `${man.toLocaleString('ko-KR')}만원`
-  }
-  return won(n)
-}
+export { wonShortText }
 
 /**
  * D-1028 입금 계좌 한 줄 — 컨설턴트가 '내 정보' 에 적어 둔 것 그대로. 번호가 안 보이면(은행 이름만 적은 것) 넣지 않는다.
@@ -221,9 +209,6 @@ function cardNotice(record: ClientOpsRecord, today: string, sender: string): Out
   }
 }
 
-/** 우리끼리 부르는 약속 이름('클로징 미팅 · 제안 방문')은 고객 글에 쓰지 않는다 — '미팅 · 방문' 으로 */
-const customerAppt = (what: string): string => what.replace(/(?:클로징|제안|계약|추가|영업|세일즈|설득)\s*(?=미팅|방문|상담|면담|회의)/g, '').trim() || what
-
 function meetNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
   const date = record.nextActionDueDate
   if (!date || !DAY.test(date)) return null
@@ -231,6 +216,8 @@ function meetNotice(record: ClientOpsRecord, today: string, sender: string): Out
   if (date !== today && date !== tomorrow) return null
   const text = (record.nextAction ?? '').trim()
   if (!text || !MEET_NOTICE_WORDS.test(text) || MEET_NOTICE_SKIP.test(text)) return null
+  // D-1059 고객 없이 하는 만남('세무사 미팅 · 팀 회의')과, 보류 · 이탈로 옮긴 곳에 남아 있는 예전 약속은 안내하지 않는다
+  if (isOthersMeet(splitNextTime(text).base || text) || (contractStageOf(record.status) === 'pre' && (record.sales?.stage === 'hold' || record.sales?.stage === 'lost'))) return null
   const id = `meet:${date}`
   if (record.notices?.[id]) return null
   const { base, time } = splitNextTime(text)
@@ -247,7 +234,7 @@ function meetNotice(record: ClientOpsRecord, today: string, sender: string): Out
     title: `${when} ${what}${time ? ` · ${time}` : ''}`,
     text: [
       greet(record, sender),
-      `${at} ${customerAppt(what)} 일정 확인차 연락드립니다.`,
+      `${at} ${apptSayName(what)} 일정 확인차 연락드립니다.`,
       ...(place ? [`장소: ${place}`] : []),
       '혹시 시간이 바뀌셨으면 편하게 말씀해 주세요. 감사합니다.',
     ].join('\n'),
@@ -391,8 +378,8 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
       ? '맡겨 주신 일을 마무리해'
       : fee.conditionKind === 'funding_executed' || fee.conditionKind === 'funding_50m' || fee.conditionKind === 'funding_100m'
         ? '정책자금이 입금되어 말씀드린'
-      : fee.conditionKind === 'custom' && (fee.conditionText ?? '').trim()
-        ? `말씀드린 조건(${(fee.conditionText ?? '').trim()})이 되어`
+      : fee.conditionKind === 'custom' && sayTerms(fee.conditionText)
+        ? `말씀드린 조건(${sayTerms(fee.conditionText)})이 되어`
         : '말씀드린 조건이 되어'
   const again = !!sentAt
   const title = again ? `${label}${money} · 청구한 지 ${daysBetween(sentAt as string, today)}일 · 입금 전` : `${label}${money} · 청구할 때`
@@ -511,14 +498,15 @@ function doneNotice(record: ClientOpsRecord, today: string, sender: string): Out
   const id = listed.length <= 125 ? listed : `done:${latest}`
   if (notices[id]) return null
   const names = [...new Set(done.map((x) => serviceCallName(x.key)).filter(Boolean))].slice(0, 3)
-  const what = names.length ? names.join(' · ') : '맡겨 주신'
+  // D-1059 문자 알림에 뜨면 곤란한 일은 이름 없이('맡겨 주신 일을 마무리했습니다') — 화면 제목에는 그대로
+  const said = names.map(publicName).filter(Boolean)
   return {
     key: `${record.id}|${id}`,
     kind: 'done',
     clientId: record.id,
     companyName: record.companyName || '(이름 없음)',
     title: `${names.length ? names.join(' · ') : '업무'} 마무리 · 알려 드릴 때`,
-    text: [greet(record, sender), `${names.length ? `맡겨 주신 ${what}` : what} 일을 마무리했습니다.`, '진행 결과와 앞으로 챙기실 것을 간단히 말씀드리고 싶은데, 편하신 때 알려 주세요.', '감사합니다.'].join('\n'),
+    text: [greet(record, sender), `맡겨 주신 ${said.length ? `${said.join(' · ')} ` : ''}일을 마무리했습니다.`, '진행 결과와 앞으로 챙기실 것을 간단히 말씀드리고 싶은데, 편하신 때 알려 주세요.', '감사합니다.'].join('\n'),
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id },
     // 돈 · 약속 · 서류(1 ~ 4) 다음 — 급한 연락을 밀어내지 않는다
@@ -562,7 +550,8 @@ function replyNotice(record: ClientOpsRecord, today: string, sender: string): Ou
   // 이번에 기다리기 시작한 뒤에 보낸 회신 부탁이 있으면 '다시 여쭤본'
   const sentAt = lastSent && lastSent >= waiting[0].day ? lastSent : ''
   const names = [...new Set(waiting.map((x) => serviceCallName(x.key)).filter(Boolean))].slice(0, 3)
-  const what = names.length ? `${names.join(' · ')} 진행을 위해` : '진행을 위해'
+  const said = names.map(publicName).filter(Boolean)
+  const what = said.length ? `${said.join(' · ')} 진행을 위해` : '진행을 위해'
   const waited = daysBetween(waiting[0].day, today)
   const again = !!sentAt && DAY.test(sentAt)
   const ask = again
@@ -618,10 +607,10 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
     let title: string
     let ask: string
     const when = state === 'overdue' ? `예정일 ${-left}일 지남` : left === 0 ? '오늘 입금 예정' : `${left === 1 ? '내일' : `${left}일 뒤`} 입금 예정`
-    const say = state === 'overdue' ? `${dayText} 입금 예정이었으나 아직 확인되지 않았습니다` : left === 0 ? `오늘 ${dayText} 입금 예정입니다` : `입금 예정일은 ${dayText}입니다`
+    const say = state === 'overdue' ? (owed.count > 1 ? '아직 확인되지 않았습니다' : `${dayText} 입금 예정이었으나 아직 확인되지 않았습니다`) : left === 0 ? `오늘 ${dayText} 입금 예정입니다` : `입금 예정일은 ${dayText}입니다`
     if (state === 'overdue') {
       title = `${label}${money} · 예정일 ${-left}일 지남`
-      ask = `${dayText} 입금 예정이었던 ${label}${money} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
+      ask = lateFeeAsk(label, amount, owed.count > 1 ? '' : fee.dueDate)
     } else if (left === 0) {
       title = `${label}${money} · 오늘 입금 예정`
       ask = `오늘(${dayText})은 ${label}${money} 입금 예정일입니다. 이미 보내셨다면 이 메시지는 넘기셔도 됩니다.`

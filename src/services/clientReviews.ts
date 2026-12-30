@@ -18,6 +18,7 @@ import { customerWho } from './customerWho'
 import { buildNameIndex, findClientNames, hitKey, industryOf, maskClientNames, regionOf, type NameIndex, type NameSource } from './marketing/clientCase'
 import type { OutboundNotice } from './outbound'
 import { recentGood, type ReferMoment } from './referral'
+import { publicName } from './sayName'
 import { REVIEW_TEXT_MAX, REVIEWS_MAX } from './reviewShape'
 
 /** 제안서 한 장에 넣는 후기 수 */
@@ -34,7 +35,7 @@ export function reviewAskText(record: ClientOpsRecord, sender: string, moment: R
   const me = sender.trim()
   return [
     `안녕하세요, ${customerWho(record)}.${me ? ` ${me}입니다.` : ''}`,
-    moment?.work ? `${moment.work} 일을 믿고 맡겨 주셔서 감사합니다.` : '늘 믿고 맡겨 주셔서 감사합니다.',
+    publicName(moment?.work) ? `${publicName(moment?.work)} 일을 믿고 맡겨 주셔서 감사합니다.` : '늘 믿고 맡겨 주셔서 감사합니다.',
     '함께해 보신 느낌을 짧게 남겨 주시면 큰 힘이 됩니다. 떠오르는 것 하나만 적어 주셔도 됩니다.',
     '',
     '1. 맡기시기 전에 가장 고민이셨던 점',

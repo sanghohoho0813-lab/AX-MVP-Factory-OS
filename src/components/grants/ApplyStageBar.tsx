@@ -92,7 +92,7 @@ export function ApplyStageBar({
             <XCircle aria-hidden="true" className="size-4" /> {byHand ? '안 됐어요' : '탈락'}
           </Button>
         </div>
-        <NewsRow record={record} app={app} kind="submitted" publish={publish} onUpdate={onUpdate} />
+        <NewsRow today={today} record={record} app={app} kind="submitted" publish={publish} onUpdate={onUpdate} />
       </div>
     )
   }
@@ -101,7 +101,7 @@ export function ApplyStageBar({
     return (
       <div className="flex flex-col gap-2 border-t border-slate-100 pt-2.5" data-testid="apply-stage" data-stage="selected-hand">
         {!app.executedAmount && <p className="t-sub text-slate-700">승인 · 선정{app.resultAt ? ` ${md(app.resultAt)}` : ''} — 돈이 들어오면 위 '실제 입금(실행)액' 칸에 적어 주세요. 그 돈을 조건으로 건 성공보수가 있으면 그때 받을 돈이 돼요</p>}
-        <NewsRow record={record} app={app} kind="selected" publish={publish} onUpdate={onUpdate} />
+        <NewsRow today={today} record={record} app={app} kind="selected" publish={publish} onUpdate={onUpdate} />
       </div>
     )
   }
@@ -120,7 +120,7 @@ export function ApplyStageBar({
             </Link>
           </div>
           <ExecutedRow app={app} today={today} onUpdate={onUpdate} />
-          <NewsRow record={record} app={app} kind="selected" publish={publish} onUpdate={onUpdate} />
+          <NewsRow today={today} record={record} app={app} kind="selected" publish={publish} onUpdate={onUpdate} />
         </div>
       )
     }
@@ -174,14 +174,14 @@ export function ApplyStageBar({
             {feeAmount ? `${formatKrw(feeAmount)} 수금에 걸기` : '금액을 적어 주세요'}
           </Button>
         </div>
-        <NewsRow record={record} app={app} kind="selected" publish={publish} onUpdate={onUpdate} />
+        <NewsRow today={today} record={record} app={app} kind="selected" publish={publish} onUpdate={onUpdate} />
       </div>
     )
   }
   if (app.status === 'rejected') {
     return (
       <div className="flex flex-col gap-2 border-t border-slate-100 pt-2.5" data-testid="apply-stage" data-stage="rejected">
-        <NewsRow record={record} app={app} kind="rejected" publish={publish} onUpdate={onUpdate} />
+        <NewsRow today={today} record={record} app={app} kind="rejected" publish={publish} onUpdate={onUpdate} />
       </div>
     )
   }
@@ -189,10 +189,10 @@ export function ApplyStageBar({
 }
 
 /** D-153: 고객에게 알리기 — 카톡 문구 복사 · 고객 플랫폼에 연결돼 있으면 고객 화면 소식(한 번만) */
-function NewsRow({ record, app, kind, publish, onUpdate }: { record: ClientOpsRecord; app: FundingApplication; kind: ApplyNewsKind; publish?: ((title: string, body: string, result: boolean) => Promise<void>) | null; onUpdate: (change: (r: ClientOpsRecord) => ClientOpsRecord, message: string) => void }) {
+function NewsRow({ record, app, today, kind, publish, onUpdate }: { record: ClientOpsRecord; app: FundingApplication; today: string; kind: ApplyNewsKind; publish?: ((title: string, body: string, result: boolean) => Promise<void>) | null; onUpdate: (change: (r: ClientOpsRecord) => ClientOpsRecord, message: string) => void }) {
   const { showToast } = useToast()
   const [busy, setBusy] = useState(false)
-  const news = applyNews(record, app, kind)
+  const news = applyNews(record, app, kind, today)
   const posted = app.newsPosted?.includes(kind) ?? false
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="apply-news" data-kind={kind}>

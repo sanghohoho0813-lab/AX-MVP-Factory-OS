@@ -190,6 +190,9 @@ export interface PlanContext {
 /** 전문 모듈로 가는 일인가(고객 계정에는 닫힌 곳) */
 /** D-819 닫힌 화면 안내를 내는 말 — 분명히 열어 · 만들어 · 보여 달라고 한 말만 */
 const CLOSED_VERB = /(열어|열기|켜\s*줘|가\s*줘|가자|이동|보여\s*줘|보여\s*주세요|띄워|만들어|뽑아|써\s*줘|써\s*주세요|작성해|인쇄|출력|보내\s*줘|계산해|초대해|초대하고)/
+/** 해 없이 말한 달 · 날('12월 29일 · 12/29') */
+const MONTH_DAY = /\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d/])\d{1,2}\s*\/\s*\d{1,2}(?![\d/])/
+const dayGapOf = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
 const isProModule = (p: CommandPlan): boolean => p.kind === 'salary' || p.kind === 'calc' || p.kind === 'design' || p.kind === 'grants' || (p.kind === 'list' && p.ask.key === 'module') || (p.kind === 'open' && (p.path.startsWith('/tools/') || p.pro === true)) || (p.kind === 'client' && p.ask.kind === 'verdict')
 
 // D-881 '성공보수 얼마 받았어' 의 '보수' 는 급여가 아니다(전에는 급여 계산으로 갔다)
@@ -665,7 +668,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     // D-898 해까지 말한 날짜를 이제 읽는다 — 읽은 날짜가 말한 해 그대로면 바로 넣고, 아니면(지난 날 · 못 읽은 꼴) 예전처럼 한 번 누르게(D-894 안전장치)
     const yr = YEAR_DATE.exec(text)
     const said4 = yr ? /(?:19|20)\d{2}/.exec(yr[0])?.[0] : undefined
-    const yearOk = !said4 || todos.some((it) => it.date.startsWith(said4))
+    // D-1060 며칠 전에 지난 날('1월 2일에 "12월 29일 미팅 넣어 줘"')은 다가오는 그날(열한 달 뒤)로 읽힌다 — 말없이 넣지 않고 판에서 날짜를 보고
+    const far = !said4 && !/내년|명년/.test(text) && MONTH_DAY.test(text) && todos.some((it) => dayGapOf(ctx.today, it.date) > 300)
+    const yearOk = (!said4 || todos.some((it) => it.date.startsWith(said4))) && !far
     // D-907 정리하고도 받아 적힌 말 같은 줄이 남았으면 말없이 넣지 않고 판에서 한 번 누르게
     // D-942 느슨한 기한('이번 주 안에 …')으로 넣는 할 일은 읽은 날(기한의 끝)을 판에서 보여 주고 한 번 누르게
     // D-944 그 달의 n번째 요일('매달 첫째 주 월요일')로 만든 날짜도 판에서 보고 한 번 누르게

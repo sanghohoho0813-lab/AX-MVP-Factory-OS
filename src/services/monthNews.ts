@@ -16,6 +16,7 @@ import type { ClientOpsRecord, FeeItem, ServiceKey } from '../types/clientOps'
 import { contractStageOf, isGrantBookmark } from '../types/clientOps'
 import type { JournalEntry } from '../types/bridge'
 import { serviceFullName } from '../content/clientOpsCatalog'
+import { sayName } from './sayName'
 import { localDateOf } from '../lib/appClock'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { documentsWithExpiry } from './clientOpsAlerts'
@@ -203,7 +204,7 @@ export function openWork(record: ClientOpsRecord): { name: string; from: string 
   for (const [key, st] of Object.entries(record.services ?? {}) as [ServiceKey, ClientOpsRecord['services'][ServiceKey] | undefined][])
     if (st?.status === 'in_progress') out.push({ name: serviceFullName(key), from: dayOf(st.startedAt) })
   for (const a of record.fundingApplications ?? [])
-    if (!isGrantBookmark(a) && (a.status === 'submitted' || a.status === 'reviewing')) out.push({ name: `${a.programName.trim() || '지원사업'} 심사`, from: dayOf(a.submittedAt) })
+    if (!isGrantBookmark(a) && (a.status === 'submitted' || a.status === 'reviewing')) out.push({ name: `${sayName(a.programName) || '지원사업'} 심사`, from: dayOf(a.submittedAt) })
   return out
 }
 
@@ -304,7 +305,7 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
   const paidNames: string[] = []
   for (const a of record.fundingApplications ?? []) {
     if (isGrantBookmark(a)) continue
-    const name = a.programName.trim() || '지원사업'
+    const name = sayName(a.programName) || '지원사업'
     const id = `fund:${a.id}`
     const paid = dayOf(a.executedAt)
     const result = dayOf(a.resultAt)

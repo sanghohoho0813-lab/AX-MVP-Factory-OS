@@ -102,3 +102,11 @@ export function customerWho(record: WhoRecord, unknown = '대표님'): string {
   if (title) return TITLED.test(title) ? `${contact} ${title}님` : `${contact}님`
   return cameByLink(record) || !NAME.test(contact) ? `${contact}님` : `${contact} 대표님`
 }
+
+/** D-1059 회사 이름과 함께 부르는 말 — '가람정밀(주) 대표님'. 담당자만 아는 곳은 담당자로('가람정밀(주) 박과장님') */
+export function companyWho(record: WhoRecord & Partial<Pick<ClientOpsRecord, 'companyName'>>): string {
+  const who = customerWho(record)
+  const company = (record.companyName ?? '').trim()
+  if (!company) return who
+  return `${company} ${/대표님$/.test(who) ? '대표님' : who}`
+}

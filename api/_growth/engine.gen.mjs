@@ -1,5 +1,6 @@
 // 자동 생성 파일 — 고치지 말 것. node scripts/build-growth-engine.mjs 로 다시 만든다(--check 로 원본과 같은지 확인).
 // 중앙 엔진 서버 실행 묶음: src/services/growth/serverEngine.ts(화면과 같은 판정 함수 · 저장 0 · AI 호출 0).
+//#endregion
 //#region src/types/clientOps.ts
 function e(e) {
 	return e.startsWith("custom_");

@@ -13,7 +13,7 @@ import { isContractClient } from '../salesPipeline'
 import type { CommandResult, CommandRow } from './types'
 import { manWon } from './types'
 
-export type PerfSpan = 'month' | 'lastMonth' | 'year'
+export type PerfSpan = 'month' | 'lastMonth' | 'year' | 'lastYear'
 export interface PerfAsk {
   span: PerfSpan
   heard: string
@@ -21,14 +21,15 @@ export interface PerfAsk {
 
 /** '이번 달 성과 알려 줘 · 지난달 실적 어땠어 · 올해 성과 · 성적표 보여 줘' — 업체 이름 · 다른 낱말(매출 · 고객 …)이 붙지 않은 것만('결산' 은 회계 마감이라 받지 않는다) */
 const PERF =
-  /^(?:(이번\s*달|이달|금월|지난\s*달|저번\s*달|올해|금년|이번\s*해|올\s*한\s*해)\s*(?:의|에)?\s*)?(?:내\s*|우리\s*|나의\s*)?(?:성과|실적|성적표)\s*(?:은|는|이|가|을|를|좀)?\s*(?:어때|어땠어|어떻게\s*돼|어떻게\s*됐어|알려\s*줘|보여\s*줘|정리해\s*줘|요약해\s*줘|뭐야|얼마야|볼래|보자)?\s*[?.!~]*$/
+  /^(?:(이번\s*달|이달|금월|지난\s*달|저번\s*달|올해|금년|이번\s*해|올\s*한\s*해|작년|지난\s*해|전년)\s*(?:의|에)?\s*)?(?:내\s*|우리\s*|나의\s*)?(?:성과|실적|성적표)\s*(?:은|는|이|가|을|를|좀)?\s*(?:어때|어땠어|어떻게\s*돼|어떻게\s*됐어|알려\s*줘|보여\s*줘|정리해\s*줘|요약해\s*줘|뭐야|얼마야|볼래|보자)?\s*[?.!~]*$/
 export function perfAsk(text: string): PerfAsk | null {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim()
   const m = PERF.exec(t)
   if (!m) return null
   const when = (m[1] ?? '').replace(/\s/g, '')
-  const span: PerfSpan = /지난달|저번달/.test(when) ? 'lastMonth' : /올해|금년|이번해|올한해/.test(when) ? 'year' : 'month'
-  return { span, heard: span === 'lastMonth' ? '지난달 성과' : span === 'year' ? '올해 성과' : '이번 달 성과' }
+  // D-1060 1월에 가장 많이 묻는 말 — '작년 성과 알려 줘'(예전에는 AI 로 넘어갔다)
+  const span: PerfSpan = /작년|지난해|전년/.test(when) ? 'lastYear' : /지난달|저번달/.test(when) ? 'lastMonth' : /올해|금년|이번해|올한해/.test(when) ? 'year' : 'month'
+  return { span, heard: span === 'lastYear' ? '작년 성과' : span === 'lastMonth' ? '지난달 성과' : span === 'year' ? '올해 성과' : '이번 달 성과' }
 }
 
 const p2 = (n: number) => String(n).padStart(2, '0')
@@ -44,6 +45,7 @@ export function perfRange(span: PerfSpan, today: string): { from: string; to: st
   const y = Number(today.slice(0, 4))
   const m = Number(today.slice(5, 7))
   if (span === 'year') return { from: `${y}-01-01`, to: today, months: Array.from({ length: m }, (_, i) => `${y}-${p2(i + 1)}`), label: `${y}년` }
+  if (span === 'lastYear') return { from: `${y - 1}-01-01`, to: `${y - 1}-12-31`, months: Array.from({ length: 12 }, (_, i) => `${y - 1}-${p2(i + 1)}`), label: `${y - 1}년` }
   if (span === 'lastMonth') {
     const ly = m === 1 ? y - 1 : y
     const lm = m === 1 ? 12 : m - 1
@@ -87,12 +89,12 @@ export function perfResult(ask: PerfAsk, inp: PerfInput, today: string): Command
     title: `${r.label} 성과 — ${parts.join(' · ')}`,
     heard: [ask.heard],
     rows,
-    notes: [`${r.from.slice(5).replace('-', '/')} ~ ${r.to.slice(5).replace('-', '/')} · 매출 · 비용 화면 · 계약 칸 · 할 일 · 업무 일기 · 서류함의 기록 그대로 센 숫자예요`],
+    notes: [`${r.from.slice(0, 4) === today.slice(0, 4) ? '' : `${r.from.slice(0, 4)}년 `}${r.from.slice(5).replace('-', '/')} ~ ${r.to.slice(5).replace('-', '/')} · 매출 · 비용 화면 · 계약 칸 · 할 일 · 업무 일기 · 서류함의 기록 그대로 센 숫자예요`],
     links: [
       { label: '매출 · 비용 열기', path: '/money' },
       { label: '일정 열기', path: '/ops/calendar' },
     ],
-    says: ask.span === 'month' ? ['지난달 성과 알려 줘', '올해 성과 알려 줘', '지난달보다 매출 늘었어'] : ['이번 달 성과 알려 줘'],
+    says: ask.span === 'month' ? ['지난달 성과 알려 줘', today.slice(5, 7) === '01' ? '작년 성과 알려 줘' : '올해 성과 알려 줘', '지난달보다 매출 늘었어'] : ['이번 달 성과 알려 줘'],
     aiText: '',
   }
 }

@@ -7,13 +7,17 @@
  *  - 다시 계약할 때 같은 돈이 한 번 더 들어가고, 지원금이 들어와도 나머지 성공보수가 '조건 대기' 로 남는다.
  */
 import type { FeeItem } from '../types/clientOps'
+import { sayName } from './sayName'
 
 /** 이름 뒤에 붙인 우리 표시 — 고객 글 · 견주기에서는 뺀다 */
 export const bareFeeLabel = (label: string): string => label.replace(/\s*\((?:일부|나머지)\)$/, '').trim()
 export const isPartLabel = (label: string): boolean => /\((?:일부|나머지)\)$/.test(label.trim())
 
-/** 고객에게 쓰는 이름 — '잔금 (나머지)' 는 '남은 잔금' */
-export const feeSayName = (label: string): string => (/\(나머지\)$/.test(label.trim()) ? `남은 ${bareFeeLabel(label)}` : bareFeeLabel(label))
+/** 고객에게 쓰는 이름 — '잔금 (나머지)' 는 '남은 잔금' · 같이 적은 우리끼리 메모('성공보수 (김영업 20%)')는 뗀다(D-1059) */
+export const feeSayName = (label: string): string => {
+  const name = sayName(bareFeeLabel(label))
+  return name && /\(나머지\)$/.test(label.trim()) ? `남은 ${name}` : name
+}
 
 /** 원래 돈의 열쇠 */
 export const feeRoot = (f: Pick<FeeItem, 'id' | 'partOf'>): string => f.partOf || f.id

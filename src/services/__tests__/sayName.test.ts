@@ -1,0 +1,135 @@
+/** D-1059 고객에게 나가는 글 — 이름 칸에 같이 적은 우리끼리 메모 · 판정 말 · 예상 금액 · 틀린 날짜가 들어가지 않게 */
+import { normalizeClientOps } from '../clientOpsService'
+import type { ClientOpsRecord } from '../../types/clientOps'
+import { apptSayName, isOthersMeet, publicName, sayName, sayTerms, toolSayName } from '../sayName'
+import { outboundNotices, withNoticeSent } from '../outbound'
+import { buildDecisions } from '../decisions'
+import { feeSayName } from '../feeParts'
+import { invoiceCopyText } from '../taxInvoice'
+import { resendText } from '../docRequests'
+import { applyNews, grantDocRequestMessage } from '../grants/grantApply'
+import { customerLine } from '../clientDiagnosis'
+import { companyWho } from '../customerWho'
+import { careMessage } from '../clientCare'
+import { answerFor } from '../clientAdvisor'
+import { planCommand } from '../command/router'
+import { perfRange } from '../command/perfRun'
+import { todoDayLabel } from '../homeAsk/todoCommand'
+import { registerCustomServices } from '../../content/clientOpsCatalog'
+import { normalizeCustomService, toServiceMeta } from '../customServiceService'
+
+let pass = 0
+let fail = 0
+const check = (name: string, ok: boolean, got?: unknown) => {
+  if (ok) pass += 1
+  else {
+    fail += 1
+    console.log('FAIL ', name, got === undefined ? '' : JSON.stringify(got).slice(0, 900))
+  }
+}
+const T = '2026-12-28'
+/** 우리끼리 하는 말 — 고객 글에 하나라도 있으면 샌 것 */
+const LEAK = /영업|%|깎|애매|부실|세무사|수수료|메모|명의신탁|가지급금|판정|예상|가능성|→|\?/
+const svc = (over: object) => ({ status: 'in_progress', dueDate: '', nextStep: '', note: '', startedAt: null, completedAt: null, waitingSince: null, ...over })
+const rec = (over: object = {}): ClientOpsRecord =>
+  normalizeClientOps({ id: 'c1', companyName: '한솔테크(주)', representativeName: '김한솔', status: 'active', contactPhone: '010-1', contract: { signedAt: '2026-03-02' }, createdAt: '2026-03-02T00:00:00Z', updatedAt: '2026-03-02T00:00:00Z', ...over } as never)
+const fee = (over: object) => ({ id: 'f1', serviceKey: null, kind: 'success', label: '성공보수', amount: 3_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '', ...over })
+const texts = (r: ClientOpsRecord) => outboundNotices([r], T, '이민수').map((n) => n.text)
+
+/* 이름 */
+const NAMES: [string, string][] = [
+  ['성공보수 (김영업 20%)', '성공보수'], ['잔금(영업자 최영업 30%)', '잔금'], ['계약금 (깎아 주기로)', '계약금'], ['잔금 · 영업자 20% 별도', '잔금'], ['잔금 (영업자', '잔금'],
+  ['벤처 재도전 — 서류 부실', '벤처 재도전'], ['명의신탁 주식 회수 (세무사 연결 20%)', '명의신탁 주식 회수'], ['수출바우처(자격 애매 — 보류 의견)', '수출바우처'],
+  ['주주명부 (차명 2명 정리 전)', '주주명부'], ['경영 컨설팅 [월 30만]', '경영 컨설팅'],
+  // 이름의 일부 — 그대로
+  ['벤처인증 (혁신성장유형)', '벤처인증 (혁신성장유형)'], ['정책자금 · 정부지원금 (반복 신청)', '정책자금 · 정부지원금 (반복 신청)'], ['재무제표(최근 3년)', '재무제표(최근 3년)'], ['통장 사본(법인 명의)', '통장 사본'],
+  ['2026 혁신바우처 - 2차', '2026 혁신바우처 - 2차'], ['창업도약패키지 — 일반형', '창업도약패키지 — 일반형'], ['K-스타트업 그랜드챌린지', 'K-스타트업 그랜드챌린지'], ['영업신고증', '영업신고증'], ['잔금 (부가세 별도)', '잔금 (부가세 별도)'],
+  ['성공보수 3%', '성공보수 3%'], ['', ''], ['  ', ''],
+]
+for (const [a, b] of NAMES) check(`이름 '${a}' → '${b}'`, sayName(a) === b, sayName(a))
+check('나머지 돈은 남은 …', feeSayName('성공보수 (김영업 20%) (나머지)') === '남은 성공보수' && feeSayName('잔금 (일부)') === '잔금', feeSayName('성공보수 (김영업 20%) (나머지)'))
+check('곤란한 일은 이름 없이', publicName('가지급금 정리') === '' && publicName('벤처인증') === '벤처인증')
+check('조건 글 — 우리끼리 말이 섞이면 쓰지 않는다', sayTerms('제품 인증이 나오면 — 안 주면 말하기') === '제품 인증이 나오면' && sayTerms('매출 10% 오르면') === '' && sayTerms('기보 승인 나면') === '기보 승인 나면')
+check('도구 결과 이름', toolSayName('창업감면 판정') === '창업감면' && toolSayName('고용지원금 회차 일정') === '고용지원금' && toolSayName('판정') === '자료', [toolSayName('창업감면 판정'), toolSayName('판정')])
+
+/* 약속 */
+const APPTS: [string, string][] = [
+  ['2차 미팅', '2차 미팅'], ['2차 미팅 — 깎아 달라고 함', '2차 미팅'], ['클로징 미팅', '미팅'], ['방문 (수임료 500 → 400 까지)', '방문'], ['명의신탁 상담', '상담'], ['김영업 이사 동행 방문', '방문'],
+  ['공장 방문', '공장 방문'], ['가지급금 정리 방안 설명하러 현장 방문', '현장 방문'], ['기보 현장 실사', '기보 현장 실사'], ['청년 채용 지원금 상담', '청년 채용 지원금 상담'],
+]
+for (const [a, b] of APPTS) check(`약속 '${a}' → '${b}'`, apptSayName(a) === b, apptSayName(a))
+check('고객 없이 하는 만남', ['세무사 미팅', '팀 회의', '내부 회의', '노무사와 통화', '영업자 미팅'].every(isOthersMeet) && !['2차 미팅', '기보 현장 실사', '세무사 동행 방문', '월간 미팅', '은행 상담'].some(isOthersMeet))
+{
+  const meet = (nextAction: string, over: object = {}) => texts(rec({ nextAction, nextActionDueDate: '2026-12-29', ...over })).filter((t) => /일정 확인차/.test(t))
+  check('약속 안내 — 메모 0', meet('2차 미팅 — 깎아 달라고 함 · 오후 2시').length === 1 && !LEAK.test(meet('2차 미팅 — 깎아 달라고 함 · 오후 2시')[0]), meet('2차 미팅 — 깎아 달라고 함 · 오후 2시'))
+  check('세무사 미팅은 안내하지 않는다', meet('세무사 미팅 · 오후 2시').length === 0)
+  check('보류로 옮긴 잠재고객의 예전 약속은 안내하지 않는다 · 계약 고객은 그대로', meet('방문', { status: 'waiting', contract: {}, sales: { stage: 'hold' } }).length === 0 && meet('방문', { sales: { stage: 'hold' } }).length === 1)
+}
+/* 돈 */
+{
+  const late = rec({ fees: [fee({ label: '성공보수 (김영업 20%)', dueDate: '2026-12-20' })] })
+  const [notice] = outboundNotices([late], T, '이민수').filter((n) => n.kind === 'fee')
+  const ask = () => buildDecisions(late, T, []).filter((d) => d.kind === 'money')
+  const boxText = ask()[0]?.effect.type === 'copy' ? (ask()[0].effect as { text: string }).text : ''
+  const core = '12월 20일(일) 입금 예정이었던 성공보수 300만원 건이 아직 확인되지 않아'
+  check('보낼 안내 · 확인할 것 둘 다 메모 0', notice.text.includes(core) && /성공보수 3,000,000원의 입금 예정일\(12월 20일\)/.test(boxText) && !LEAK.test(notice.text + boxText), [notice?.text, boxText])
+  const { record: sent } = withNoticeSent(late, notice, T)
+  check('[보냈어요] 뒤 이레는 확인할 것에서도 묻지 않는다 · 그 뒤 다시', buildDecisions(sent, '2026-12-30', []).every((d) => d.kind !== 'money') && buildDecisions(sent, '2027-01-05', []).some((d) => d.kind === 'money'), buildDecisions(sent, '2026-12-30', []).map((d) => d.title))
+  const m = (n: number, on: string) => fee({ id: `m${n}`, label: `${n}월 자문료`, amount: 300_000, dueDate: on, monthly: 'mm', kind: 'other' })
+  const months = texts(rec({ fees: [m(10, '2026-10-25'), m(11, '2026-11-25'), m(12, '2026-12-10')] })).find((t) => /자문료/.test(t)) ?? ''
+  check('여러 달 밀린 돈은 첫 달 날짜로 말하지 않는다', /10월 자문료 · 11월 자문료 · 12월 자문료 90만원 건이/.test(months) && !/10월 25일/.test(months), months)
+  check('조건 글에 섞인 메모는 빼고 청구', texts(rec({ fees: [fee({ conditionKind: 'custom', conditionText: '기보 승인 나면 — 안 주면 세게', conditionMetAt: '2026-12-27' })] })).some((t) => /조건\(기보 승인 나면\)이 되어/.test(t)))
+  check('세금계산서 품목', /품목: 성공보수\n/.test(invoiceCopyText(late, { label: '성공보수 (김영업 20%)', amount: 1_000_000, base: T, refundId: undefined, first: undefined } as never, 'extra' as never)))
+}
+/* 일 이름 */
+{
+  registerCustomServices([['custom_a', '가지급금 정리'], ['custom_b', '벤처 재도전 — 서류 부실'], ['custom_c', '경영 컨설팅 (세무사 연결 20%)']].map(([key, label]) => toServiceMeta(normalizeCustomService({ key, label }))))
+  const done = { status: 'done', completedAt: '2026-12-24T03:00:00Z' }
+  const secret = outboundNotices([rec({ services: { custom_a: svc(done) } })], T, '이민수').find((n) => n.kind === 'done')
+  check('곤란한 일의 완료 안내 — 글에는 이름 없이 · 화면 제목에는 그대로', /맡겨 주신 일을 마무리했습니다/.test(secret?.text ?? '') && /가지급금 정리/.test(secret?.title ?? ''), secret)
+  const mix = outboundNotices([rec({ services: { custom_a: svc(done), custom_c: svc(done) } })], T, '이민수').find((n) => n.kind === 'done')
+  check('메모를 뗀 이름으로', /맡겨 주신 경영 컨설팅 일을 마무리했습니다/.test(mix?.text ?? ''), mix?.text)
+  const reply = outboundNotices([rec({ services: { custom_b: svc({ status: 'waiting_client', waitingSince: '2026-12-15T03:00:00Z' }) } })], T, '이민수').find((n) => n.kind === 'reply')
+  check('회신 부탁', !!reply && !LEAK.test(reply.text) && /벤처 재도전 진행을 위해/.test(reply.text), reply?.text)
+  const care = careMessage(rec({ services: { custom_a: svc(done), custom_c: svc(done) }, fundingApplications: [{ id: 'a', programName: '수출바우처(자격 애매)', institution: '', status: 'preparing', applyDueDate: '2027-01-10', resultDueDate: '', note: '', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' }] }), { reason: 'quiet' } as never, T, '이민수')
+  check('안부 — 자연스러운 말 · 곤란한 일 · 메모 0', /함께한 일은 경영 컨설팅입니다/.test(care) && /1월 10일\(일\) 수출바우처 신청 마감을 챙기고/.test(care) && !LEAK.test(care), care)
+}
+/* 서류 */
+{
+  const req = (over: object) => ({ id: 'r', sentAt: '2026-12-20', sentAtIso: '2026-12-20T03:00:00Z', title: '', items: [{ label: '주주명부 (차명 2명 정리 전)', where: '' }], ...over }) as never
+  const t = (over: object, today = T) => resendText(rec(), req(over), today)
+  check('언제 부탁했는지', /12월 20일에 부탁드린/.test(t({})) && /12월 24일에 다시 부탁드린/.test(t({ resentAt: '2026-12-24' })) && /12월 23일까지 주시기로 하신/.test(t({ dueOn: '2026-12-23' })) && /앞서 부탁드린/.test(t({ sentAt: '2025-12-20' })), [t({ resentAt: '2026-12-24' }), t({ dueOn: '2026-12-23' })])
+  check('서류 이름의 메모 0', /1\. 주주명부\n/.test(t({})) && !/차명/.test(t({})), t({}))
+}
+/* 신청 */
+{
+  const app = (over: object) => ({ id: 'a', programName: '수출바우처(자격 애매 — 보류 의견)', institution: '', status: 'preparing', applyDueDate: '2026-12-29', resultDueDate: '', submittedAt: null, resultAt: null, requestedAmount: null, approvedAmount: null, note: '', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', docs: [{ key: 'd1', label: '재무제표', state: 'todo' }], ...over }) as never
+  const msg = (due: string) => grantDocRequestMessage(rec(), app({ applyDueDate: due }), T)
+  check('마감이 내일 · 오늘 · 며칠 뒤 · 지남', /마감이 내일이라/.test(msg('2026-12-29')) && /마감이 오늘이라/.test(msg(T)) && /1월 1일\(금\)까지 부탁/.test(msg('2027-01-02')) && !/마감/.test(msg('2026-12-20')) && ![msg('2026-12-29'), msg('2027-01-02')].some((x) => /이번 주 안에/.test(x)), [msg('2026-12-29'), msg('2027-01-02'), msg('2026-12-20')])
+  check('지난 발표일은 예정이라고 하지 않는다', !/예정/.test(applyNews(rec(), app({ resultDueDate: '2026-12-20' }), 'submitted', T).kakao) && /1월 5일\(화\) 예정/.test(applyNews(rec(), app({ resultDueDate: '2027-01-05' }), 'submitted', T).kakao))
+  check('사업 이름의 메모 0', /'수출바우처'/.test(applyNews(rec(), app({}), 'selected', T).kakao))
+}
+/* 판정 · 보고서 */
+{
+  check('화면 말은 고객 말로', customerLine('연구소 설립 — 직원 수만 넣으면 바로 판정돼요') === '직원 수를 알려 주시면 확인해 드릴게요' && customerLine('절세 현황 3칸 · 주주 2명 — 원하는 결과를 고르세요') === '' && customerLine('후보 3곳 — 청년전용창업자금') === '후보 3곳 — 청년전용창업자금', customerLine('연구소 설립 — 직원 수만 넣으면 바로 판정돼요'))
+  const insights = [{ key: 'policy-funding', label: '정책자금', tone: 'good', headline: '진행 가능성 높음 — 연 3천만원 예상', missing: [] }]
+  const pitch = answerFor('pitch', { record: rec(), today: T, notices: [], insights } as never).copyText
+  check('제안 문구 — 무엇을 볼지만', /· 정책자금\n/.test(pitch) && !LEAK.test(pitch), pitch)
+}
+/* D-1060 해가 바뀔 때 */
+{
+  const C = [{ id: 'c1', companyName: '한솔테크(주)', representativeName: '김한솔' }] as never
+  const plan = (t: string, today = '2027-01-02') => planCommand(t, { today, clients: C, nowMin: 540 }) as unknown as { kind: string; ask?: unknown; items?: { date: string }[]; cmd?: { name?: string; date?: string } } | null
+  check('작년 성과', JSON.stringify(plan('작년 성과 알려 줘')?.ask) === JSON.stringify({ span: 'lastYear', heard: '작년 성과' }) && JSON.stringify(perfRange('lastYear', '2027-01-02')) === JSON.stringify({ from: '2026-01-01', to: '2026-12-31', months: Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`), label: '2026년' }))
+  const far = plan('12월 29일 한솔테크 미팅 넣어 줘')
+  check('며칠 전에 지난 날은 말없이 열한 달 뒤에 넣지 않는다', far?.kind === 'todo' && far.ask === true && far.items?.[0].date === '2027-12-29', far)
+  check('가까운 앞날 · 내년이라고 말한 날은 그대로', plan('1월 5일 한솔테크 미팅 넣어 줘')?.ask === undefined && plan('1월 5일 한솔테크 미팅 넣어 줘', '2026-12-30')?.items?.[0].date === '2027-01-05' && plan('내년 12월 20일 한솔테크 미팅 넣어 줘')?.items?.[0].date === '2028-12-20')
+  check('먼 날은 해까지 보인다', todoDayLabel({ date: '2027-12-29', daily: false }, '2027-01-02') === '2027.12/29' && todoDayLabel({ date: '2027-01-05', daily: false }, '2026-12-30') === '1/5')
+  const paid = (t: string) => { const p = plan(t); return `${p?.cmd?.name}|${p?.cmd?.date}` }
+  check("이름에 '지난' 이 남지 않는다", paid('지난 금요일에 주차비 5천 원 썼어') === '주차비|2027-01-01' && paid('지난 12월 24일 케이크 3만 5천 원 썼어') === '케이크|2026-12-24', [paid('지난 금요일에 주차비 5천 원 썼어'), paid('지난 12월 24일 케이크 3만 5천 원 썼어')])
+}
+/* 부르는 말 */
+check('회사 이름과 함께', companyWho(rec()) === '한솔테크(주) 대표님' && companyWho(rec({ representativeName: '', contactName: '박과장' })) === '한솔테크(주) 박과장님' && companyWho({ companyName: '' }) === '대표님', companyWho(rec({ representativeName: '', contactName: '박과장' })))
+
+console.log(`고객 글 이름: ${pass} 통과 · ${fail} 실패`)
+if (fail) process.exit(1)

@@ -8,6 +8,7 @@
  */
 import { localDateOf } from '../../lib/appClock'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { companyWho } from '../customerWho'
 import { deadlineRank, verdictRank, type GrantMatch, type GrantNotice } from './grantMatch'
 import type { SentChannel, SentRecord } from './grantStore'
 import { applyDocViews, applyDocsFor } from './grantApply'
@@ -145,13 +146,13 @@ function deadlineLine(m: GrantMatch): string {
   return day && !m.deadline.label.includes(day) ? `${m.deadline.label} (${day})` : m.deadline.label
 }
 
-export function digestMessage(o: { companyName: string; sender: string; items: readonly DigestItem[]; note?: string }): string {
-  const who = o.companyName.trim() ? `${o.companyName.trim()} 대표님` : '대표님'
+export function digestMessage(o: { companyName: string; sender: string; items: readonly DigestItem[]; note?: string; who?: string }): string {
+  const who = o.who || (o.companyName.trim() ? `${o.companyName.trim()} 대표님` : '대표님')
   const note = oneLine(o.note ?? '', DIGEST_NOTE_MAX)
   const items = o.items.slice(0, DIGEST_LIMIT)
   const lines: string[] = [`${who}, 안녕하세요. ${o.sender}입니다.`, '']
   if (note) lines.push(note, '')
-  lines.push(`대표님 회사 조건에 맞는 지원사업 공고 ${items.length}건을 골라 정리해 드립니다.`)
+  lines.push(`${/대표님$/.test(who) ? '대표님 회사' : '회사'} 조건에 맞는 지원사업 공고 ${items.length}건을 골라 정리해 드립니다.`)
   items.forEach((it, i) => {
     const n = it.match.notice
     const ok = it.match.reasons.filter((r) => r.state === 'ok' && r.key !== 'region').map((r) => r.text.split(' — ')[0])
@@ -239,7 +240,7 @@ export function digestSheet(o: { record: ClientOpsRecord; items: readonly Digest
     }
   })
   return {
-    to: name ? `${name} 대표님께` : '대표님께',
+    to: `${name ? companyWho({ ...o.record, companyName: name }) : '대표님'}께`,
     title: `맞는 지원사업 공고 ${items.length}건`,
     date: ymdKo(o.today),
     note: oneLine(o.note ?? '', DIGEST_NOTE_MAX),
