@@ -206,6 +206,10 @@ export function applyPrepSettled(content: string, before: readonly { id: string;
   return !!now && !prep(now.status)
 }
 
+/** D-1096 여쭙고 나서 남기는 할 일 — 신청 건마다 한 줄 */
+export const planAskKey = (appId: string): string => `grant:plan:${appId}`
+export const planAskTodo = (programName: string): string => `신청서에 쓸 답 받기 — ${programName.trim() || '신청 건'}`
+
 export function needsPitchFollow(journal: readonly PitchEntry[], clientId: string, key: string = PITCH_FOLLOW_KEY): boolean {
   return openPitchFollows(journal, clientId, key).length === 0
 }

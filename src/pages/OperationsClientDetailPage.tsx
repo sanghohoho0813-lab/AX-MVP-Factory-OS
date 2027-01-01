@@ -2952,6 +2952,18 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           portal={portalReq}
           workspaceId={workspaceId}
           onAsked={(title, text, due) => sendRequest(title, text, true, due)}
+          planNow={searchParams.get('plan') === '1'}
+          onPlanNow={(found) => {
+            if (!found) showToast('준비 중인 신청 건이 없어요 — 지원사업에서 [신청 준비] 를 먼저 눌러 주세요')
+            setSearchParams(
+              (cur) => {
+                const next = new URLSearchParams(cur)
+                next.delete('plan')
+                return next
+              },
+              { replace: true },
+            )
+          }}
         /></Suspense>
       )}
 

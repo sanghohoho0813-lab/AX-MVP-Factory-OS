@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { Landmark, Plus } from 'lucide-react'
 import { InlineConfirm } from '../ui/InlineConfirm'
 import type { ClientOpsRecord, FundingApplication, FundingStatus } from '../../types/clientOps'
@@ -24,6 +24,8 @@ import { profileOfRecord } from '../../services/grants/grantProfile'
 import { isRetryable, retryHits } from '../../services/grants/grantRetry'
 import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
 import { useGrantNotices } from '../grants/useGrants'
+
+const PlanPrepSheet = lazy(() => import('../grants/PlanPrepSheet').then((m) => ({ default: m.PlanPrepSheet })))
 
 const FUNDING_STATUS_ORDER: FundingStatus[] = [
   'watching',
@@ -195,7 +197,12 @@ export function FundingSection({
   portal,
   workspaceId = null,
   onAsked,
+  planNow = false,
+  onPlanNow,
 }: {
+  /** D-1096 ?plan=1 로 들어왔다 — 준비 중인 신청 건의 '신청서 준비' 창을 바로 연다(한 번만) */
+  planNow?: boolean
+  onPlanNow?: (found: boolean) => void
   /** D-1065 신청 서류를 부탁했다 — 서류함 '요청한 서류' · 확인할 할 일로(업체 화면의 [보냈어요] 와 한 길) */
   onAsked?: (title: string, text: string, due: string) => Promise<string | false>
   /** D-641 이 작업공간의 공고(지원사업 알림을 쓸 수 있는 계정만) — 떨어진 사업이 다시 올라왔는지 본다 */
@@ -226,6 +233,17 @@ export function FundingSection({
   const { ent } = useEntitlements()
   const allNotices = useGrantNotices(workspaceId)
   const notices: readonly GrantNotice[] = featureUsable(ent, 'grants') ? allNotices : NO_NOTICES
+  // D-1096 신청서에 쓸 것 여쭙기 · 쓰신 글 점검 — 지원사업을 쓸 수 있는 계정만
+  const canPlan = featureUsable(ent, 'grants')
+  const [planFor, setPlanFor] = useState('')
+  const nextPlan = canPlan ? apps.find((a) => a.docs && (a.status === 'watching' || a.status === 'preparing'))?.id ?? '' : ''
+  useEffect(() => {
+    if (!planNow) return
+    if (nextPlan) setPlanFor(nextPlan)
+    onPlanNow?.(!!nextPlan)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [planNow])
+  const planApp = planFor ? record.fundingApplications.find((a) => a.id === planFor) : undefined
   const hasRejected = record.fundingApplications.some(isRetryable)
   const hits = useMemo(
     () => (hasRejected && notices.length ? retryHits(record, matchesFor(notices, profileOfRecord(record, today), today, { includeUpcoming: true })) : []),
@@ -257,6 +275,11 @@ export function FundingSection({
 
   return (
     <section aria-labelledby="funding" className="flex flex-col gap-3">
+      {planApp && (
+        <Suspense fallback={null}>
+          <PlanPrepSheet key={planApp.id} record={record} app={planApp} workspaceId={workspaceId} today={today} onClose={() => setPlanFor('')} />
+        </Suspense>
+      )}
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <HelpHeading id="funding" label="정책자금 · 정부지원금 신청" className="flex items-center gap-2 text-[1.2rem] font-bold text-slate-900">
           <Landmark aria-hidden="true" className="size-5 text-slate-400" />
@@ -387,7 +410,7 @@ export function FundingSection({
                   {onUpdate && openStage && <NoticeDueRow app={a} notice={notices.find((n) => n.id === a.noticeId) ?? null} onUpdate={onUpdate} />}
 
                   {a.docs && openStage && onToggleDoc && (
-                    <GrantApplyChecklist record={record} app={a} today={today} onToggle={(label, done) => onToggleDoc(a.id, label, done)} docsHref={docsHref} portal={portal} onAsked={onAsked} />
+                    <GrantApplyChecklist record={record} app={a} today={today} onToggle={(label, done) => onToggleDoc(a.id, label, done)} docsHref={docsHref} portal={portal} onAsked={onAsked} onPlan={canPlan ? () => setPlanFor(a.id) : undefined} />
                   )}
 
                   {/* D-1032 손으로 적은 정책자금 건도 접수 → 결과 → 입금까지 같은 줄로(성공보수 걸기는 공고로 만든 건만 — ApplyStageBar 안에서 가른다 · D-211) */}

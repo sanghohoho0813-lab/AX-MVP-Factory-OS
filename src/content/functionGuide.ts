@@ -1341,6 +1341,16 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     basicHidden: true,
   },
 
+  'fn-grant-plan': {
+    label: '신청서에 쓸 것 여쭙기 · 점검',
+    menu: 'grants',
+    what: '공고의 심사 항목대로 대표님께 여쭤볼 것을 뽑고, 대표님이 쓰신 글에 빠진 곳 · 안 맞는 숫자가 있는지 봐요.',
+    why: '신청서는 대표님이 직접 쓰고 내셔야 해요. 남이 대신 써서 내면 함께 처벌될 수 있다고 적은 공고도 있어요.',
+    effect: '여쭐 글을 복사해 보내고, 답장을 붙여 넣으면 항목마다 나눠 담겨요. 다 모으면 대표님이 보고 쓰실 한 장이 돼요.',
+    next: '올해 공고가 나오면 심사 항목을 그 공고로 바꿔 넣어요.',
+    basicHidden: true,
+  },
+
   'fn-grant-due': {
     label: '보낼 곳만',
     menu: 'grants',

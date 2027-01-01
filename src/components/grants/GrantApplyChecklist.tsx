@@ -2,12 +2,12 @@
  * 지원사업 신청 준비 — 낼 서류 체크 (D-151).
  *
  * 업체의 신청 건 하나에 붙는다. 서류함에 있는 서류는 서류함을 보고 저절로(마감일 기준),
- * 신청서 · 사업계획서처럼 서류함에 없는 것은 체크해서 챙긴다. 모자란 것만 카톡 문구로 복사.
+ * 신청서 · 사업계획서처럼 서류함에 없는 것은 체크해서 챙긴다(쓰는 것은 대표님 — D-1096). 모자란 것만 카톡 문구로 복사.
  */
 import { SmsButton } from '../ops/SmsButton'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Send, AlertTriangle, CheckCircle2, Copy, ExternalLink, FolderOpen, XCircle } from 'lucide-react'
+import { Send, AlertTriangle, CheckCircle2, ClipboardList, Copy, ExternalLink, FolderOpen, XCircle } from 'lucide-react'
 import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
 import { awaitedNames, requestsWaiting } from '../../services/docRequests'
 import { withUploadLine } from '../../services/uploadHint'
@@ -35,7 +35,10 @@ export function GrantApplyChecklist({
   docsHref,
   portal,
   onAsked,
+  onPlan,
 }: {
+  /** D-1096 심사 항목대로 대표님께 여쭙기 · 쓰신 글 점검 — 없으면 단추를 그리지 않는다 */
+  onPlan?: () => void
   /** D-1065 [보냈어요] — 서류함 '요청한 서류' + 확인할 할 일로 남긴다. 화면에 보일 한 줄 · 못 남겼으면 false */
   onAsked?: (title: string, text: string, due: string) => Promise<string | false>
   /** D-152: 고객 플랫폼에 연결된 업체면 모자란 서류를 고객 화면에 요청(고객이 올리면 서류함으로) */
@@ -132,7 +135,7 @@ export function GrantApplyChecklist({
                   />
                   <span className="flex min-w-0 flex-col">
                     <span className="t-body [overflow-wrap:anywhere] text-slate-900">{v.label}</span>
-                    <span className="t-sub text-slate-500">{outside ? '카톡 · 메일로 받음 — 서류함에도 올려 두면 다음에 다시 안 받아요' : '우리가 챙길 것 — 다 되면 체크'}</span>
+                    <span className="t-sub text-slate-500">{outside ? '카톡 · 메일로 받음 — 서류함에도 올려 두면 다음에 다시 안 받아요' : /신청서|계획서/.test(v.label) ? '대표님이 직접 쓰고 내세요 — 다 쓰셨으면 체크' : '따로 챙길 것 — 다 되면 체크'}</span>
                   </span>
                 </label>
               ) : (
@@ -150,6 +153,11 @@ export function GrantApplyChecklist({
           )
         })}
       </ul>
+      {onPlan && (
+        <button type="button" onClick={onPlan} className="tap t-body inline-flex min-h-11 items-center gap-1.5 self-start rounded-(--radius-control) px-1 font-semibold text-brand-700 hover:underline" data-testid="apply-plan" data-guide="fn-grant-plan">
+          <ClipboardList aria-hidden="true" className="size-4" /> 신청서에 쓸 것 여쭙기 · 점검 ›
+        </button>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant={r.needFromClient.length ? 'primary' : 'secondary'} onClick={() => void copy()} data-testid="apply-copy">
           <Copy aria-hidden="true" className="size-4" /> {r.needFromClient.length ? `서류 요청 카톡 문구 (${lines.names.length}가지)` : '다 받았다는 카톡 문구'}

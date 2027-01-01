@@ -195,7 +195,7 @@ export interface DigestSheetItem {
   /** 낼 서류 — 서류함에 이미 있는 것 · 더 받을 것(신청서 · 사업계획서는 따로) */
   docsHave: string[]
   docsNeed: string[]
-  /** 신청서 · 사업계획서 — 같이 쓴다는 한 줄을 넣을지 */
+  /** 신청서 · 사업계획서 — 대표님이 직접 쓰신다는 한 줄을 넣을지(D-1096) */
   writePlan: boolean
 }
 

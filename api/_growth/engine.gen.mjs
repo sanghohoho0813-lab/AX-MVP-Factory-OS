@@ -19306,7 +19306,7 @@ function nh(e, t, n) {
 		"아래 서류를 보내 주시면 접수 서류를 바로 맞춰 드리겠습니다.",
 		"",
 		a,
-		...t.ours.length ? ["", `※ ${t.ours.join(" · ")}는 저희가 대표님과 통화로 함께 씁니다.`] : [],
+		...t.ours.length ? ["", `※ ${t.ours.join(" · ")}는 대표님께서 직접 쓰시는 글이라, 들어갈 내용을 저희가 따로 여쭙겠습니다.`] : [],
 		"",
 		"사진이나 PDF로 보내 주셔도 됩니다. 감사합니다."
 	].join("\n");
@@ -21422,7 +21422,7 @@ var N_ = ({ record: e, facts: t, today: n }) => {
 		...y && b ? { request: {
 			label: `아직 받을 서류 ${y.items.length}가지 요청 문구`,
 			title: "정책자금 신청 서류 요청 문구",
-			description: `서류함에 이미 있는 서류는 뺐습니다. ${y.ours.length ? `${y.ours.join(" · ")}는 저희가 함께 쓰는 것이라 넣지 않았어요. ` : ""}어디서 떼는지 함께 적었습니다.`,
+			description: `서류함에 이미 있는 서류는 뺐습니다. ${y.ours.length ? `${y.ours.join(" · ")}는 대표님이 직접 쓰시는 글이라 넣지 않았어요. ` : ""}어디서 떼는지 함께 적었습니다.`,
 			text: b,
 			count: y.items.length
 		} } : {}

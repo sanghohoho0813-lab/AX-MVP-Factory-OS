@@ -79,6 +79,7 @@ import type { SentRecord } from '../grants/grantStore'
 import { isGrantBookmark } from '../../types/clientOps'
 import { DOC_FIELDS, docReadLine, readNoticeDoc } from '../grants/grantDoc'
 import { runYearDates } from './yearDatesCases'
+import { runPlan } from './planCases'
 import { runSeason } from './seasonCases'
 import { buildYearPlan, refundDeadline, yearItemText, yearPlanKakao, yearTodoChoices, yearTodoOf, type YearItem } from '../yearPlan'
 import { expectedRetryMonth, programKey, rejectReasonText, rejectedTwinOf, retryHits, retrySourceOf, retryTips, sameProgramAcrossYears, withRejectInfo } from '../grants/grantRetry'
@@ -1237,7 +1238,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   const a = sh.items[0]
   check('D645-3 소관 · 수행 기관(다를 때만 둘) · 마감(날짜) · 지원 · 의견 한 줄 · 주소', a.agency === '경기도 · 경기도경제과학진흥원' && sh.items[1].agency === '중소벤처기업부' && /\(11월 30일\)/.test(a.deadline) && a.amount === '최대 3천만원' && a.comment === '견적서만 받으면 바로 낼 수 있어요' && a.url === 'https://x.test/d1', a)
   check('D645-4 낼 서류 = 공고 제출서류 × 이 업체 서류함 — 있음(사업자등록증 · 납세증명서) · 더 준비(명부)', a.docsHave.join('|') === '사업자등록증 사본|국세 납세증명서' && a.docsNeed.join('|') === '4대보험 가입자 명부', a)
-  check('D645-5 사업신청서 · 사업계획서는 서류 줄이 아니라 "같이 씁니다" 한 줄', a.writePlan && ![...a.docsHave, ...a.docsNeed].some((l) => /신청서|계획서/.test(l)))
+  check('D645-5 사업신청서 · 사업계획서는 서류 줄이 아니라 "대표님께서 직접" 한 줄(D-1096)', a.writePlan && ![...a.docsHave, ...a.docsNeed].some((l) => /신청서|계획서/.test(l)))
   const b = sh.items[1]
   check('D645-6 제출서류가 없는 공고: 흔히 내는 서류로 맞춰 봄 · 신청서 · 사업계획서 한 줄', b.docsHave.length + b.docsNeed.length === 6 && b.docsHave.includes('사업자등록증') && b.docsNeed.includes('중소기업 확인서') && b.writePlan, b)
   check('D645-7 확인 필요 공고: 확인할 것(직원 수)', sh.items[2].unknown.includes('직원 수'), sh.items[2].unknown)
@@ -1849,7 +1850,8 @@ runYearDates(check)
 }
 
 // D-1092 미리 준비할 사업
-runSeason(check)
+  runPlan(check)
+  runSeason(check)
 
 // D-1080 정책자금 신청 준비
 runFundApply(check)

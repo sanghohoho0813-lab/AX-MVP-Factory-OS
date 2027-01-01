@@ -237,7 +237,7 @@ const policyInsight: Provider = ({ record, facts, today }) => {
           request: {
             label: `아직 받을 서류 ${ask.items.length}가지 요청 문구`,
             title: '정책자금 신청 서류 요청 문구',
-            description: `서류함에 이미 있는 서류는 뺐습니다. ${ask.ours.length ? `${ask.ours.join(' · ')}는 저희가 함께 쓰는 것이라 넣지 않았어요. ` : ''}어디서 떼는지 함께 적었습니다.`,
+            description: `서류함에 이미 있는 서류는 뺐습니다. ${ask.ours.length ? `${ask.ours.join(' · ')}는 대표님이 직접 쓰시는 글이라 넣지 않았어요. ` : ''}어디서 떼는지 함께 적었습니다.`,
             text: askText,
             count: ask.items.length,
           },

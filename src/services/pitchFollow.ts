@@ -8,7 +8,7 @@
  *    '확인함' 은 언제나 사람이 누른 기록에서만 읽힌다.
  */
 import { createJournalEntry, listJournalFor, updateJournalEntry } from './journalService'
-import { applyPrepSettled, CLOCK_SLACK_MS, OFFER_FOLLOW_KEY, PITCH_NEXT_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, isPitchFollow, offerFollowNames, offerFollowText, offerSent, offerSettleOf, openPitchFollows, pitchChecked, pitchFollowPlan, type PitchReply } from './pitchState'
+import { applyPrepSettled, CLOCK_SLACK_MS, OFFER_FOLLOW_KEY, PITCH_NEXT_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, isPitchFollow, offerFollowNames, offerFollowText, offerSent, offerSettleOf, planAskKey, openPitchFollows, pitchChecked, pitchFollowPlan, type PitchReply } from './pitchState'
 import { defaultService, withService } from './clientOpsService'
 import { salesStageOf } from './salesPipeline'
 import { withOrders, type WorkOrder } from './workSteps'
@@ -224,17 +224,21 @@ export async function settleApplyPrep(workspaceId: string | null, before: Client
   const back = moved(after, before)
   if (!done && !back) return false
   const slot = slotOf(workspaceId, after.id, PITCH_NEXT_KEY)
+  // D-1096 '신청서에 쓸 답 받기' 도 — 접수했거나 그만둔 그 신청 건의 것만(열쇠에 신청 건 번호가 있다)
+  const ids = (from: ClientOpsRecord, to: ClientOpsRecord) => from.fundingApplications.filter((a) => prep(a.status) && to.fundingApplications.some((b) => b.id === a.id && !prep(b.status))).map((a) => planAskKey(a.id))
   return inLane(slot, async () => {
     let touched = false
     if (back) {
       const mine = settledPrep.get(slot) ?? []
-      const reopen = mine.filter((e) => applyPrepSettled(e.content, after.fundingApplications, before.fundingApplications))
+      const again = ids(after, before)
+      const reopen = mine.filter((e) => again.includes(e.serviceKey ?? '') || applyPrepSettled(e.content, after.fundingApplications, before.fundingApplications))
       if (reopen.length) settledPrep.set(slot, mine.filter((e) => !reopen.includes(e)))
       for (const e of reopen) await updateJournalEntry(e, { completed: false })
       touched = reopen.length > 0
     }
     if (done) {
       const open = (await listJournalFor(workspaceId, after.id, PITCH_NEXT_KEY)).filter((e) => e.clientId === after.id && e.serviceKey === PITCH_NEXT_KEY && !e.completed && applyPrepSettled(e.content, before.fundingApplications, after.fundingApplications))
+      for (const key of ids(before, after)) open.push(...openPitchFollows(await listJournalFor(workspaceId, after.id, key), after.id, key))
       for (const e of open) {
         const closed = await updateJournalEntry(e, { completed: true })
         settledPrep.set(slot, [...(settledPrep.get(slot) ?? []), closed])
@@ -242,6 +246,16 @@ export async function settleApplyPrep(workspaceId: string | null, before: Client
       touched = touched || open.length > 0
     }
     return touched
+  }).catch(() => false)
+}
+
+/** D-1096 여쭌 것의 답이 다 모였다 — '답 받기' 할 일을 끝낸다(못 끝내도 답은 저장돼 있다). 끝냈으면 true */
+export async function settlePlanAsk(workspaceId: string | null, clientId: string, appId: string): Promise<boolean> {
+  const key = planAskKey(appId)
+  return inLane(slotOf(workspaceId, clientId, key), async () => {
+    const open = openPitchFollows(await listJournalFor(workspaceId, clientId, key), clientId, key)
+    for (const e of open) await updateJournalEntry(e, { completed: true })
+    return open.length > 0
   }).catch(() => false)
 }
 

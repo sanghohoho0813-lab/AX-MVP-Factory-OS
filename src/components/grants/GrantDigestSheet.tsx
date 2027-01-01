@@ -37,7 +37,7 @@ function SheetItem({ x }: { x: DigestSheetItem }) {
           <span className="flex flex-col gap-0.5">
             {x.docsHave.length > 0 && <span data-testid="digest-sheet-have">이미 받은 서류: {x.docsHave.join(', ')}</span>}
             {x.docsNeed.length > 0 && <span data-testid="digest-sheet-need">더 준비할 서류: {x.docsNeed.join(', ')}</span>}
-            {x.writePlan && <span>신청서 · 사업계획서는 저희가 같이 씁니다.</span>}
+            {x.writePlan && <span>신청서 · 사업계획서는 대표님께서 직접 쓰십니다. 쓰실 내용은 저희가 먼저 여쭙고, 쓰신 글을 함께 봐 드립니다.</span>}
             {x.url && <span className="text-[0.8125rem] text-slate-600">공고: {x.url}</span>}
           </span>
         </Row>

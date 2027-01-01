@@ -1954,7 +1954,7 @@ await (async () => {
   check('D-313 사업계획서는 고객에게 달라고 하지 않음(저희가)', JSON.stringify(ask.ours) === '["사업계획서"]')
   const rec = { representativeName: '홍길동', contactName: '', companyName: '미래상사' }
   const msg = policyApplyMessage(rec, ask, '중소벤처기업진흥공단')
-  check('D-313 문구: 대표님 · 회사 · 추천 기관 · 번호 · 어디서 · 사업계획서는 저희가', msg.startsWith('안녕하세요, 홍길동 대표님.') && msg.includes('미래상사 정책자금(중소벤처기업진흥공단) 신청을 준비하려고 합니다.') && msg.includes('1. 표준재무제표증명(최근 3년)\n   - 홈택스') && msg.includes('※ 사업계획서는 저희가 대표님과 통화로 함께 씁니다.') && !/AI/.test(msg), msg)
+  check('D-313 문구: 대표님 · 회사 · 추천 기관 · 번호 · 어디서 · 사업계획서는 대표님이 직접(D-1096)', msg.startsWith('안녕하세요, 홍길동 대표님.') && msg.includes('미래상사 정책자금(중소벤처기업진흥공단) 신청을 준비하려고 합니다.') && msg.includes('1. 표준재무제표증명(최근 3년)\n   - 홈택스') && msg.includes('※ 사업계획서는 대표님께서 직접 쓰시는 글이라, 들어갈 내용을 저희가 따로 여쭙겠습니다.') && !/AI/.test(msg), msg)
   check('D-313 받을 것이 없으면 빈 문구', policyApplyMessage(rec, { items: [], ours: ['사업계획서'] }, 'x') === '')
   // 맞춤 추천 카드 — 판정이 났으면 request · 서류함에 있는 사업자등록증 · 부가세는 문구에 없음
   let r = normalizeClientOps({ id: 'pa313', companyName: '미래상사', representativeName: '홍길동', businessCategory: '도소매', businessItem: '화장품', businessAddress: '대전광역시 서구 1', establishedAt: '2019-05-02', employeeCount: '3', createdAt: NOW, updatedAt: NOW } as never)
