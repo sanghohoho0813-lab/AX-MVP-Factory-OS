@@ -3,10 +3,13 @@
  * 원본 화면(orig/SubsidyApp.jsx 급여 계산기)도 이 함수를 그대로 쓴다 — 계산은 한 곳에만 있다.
  *
  * D-136: 요율이 2025년 값이었는데 '2026년 기준' 이라고 적혀 있었다. 아래 한 묶음(RATES_2026)으로 모았다.
- * 소득세는 간이세액표 산식을 따라 근사한다 — 간이세액표 금액과 다를 수 있다(화면에 '근사치' 로 적는다).
+ * 소득세는 근로소득 간이세액표(소득세법 시행령 별표 2 · 2026.2.27 개정)의 금액 그대로(D-1091 withholdingTable.ts — 표 7,106칸과 원 단위로 같음).
+ *   예전에는 연말정산 식으로 어림해 표보다 한 달 몇 천 ~ 몇 만 원 적게 나왔다.
+ * 요율은 '몇 월분 급여인가' 로 고른다(asOf) — 12월분을 1월에 주면 12월분 요율(국민연금 · 건강보험은 그 달 몫의 보험료 · 최저임금은 일한 날).
  */
 
 import { bosuFloorOn, minWageOn } from './constants'
+import { withholdingTax } from './withholdingTable'
 import { monthlyHoursOf } from './eligibility'
 import { todayLocalDate } from '../../../lib/appClock'
 
@@ -66,7 +69,7 @@ export const RATES_2027: PayRates = {
 /** 2027년 건강보험 보수월액보험료 상 · 하한(한쪽 몫) — 2026년 값은 확인하지 않아 걸지 않는다 */
 const HEALTH_LIMIT_2027 = { cap: 4715790, floor: 10080 }
 
-/** 그날 급여에 쓰는 요율 — 2026년까지는 2026 표, 2027년부터 2027 표(새해 고시가 나오면 한 줄 더) */
+/** 그 달 몫 급여에 쓰는 요율(asOf = 몇 월분인가 · 준 날이 아니다) — 2026년까지는 2026 표, 2027년부터 2027 표(새해 고시가 나오면 한 줄 더) */
 export function payRatesOn(asOf: string): PayRates {
   return asOf >= '2027-01-01' ? RATES_2027 : RATES_2026
 }
@@ -90,10 +93,10 @@ const labelsOf = (r: PayRates, note: string) => ({
   employStability: `${pct(r.employStabilityEr)} (150인 미만)`,
   injury: `업종별 — 기본 ${pct(r.injuryEr)}(★확인)`,
   note,
-  incomeTax: '근사치(간이세액표와 다를 수 있음)',
+  incomeTax: '간이세액표(8~20세 자녀 공제 전)',
 })
 export const RATE_LABELS = labelsOf(RATES_2026, '★ 2026년 요율 기준 · 고시로 확인')
-const RATE_LABELS_2027 = labelsOf(RATES_2027, '2027년 요율 기준(1월 1일부터) · 국민연금 상한은 7월에 다시 바뀌어요')
+const RATE_LABELS_2027 = labelsOf(RATES_2027, '2027년 1월분 급여부터의 요율 · 국민연금 상한은 7월에 다시 바뀌어요')
 /** 그날 급여에 쓴 요율 글자 */
 export function rateLabelsOn(asOf: string): typeof RATE_LABELS {
   return payRatesOn(asOf) === RATES_2027 ? RATE_LABELS_2027 : RATE_LABELS
@@ -124,52 +127,6 @@ export interface PayrollResult {
   totalDeduct: number
   netPay: number
   totalEmployerCost: number
-}
-
-/** 근로소득공제 (소득세법 47조) */
-export function earnedIncomeDeduction(annual: number): number {
-  if (annual <= 5000000) return annual * 0.7
-  if (annual <= 15000000) return 3500000 + (annual - 5000000) * 0.4
-  if (annual <= 45000000) return 7500000 + (annual - 15000000) * 0.15
-  if (annual <= 100000000) return 12000000 + (annual - 45000000) * 0.05
-  return Math.min(20000000, 14750000 + (annual - 100000000) * 0.02)
-}
-
-/** 종합소득세 기본세율 (2023년 귀속부터) */
-export function basicIncomeTax(taxBase: number): number {
-  const b = Math.max(0, taxBase)
-  if (b <= 14000000) return b * 0.06
-  if (b <= 50000000) return 840000 + (b - 14000000) * 0.15
-  if (b <= 88000000) return 6240000 + (b - 50000000) * 0.24
-  if (b <= 150000000) return 15360000 + (b - 88000000) * 0.35
-  if (b <= 300000000) return 37060000 + (b - 150000000) * 0.38
-  if (b <= 500000000) return 94060000 + (b - 300000000) * 0.4
-  if (b <= 1000000000) return 174060000 + (b - 500000000) * 0.42
-  return 384060000 + (b - 1000000000) * 0.45
-}
-
-/** 근로소득세액공제 — 산출세액 기준 55%/30% + 총급여별 한도 (소득세법 59조) */
-export function earnedIncomeTaxCredit(annTax: number, annual: number): number {
-  const raw = annTax <= 1300000 ? annTax * 0.55 : 715000 + (annTax - 1300000) * 0.3
-  let cap: number
-  if (annual <= 33000000) cap = 740000
-  else if (annual <= 70000000) cap = Math.max(660000, 740000 - (annual - 33000000) * 0.008)
-  else if (annual <= 120000000) cap = Math.max(500000, 660000 - (annual - 70000000) * 0.5)
-  else cap = Math.max(200000, 500000 - (annual - 120000000) * 0.5)
-  return Math.min(raw, cap)
-}
-
-/**
- * 간이세액표 산식의 '특별소득공제 등' 표준값 — 공제대상가족 1명 기준 식만 쓴다.
- * (2명 이상은 간이세액표가 이보다 조금 더 공제한다 → 여기 결과가 조금 높게 나올 수 있다 ★)
- * 총급여 1억 2천만 원 초과는 넣지 않는다.
- */
-export function standardSpecialDeduction(annual: number): number {
-  if (annual <= 30000000) return 3100000 + annual * 0.04
-  if (annual <= 45000000) return 3100000 + annual * 0.04 - (annual - 30000000) * 0.05
-  if (annual <= 70000000) return 3100000 + annual * 0.015
-  if (annual <= 120000000) return 3100000 + annual * 0.005
-  return 0
 }
 
 /**
@@ -207,14 +164,9 @@ export function computePayroll(monthlyPay: number, weeklyHours: number, dependen
   const employStab_er = Math.round(monthly * R.employStabilityEr)
   const injury_er = Math.round(monthly * R.injuryEr)
   const total4_er = pension_er + health_er + care_er + employ_er + employStab_er + injury_er
-  // 소득세 — 간이세액표 산식 근사 (근로소득공제 · 인적공제 150만×가족 · 연금보험료공제 · 특별소득공제 표준값 · 근로소득세액공제)
-  const annual = monthly * 12
-  const deps = Math.max(1, Math.floor(Number(dependents)) || 1)
-  const taxBase = Math.max(0, annual - earnedIncomeDeduction(annual) - 1500000 * deps - pension_ee * 12 - standardSpecialDeduction(annual))
-  const annTax = basicIncomeTax(taxBase)
-  const credit = earnedIncomeTaxCredit(annTax, annual)
-  const incomeTax = Math.max(0, Math.round((annTax - credit) / 12))
-  const localTax = Math.round(incomeTax * 0.1)
+  // 소득세 — 간이세액표 금액(100%) · 지방소득세는 그 10%(10원 미만 버림)
+  const incomeTax = withholdingTax(monthly, dependents)
+  const localTax = Math.floor(incomeTax / 100) * 10
   return {
     hourlyWage: hourlyWage,
     monthlyHours: mh,

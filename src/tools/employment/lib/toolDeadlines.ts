@@ -9,6 +9,7 @@
 import type { ToolDeadline } from '../../../types/clientOps'
 import type { ScheduleRow } from './schedule'
 import { fMan } from './format'
+import { restAfterLeaving } from './claimRules'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
@@ -55,7 +56,7 @@ export function leaveReturnDeadline(programName: string, programId: string, end:
   if (!r) return []
   const t = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
   if (r.day < t) return []
-  return [{ date: r.day, title: `${programName} ${r.word} — 6개월 계속 고용 확인`, note: `나머지 절반은 ${r.word} 뒤 6개월 계속 고용해야 받아요` }]
+  return [{ date: r.day, title: `${programName} ${r.word} — 6개월 계속 고용 확인`, note: `나머지 절반은 ${r.word} 뒤 6개월 계속 고용해야 받아요(직원이 스스로 그만둔 경우는 받음)` }]
 }
 
 /**
@@ -66,6 +67,26 @@ export function leaveReturnOf(programId: string, end: string | null | undefined)
   const back = leaveBackDay(end)
   if (!back) return null
   return programId === 'parental_reduce' ? { day: String(end), word: '단축 끝' } : { day: back, word: '복직' }
+}
+
+/**
+ * D-1091 그만둔 직원의 육아휴직 · 단축 '나머지 절반' — 끝난 뒤에 그만뒀고 아직 안 받았으면 한 줄(모듈 화면 · 원본 화면 같은 셈).
+ * 스스로 그만둔 경우만 받는다(회사가 내보냈으면 아니다) — 까닭은 모르니 '스스로 그만뒀으면' 이라고 쓴다. 기한이 지났으면 없음.
+ */
+export function leftRestOf(
+  emp: { programId?: string; stage?: string; status?: string; leaveHold?: unknown; leaveEndDate?: string | null; resignDate?: string | null; rounds?: readonly { isPaid?: boolean }[] },
+  today: string,
+): { until: string; text: string } | null {
+  if ((emp.stage ?? emp.status) !== 'resigned' || emp.leaveHold) return null
+  if (emp.programId !== 'parental_leave' && emp.programId !== 'parental_reduce') return null
+  const rounds = emp.rounds ?? []
+  if (!rounds.length || rounds[rounds.length - 1].isPaid) return null
+  const rest = restAfterLeaving(emp.programId, emp.leaveEndDate, emp.resignDate)
+  if (!rest || !rest.until || today > rest.until) return null
+  return {
+    until: rest.until,
+    text: rest.early ? `${emp.resignDate} 퇴사 — 스스로 그만뒀으면 나머지 절반도 받아요 · ${rest.until}까지 신청` : `6개월을 채우고 퇴사 — 나머지 절반을 아직 안 받았어요 · ${rest.until}까지 신청`,
+  }
 }
 
 /** 끝난 날(YYYY-MM-DD)의 다음 날 — 복직 · 단축 끝(꼴이 아니면 '') */

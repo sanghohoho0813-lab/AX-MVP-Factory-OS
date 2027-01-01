@@ -13,6 +13,7 @@ import type { ClientOpsRecord } from '../types/clientOps'
 import type { ClientFacts } from '../tools/shared/clientPrefill'
 import { CONVERT_SMALL_MAX, CONVERT_YOUTH, diagnoseHiring, type HiringAnswers } from '../tools/employment/lib/eligibility'
 import { DEFAULT_PROGRAMS } from '../tools/employment/lib/programs'
+import { youthRegionOf } from '../tools/employment/lib/youthRegion'
 import { todayLocalDate } from '../lib/appClock'
 import { josa } from '../lib/josa'
 import { wonOf } from './customerFacts'
@@ -32,7 +33,7 @@ function regionOf(facts: ClientFacts): { region: HiringAnswers['region']; known:
 /** 채용 상황 하나 → 채용 진단(상황 예시 · 먼저 제안할 것이 같이 쓴다) */
 export function hiringPlanOf(h: NonNullable<ScenarioPreset['hiring']>, facts: ClientFacts, today: string = todayLocalDate()) {
   const { region, known } = regionOf(facts)
-  const answers: HiringAnswers = { ...h, milMonths: 0, region, companySize: facts.employeeCount, preApply: true, noLayoff: true, aboveFloor: true, youthEligible: true }
+  const answers: HiringAnswers = { ...h, milMonths: 0, region, youthRegion: youthRegionOf(facts.address), companySize: facts.employeeCount, preApply: true, noLayoff: true, aboveFloor: true, youthEligible: true }
   const rows = diagnoseHiring(answers, Object.values(DEFAULT_PROGRAMS), today)
   const rec = rows.filter((r) => r.status === 'recommend')
   const maybe = rows.filter((r) => r.status === 'maybe')

@@ -83,8 +83,8 @@ export interface CoverRoundPlan {
   basis: 'cap' | 'pay' | 'over'
   rounds: CoverRound[]
   total: number
-  /** 세지 않은 까닭 — 'before'(2026년 전 시작) · ''(셈) */
-  hold: '' | 'before'
+  /** 세지 않은 까닭 — 'before'(2026년 전 시작) · 'short'(대체인력을 30일 미만 씀 · D-1091) · ''(셈) */
+  hold: '' | 'before' | 'short'
   notes: string[]
 }
 
@@ -122,6 +122,16 @@ export function coverRoundPlan(
       total: 0,
       hold: 'before',
       notes: [`2026년 전에 시작한 ${id === 'replace_worker' ? '대체인력' : '업무분담'} — 그해 기준(지급 방식 · 금액)이라 이 회차로 세지 않았어요`, '★ 이미 신청했는지 · 신청기한이 남았는지 — 고용24 · 고용센터에서 확인'],
+    }
+  }
+  // D-1091 대체인력은 30일 이상 계속 쓴 때만(고용보험법 시행령 제29조①3가) — 업무분담은 휴직 기간이 30일이면 되고 나눠 맡은 기간의 하한은 없다
+  if (id === 'replace_worker' && span.days < CHILDCARE.leave.minDays) {
+    return {
+      ...base,
+      rounds: [],
+      total: 0,
+      hold: 'short',
+      notes: [`대체인력을 쓴 기간이 ${span.days}일이에요 — ${CHILDCARE.leave.minDays}일 이상 계속 써야 지원금이 나와요(휴직 전 인수인계로 먼저 뽑은 날도 넣어 세요)`],
     }
   }
   const basis = claimRuleOf(id)?.basis ?? ''

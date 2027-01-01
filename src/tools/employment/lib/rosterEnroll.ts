@@ -6,7 +6,7 @@
  *  - 원하면 그 사람들을 고용지원금 직원으로 바로 등록한다(진행 상태 '준비') — 다시 적지 않게.
  * 주민등록번호는 여기까지 오지 않는다(명부 읽기에서 생년월일 · 성별만 남김).
  */
-import { hireWindowOf } from './hireWindow'
+import { hireWindowOf, YOUTH_RULE_KNOWN_UNTIL } from './hireWindow'
 import type { EmployeeDiag, RosterEmployee } from './rosterCore'
 
 export interface RosterRow {
@@ -57,7 +57,8 @@ export function youthEnrollDeadlines(items: readonly YouthEnrollItem[]): { date:
   return items.map((it) => ({
     date: it.deadline,
     title: `청년도약 참여신청 — ${it.name}`,
-    note: `입사 ${it.hireDate} · 입사 후 3개월 안까지(예외) — 지나면 신청 불가`,
+    // D-1091 2027년 채용분은 그 해 지침이 아직 없다 — 작년 기준의 날로 미리 알리고 '신청 불가' 라고 단정하지 않는다
+    note: it.hireDate >= YOUTH_RULE_KNOWN_UNTIL ? `입사 ${it.hireDate} · ${Number(it.hireDate.slice(0, 4)) - 1}년 기준(입사 후 3개월 안)으로 본 날 — 새 지침으로 확인(★)` : `입사 ${it.hireDate} · 입사 후 3개월 안까지(예외) — 지나면 신청 불가`,
     // 지나면 끝나는 기한 — 7일 안이면 오늘 화면 맨 위로
     hard: true as const,
   }))

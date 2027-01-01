@@ -43,6 +43,7 @@ import { notYetRegistered, youthEmployeeRecord, youthEnrollDeadlines, youthEnrol
 import { listRows, saveRow } from '../../services/moduleData'
 import { findUnclaimed, unclaimedDeadlines, unclaimedForRecord, type RegisteredEmp } from './lib/unclaimed'
 import { UnclaimedPanel, type UnclaimedRegState } from './UnclaimedPanel'
+import { youthRegionOf } from './lib/youthRegion'
 import { buildRetirePlan, companyRetireOf, retireConsultDeadline, retireForRecord, unclaimedRetireAge } from './lib/retirePlan'
 import { RetirePlanPanel } from './RetirePlanPanel'
 import { employeeRowData, toOrigEmployee } from './orig/store'
@@ -886,9 +887,12 @@ function RosterTab() {
   const retireLine = clientRecord ? customFactValue(clientRecord, '정년 · 계속고용') : ''
   // 회사 정년을 알면(늘리거나 없앤 회사 빼고) 그 나이 전의 60대는 미청구 발굴의 계속고용 줄에서 뺀다 — 정년 도래 판이 본다(두 판이 다르게 말하지 않게)
   const retireAgeForUnclaimed = unclaimedRetireAge(companyRetireOf(retireLine))
+  // D-1091 강화 · 옹진 · 가평 · 연천은 청년도약에서 비수도권 — 연 업체의 주소가 고른 소재지와 맞을 때만
+  const clientYouth = youthRegionOf(clientRecord?.businessAddress)
+  const youthAt = subsidyRegion === '수도권' && clientYouth === '비수도권' && /^(서울|경기|인천)/.test((clientRecord?.businessAddress ?? '').trim()) ? '비수도권' : subsidyRegion
   const unclaimed = useMemo(
-    () => (analysis ? findUnclaimed({ rows: analysis.rows, registered: reg.list, today: baseDate, region: subsidyRegion, retireAge: retireAgeForUnclaimed }) : []),
-    [analysis, reg.list, baseDate, subsidyRegion, retireAgeForUnclaimed],
+    () => (analysis ? findUnclaimed({ rows: analysis.rows, registered: reg.list, today: baseDate, region: subsidyRegion, youthRegion: subsidyRegion ? youthAt : null, retireAge: retireAgeForUnclaimed }) : []),
+    [analysis, reg.list, baseDate, subsidyRegion, youthAt, retireAgeForUnclaimed],
   )
   const retirePlan = useMemo(() => (analysis ? buildRetirePlan({ rows: analysis.rows, today: baseDate, ruleLine: retireLine }) : null), [analysis, baseDate, retireLine])
   // 등록 직원과 견준 결과만 업체 기록에 싣는다 — 견주지 못한 채(업체 없음 · 읽는 중 · 못 읽음) 저장하면 이미 신청한 직원이 '확인할 것' 으로 남는다

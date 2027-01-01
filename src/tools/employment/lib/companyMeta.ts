@@ -13,12 +13,12 @@
  * 모듈 기록 `employment/companies` 에 업체(clientId)마다 한 줄을 둔다. 이 파일은 계산만 한다.
  */
 
-import { getDdayFrom, parseYMD } from './dates'
+import { getDdayFrom, parseYMD, toYMD } from './dates'
 import { employeeRoundClaim, roundDate } from './schedule' // D-992 회차에 적힌 날 · 없으면 입사일 + 개월
 import { EMP_STAGE_LABEL, EMP_STAGES, empReceived, type EmpRecord } from './empRecords'
 import { enrollBadgeText, enrollSpanText, enrollWindowOf } from './hireWindow'
 import { COMPANY_DEFAULT_DOCS } from './programs'
-import { leaveReturnOf } from './toolDeadlines'
+import { leaveReturnOf, leftRestOf } from './toolDeadlines'
 
 /* ------------------------------------------------------------------ */
 /* 표 (원본 그대로)                                                       */
@@ -416,6 +416,13 @@ export function ddayAlerts(
     if (!ret || dday === null || dday < 0 || dday > Math.max(ddayLimit, LEAVE_BACK_NOTICE_DAYS)) continue
     const company = companies.find((c) => c.id === emp.clientId)
     list.push({ id: `back-${emp.id}`, kind: `${ret.word} 예정`, kindColor: '#2563EB', title: emp.name, sub: `${company ? `${company.name} · ` : ''}${ret.day} ${ret.word} — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요`, dday, clientId: emp.clientId, pri: 1, sort: dday })
+  }
+  // D-1091 끝난 뒤 그만둔 직원 — 나머지 절반은 스스로 그만둔 경우도 받는다(이직한 다음 날부터 12개월 안). 퇴사로 바꾸면 회차 알림이 모두 꺼져 그대로 놓쳤다
+  for (const emp of employees) {
+    const rest = leftRestOf(emp, toYMD(today))
+    if (!rest) continue
+    const company = companies.find((c) => c.id === emp.clientId)
+    list.push({ id: `rest-${emp.id}`, kind: '나머지 절반', kindColor: '#2563EB', title: emp.name, sub: `${company ? `${company.name} · ` : ''}${rest.text}`, dday: getDdayFrom(rest.until, today), clientId: emp.clientId, pri: 1, sort: getDdayFrom(rest.until, today) ?? 0 })
   }
   for (const c of companies) {
     let miss = c.meta.companyDocs.filter((d) => !d.done).length

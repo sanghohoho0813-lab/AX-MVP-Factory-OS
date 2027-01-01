@@ -14,7 +14,9 @@ import { addMo, calcAgeDetailed, calcMilitaryLimit, fD, formatDday, getDdayFrom,
 import { fMan, fProgramAmt, fmtBizNo, fmtPhone, clampMoney, clampRate } from '../lib/format'
 import { wonOf } from '../../../lib/format'
 import { YOUTH_JUMP_SMALL_EXCEPTIONS, buildAnswers, checkWage, diagnoseHiring, youthGate, type HiringAnswers } from '../lib/eligibility'
-import { basicIncomeTax, computePayroll, payRatesOn, pensionBaseLimits, RATE_LABELS, rateLabelsOn, RATES_2026, RATES_2027 } from '../lib/payroll'
+import { withholdingTax } from '../lib/withholdingTable'
+import { youthRegionOf } from '../lib/youthRegion'
+import { computePayroll, payRatesOn, pensionBaseLimits, RATE_LABELS, rateLabelsOn, RATES_2026, RATES_2027 } from '../lib/payroll'
 import { buildRounds, coverRegisterRounds, coverSchedule, employeeRoundClaim, leaveRegisterRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
 import { HANDOVER_LABEL, coverMonthly, coverPayRead, coverRoundPlan, smallOf } from '../lib/coverRounds'
 import { coverFormOf } from '../lib/coverRegister'
@@ -38,9 +40,9 @@ import { companyMetaOf, employeeRowData, matchOsClient, memosFromRow, osCompanyD
 import type { ClientOpsRecord } from '../../../types/clientOps'
 import { simulate, simulationText } from '../lib/simulator'
 import { HIRE_WINDOWS, enrollBadgeText, enrollSpanText, enrollWindowOf, fullMonthsSince, hireWindowBlocks, hireWindowOf, notEnrolledYet } from '../lib/hireWindow'
-import { CLAIM_RULES, CLAIM_RULES_CHECKED_ON, claimDeadlineOf, claimWindowFor, endWindowExpiresOn, firstClaimDeadlineOf, layoffRuleOf, noLayoffRule, sourceLine } from '../lib/claimRules'
+import { CLAIM_RULES, CLAIM_RULES_CHECKED_ON, claimDeadlineOf, claimWindowFor, endWindowExpiresOn, firstClaimDeadlineOf, layoffRuleOf, noLayoffRule, restAfterLeaving, sourceLine } from '../lib/claimRules'
 import { UNCLAIMED_STATUS, claimableQuarters, findUnclaimed, unclaimedAskText, unclaimedCardLine, unclaimedDeadlines, unclaimedEstimate, unclaimedForRecord, unclaimedSummary } from '../lib/unclaimed'
-import { roundDeadlines, leaveBackDay, leaveReturnDeadline } from '../lib/toolDeadlines'
+import { roundDeadlines, leaveBackDay, leaveReturnDeadline, leftRestOf } from '../lib/toolDeadlines'
 import { buildRetirePlan, companyRetireOf, reachAgeDate, retireCardLine, retireConsultDeadline, retireForRecord, retirePrepText, unclaimedRetireAge } from '../lib/retirePlan'
 import { retireAgeOf, retireTypeOf } from '../../../services/workRules'
 import { maskStaff } from '../../../services/aiAssist/builders'
@@ -97,8 +99,8 @@ function check(name: string, cond: boolean, detail?: string) {
 
 // ── 상수 ────────────────────────────────────────────────
 check('최저임금 2026', MIN_WAGE_2026 === 10320 && MIN_WAGE_MONTH_2026 === 2156880 && BOSU_FLOOR_2026 === 1240000)
-check('ELIG 10 · EXCL 5', ELIG.length === 10 && EXCL.length === 5)
-check('ELIG 첫·끝', ELIG[0].id === 'e1' && ELIG[0].label === '실업 4개월 이상' && ELIG[9].id === 'e10' && ELIG[9].label === '기타 장관 인정')
+check('ELIG 11 · EXCL 5 — D-1091 지침에 없는 기타 장관 인정(e10)은 목록에서 빠짐', ELIG.length === 11 && EXCL.length === 5 && !ELIG.some((e) => e.id === 'e10'))
+check('ELIG 첫·끝', ELIG[0].id === 'e1' && ELIG[0].label === '실업 4개월 이상' && ELIG[10].id === 'e12' && ELIG[10].from === '2027-01-01')
 check('EXCL x3', EXCL[2].label === '외국인이 아닐 것' && EXCL[2].desc === '외국인 제외(F-2,F-5,F-6 예외)')
 check('STS 7단계 순서', STS.map((s) => s.key).join(',') === 'preparing,submitted,reviewing,approved,inprogress,completed,resigned')
 check('DIAG_CATS 6', DIAG_CATS.length === 6 && DIAG_CATS[4].label === '취업취약계층(프로그램 이수)')
@@ -138,7 +140,7 @@ check('worklife45 companyMin 20', DEFAULT_PROGRAMS.worklife45.match.companyMin =
 check('senior_continue ageMin 55 · 인원 상한 없음(우선지원대상 · 중견 — D-334)', DEFAULT_PROGRAMS.senior_continue.match.ageMin === 55 && DEFAULT_PROGRAMS.senior_continue.match.companyMax === null)
 check('saeil_women gender female · special 경력단절', DEFAULT_PROGRAMS.saeil_women.match.gender === 'female' && DEFAULT_PROGRAMS.saeil_women.match.special?.[0] === '경력단절')
 check('senior_intern 5회차 · 마지막 36개월', DEFAULT_PROGRAMS.senior_intern.rounds.length === 5 && DEFAULT_PROGRAMS.senior_intern.rounds[4].month === 36)
-check('youth_jump note 원문', DEFAULT_PROGRAMS.youth_jump.note.startsWith('수도권: 기업 720만(취업애로요건 필수). 비수도권: 기업 720만+청년 근속인센티브 480~720만(2026년 채용분).'))
+check('youth_jump note 원문', DEFAULT_PROGRAMS.youth_jump.note.startsWith('수도권: 기업 720만(취업애로요건 필수). 비수도권(강화·옹진·가평·연천 포함): 기업 720만+청년 근속인센티브 480~720만(2026년 채용분).'))
 check('PROGRAM_CHECKLISTS 15개 · youth_jump 6항목', Object.keys(PROGRAM_CHECKLISTS).length === 15 && PROGRAM_CHECKLISTS.youth_jump.length === 6 && PROGRAM_CHECKLISTS.replace_worker.length === 8)
 check('PROGRAM_ENABLED_DEFAULTS', Object.keys(PROGRAM_ENABLED_DEFAULTS).join() === 'youth_jump' && PROGRAM_ENABLED_DEFAULTS.youth_jump === true)
 check('COMPANY_DEFAULT_DOCS 5묶음', COMPANY_DEFAULT_DOCS.length === 5 && COMPANY_DEFAULT_DOCS[1].docs.length === 3)
@@ -205,7 +207,7 @@ check('D-1076 지원 제외 보수 — 2027년 126만 · 고용촉진은 고용�
 // D-331 국민연금 기준소득월액 상한은 7월에 바뀐다 — 월 800만 대표: 2026-06 은 637만 × 4.75% = 302,575 · 2026-10 은 659만 × 4.75% = 313,025
 check('D-331 국민연금 상한 날짜로 — 6월 637만 · 7월부터 659만', computePayroll(8000000, 40, 1, '2026-06-30')!.pension_ee === 302575 && computePayroll(8000000, 40, 1, '2026-10-29')!.pension_ee === 313025 && pensionBaseLimits('2026-07-01').floor === 410000, JSON.stringify([computePayroll(8000000, 40, 1, '2026-06-30')?.pension_ee, computePayroll(8000000, 40, 1, '2026-10-29')?.pension_ee]))
 check('computePayroll 2026 요율 한 묶음', RATES_2026.pensionEach === 0.0475 && RATES_2026.pensionBaseCap === 6590000 && RATES_2026.pensionBaseFloor === 410000 && RATES_2026.healthEach === 0.03595 && RATES_2026.careOfHealth === 0.1314 && RATES_2026.employEach === 0.009 && RATES_2026.employStabilityEr === 0.0025 && RATES_2026.injuryEr === 0.0143)
-check('computePayroll 표시 글자도 같은 숫자', RATE_LABELS.pension === '4.75%' && RATE_LABELS.health === '3.595%' && RATE_LABELS.care === '건보×13.14%' && RATE_LABELS.injury.includes('★확인') && RATE_LABELS.note.includes('★') && RATE_LABELS.incomeTax.includes('근사치'), JSON.stringify(RATE_LABELS))
+check('computePayroll 표시 글자도 같은 숫자', RATE_LABELS.pension === '4.75%' && RATE_LABELS.health === '3.595%' && RATE_LABELS.care === '건보×13.14%' && RATE_LABELS.injury.includes('★확인') && RATE_LABELS.note.includes('★') && RATE_LABELS.incomeTax.includes('간이세액표'), JSON.stringify(RATE_LABELS))
 check('computePayroll 300만/40h/부양1', (() => {
   const r = computePayroll(3000000, 40, 1, '2026-12-25')
   if (!r) return false
@@ -216,14 +218,8 @@ check('computePayroll 300만/40h/부양1', (() => {
   const employ = Math.round(monthly * 0.009)
   const stab = Math.round(monthly * 0.0025)
   const injury = Math.round(monthly * 0.0143)
-  // 간이세액표 산식 근사: 근로소득공제 · 인적 150만 · 연금보험료 · 특별소득공제 표준(1명) · 근로소득세액공제(한도)
-  const annual = monthly * 12
-  const emDed = 7500000 + (annual - 15000000) * 0.15
-  const special = 3100000 + annual * 0.04 - (annual - 30000000) * 0.05
-  const taxBase = annual - emDed - 1500000 - pension * 12 - special
-  const annTax = 840000 + (taxBase - 14000000) * 0.15
-  const credit = Math.min(715000 + (annTax - 1300000) * 0.3, 740000 - (annual - 33000000) * 0.008)
-  const incomeTax = Math.round((annTax - credit) / 12)
+  // D-1091 근로소득 간이세액표(별표 2) 300만 원 · 가족 1명 칸 = 74,350원 · 지방소득세 10%(10원 미만 버림)
+  const incomeTax = 74350
   return (
     r.pension_ee === pension &&
     r.pension_ee === 142500 &&
@@ -238,7 +234,7 @@ check('computePayroll 300만/40h/부양1', (() => {
     r.injury_er === injury &&
     r.total4_er === pension + health + care + employ + stab + injury &&
     r.incomeTax === incomeTax &&
-    r.localTax === Math.round(incomeTax * 0.1) &&
+    r.localTax === 7430 &&
     r.netPay === monthly - r.total4_ee - r.incomeTax - r.localTax &&
     r.totalEmployerCost === monthly + r.total4_er &&
     r.hourlyWage === 14354 &&
@@ -263,7 +259,30 @@ check('computePayroll 저소득 → 소득세 0', (() => {
   return !!r && r.incomeTax === 0 && r.localTax === 0
 })())
 check('computePayroll 음수 급여 → 0 으로 보고 계산 안 함', computePayroll(-3000000, 40, 1) === null)
-check('computePayroll 고소득 세율 구간(3억 초과 40%)', basicIncomeTax(400000000) === 94060000 + 100000000 * 0.4 && basicIncomeTax(150000000) === 37060000)
+check('D-1091 간이세액표 — 공식 표와 같은 칸(200 · 250 · 400 · 500 · 600 · 998만 원 · 가족 1 · 2 · 3 · 11명) · 1,000원 미만은 0원', [
+  [2000000, [19520, 14750, 6600, 0]],
+  [2500000, [35600, 28600, 16530, 0]],
+  [4000000, [195960, 167950, 109590, 23070]],
+  [5000000, [335470, 306710, 237850, 87850]],
+  [6000000, [505900, 466060, 395720, 245720]],
+  [9980000, [1503990, 1428170, 1198650, 958650]],
+  [770000, [0, 0, 0, 0]],
+].every(([m, row]) => [1, 2, 3, 11].every((k, i) => withholdingTax(m as number, k) === (row as number[])[i])))
+// 646줄 × 가족 11명 = 7,106칸을 더한 값(2027-01-01 공식 PDF 에서 더함) — 한 칸이라도 다르면 어긋난다
+check('D-1091 간이세액표 — 77만 ~ 1,000만 원 모든 칸의 합이 공식 표와 같음(가족 수마다)', (() => {
+  const want = [238690390, 222388570, 183458840, 174949870, 166716450, 158756930, 151054880, 143602130, 136386430, 129421250, 122706920]
+  const starts: number[] = []
+  for (let m = 770000; m < 1500000; m += 5000) starts.push(m)
+  for (let m = 1500000; m < 3000000; m += 10000) starts.push(m)
+  for (let m = 3000000; m < 10000000; m += 20000) starts.push(m)
+  return starts.length === 646 && want.every((w, i) => starts.reduce((a, m) => a + withholdingTax(m, i + 1), 0) === w)
+})())
+check('D-1091 간이세액표 — 1,000만 원 · 넘는 몫(1,200만 · 1,400만) · 가족 12명 이상 · 이상한 값', withholdingTax(10000000, 1) === 1507400 && withholdingTax(10000000, 11) === 960840 && withholdingTax(12000000, 1) === 1507400 + 686000 + 25000 && withholdingTax(14000000, 1) === 1507400 + 1372000 + 25000 && withholdingTax(5000000, 12) === 87850 - (106600 - 87850) && withholdingTax(-1, 1) === 0 && withholdingTax(Number.NaN, 1) === 0)
+check('D-1091 12월분을 1월에 줄 때 — 작년 요율(국민연금 4.75% · 고용보험 0.9% · 최저임금 10,320원) · 1월분은 새 요율', (() => {
+  const dec = computePayroll(3000000, 40, 1, '2026-12-31')!
+  const jan = computePayroll(3000000, 40, 1, '2027-01-05')!
+  return dec.pension_ee === 142500 && jan.pension_ee === 150000 && dec.employ_ee === 27000 && jan.employ_ee === 30000 && dec.minMonthly === 2156880 && jan.minMonthly === 2236300 && dec.incomeTax === jan.incomeTax
+})())
 check('computePayroll 0 → null', computePayroll(0, 40, 1) === null)
 // D-1076 2027년 요율 — 연금 5.0% · 건강 3.595%(그대로) · 요양 건보의 13.9% · 고용 1.0% · 산재 평균 1.47%
 check('D-1076 300만 · 2027년 1월 급여 — 연금 150,000 · 건강 107,850 · 요양 14,991 · 고용 30,000 = 302,841(2026년보다 11,320원 더) · 사업주 354,441', (() => {
@@ -303,7 +322,7 @@ function rowOf(rows: ReturnType<typeof diagnoseHiring>, id: string) {
   check('  육아 제도는 exclude', rowOf(rows, 'parental_leave')?.status === 'exclude')
 }
 {
-  const rows = diagnoseHiring({ ...BASE_ANSWERS, region: '수도권', youthEligible: false }, PROGRAM_LIST)
+  const rows = diagnoseHiring({ ...BASE_ANSWERS, region: '수도권', youthEligible: false }, PROGRAM_LIST, '2026-12-25')
   const yj = rowOf(rows, 'youth_jump')
   check('수도권 청년 취업애로 미해당 → blocker', !!yj && yj.status === 'maybe' && yj.blockers.indexOf('수도권은 취업애로요건 필수') >= 0 && yj.score === 63)
 }
@@ -932,7 +951,7 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
 }
 
 // D-1076 기본 설명을 고치면 그 전 글은 oldNotes 에 — 저장된 표가 '사람이 고친 것' 으로 오해받지 않게
-check('D-1076 예전 기본 설명을 알아본다 · 지금 글은 예전 글이 아니다 · 사람이 고친 글은 그대로', Object.entries(OLD_NOTES).every(([id, list]) => list.length > 0 && list.every((n) => n !== DEFAULT_PROGRAMS[id].note && isOldNote(id, n))) && Object.keys(OLD_NOTES).length === 8 && !isOldNote('emp_promo', DEFAULT_PROGRAMS.emp_promo.note) && !isOldNote('emp_promo', '우리 메모'))
+check('D-1076 예전 기본 설명을 알아본다 · 지금 글은 예전 글이 아니다 · 사람이 고친 글은 그대로', Object.entries(OLD_NOTES).every(([id, list]) => list.length > 0 && list.every((n) => n !== DEFAULT_PROGRAMS[id].note && isOldNote(id, n))) && Object.keys(OLD_NOTES).length === 9 && !isOldNote('emp_promo', DEFAULT_PROGRAMS.emp_promo.note) && !isOldNote('emp_promo', '우리 메모'))
 
 // ── D-137: 15개 지원금 × 맞는 경우 / 안 맞는 경우 (채용 진단 표) ──
 {
@@ -1382,7 +1401,7 @@ check('D-1076 예전 기본 설명을 알아본다 · 지금 글은 예전 글�
   check('  업체 기록 요약: 사람 줄만(회사에 확인 줄 · 청년도약 참여신청 빼고) · 줄(이름 · 지원금 · 상태 · 기한만 — 생년월일 · 입사일 0)', rec.open === items.filter((i) => i.name && UNCLAIMED_STATUS[i.status].open && !(i.programId === 'youth_jump' && i.deadlineLabel === '참여신청')).length && rec.urgent === 0 && rec.items.length === rec.open && rec.items.every((i) => !!i.name) && rec.nearest === '2026-12-31' && !JSON.stringify(rec).includes('1999-05-01') && !JSON.stringify(rec).includes('2026-11-01') && Object.keys(rec.items[0]).join() === 'name,programId,status,deadline,deadlineLabel', JSON.stringify(rec).slice(0, 300))
   check('  맞춤 추천 카드 한 줄: 금액을 말하지 않는다 · 붙인 뒤 지난 기한은 말하지 않는다 · 예전 결과(값 없음) · 챙길 것 0 이면 빈 글', unclaimedCardLine(rec, TODAY) === `미청구 지원금 확인할 것 ${rec.open}건 · 가장 가까운 기한 12/31` && unclaimedCardLine(rec, '2027-01-05') === `미청구 지원금 확인할 것 ${rec.open}건` && unclaimedCardLine({ open: 2, urgent: 1, nearest: '2026-12-25' }, TODAY) === '미청구 지원금 확인할 것 임박 1건 포함 2건 · 가장 가까운 기한 12/25' && unclaimedCardLine({ open: 2, urgent: 1, nearest: '2026-12-25' }, '2026-12-26') === '미청구 지원금 확인할 것 2건' && !/만\s*원|원\b/.test(unclaimedCardLine(rec, TODAY)) && unclaimedCardLine(undefined) === '' && unclaimedCardLine({ open: 0 }) === '' && unclaimedCardLine('x') === '', unclaimedCardLine(rec, TODAY))
   const ask = unclaimedAskText('한솔테크', items)
-  check('  고객 확인 질문: 회사 이름 · 지원금마다 한 묶음(해당 직원 이름을 한 줄에 · 질문은 한 번) · 금액 0 · 확정 아님', ask.startsWith('한솔테크 고용지원금') && ask.includes('지급이 확정된 것은 아닙니다') && !/\d+만\s*원/.test(ask.replace(/124만 원/g, '')) && (ask.match(/정년\(취업규칙/g) ?? []).length === 1 && /고령자 계속고용 장려금 · 김고령, 박고령/.test(ask) && !ask.includes('위와 같은 내용') && (ask.match(/^\d+\. /gm) ?? []).length === new Set(items.filter((i) => UNCLAIMED_STATUS[i.status].open && i.asks.length).map((i) => i.programName)).size && unclaimedAskText('', []) === '', ask.slice(0, 200))
+  check('  고객 확인 질문: 회사 이름 · 지원금마다 한 묶음(해당 직원 이름을 한 줄에 · 질문은 한 번) · 금액 0 · 확정 아님', ask.startsWith('한솔테크 고용지원금') && ask.includes('지급이 확정된 것은 아닙니다') && !/\d+만\s*원/.test(ask.replace(/(124만|450만)\s*원/g, '')) && (ask.match(/정년\(취업규칙/g) ?? []).length === 1 && /고령자 계속고용 장려금 · 김고령, 박고령/.test(ask) && !ask.includes('위와 같은 내용') && (ask.match(/^\d+\. /gm) ?? []).length === new Set(items.filter((i) => UNCLAIMED_STATUS[i.status].open && i.asks.length).map((i) => i.programName)).size && unclaimedAskText('', []) === '', ask.slice(0, 200))
   // 자료가 모자랄 때 — 틀리게 단정하지 않는다
   const bare = analyzeRoster([emp('이름만', null, null), emp('', '1999-01-01', '2026-11-01')], { baseDate: TODAY })
   const bareItems = findUnclaimed({ rows: bare.rows, today: TODAY })
@@ -1398,7 +1417,7 @@ check('D-1076 예전 기본 설명을 알아본다 · 지금 글은 예전 글�
   const i27 = findUnclaimed({ rows: y27.rows, today: '2027-02-01' }).find((i) => i.name === '내년청년' && i.programId === 'youth_jump')
   const soon = analyzeRoster([emp('예정청년', '2000-02-02', '2026-12-28')], { baseDate: TODAY })
   const iSoon = findUnclaimed({ rows: soon.rows, today: TODAY }).find((i) => i.name === '예정청년' && i.programId === 'youth_jump')
-  check('  2027년 채용분: 지침 확정 전 → 추가 증빙 · 금액 · 기한 없음 / 채용 예정자: 채용 전 참여신청이 원칙이라고 적는다', i27?.status === 'evidence' && i27.estimate === null && i27.deadline === '' && i27.why.includes('2027년 채용분의 사업 지침이 아직 확정되지') && (iSoon?.why ?? '').includes('채용 전에 참여신청') && iSoon?.deadline === '2027-03-28', JSON.stringify([i27, iSoon?.why]))
+  check('  2027년 채용분: 지침 확정 전 → 추가 증빙 · 금액 · 기한 없음 / 채용 예정자: 채용 전 참여신청이 원칙이라고 적는다', i27?.status === 'evidence' && i27.estimate === null && i27.deadline === '' && i27.why.includes('2027년 채용분의 사업 지침이 아직 없어요') && i27.why.includes('2026년 기준이면 2027-04-10까지') && (iSoon?.why ?? '').includes('채용 전에 참여신청') && iSoon?.deadline === '2027-03-28', JSON.stringify([i27, iSoon?.why]))
   // 같은 이름 · 같은 입사일인 두 사람은 생년월일로 가른다 · 병역 가산이 있어야 청년인 사람은 기한이 지나면 줄에 올리지 않는다
   const twins = analyzeRoster([emp('김민수', '1999-01-01', '2026-11-01'), emp('김민수', '2000-05-05', '2026-11-01'), emp('서른일곱', '1989-06-01', '2026-02-01')], { baseDate: TODAY })
   const tItems = findUnclaimed({ rows: twins.rows, today: TODAY })
@@ -1634,7 +1653,7 @@ check('D-1076 예전 기본 설명을 알아본다 · 지금 글은 예전 글�
   check("D-1001 단축은 '단축 끝 예정' · 칸에 넣은 끝나는 날 그대로(10/11) · 그날 당일(D-0)도", red.length === 1 && red[0].kind === '단축 끝 예정' && red[0].sub.includes('2026-10-11 단축 끝 — 그 뒤 6개월') && red[0].dday === 0, red)
   check("D-1001 회차 없이 등록한 직원(30일 미만 · 2026년 전 — 회차 0)은 '나머지 절반' 을 말하지 않음 · 없는 날짜는 받지 않음", back(rec({ rounds: [] }), new Date(2026, 8, 20)).length === 0 && leaveBackDay('2026-02-30') === '' && back(rec({ leaveEndDate: '2026-02-30' }), new Date(2026, 1, 10)).length === 0)
   check("D-1001 회차 일정 붙이기 — 복직 날 한 줄('… 복직 — 6개월 계속 고용 확인') · 지난 날은 심지 않음 · 다음 날 셈(2/28 → 3/1 · 12/31 → 1/1)",
-    JSON.stringify(leaveReturnDeadline('육아휴직 지원금', 'parental_leave', '2026-10-11', new Date(2026, 8, 20))) === JSON.stringify([{ date: '2026-10-12', title: '육아휴직 지원금 복직 — 6개월 계속 고용 확인', note: '나머지 절반은 복직 뒤 6개월 계속 고용해야 받아요' }]) &&
+    JSON.stringify(leaveReturnDeadline('육아휴직 지원금', 'parental_leave', '2026-10-11', new Date(2026, 8, 20))) === JSON.stringify([{ date: '2026-10-12', title: '육아휴직 지원금 복직 — 6개월 계속 고용 확인', note: '나머지 절반은 복직 뒤 6개월 계속 고용해야 받아요(직원이 스스로 그만둔 경우는 받음)' }]) &&
       leaveReturnDeadline('육아휴직 지원금', 'parental_leave', '2026-10-11', new Date(2026, 9, 13)).length === 0 && leaveBackDay('2027-02-28') === '2027-03-01' && leaveBackDay('2026-12-31') === '2027-01-01' && leaveBackDay('') === '' &&
       leaveReturnDeadline('육아기 근로시간 단축 지원금', 'parental_reduce', '2026-10-11', new Date(2026, 8, 20))[0]?.date === '2026-10-11')
 }
@@ -1756,6 +1775,45 @@ check('D-1076 예전 기본 설명을 알아본다 · 지금 글은 예전 글�
     coverFormOf({ ...base, payText: '250만' })!.pay === 2_500_000 && coverFormOf({ ...base, payText: '2,500,000' })!.pay === 2_500_000
       && coverFormOf({ ...base, payText: '250' })!.pay === null && coverFormOf({ ...base, payText: '250' })!.tinyPay === 250 && coverFormOf({ ...base, payText: '' })!.pay === null && coverFormOf({ ...base, payText: '' })!.tinyPay === null
       && coverPayRead(9_999).pay === null && coverPayRead(10_000).pay === 10_000)
+}
+// ── D-1091 2027년 고용지원금 독립 검토에서 나온 것(원문: 청년도약 2026년 지침 2026.10 개정 · 고시 제2026-126호 · 제2026-36호 · 시행령 제29조 · 시행규칙 제51조 · 보도참고자료 2026.12.31) ──
+{
+  const ask = (o: Partial<HiringAnswers>, day: string, list: readonly Program[] = PROGRAM_LIST) => diagnoseHiring({ ...BASE_ANSWERS, ...o }, list, day)
+  const y27 = rowOf(ask({ region: '수도권', youthEligible: false }, '2027-01-10'), 'youth_jump')!
+  check("D-1091 2027년부터 수도권 · 취업애로 아님 → 막지 않고 '직무역량 프로그램 수료' 를 확인(가능성 높음으로 올리지 않음)", y27.status === 'maybe' && y27.blockers.length === 0 && y27.cautions.some((c) => c.includes('직무역량 프로그램')), y27)
+  const gp = rowOf(ask({ region: '수도권', youthRegion: '비수도권', youthEligible: false }, '2026-12-25'), 'youth_jump')!
+  check('D-1091 가평 · 연천 · 강화 · 옹진은 청년도약에서 비수도권 — 취업애로요건을 묻지 않는다', gp.status === 'recommend' && gp.blockers.length === 0 && youthRegionOf('경기도 가평군 가평읍') === '비수도권' && youthRegionOf('인천광역시 강화군 강화읍') === '비수도권' && youthRegionOf('경기 연천군 전곡읍') === '비수도권' && youthRegionOf('인천 옹진군 영흥면') === '비수도권')
+  check('D-1091 그 밖의 주소 — 서울 · 경기 시 · 인천 구는 수도권 · 부산은 비수도권 · 모르면 모름', youthRegionOf('서울 강남구') === '수도권' && youthRegionOf('경기도 화성시') === '수도권' && youthRegionOf('인천 서구') === '수도권' && youthRegionOf('부산 해운대구') === '비수도권' && youthRegionOf('') === null && youthRegionOf(undefined) === null)
+  const pay = (cats: string[], specials: string[], situation: HiringAnswers['situation'], id: string) => rowOf(ask({ situation, cats, specials, aboveFloor: false }, '2027-01-10'), id)!
+  check('D-1091 보수 하한 — 계속고용 124만 · 워라밸 4.5 · 업무분담 126만 · 고용유지지원금은 하한 없음',
+    pay(['재직'], ['정년도달'], 'retain', 'senior_continue').blockers.join().includes('월보수 124만↑') && pay(['재직'], ['주4.5일제'], 'retain', 'worklife45').blockers.join().includes('월보수 126만↑') &&
+      pay(['육아'], ['업무분담'], 'childcare', 'work_share').blockers.join().includes('월보수 126만↑') && !pay(['재직'], [], 'retain', 'emp_retention').blockers.join().includes('월보수'))
+  const con = (cats: string[], specials: string[], situation: HiringAnswers['situation'], id: string, list?: readonly Program[]) => rowOf(ask({ situation, cats, specials, empType: '계약직' }, '2027-01-10', list), id)!
+  check('D-1091 계약직 — 육아휴직 · 단축 · 업무분담 · 계속고용(재고용)은 정규직만이 아니다', ['parental_leave', 'parental_reduce', 'work_share'].every((id) => !con(['육아'], ['육아휴직', '근로시간단축', '업무분담'], 'childcare', id).blockers.join().includes('채용형태')) && !con(['재직'], ['정년도달'], 'retain', 'senior_continue').blockers.join().includes('채용형태'))
+  const promo = con(['취약계층'], ['프로그램이수'], 'new', 'emp_promo')
+  check("D-1091 고용촉진 계약직 — 막지 않되 '1년 이상 계약 · 별표 2' 를 확인하고 가능성 높음으로 올리지 않는다", promo.status === 'maybe' && !promo.blockers.length && promo.cautions.some((c) => c.includes('1년 이상 계약') && c.includes('별표 2')), promo)
+  const oldTable = PROGRAM_LIST.map((p) => (p.id === 'parental_leave' ? { ...p, match: { ...p.match, empTypes: ['정규직'] as Program['match']['empTypes'] } } : p))
+  check('D-1091 저장해 둔 예전 표로 진단해도 대상 조건은 지금 규칙표로(금액은 저장된 그대로) · 직접 만든 지원금은 그 조건 그대로', !con(['육아'], ['육아휴직'], 'childcare', 'parental_leave', oldTable).blockers.join().includes('채용형태') &&
+    con(['육아'], ['육아휴직'], 'childcare', 'c1', [{ ...oldTable[0], id: 'c1', isCustom: true, match: { ...oldTable[0].match, empTypes: ['정규직'] } }]).blockers.join().includes('채용형태'))
+  const gate = (o: Partial<Parameters<typeof youthGate>[0]>) => youthGate({ birthDate: '1998-03-10', gender: 'female', milMonths: 0, elig: {}, excl: ALL_EXCL_OK, hireDate: '2026-06-01', today: '2026-06-02', ...o })
+  check('D-1091 자격요건 화면 — 비수도권 회사는 취업애로 0개여도 대상자 예상 · 수도권은 그대로 확인', gate({ region: '비수도권' }).ok && !gate({ region: '비수도권' }).eligNeeded && !gate({ region: '수도권' }).ok && !gate({}).ok)
+  check("D-1091 예전에 체크해 둔 '기타 장관 인정' 은 세지 않음 · 2027년 채용분에만 '직무역량 프로그램 수료' 를 묻는다", !gate({ elig: { e10: true } }).ok && !gate({ elig: { e12: true } }).ok && gate({ elig: { e12: true }, hireDate: '2027-02-01', today: '2027-02-02' }).ok)
+  const w = (today: string) => hireWindowOf('youth_jump', '2027-01-10', today)
+  check("D-1091 2027년 채용분 참여신청 — 작년 기준의 날까지는 '안에 신청'(★) · 지나면 막지 않고 '새 지침으로 확인'", w('2027-02-01').state === 'open' && w('2027-02-01').deadline === '2027-04-10' && !w('2027-02-01').confirmed && w('2027-02-01').text.includes('새 지침 전') && w('2027-05-01').state === 'unknown' && !hireWindowBlocks(w('2027-05-01')) && w('2027-05-01').text.includes('새 지침으로 확인'), [w('2027-02-01'), w('2027-05-01')])
+  check('D-1091 2026년 채용분은 예전 그대로(3개월 지나면 닫힘)', hireWindowOf('youth_jump', '2026-12-31', '2027-03-31').state === 'open' && hireWindowOf('youth_jump', '2026-12-31', '2027-04-01').state === 'closed' && hireWindowOf('youth_jump', '2026-12-31', '2027-03-01').confirmed)
+  // 나머지 절반 — 직원이 스스로 그만둔 경우
+  check('D-1091 나머지 절반 · 스스로 그만둠 — 이직한 다음 날부터 12개월 · 6개월을 채웠으면 원래 기한 · 끝나기 전에 그만뒀으면 없음', (() => {
+    const e = restAfterLeaving('parental_leave', '2026-10-11', '2026-12-31')
+    const f = restAfterLeaving('parental_leave', '2026-10-11', '2027-05-20')
+    return !!e && e.early && e.from === '2027-01-01' && e.until === '2027-12-31' && !!f && !f.early && f.until === endWindowExpiresOn('parental_leave', '2026-10-11', 'rest') && restAfterLeaving('parental_leave', '2026-10-11', '2026-09-30') === null && restAfterLeaving('replace_worker', '2026-10-11', '2026-12-31') === null
+  })(), restAfterLeaving('parental_leave', '2026-10-11', '2026-12-31'))
+  const reg = leaveRegisterRounds('parental_leave', '2026-03-02', '2026-10-11')!
+  const left = { programId: 'parental_leave', stage: 'resigned', leaveEndDate: '2026-10-11', resignDate: '2026-12-31', rounds: reg.rounds }
+  check("D-1091 퇴사로 바꾼 직원 — '스스로 그만뒀으면 나머지 절반도' 한 줄(회사가 내보낸 것은 모르니 단정 0) · 받았거나 기한이 지났거나 재직 중이면 없음",
+    (leftRestOf(left, '2027-02-01')?.text ?? '').includes('스스로 그만뒀으면') && leftRestOf(left, '2027-02-01')?.until === '2027-12-31' && leftRestOf(left, '2028-01-01') === null && leftRestOf({ ...left, stage: 'inprogress' }, '2027-02-01') === null &&
+      leftRestOf({ ...left, rounds: reg.rounds.map((r) => ({ ...r, isPaid: true })) }, '2027-02-01') === null && leftRestOf({ ...left, leaveHold: true }, '2027-02-01') === null && leftRestOf({ ...left, resignDate: '' }, '2027-02-01') === null)
+  const short = coverRoundPlan('replace_worker', '2026-03-02', '2026-03-25', { small: true })!
+  check('D-1091 대체인력 30일 미만은 세지 않음(까닭 한 줄) · 30일부터 셈 · 업무분담은 나눠 맡은 기간의 하한이 없음', short.hold === 'short' && short.total === 0 && short.notes[0].includes('30일 이상') && coverRoundPlan('replace_worker', '2026-03-02', '2026-03-31', { small: true })!.hold === '' && coverRoundPlan('work_share', '2026-03-02', '2026-03-25', { small: true })!.hold === '', short)
 }
 console.log(`\nemployment: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

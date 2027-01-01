@@ -27,6 +27,7 @@ import { addDaysLocal } from './clientOpsNextAction'
 import { placeOf } from './grants/grantMatch'
 import { diagnoseHiring, type DiagnosisRow, type HiringAnswers } from '../tools/employment/lib/eligibility'
 import { DEFAULT_PROGRAMS, YOUTH_JUMP_2027_FROM, youthStayBonus } from '../tools/employment/lib/programs'
+import { youthRegionOf } from '../tools/employment/lib/youthRegion'
 import { CHILDCARE, childcareFor, childcareSourceLine, maleBonusText } from '../tools/employment/lib/childcareRules'
 import { claimRuleOf, dayBefore, endWindowExpiresOn } from '../tools/employment/lib/claimRules'
 import { addMo, parseYMD, periodEnd, ymdString } from '../tools/employment/lib/dates'
@@ -199,6 +200,7 @@ function hiringRows(record: ClientOpsRecord, facts: ClientFacts, presetId: strin
     ...s.hiring!,
     milMonths: 0,
     region: sido && !['서울', '경기', '인천'].includes(sido) ? '비수도권' : '수도권',
+    youthRegion: youthRegionOf(facts.address), // D-1091 강화 · 옹진 · 가평 · 연천은 청년도약에서 비수도권
     companySize: facts.employeeCount,
     preApply: true,
     noLayoff: true,
@@ -243,15 +245,16 @@ function subsidyBlock(record: ClientOpsRecord, facts: ClientFacts, presetId: str
   const rounds = main.program.rounds
   // D-244: '1년 안' 은 12개월 안에 받는 회차만 — 시니어 인턴십(3 · 9 · 18 · 24 · 36개월)은 나머지를 '이어 가면' 으로(예전엔 총액을 1년 안에 넣었다)
   const yearOne = rounds.length ? Math.min(per, rounds.filter((r) => r.month <= 12).reduce((a, r) => a + r.amount, 0)) : per
-  const capital = !regionKnown || ['서울', '경기', '인천'].includes(sidoOf(facts))
+  const youthMetro = (youthRegionOf(facts.address) ?? '수도권') === '수도권'
   const lines = [
     `${main.status === 'recommend' ? '가능성 높음' : '검토'} · ${main.program.name} — 1명 최대 ${man(per)} × ${count}명`,
     `받는 때: ${rounds.slice(0, 3).map((r) => `${r.label} ${man(r.amount * count)}`).join(' → ')}${rounds.length > 3 ? ` → 그 뒤 ${rounds.length - 3}번 더` : ''}`,
     ...main.cautions.slice(0, 1).map((c) => `★ ${c}`),
     // 규칙표 note 의 수도권 조건(청년도약 — 수도권은 취업애로 요건 필수)
-    ...(main.program.id === 'youth_jump' && capital ? ['★ 수도권은 취업애로 요건이 있는 청년만 대상 — 공고 확인'] : []),
+    ...(main.program.id === 'youth_jump' && youthMetro ? [`★ 수도권은 취업애로 요건이 있는 청년${today >= '2027-01-01' ? '이나 직무역량 프로그램을 수료한 청년(2027년 채용분부터)' : ''}만 대상 — 공고 확인`] : []),
+    ...(main.program.id === 'youth_jump' ? ['평균 월급 450만원 이하 · 주 28시간 이상 · 기간을 정하지 않은 계약이어야 해요'] : []),
     // D-337 청년 본인에게도 근속 인센티브(회사 몫과 따로) — 채용할 때 청년에게 말해 줄 거리 · D-1076 2027년 채용분은 금액이 바뀌고 수도권도 생겼다
-    ...(main.program.id === 'youth_jump' ? youthLines(capital, today) : []),
+    ...(main.program.id === 'youth_jump' ? youthLines(youthMetro, today) : []),
   ]
   // '또는' 은 같은 근로 형태로 받을 수 있는 것만(정규직 채용에 인턴 사업을 나란히 두지 않는다)
   const empType = scenarioPreset(presetId)?.hiring?.empType

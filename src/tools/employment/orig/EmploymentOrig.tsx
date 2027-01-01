@@ -36,6 +36,7 @@ import {
   type Rec,
 } from './store'
 import { scrubRrnDeep } from '../lib/privacy'
+import { youthRegionOf } from '../lib/youthRegion'
 import { mergeImportedCompany } from '../lib/excelImport'
 import './hr-orig.css'
 
@@ -135,7 +136,7 @@ export function EmploymentOrig({
     if (!hiringPreset && !presetCleared && !clientRecord) return null
     const f = clientRecord ? clientFacts(clientRecord, new Date()) : null
     const sido = f?.address.match(/^(서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충북|충남|전북|전남|경북|경남|제주)/)?.[1] ?? ''
-    const company = { companySize: f?.employeeCount ?? null, region: !sido || ['서울', '경기', '인천'].includes(sido) ? '수도권' : '비수도권' }
+    const company = { companySize: f?.employeeCount ?? null, region: !sido || ['서울', '경기', '인천'].includes(sido) ? '수도권' : '비수도권', youthRegion: youthRegionOf(f?.address) }
     return hiringPreset ? { ...hiringPreset, ...company } : { ...company, noRun: true }
   }, [hiringPreset, presetCleared, clientRecord])
   const { showToast } = useToast()

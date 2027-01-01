@@ -226,7 +226,7 @@ export const CLAIM_RULES: Record<string, ClaimRule> = {
     participate: { kind: 'none' },
     claim: [],
     layoff: { kind: 'none', window: '시행령 제29조에 감원 제한 요건 없음' },
-    basis: '휴직 시작 다음 달부터 3개월마다 50% · 나머지 50%는 끝난 뒤 6개월 계속 고용 후 — 종료일부터 12개월 안(나머지는 6개월이 지난 날부터 12개월 안)',
+    basis: '휴직 시작 다음 달부터 3개월마다 50% · 나머지 50%는 끝난 뒤 6개월 계속 고용 후(직원이 스스로 그만둔 경우도 포함) — 종료일부터 12개월 안(나머지는 6개월이 지난 날 · 그 전에 그만뒀으면 이직한 다음 날부터 12개월 안)',
     endWindow: { months: 12, restAfter: 6 },
     verified: true,
     source: SRC_RULE51,
@@ -238,7 +238,7 @@ export const CLAIM_RULES: Record<string, ClaimRule> = {
     participate: { kind: 'none' },
     claim: [],
     layoff: { kind: 'none', window: '시행령 제29조에 감원 제한 요건 없음' },
-    basis: '단축 시작 다음 달부터 3개월마다 50% · 나머지 50%는 끝난 뒤 6개월 계속 고용 후 — 종료일부터 12개월 안(나머지는 6개월이 지난 날부터 12개월 안)',
+    basis: '단축 시작 다음 달부터 3개월마다 50% · 나머지 50%는 끝난 뒤 6개월 계속 고용 후(직원이 스스로 그만둔 경우도 포함) — 종료일부터 12개월 안(나머지는 6개월이 지난 날 · 그 전에 그만뒀으면 이직한 다음 날부터 12개월 안)',
     endWindow: { months: 12, restAfter: 6 },
     verified: true,
     source: SRC_RULE51,
@@ -250,7 +250,7 @@ export const CLAIM_RULES: Record<string, ClaimRule> = {
     participate: { kind: 'none' },
     claim: [],
     layoff: { kind: 'restricted', window: '대체인력 사용 3개월 전 ~ 사용 후 1년 · 다른 근로자의 고용조정 이직(대체인력보다 나중에 고용한 사람은 제외) — 어기면 반환' },
-    basis: '휴가 · 휴직 시작 다음 달부터 3개월마다 — 종료일부터 12개월 안(복직 뒤 1개월분은 그 1개월이 지난 날부터 12개월 안)',
+    basis: '휴가 · 휴직 시작 다음 달부터 3개월마다 — 종료일부터 12개월 안(복직 뒤 1개월분은 그 1개월이 지난 날 · 대체인력이 그 전에 그만뒀으면 이직한 다음 날부터 12개월 안)',
     endWindow: { months: 12, restAfter: 1 },
     verified: true,
     source: SRC_RULE51,
@@ -424,6 +424,20 @@ export function endWindowExpiresOn(programId: string, endDate: string | null | u
   const after = (from: string, months: number) => periodEnd(addDays(from, 1), months)
   if (part === 'rest') return w.restAfter ? after(after(end, w.restAfter), w.months) : ''
   return after(end, w.months)
+}
+
+/**
+ * D-1091 직원이 스스로 그만둬 '끝난 뒤 6개월' 을 못 채운 경우의 나머지 절반 — 이직한 날의 다음 날부터 12개월 안
+ * (고용보험법 시행령 제29조⑥1 · 시행규칙 제51조②1나 · ③1). 6개월을 채운 뒤에 그만뒀으면 원래 기한(endWindowExpiresOn rest) 그대로다.
+ */
+export function restAfterLeaving(programId: string, endDate: string | null | undefined, leftOn: string | null | undefined): { from: string; until: string; early: boolean } | null {
+  const w = CLAIM_RULES[programId]?.endWindow
+  const end = toYMD(endDate)
+  const left = toYMD(leftOn)
+  if (!w?.restAfter || w.restAfter < 6 || !end || !left || left < end) return null
+  const full = periodEnd(addDays(end, 1), w.restAfter)
+  if (left >= full) return { from: addDays(full, 1), until: endWindowExpiresOn(programId, end, 'rest'), early: false }
+  return { from: addDays(left, 1), until: periodEnd(addDays(left, 1), w.months), early: true }
 }
 
 /** 감원 제한 — 표에 없는 지원금은 '확인 못 함'(막지도 풀지도 않는다) */

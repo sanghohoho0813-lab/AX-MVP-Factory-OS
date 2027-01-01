@@ -87,7 +87,7 @@ export function runSalaryCommand(cmd: SalaryCommand, today: string): CommandResu
       title: `월 ${manWon(cmd.monthly)}이면 직원 실수령은 ${manWon(r.netPay)} · 회사 부담은 ${manWon(r.totalEmployerCost)}이에요`,
       heard: cmd.heard,
       rows,
-      notes: [`${payRatesOn(today) === RATES_2027 ? 2027 : 2026}년 4대보험 요율 · 소득세는 간이세액 근사(고용지원금 모듈 급여 계산 그대로)`, '비과세 수당 · 상여는 넣지 않았어요'],
+      notes: [`${payRatesOn(today) === RATES_2027 ? 2027 : 2026}년 4대보험 요율 · 소득세는 간이세액표 금액(고용지원금 모듈 급여 계산 그대로)`, ...(today.slice(5, 7) === '01' ? ['지난달(12월)분 급여면 작년 요율로 떼요 — 급여 계산기에서 [12월분] 을 누르면 바로 셉니다'] : []), '비과세 수당 · 상여 · 8~20세 자녀 공제는 넣지 않았어요 · 만 60세가 넘으면 국민연금은 떼지 않아요'],
       links: [{ label: '고용지원금 · 급여 계산 열기', path: '/tools/employment' }],
       aiText: [`[직원 급여 계산 — 규칙 계산 결과 · 숫자 그대로 옮길 것]`, ...cmd.heard, ...rows.map((x) => `${x.label}: ${x.value}`)].join('\n'),
     }

@@ -91,6 +91,8 @@ export interface EmpRecord {
   eligChecks?: Record<string, boolean>
   /** D-993 끝날과 함께 등록한 육아휴직 · 단축의 끝나는 날(원본 화면 D-992) — 그 회차의 신청기한을 센다 */
   leaveEndDate?: string
+  /** D-1091 그만둔 날(진행 상태가 '퇴사' 일 때 · 원본 화면 칸) — 육아휴직 · 단축의 나머지 절반 신청기한을 본다 */
+  resignDate?: string
 }
 
 /** 원본 EmpModal 의 '신청 전 확인' 여섯 가지 */
@@ -132,6 +134,7 @@ export function toEmpRecord(id: string, clientId: string, data: Record<string, u
     militaryMonths: typeof data.militaryMonths === 'number' ? data.militaryMonths : 0,
     eligChecks: data.eligChecks && typeof data.eligChecks === 'object' ? (data.eligChecks as Record<string, boolean>) : {},
     ...(typeof data.leaveEndDate === 'string' && data.leaveEndDate ? { leaveEndDate: data.leaveEndDate } : {}),
+    ...(typeof data.resignDate === 'string' && data.resignDate ? { resignDate: data.resignDate } : {}),
   }
 }
 

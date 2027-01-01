@@ -31,10 +31,13 @@ export const HIRE_WINDOWS: Record<string, HireWindowRule> = {
   senior_continue: { enrollMonths: null, basis: '정년에 이른 직원을 계속 고용할 때 — 입사일과 상관없음', confirmed: false },
 }
 
+/** 청년도약 — 이날부터의 채용분은 사업 지침을 아직 확인하지 못했다(새 지침이 나오면 한 해 뒤로) */
+export const YOUTH_RULE_KNOWN_UNTIL = '2027-01-01'
+
 export type HireWindowState =
   /** 입사일과 상관없는 지원금 */
   | 'na'
-  /** 입사일을 모름 — 판단하지 않는다 */
+  /** 입사일을 모름 · 그 해 지침을 아직 모름 — 판단하지 않는다 */
   | 'unknown'
   /** 아직 새로 신청할 수 있다 */
   | 'open'
@@ -107,9 +110,13 @@ export function hireWindowOf(programKey: string, hireDate: string | null | undef
   if (!hd || !todayYmd) return { state: 'unknown', monthsSinceHire: null, deadline: '', daysLeft: null, text: '입사일을 알아야 신청 기한을 봅니다', ...base0 }
   const er = enrollRuleFor(programKey, rule, hd)
   const enrollMonths = er.months ?? 0
-  const base = { ...base0, basis: er.basis, months: enrollMonths > 0 ? enrollMonths : null }
+  // D-1091 청년도약 2027년 채용분은 아직 그 해 지침이 없다 — 작년 기준으로 '안에 신청하세요' 라고는 알리되, 지났다고 막지는 않는다
+  const noRuleYet = programKey === 'youth_jump' && hd >= YOUTH_RULE_KNOWN_UNTIL
+  const confirmed = rule.confirmed && !noRuleYet
+  const basis = noRuleYet ? `${hd.slice(0, 4)}년 채용분은 새 지침 전이라 ${Number(YOUTH_RULE_KNOWN_UNTIL.slice(0, 4)) - 1}년 기준(${er.basis})으로 봤어요` : er.basis
+  const base = { ...base0, confirmed, basis, months: enrollMonths > 0 ? enrollMonths : null }
   const months = fullMonthsSince(hd, todayYmd)
-  const star = rule.confirmed ? '' : ' ★확인'
+  const star = confirmed ? '' : ' ★확인'
   if (enrollMonths === 0) {
     // 채용 전 약정 — 입사일이 앞날(채용 예정)이면 아직 할 수 있다
     const future = (dayNo(hd) ?? 0) > (dayNo(todayYmd) ?? 0)
@@ -121,7 +128,8 @@ export function hireWindowOf(programKey: string, hireDate: string | null | undef
   const deadline = er.firstClaim ? dayBefore(last) : last
   const lastLeft = (dayNo(last) ?? 0) - (dayNo(todayYmd) ?? 0)
   const left = Math.max(0, (dayNo(deadline) ?? 0) - (dayNo(todayYmd) ?? 0))
-  if (lastLeft >= 0) return { state: 'open', monthsSinceHire: months, deadline, daysLeft: left, text: `신청 기한 ${deadline}까지(D-${left}) — ${er.basis}${star}`, ...base }
+  if (lastLeft >= 0) return { state: 'open', monthsSinceHire: months, deadline, daysLeft: left, text: `신청 기한 ${deadline}까지(D-${left}) — ${basis}${star}`, ...base }
+  if (noRuleYet) return { state: 'unknown', monthsSinceHire: months, deadline, daysLeft: null, text: `입사 ${months}개월 — ${basis} · 그 기준으로는 ${deadline} 지남 · 새 지침으로 확인${star}`, ...base }
   return { state: 'closed', monthsSinceHire: months, deadline, daysLeft: null, text: `입사 ${months}개월 — 신청 기한(${deadline}) 지남 · ${er.basis}${star}`, ...base }
 }
 

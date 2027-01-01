@@ -105,6 +105,8 @@ export interface UnclaimedInput {
   registered?: readonly RegisteredEmp[]
   today: Date | string
   region?: '수도권' | '비수도권' | null
+  /** 청년도약만의 수도권 · 비수도권(강화 · 옹진 · 가평 · 연천은 비수도권 — youthRegionOf) · 없으면 region */
+  youthRegion?: '수도권' | '비수도권' | null
   /**
    * 회사 정년(만) — 업체 기록의 '정년 · 계속고용' 칸에서 읽은 나이가 60세보다 늦을 때만(늘리거나 없앤 회사 빼고 · retirePlan unclaimedRetireAge).
    * 그 나이가 되기 전인 60대는 아직 정년 전이라 계속고용 줄을 만들지 않는다 — 정년 도래 예측 판이 본다.
@@ -230,11 +232,11 @@ export function claimableQuarters(today: Date | string): { label: string; end: s
 }
 
 const YOUTH_ASKS_METRO = '수도권 사업장이면 취업애로청년 요건(증빙)'
-function youthAsks(region?: '수도권' | '비수도권' | null): string[] {
+function youthAsks(region: '수도권' | '비수도권' | null | undefined, hire: string): string[] {
   return [
     '참여신청을 채용 전 또는 채용 뒤 3개월 안에 했는지',
-    ...(region === '비수도권' ? [] : [YOUTH_ASKS_METRO]),
-    '정규직 · 주 28시간 이상 · 고용보험 가입(근로계약서 · 피보험자격 이력)',
+    ...(region === '비수도권' ? [] : [hire >= '2027-01-01' ? `${YOUTH_ASKS_METRO} 또는 직무역량 프로그램 수료(2027년 채용분부터 · 고용노동부 발표)` : YOUTH_ASKS_METRO]),
+    '정규직 · 주 28시간 이상 · 평균 월급 450만원 이하 · 고용보험 가입(근로계약서 · 피보험자격 이력)',
     '기준 피보험자 5인 이상(5인 미만은 예외 기업인지)',
     '채용 3개월 전부터 감원(권고사직 포함)이 없었는지',
   ]
@@ -245,7 +247,7 @@ const promoAsks = (hireDate: string) => ['취업지원프로그램 이수 · 중
 const SENIOR_ASKS = [
   '회사 정년(취업규칙 · 단체협약에 적힌 나이)과 이 직원의 정년 도달일',
   '계속고용제도(정년 1년 이상 연장 · 폐지 · 재고용)를 취업규칙에 적고 시행한 날',
-  '60세 이상 피보험자 비율 30% 이하 · 정년 도달 전 2년 이상 근무',
+  '60세 이상 피보험자 비율 30% 이하 · 정년 도달 전 2년 이상 근무 · 월 평균 보수 124만원 이상',
 ]
 
 /**
@@ -284,17 +286,17 @@ export function findUnclaimed(input: UnclaimedInput): UnclaimedItem[] {
         const future = !!hire && hire > today
         // 2027년부터의 채용분 — 그 해 사업 지침이 아직 없다(금액 · 기한을 확정처럼 말하지 않는다)
         const noRuleYet = !!hire && hire >= '2027-01-01' && !claimWindowFor(id, hire)
-        if (w.state === 'unknown') {
-          put({ ...head, status: 'evidence', why: '청년 나이로 보이지만 입사일을 몰라 기한을 볼 수 없어요', deadline: '', dday: null, deadlineLabel: '', asks: ['입사일(고용보험 자격 취득일)', ...youthAsks(input.region)], estimate: null })
-        } else if (w.state === 'open' && noRuleYet) {
+        if (w.state === 'unknown' && !hire) {
+          put({ ...head, status: 'evidence', why: '청년 나이로 보이지만 입사일을 몰라 기한을 볼 수 없어요', deadline: '', dday: null, deadlineLabel: '', asks: ['입사일(고용보험 자격 취득일)', ...youthAsks(input.youthRegion ?? input.region, hire)], estimate: null })
+        } else if (noRuleYet) {
           put({
             ...head,
             status: 'evidence',
-            why: `${future ? '채용 예정' : `입사 ${w.monthsSinceHire ?? 0}개월`} — ${hire.slice(0, 4)}년 채용분의 사업 지침이 아직 확정되지 않았어요. 공고가 나오면 참여신청 기한 · 금액을 확인하세요`,
+            why: `${future ? '채용 예정' : `입사 ${w.monthsSinceHire ?? 0}개월`} — ${hire.slice(0, 4)}년 채용분의 사업 지침이 아직 없어요. ${Number(hire.slice(0, 4)) - 1}년 기준이면 ${w.deadline}까지 참여신청(입사 뒤 3개월) — 미리 신청해 두고 새 지침으로 확인하세요`,
             deadline: '',
             dday: null,
             deadlineLabel: '',
-            asks: [`${hire.slice(0, 4)}년 사업 공고 · 지침(참여신청 기한 · 금액)`, ...youthAsks(input.region)],
+            asks: [`${hire.slice(0, 4)}년 사업 공고 · 지침(참여신청 기한 · 금액)`, ...youthAsks(input.youthRegion ?? input.region, hire)],
             estimate: null,
           })
         } else if (w.state === 'open') {
@@ -308,7 +310,7 @@ export function findUnclaimed(input: UnclaimedInput): UnclaimedItem[] {
             deadline: w.deadline,
             dday: w.daysLeft,
             deadlineLabel: '참여신청',
-            asks: youthAsks(input.region),
+            asks: youthAsks(input.youthRegion ?? input.region, hire),
             estimate: evidence ? null : progAmount(id, input.region),
           })
         } else if (lastDday != null && lastDday >= 0) {

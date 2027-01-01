@@ -4,11 +4,11 @@
  * 점수·차단 사유·정렬 순서를 원본 그대로 두었다. 결과는 "가능성" 이지 확정이 아니다.
  */
 
-import { bosuFloorOn, bosuFloorText, ELIG, EXCL, minWageOn } from './constants'
+import { bosuFloorFor, bosuFloorOn, eligFor, EXCL, minWageOn } from './constants'
 import { hireWindowBlocks, hireWindowOf } from './hireWindow'
 import { layoffRuleOf } from './claimRules'
 import { YOUTH_MAX_AGE, youthAgeAt, youthByYears, youthLimitLabel } from './dates'
-import { programForRegion, type EmpType, type Gender, type Program } from './programs'
+import { DEFAULT_PROGRAMS, programForRegion, type EmpType, type Gender, type Program } from './programs'
 import { todayLocalDate } from '../../../lib/appClock'
 
 export type Situation = 'new' | 'retain' | 'childcare'
@@ -22,6 +22,8 @@ export interface HiringAnswers {
   gender: Gender | null
   milMonths: number
   region: Region
+  /** 청년도약만의 수도권 · 비수도권(강화 · 옹진 · 가평 · 연천은 비수도권) — 주소를 아는 화면이 넘긴다. 없으면 region */
+  youthRegion?: Region | null
   companySize: number | null
   empType: EmpType
   preApply: boolean
@@ -84,6 +86,16 @@ export const CLOSED_PROGRAMS: Record<string, string> = {
   job_sharing: '새로 신청을 받지 않아요 — 2024년 1월부터 신규 지원이 끝났어요(고용노동부 고시)',
 }
 
+/**
+ * D-1091 기간을 정한 계약(계약직)일 때 더 볼 것 — 막지는 않는다.
+ *  - 고용촉진장려금: 1년 이상 계약이고 고시(제2026-126호) 별표 2 에 적힌 사람만 → '가능성 높음' 으로 올리지 않는다
+ *  - 계속고용장려금: 정년 뒤 재고용 계약이 1년 이상
+ */
+const TERM_CONTRACT: Record<string, { text: string; capped: boolean }> = {
+  emp_promo: { text: '★ 계약직은 1년 이상 계약이고 고시 별표 2 에 적힌 사람(기초생활수급 · 장애인 · 여성가장 · 고령자 2년 초과 계약 등)만 — 이수증과 함께 확인', capped: true },
+  senior_continue: { text: '★ 정년 뒤 재고용 계약이 1년 이상인지 확인', capped: false },
+}
+
 /** 정규직 전환 지원 — 30인 이상은 우선지원대상 · 중견기업이 비정규직 청년을 바꿀 때만(2027년 참여신청부터 · 공고 제2026-680호) */
 export const CONVERT_SMALL_MAX = 30
 export const CONVERT_YOUTH = { min: 15, max: 34 }
@@ -93,7 +105,8 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[], t
   programs.forEach((p0) => {
     // D-334: 비수도권이면 그 지역 금액으로(고령자 계속고용 월 40만)
     const p = programForRegion(p0, a.region)
-    const m = p.match || ({} as Program['match'])
+    // D-1091 기본 지원금의 대상 조건(근로 형태 · 보수 하한)은 지금 규칙표로 — 저장해 둔 예전 표의 조건으로 '안 돼요' 라고 하지 않는다(금액 · 회차는 저장된 그대로)
+    const m = (!p.isCustom && DEFAULT_PROGRAMS[p.id]?.match) || p.match || ({} as Program['match'])
     let score = 0
     const reasons: string[] = []
     const blockers: string[] = []
@@ -159,6 +172,11 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[], t
     if (m.empTypes && a.empType) {
       if (m.empTypes.indexOf(a.empType) < 0) blockers.push('채용형태(' + m.empTypes.join('/') + ') 요건')
       else score += 8
+      const term = a.empType === '계약직' ? TERM_CONTRACT[p.id] : undefined
+      if (term) {
+        cautions.push(term.text)
+        if (term.capped) capped = true
+      }
     }
     if (p.id === 'regular_convert') {
       if (a.companySize != null && a.companySize < 5) blockers.push('피보험자 5인 미만 사업장 제외')
@@ -188,7 +206,7 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[], t
       }
     }
     if (m.bosuFloor && a.aboveFloor === false) {
-      blockers.push(`월보수 ${bosuFloorText(today)}↑ 필요`)
+      blockers.push(`월보수 ${bosuFloorFor(p.id, today, today) / 10000}만↑ 필요`)
     }
     if (a.noLayoff === false) {
       // 감원 제한은 제도마다 다르다 — 제한 규정이 있는 지원금만 막고, 없는 지원금은 낮추지 않는다
@@ -196,10 +214,15 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[], t
       if (le.blocker) blockers.push(le.blocker)
       else if (le.caution) cautions.push(le.caution)
     }
-    if (p.id === 'youth_jump' && a.region === '수도권' && a.youthEligible === false) {
-      blockers.push('수도권은 취업애로요건 필수')
+    const youthRegion = a.youthRegion ?? a.region
+    if (p.id === 'youth_jump' && youthRegion === '수도권' && a.youthEligible === false) {
+      // D-1091 2027년 채용분부터 수도권도 직무역량 프로그램을 수료한 청년이면 대상(고용노동부 발표 2026.12.31) — '안 된다' 고 막지 않는다
+      if (today >= '2027-01-01') {
+        cautions.push('★ 수도권은 취업애로요건이 있거나 직무역량 프로그램을 수료한 청년만(2027년 채용분부터 · 고용노동부 발표) — 수료 여부를 새 지침으로 확인')
+        capped = true
+      } else blockers.push('수도권은 취업애로요건 필수')
     }
-    if (p.id === 'youth_jump' && a.region === '비수도권' && catHit) {
+    if (p.id === 'youth_jump' && youthRegion === '비수도권' && catHit) {
       score += 12
       reasons.push('비수도권: 기업+청년 합산 가능')
     }
@@ -216,7 +239,7 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[], t
     }
     // D-334: 계속고용장려금 — 60세 이상 비율 · 계속고용제도 운영 기간은 이 화면에서 모른다
     if (p.id === 'senior_continue' && catHit) {
-      cautions.push('★ 60세 이상 피보험자 30% 이하 · 정년연장/폐지/재고용 제도 1년 이상(취업규칙) 확인')
+      cautions.push('★ 60세 이상 피보험자 30% 이하 · 정년을 1년 넘게 운영한 회사가 정년 연장 · 폐지 · 재고용을 취업규칙에 넣어 시행했는지 확인')
     }
     let status: DiagnosisStatus
     if (blockers.length > 0 && !catHit && score < 30) status = 'exclude'
@@ -344,6 +367,8 @@ export interface YouthGateInput {
   today?: Date | string
   /** D-137: 이미 참여신청을 해 둔 직원(진행 상태가 준비 다음) — 기한과 상관없이 회차대로 */
   enrolled?: boolean
+  /** 회사가 있는 곳(youthRegionOf) — 비수도권이면 취업애로요건이 필요 없다. 모르면 수도권처럼 묻는다 */
+  region?: Region | null
 }
 
 export interface YouthGateResult {
@@ -352,6 +377,8 @@ export interface YouthGateResult {
   maxLabel: string
   ageOk: boolean
   anyElig: boolean
+  /** 취업애로요건을 봐야 하는가(비수도권 회사는 아니다) */
+  eligNeeded: boolean
   allExclOk: boolean
   failedExcl: string[]
   nearBorder: boolean
@@ -377,19 +404,21 @@ export function youthGate(input: YouthGateInput): YouthGateResult {
   const mil = input.gender === 'male' ? input.milMonths : 0
   const ya = youthAgeAt(input.birthDate, input.hireDate || null, mil)
   const aOk = ya.known && ya.ok
-  const anyE = ELIG.some((e) => !!input.elig[e.id])
+  const anyE = eligFor(input.hireDate).some((e) => !!input.elig[e.id])
+  const eligNeeded = input.region !== '비수도권'
   const failedX = EXCL.filter((x) => input.excl[x.id] === false)
   const allXok = EXCL.every((x) => input.excl[x.id] === true)
   const has = !!input.birthDate
   const hw = hireWindowOf('youth_jump', input.hireDate || null, input.today ?? new Date())
   const hwBlocked = hireWindowBlocks(hw) && !input.enrolled
-  const ok = has && aOk && anyE && allXok && !hwBlocked
+  const ok = has && aOk && (anyE || !eligNeeded) && allXok && !hwBlocked
   return {
     age: ya.age,
     ageMonths: ya.totalMonths ?? 0,
     maxLabel: youthLimitLabel(mil),
     ageOk: aOk,
     anyElig: anyE,
+    eligNeeded,
     allExclOk: allXok,
     failedExcl: failedX.map((x) => x.label),
     nearBorder: ya.byService,

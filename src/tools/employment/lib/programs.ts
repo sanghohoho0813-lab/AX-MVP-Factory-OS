@@ -93,7 +93,7 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     hasEligibility: true,
     isCustom: false,
     isBuiltIn: true,
-    note: '수도권: 기업 720만(취업애로요건 필수). 비수도권: 기업 720만+청년 근속인센티브 480~720만(2026년 채용분). 사전신청 후 채용(예외: 입사일 기준 3개월 내). 6개월 유지 후 1차 지급. 2027년 채용분은 1/25부터 — 청년 몫 수도권 480만 · 비수도권 1,440~1,800만(고용노동부 발표) · 회차 · 기한은 새 지침으로 확인.',
+    note: '수도권: 기업 720만(취업애로요건 필수). 비수도권(강화·옹진·가평·연천 포함): 기업 720만+청년 근속인센티브 480~720만(2026년 채용분). 사전신청 후 채용(예외: 입사일 기준 3개월 내). 6개월 유지 후 1차 지급. 평균 월급 450만 이하. 2027년 채용분은 1/25부터 — 수도권도 직무역량 프로그램 수료 청년이면 중소 · 중견 모두 대상 · 청년 몫 수도권 480만 · 비수도권 1,440~1,800만(고용노동부 발표) · 회차 · 기한은 새 지침으로 확인.',
     applyUrl: '고용24(work24.go.kr)',
     match: { cats: ['청년'], ageMin: 15, ageMax: 34, milExtend: true, gender: 'any', empTypes: ['정규직'], preApply: true, companyMax: null, regionSensitive: true, bosuFloor: true },
   },
@@ -155,9 +155,9 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     employeeDocs: ['근로계약서', '월별급여대장', '급여이체증빙', '취업지원프로그램 이수증'],
     isCustom: false,
     isBuiltIn: true,
-    note: '우선지원/중견 연 720만. 취업지원프로그램 이수자·중증장애인·여성가장 정규직. 월 보수 126만↑(2026년까지 고용한 사람은 124만↑). 고용한 날부터 12개월 안 첫 신청(2026.7.1 부터 고용한 근로자는 1년 6개월).',
+    note: '우선지원/중견 연 720만. 취업지원프로그램 이수자·중증장애인·여성가장 정규직(계약직은 1년 이상 계약 · 고시 별표 2 대상만). 월 보수 126만↑(2026년까지 고용한 사람은 124만↑). 고용한 날부터 12개월 안 첫 신청(2026.7.1 부터 고용한 근로자는 1년 6개월).',
     applyUrl: '고용24(work24.go.kr)',
-    match: { cats: ['취약계층'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: true, special: ['프로그램이수'] },
+    match: { cats: ['취약계층'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직', '계약직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: true, special: ['프로그램이수'] },
   },
   senior_intern: {
     id: 'senior_intern',
@@ -231,9 +231,9 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     employeeDocs: ['근로계약서', '월별임금대장'],
     isCustom: false,
     isBuiltIn: true,
-    note: '수도권 월30만(분기90만) 최대3년 1,080만. 비수도권 월40만(분기120만) 최대3년 1,440만(2026). 정년연장·폐지·재고용(1년 이상) 취업규칙 필수. 우선지원대상·중견기업 · 60세 이상 피보험자 30% 이하 · 피보험자 30%(최대 30명)까지.',
+    note: '수도권 월30만(분기90만) 최대3년 1,080만. 비수도권 월40만(분기120만) 최대3년 1,440만(2026). 정년연장·폐지·재고용(1년 이상 계약) 취업규칙 필수 · 월 보수 124만↑. 우선지원대상·중견기업 · 60세 이상 피보험자 30% 이하 · 피보험자 30%(최대 30명)까지.',
     applyUrl: '고용24(work24.go.kr)',
-    match: { cats: ['고령자', '재직'], ageMin: 55, ageMax: null, gender: 'any', empTypes: ['정규직'], preApply: false, companyMax: null, regionSensitive: true, bosuFloor: false, special: ['정년도달'] },
+    match: { cats: ['고령자', '재직'], ageMin: 55, ageMax: null, gender: 'any', empTypes: ['정규직', '계약직'], preApply: false, companyMax: null, regionSensitive: true, bosuFloor: true, special: ['정년도달'] },
   },
   worklife45: {
     id: 'worklife45',
@@ -254,7 +254,7 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     isBuiltIn: true,
     note: '기존직원 1명당 — 20~50인미만 부분 월30만 · 전면 월50만 / 50인↑ 부분 월20만 · 전면 월40만(비수도권 등 월10만 더) · 1년. 2027년 참여신청부터 부분 = 주 2시간↑ 4시간미만 · 전면 = 주 4시간↑ 줄일 때(2시간 미만은 지원 없음) · 야간근로 줄이기도. 신규채용 1명당 월60~80만 더. 20인↑ 우선지원대상. 노사발전재단(nosa.or.kr) 사전신청.',
     applyUrl: '노사발전재단(nosa.or.kr)',
-    match: { cats: ['재직'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직'], preApply: true, companyMin: 20, companyMax: null, regionSensitive: false, bosuFloor: false, special: ['주4.5일제'] },
+    match: { cats: ['재직'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직', '계약직'], preApply: true, companyMin: 20, companyMax: null, regionSensitive: false, bosuFloor: true, special: ['주4.5일제'] },
   },
   parental_leave: {
     id: 'parental_leave',
@@ -269,10 +269,10 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     employeeDocs: ['육아휴직 신청서', '가족관계증명서', '휴직 발령 증빙'],
     isCustom: false,
     isBuiltIn: true,
-    note: '사업주 월30만(우선지원대상 · 30일↑ 허용 · 최대 1년 6개월). 휴직 중 3개월마다 절반 · 나머지 절반은 복직 뒤 6개월 계속 고용하면. 남성 육아휴직 첫~세 번째 월20만 추가(2026년 기간은 월10만). 만12개월 이내 자녀 특례(첫3개월 월100만)는 2026년까지 시작한 휴직만. 회차는 12개월 휴직 예시.',
+    note: '사업주 월30만(우선지원대상 · 30일↑ 허용 · 최대 1년 6개월). 휴직 중 3개월마다 절반 · 나머지 절반은 복직 뒤 6개월 계속 고용하면(그 전에 직원이 스스로 그만둬도 받음 — 퇴사 다음 날부터 12개월 안 신청). 남성 육아휴직 첫~세 번째 월20만 추가(2026년 기간은 월10만). 만12개월 이내 자녀 특례(첫3개월 월100만)는 2026년까지 시작한 휴직만. 회차는 12개월 휴직 예시.',
     roundBase: '휴직 시작일',
     applyUrl: '고용24(work24.go.kr)',
-    match: { cats: ['육아'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: true, special: ['육아휴직'] },
+    match: { cats: ['육아'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직', '계약직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: true, special: ['육아휴직'] },
   },
   parental_reduce: {
     id: 'parental_reduce',
@@ -287,10 +287,10 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     employeeDocs: ['단축 신청서', '가족관계증명서', '변경 근로계약서'],
     isCustom: false,
     isBuiltIn: true,
-    note: '사업주 월30만(만12세↓ 자녀 · 1년, 육아휴직 안 쓴 기간 2배 더해 최대 3년). 단축 중 3개월마다 절반 · 나머지 절반은 단축 끝난 뒤 6개월 계속 고용하면. 처음 허용한 사업장 월10만 추가는 2026년까지 시작한 단축만. 근로자 단축급여는 직원 본인 신청(회사 몫 아님). 회차는 12개월 예시.',
+    note: '사업주 월30만(만12세↓ 자녀 · 1년, 육아휴직 안 쓴 기간 2배 더해 최대 3년). 단축 중 3개월마다 절반 · 나머지 절반은 단축 끝난 뒤 6개월 계속 고용하면(그 전에 직원이 스스로 그만둬도 받음 — 퇴사 다음 날부터 12개월 안 신청). 처음 허용한 사업장 월10만 추가는 2026년까지 시작한 단축만. 근로자 단축급여는 직원 본인 신청(회사 몫 아님). 회차는 12개월 예시.',
     roundBase: '단축 시작일',
     applyUrl: '고용24(work24.go.kr)',
-    match: { cats: ['육아'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: true, special: ['근로시간단축'] },
+    match: { cats: ['육아'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직', '계약직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: true, special: ['근로시간단축'] },
   },
   replace_worker: {
     id: 'replace_worker',
@@ -325,7 +325,7 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     note: '동료에게 실제로 준 업무분담 수당만큼(임금명세서에 따로) — 육아휴직 월최대 30인미만 60만 · 30인이상 40만 · 단축 20만 · 배우자 출산휴가 1명당 60만/40만 한 번. 같은 휴직에 대체인력과 중복 불가. 회차 · 총액은 한 달(30인미만) 예시.',
     roundBase: '업무분담 시작일',
     applyUrl: '고용24(work24.go.kr)',
-    match: { cats: ['육아'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: false, special: ['업무분담'] },
+    match: { cats: ['육아'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직', '계약직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: true, special: ['업무분담'] },
   },
   emp_retention: {
     id: 'emp_retention',
@@ -346,7 +346,7 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     isBuiltIn: true,
     note: '경영 위기 시 해고 대신 휴업·단축 선택 기업 지원. 우선지원 2/3, 대규모 1/2 보전. 연간 최대 180일(고용위기지역 등 특례). 사전 계획 신청 필수.',
     applyUrl: '고용24(work24.go.kr)',
-    match: { cats: ['재직'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직', '계약직'], preApply: true, companyMax: null, regionSensitive: false, bosuFloor: true },
+    match: { cats: ['재직'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직', '계약직'], preApply: true, companyMax: null, regionSensitive: false, bosuFloor: false },
   },
   job_sharing: {
     id: 'job_sharing',
@@ -443,7 +443,7 @@ export const PROGRAM_ENABLED_DEFAULTS: Record<string, boolean> = { youth_jump: t
 
 /** 지원금별 확인 체크리스트 */
 export const PROGRAM_CHECKLISTS: Record<string, string[]> = {
-  youth_jump: ['청년 나이 확인 (만 15~34세, 군복무 연장 적용 가능)', '수도권 사업장: 취업애로요건 최소 1개 해당 여부 확인', '사전신청 완료 여부 (또는 입사 후 3개월 내 사후신청)', '주 28시간 이상 · 최저임금 이상 · 월평균 450만 원 이하 지급 계획 확인', '6개월 이상 계속 고용 계획', '채용 3개월 전 ~ 채용 후 1년 감원(권고사직 포함) 없음 확인'],
+  youth_jump: ['청년 나이 확인 (만 15~34세, 군복무 연장 적용 가능)', '수도권 사업장: 취업애로요건 최소 1개 해당 여부 확인 (2027년 채용분은 직무역량 프로그램 수료도)', '사전신청 완료 여부 (또는 입사 후 3개월 내 사후신청)', '주 28시간 이상 · 최저임금 이상 · 월평균 450만 원 이하 지급 계획 확인', '6개월 이상 계속 고용 계획', '채용 3개월 전 ~ 채용 후 1년 감원(권고사직 포함) 없음 확인'],
   replace_worker: ['육아휴직·출산전후휴가·근로시간 단축 등 대체인력 발생 사유 확인', '대체인력 채용일 확인', '대체인력 고용보험 가입 여부 확인', '대체 대상 근로자의 휴직·휴가 기간 확인', '대체인력 근무기간 요건 확인', '임금 지급 및 근로계약서 작성 여부 확인', '동일 근로자 중복 지원 여부 확인', '신청 기한 확인'],
   senior_intern: ['연령 요건 확인 (만 60세 이상)', '참여 가능 직무 여부 확인 (단순노무직 제외)', '인턴 약정 기간 확인', '고용보험 가입 여부 확인', '운영기관(한국노인인력개발원) 사전 승인 여부 확인', '기존 근로자 전환 여부 확인', '중복 지원 제한 여부 확인'],
   regular_convert: ['전환 전 고용형태 확인 (6개월↑ 기간제·파견)', '정규직 전환일 확인', '임금 감소 여부 확인', '고용유지 기간 확인', '전환 대상자 중복 지원 여부 확인', '신청 기한 확인', '사전 신청 또는 승인(전환계획서) 필요 여부 확인'],

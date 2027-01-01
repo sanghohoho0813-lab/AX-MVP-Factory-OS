@@ -135,7 +135,7 @@ export function lawBasis(): BasisSection[] {
       title: '4대보험(근로자 몫) · 최저임금 · 근로소득 공제',
       basis: '국민연금법 부칙(법률 제20903호) · 건강보험법 시행령 제44조 · 장기요양보험법 시행령 제4조 · 징수법 시행령 제12조 · 최저임금 고시 제2026-60호 — 2027-01-01 확인',
       rows: [
-        // D-1076 급여 계산기는 급여를 준 날의 요율로 센다(payRatesOn) — 세금 계산기 01(대표이사 급여)은 검토본 그대로 2026년 요율이라 따로 적는다
+        // D-1076 급여 계산기는 몇 월분 급여인지로 요율을 고르고(payRatesOn · D-1091 소득세는 간이세액표 금액 그대로) — 세금 계산기 01(대표이사 급여)은 검토본 그대로 2026년 요율이라 따로 적는다
         { label: '국민연금', value: `2027년 ${pctOf(RATES_2027.pensionEach)}(2026년 ${pctOf(RATES_2026.pensionEach)}) · 기준소득 월 ${man(RATES_2027.pensionBaseCap)}원 상한 · ${man(RATES_2027.pensionBaseFloor)}원 하한(2027년 6월까지)` },
         { label: '건강보험', value: `${pctOf(RATES_2027.healthEach)}(2026년과 같음)` },
         { label: '장기요양', value: `2027년 건강보험료의 ${pctOf(RATES_2027.careOfHealth)}(2026년 ${pctOf(RATES_2026.careOfHealth)})` },
