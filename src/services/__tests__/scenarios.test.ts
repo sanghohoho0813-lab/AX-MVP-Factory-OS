@@ -17,7 +17,7 @@ import { designCommand } from '../command/designCommand'
 import { defaultTaxUnits } from '../../tools/employment/lib/rosterCore'
 import { startupRegion } from '../clientInsights'
 import { formatWon, withFactValue } from '../customerFacts'
-import { DURUNURI, buildInsights, durunuriLine, manwonText } from '../clientInsights'
+import { buildInsights, durunuriLine, manwonText } from '../clientInsights'
 import { buildDiagnosis } from '../clientDiagnosis'
 import { calcPresetValues, runCalcScenario } from '../calcScenario'
 import { calculatorOf, computeSalary, defaultValues, type RowValues } from '../taxCalc'
@@ -1056,8 +1056,9 @@ const formatWonText = (v: string) => formatWon(Number(v.replace(/[^\d-]/g, '')) 
 
 // D-376 두루누리 사회보험료 지원 — 10명 미만이면 고용지원금 카드에 한 줄(대상 여부만 · 금액 계산 안 함)
 {
-  check('D-376 두루누리 줄 — 직원 4명 · 최근 1년 입사 2명 → 270만원 미만 · 80% · 36개월 · 공고 확인', durunuriLine(4, 2) === `직원 4명(10명 미만) — 최근 1년 입사 2명 중 월 보수 270만원 미만은 국민연금 · 고용보험 80% · 최대 36개월(두루누리 · ★ 공고 확인)` && DURUNURI.wageUnder === 2_700_000)
-  check('D-376 10명 이상 · 0명 · 모름이면 말하지 않음', durunuriLine(10, 3) === '' && durunuriLine(0, 0) === '' && durunuriLine(null, 1) === '')
+  check('D-376 두루누리 줄 — 직원 4명 · 최근 1년 입사 2명 → 270만원 미만 · 80% · 36개월 · 공고 확인', durunuriLine(4, 2, '2026-10-31') === `직원 4명(10명 미만) — 최근 1년 입사 2명 중 월 보수 270만원 미만은 국민연금 · 고용보험 80% · 최대 36개월(두루누리 · ★ 공고 확인)`)
+  check('D-1106 두루누리 2027년 — 국민연금 60%(국민연금공단 공지) · 고용보험 비율은 확인 전이라 숫자를 말하지 않는다', durunuriLine(4, 2, '2027-01-02') === `직원 4명(10명 미만) — 최근 1년 입사 2명 중 월 보수 270만원 미만은 국민연금 60%(고용보험 비율은 ★ 확인) · 최대 36개월(두루누리 · ★ 공고 확인)`, durunuriLine(4, 2, '2027-01-02'))
+  check('D-376 10명 이상 · 0명 · 모름이면 말하지 않음', durunuriLine(10, 3, '2026-10-31') === '' && durunuriLine(0, 0, '2026-10-31') === '' && durunuriLine(null, 1, '2026-10-31') === '')
   const NOWD = '2026-10-31T00:00:00.000Z'
   const small = normalizeClientOps({ id: 'dr376', companyName: '미래상사', businessNumber: '214-05-01239', employeeCount: '4', createdAt: NOWD, updatedAt: NOWD } as unknown as Partial<ClientOpsRecord>)
   const em = buildInsights(small, '2026-10-31', []).find((i) => i.key === 'employment')

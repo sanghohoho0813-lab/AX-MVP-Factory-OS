@@ -535,7 +535,7 @@ export interface RenewOffer {
   /** 새 계약이 시작하는 날 = 지금 계약이 끝난 다음 날. 지금 계약의 끝나는 날이 바뀌면 이 제안은 지난 것 */
   from: string
   end: string
-  /** 매달 받는 돈의 새 금액(원) — 지금 받는 묶음마다 */
+  /** 매달 받는 돈의 새 금액(원) — 제안에 넣은 묶음마다 · 0 은 '금액 협의' */
   monthly: { id: string; name: string; amount: number }[]
   /** 한 번 받는 비용(원) — 못 정했으면 null('금액 협의') */
   once: { id: string; name: string; amount: number | null }[]

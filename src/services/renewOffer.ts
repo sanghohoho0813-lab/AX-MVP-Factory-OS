@@ -8,17 +8,17 @@
  *  - [재계약했어요] 는 이 제안의 기간 · 금액으로 열린다(사람이 누를 때만 저장).
  * 규칙으로 만든 글이다(AI 아님).
  */
-import type { ClientOpsRecord, FeeItem, RenewOffer } from '../types/clientOps'
+import { isGrantBookmark, type ClientOpsRecord, type FeeItem, type RenewOffer } from '../types/clientOps'
 import { withActivity } from './clientOpsActivity'
 import { buildClientReport } from './clientReport'
 import { addDay, contractEnd, endAfterYears, renewalDefaultEnd, renewalYears, termStart, withRenewal } from './contractRenewal'
 import { customerWho } from './customerWho'
 import { formatWon } from './customerFacts'
-import { addYm, monthlySeries, renewalMonthly, withCash, withMonthlyAmount, withMonthlyMore } from './monthlyFee'
+import { monthlySeries, renewalMonthly, withCash, withMonthlyAmount, withMonthlyMore } from './monthlyFee'
 import type { OutboundNotice } from './outbound'
-import { publicName, sayName } from './sayName'
+import { publicName, sayName, sayTerms } from './sayName'
 import type { SubsidyBook } from './subsidyIncome'
-import type { YearPlan } from './yearPlan'
+import type { YearItem, YearPlan } from './yearPlan'
 
 export const RENEW_LINES_MAX = 10
 export const RENEW_ONCE_MAX = 5
@@ -55,24 +55,36 @@ export function termWord(from: string, end: string): string {
   return ''
 }
 
-/** 처음 열 때 — 지금 계약과 같은 햇수 · 지금 받는 금액 그대로 */
+/**
+ * 처음 열 때 — 지금 계약과 같은 햇수 · 지금 받는 금액 그대로.
+ * 만들어 둔 제안이 있으면 그 묶음 · 그 금액 그대로(비워 둔 '금액 협의' 는 0 — 옛 금액으로 되돌리지 않는다). 지금 없는 묶음만 뺀다.
+ * 계약이 끝나기 전에 그만 받기로 한 묶음은 넣지 않고 묻는다(renewLeftOut).
+ */
 export function newRenew(record: ClientOpsRecord, today: string): RenewOffer {
   const from = renewFrom(record)
   const saved = savedRenew(record)
   const end = saved?.end ?? renewalDefaultEnd(record.contract, renewalYears(record.contract))
-  // 금액은 저장해 둔 것, 묶음은 지금 이어지고 있는 것 — 그 사이 그만 받기로 한 묶음은 빠진다
-  const live = renewalMonthly(record, end, today).map((m) => m.series)
+  const live = renewalMonthly(record, end, today)
+  const rows = saved ? live.filter((m) => saved.monthly.some((x) => x.id === m.series.id)) : live.filter((m) => !m.stopped)
   return {
     at: '',
     from,
     end,
-    monthly: live.map((s) => ({ id: s.id, name: sayName(s.name) || '자문료', amount: saved?.monthly.find((m) => m.id === s.id)?.amount ?? s.lastAmount })),
+    monthly: rows.map((m) => renewRow(m.series, saved?.monthly.find((x) => x.id === m.series.id)?.amount)),
     once: saved?.once ?? [],
     terms: saved?.terms ?? '',
     words: saved?.words ?? '',
     done: saved?.done ?? [],
     next: saved?.next ?? [],
   }
+}
+const renewRow = (s: { id: string; name: string; lastAmount: number }, amount?: number): RenewOffer['monthly'][number] => ({ id: s.id, name: sayName(s.name) || '자문료', amount: amount ?? s.lastAmount })
+
+/** 이 제안에 넣지 않은 매달 받는 돈 — 그만 받기로 했거나 뺀 것. 화면에서 [넣기] 로 */
+export function renewLeftOut(record: ClientOpsRecord, o: Pick<RenewOffer, 'end' | 'monthly'>, today: string): { row: RenewOffer['monthly'][number]; stopped: boolean; lastYm: string }[] {
+  return renewalMonthly(record, o.end > renewFrom(record) ? o.end : renewalDefaultEnd(record.contract), today)
+    .filter((m) => !o.monthly.some((x) => x.id === m.series.id))
+    .map((m) => ({ row: renewRow(m.series), stopped: m.stopped, lastYm: m.series.lastYm }))
 }
 
 /** 지금 받는 금액 — 묶음 id 마다(화면에서 '지금 33만원' 을 보이려고) */
@@ -84,6 +96,9 @@ function withSaved(lines: RenewLine[], saved: readonly string[] | undefined): Re
   const own = saved.filter((t) => !lines.some((l) => l.text === t)).map((t, i) => ({ key: `own:${i}:${t}`, text: t, on: true }))
   return [...lines.map((l) => ({ ...l, on: saved.includes(l.text) })), ...own]
 }
+
+/** 켠 채 넣어도 되는 이름인가 — 곤란한 일 · 우리끼리 하는 말이 섞인 이름은 꺼 둔 채 */
+const sayable = (name: string): boolean => publicName(name) !== '' && sayTerms(name) !== ''
 
 /** 지난 계약 동안 함께한 일 — 성과 보고서와 같은 읽기. 고객에게 이름을 부르기 곤란한 일은 꺼 둔 채 */
 export function renewDone(record: ClientOpsRecord, today: string, subsidy?: SubsidyBook): RenewLine[] {
@@ -100,53 +115,80 @@ export function renewDone(record: ClientOpsRecord, today: string, subsidy?: Subs
     const last = rows[rows.length - 1]
     const sum = rows.reduce((n, m) => n + m.amount, 0)
     const tail = last.note ? ` · ${last.note}` : rows.length > 1 ? ` · ${rows.length}번` : ''
-    add(`money:${key}`, last.kind === 'executed' ? `${last.name} ${priceText(sum)} 입금 (${ymKo(last.date)}${tail})` : `${last.name} 선정 — ${priceText(sum)} (${ymKo(last.date)})`, publicName(last.name) !== '')
+    add(`money:${key}`, last.kind === 'executed' ? `${last.name} ${priceText(sum)} 입금 (${ymKo(last.date)}${tail})` : `${last.name} 선정 — ${priceText(sum)} (${ymKo(last.date)})`, sayable(last.name))
   }
-  for (const d of r.done) add(`done:${d.label}`, `${sayName(d.label)} 마무리${d.date ? ` (${ymKo(d.date)})` : ''}`, publicName(d.label) !== '')
+  for (const d of r.done) add(`done:${d.label}`, `${sayName(d.label)} 마무리${d.date ? ` (${ymKo(d.date)})` : ''}`, sayable(d.label))
   if (r.headline.documentsReady >= 3) add('docs', `회사 서류 ${r.headline.documentsReady}가지를 바로 쓸 수 있게 정리`, true)
   return withSaved(out, savedRenew(record)?.done)
 }
 
 /**
  * 일정표의 날 → '챙겨 드릴 일' 로 읽히는 글. 세금 신고는 세무사님이, 정책자금 · 지원사업 신청은 대표님이 하신다 —
- * 날짜만 옮겨 적으면 우리가 신고 · 신청해 드린다는 약속이 된다.
+ * 날짜만 옮겨 적으면 우리가 신고 · 신청해 드린다는 약속이 된다. 이름만 있는 글('창업감면')에는 무엇을 하는지를 붙인다.
  */
 export function careWord(title: string): string {
-  if (/확인|준비|검토|진단|상담|마감/.test(title)) return title
-  if (/공고/.test(title)) return `${title} — 나오면 확인`
-  if (/신고|납부|예납/.test(title)) return `${title} 전에 빠진 것 확인`
-  if (/신청|접수/.test(title)) return `${title} — 미리 준비`
-  return /총회/.test(title) ? `${title} 준비` : title
+  const t = title.trim()
+  // 이미 '무엇을 한다' 로 끝나는 글 — '마감 확인 · 서류 준비'. 신고 · 신청을 끼고 있어도 하는 일은 확인 · 준비다
+  if (/(?:확인|준비|검토|진단|점검|정하기)$/.test(t)) return t
+  if (/상담$/.test(t)) return `${t} — 필요할 때 같이 봐 드리기`
+  if (/공고/.test(t)) return `${t} — 나오면 확인`
+  if (/신고|납부|예납/.test(t)) return `${t} 전에 빠진 것 확인`
+  if (/첫 신청\(/.test(t)) return `${t} — 미리 준비`
+  if (/(?:신청|접수|제출|보고|정산|등기|협약|넣기|청구)(?:\s*(?:마감|기한))?$/.test(t)) return `${t} 전에 미리 준비`
+  if (/신청|접수|제출|보고/.test(t)) return `${t} — 미리 준비`
+  if (/총회/.test(t)) return `${t} 준비`
+  if (/만료$/.test(t)) return `${t} — 새로 받을 때 확인`
+  if (/발표$/.test(t)) return `${t} 확인`
+  if (/(?:시작|끝|마감|기한)$/.test(t)) return `${t} 챙기기`
+  return `${t} — 같이 확인`
+}
+
+/** 일정표 한 줄의 고객 글 — 사업 줄은 '사업 이름 + 무엇'('결과 발표 — ○○' 에서 이름을 잘라 내지 않는다) */
+function planTitle(record: ClientOpsRecord, x: YearItem): { text: string; name: string } | null {
+  const app = x.id.startsWith('ev:') ? record.fundingApplications.find((a) => x.id.endsWith(`:${a.id}`)) : undefined
+  if (app && x.id.includes(':funding')) {
+    // 담아만 둔 공고는 신청하기로 한 것이 아니다
+    if (isGrantBookmark(app)) return null
+    const name = sayName(app.programName) || '지원사업'
+    const what = x.id.includes(':funding-') ? (/^(.+?) — /.exec(x.title)?.[1] ?? '') : app.status === 'watching' ? '신청할지 정하기' : '신청 마감'
+    return what ? { text: `${name} ${careWord(what)}`, name: app.programName } : null
+  }
+  // '임원 임기 만료 — 대표이사 김한솔 중임 등기' — 고객 종이에 이름은 적지 않는다
+  if (x.id.includes(':officer:')) return { text: '임원 임기 만료 — 중임 등기 확인', name: '임원 임기' }
+  const title = sayName(x.title) || x.title
+  return { text: careWord(title), name: x.title }
 }
 
 /**
- * 앞으로 챙겨 드릴 일 — 이어서 하는 일 · 1년 일정표의 날.
+ * 앞으로 챙겨 드릴 일 — 이어서 하는 일 · 1년 일정표의 날(새 계약 기간 안의 것만 — end 는 창에서 고르고 있는 끝나는 날).
  * 아직 안 정한 공고(grant)는 넣지 않는다 — 신청하기로 한 것처럼 읽힌다. 많으면 종이가 길어지므로 앞의 몇 줄만 켜 둔다.
  */
-export function renewNext(record: ClientOpsRecord, plan: YearPlan, today: string): RenewLine[] {
+export function renewNext(record: ClientOpsRecord, plan: YearPlan, today: string, endsAt?: string): RenewLine[] {
   const from = renewFrom(record)
-  const end = savedRenew(record)?.end ?? renewalDefaultEnd(record.contract, renewalYears(record.contract))
+  const end = endsAt && endsAt > from ? endsAt : (savedRenew(record)?.end ?? renewalDefaultEnd(record.contract, renewalYears(record.contract)))
   const r = buildClientReport(record, today, 'contract')
   const out: RenewLine[] = []
   const add = (key: string, text: string, on: boolean) => {
     if (text && !out.some((l) => l.text === text)) out.push({ key, text, on })
   }
-  for (const s of r.inProgress) add(`go:${s.label}`, `${sayName(s.label)} 이어서 진행`, publicName(s.label) !== '')
+  for (const s of r.inProgress) add(`go:${s.label}`, `${sayName(s.label)} 이어서 진행`, sayable(s.label))
   let dates = 0
   let picks = 0
-  const items = plan.months.flatMap((m) => m.items).filter((x) => !x.late && x.kind !== 'grant' && (!x.date || (x.date >= from && (!end || x.date <= end))))
+  const inTerm = (x: YearItem) => (x.date ? x.date >= from && (!end || x.date <= end) : !end || x.month <= end.slice(0, 7))
+  const items = plan.months.flatMap((m) => m.items).filter((x) => !x.late && x.kind !== 'grant' && inTerm(x))
   for (const x of items) {
-    const title = sayName(x.title) || x.title
-    const open = publicName(x.title) !== ''
+    const t = planTitle(record, x)
+    if (!t) continue
+    const open = sayable(t.name)
     if (x.kind === 'propose') {
       if (x.date) continue
-      add(`plan:${x.id}`, careWord(title), open && picks < 3)
+      add(`plan:${x.id}`, t.text, open && picks < 3)
       if (open) picks += 1
       continue
     }
-    const when = x.date ? `${x.date.slice(0, 4) === today.slice(0, 4) ? '' : `${x.date.slice(0, 4)}년 `}${Number(x.date.slice(5, 7))}월 ${Number(x.date.slice(8, 10))}일` : `${Number(x.month.slice(5, 7))}월`
+    const when = x.date ? `${x.date.slice(0, 4) === today.slice(0, 4) ? '' : `${x.date.slice(0, 4)}년 `}${Number(x.date.slice(5, 7))}월 ${Number(x.date.slice(8, 10))}일` : `${x.month.slice(0, 4) === today.slice(0, 4) ? '' : `${x.month.slice(0, 4)}년 `}${Number(x.month.slice(5, 7))}월`
     const main = x.kind === 'deadline' || x.id === 'tx:filing' || x.id === 'yd:filing'
-    add(`plan:${x.id}`, `${when} ${careWord(title)}`, main && open && dates < 4)
+    add(`plan:${x.id}`, `${when} ${t.text}`, main && open && dates < 4)
     if (main && open) dates += 1
   }
   return withSaved(out, savedRenew(record)?.next)
@@ -238,6 +280,22 @@ export function withRenewOffer(record: ClientOpsRecord, o: RenewOffer, today: st
   return { ...record, contract: { ...record.contract, renewal: next } }
 }
 
+/** 같은 제안인가 — 저장한 날만 다른 것은 같은 것 */
+export const sameRenew = (a: RenewOffer | null, b: RenewOffer | null): boolean => (a && b ? JSON.stringify({ ...a, at: '' }) === JSON.stringify({ ...b, at: '' }) : a === b)
+
+/**
+ * 창에서 저장 — 창을 연 뒤 다른 기기에서 제안을 고쳤으면(seen 과 다르면) 덮지 않고 그것을 알려 준다 · 그 사이 재계약했거나 끝나는 날이 바뀌었으면 저장하지 않는다.
+ * force 는 사람이 '지금 것으로 저장' 을 고른 뒤에만.
+ */
+export function keepRenew(fresh: ClientOpsRecord, o: RenewOffer, seen: RenewOffer | null, today: string, force = false): { record: ClientOpsRecord; state: 'saved' | 'same' | 'gone' | 'other'; other?: RenewOffer } {
+  if (!o.from || o.from !== renewFrom(fresh) || o.end <= o.from) return { record: fresh, state: 'gone' }
+  const now = savedRenew(fresh)
+  const next = withRenewOffer(fresh, o, today)
+  if (next === fresh) return { record: fresh, state: 'same' }
+  if (!force && now && !sameRenew(now, seen)) return { record: fresh, state: 'other', other: now }
+  return { record: next, state: 'saved' }
+}
+
 /** [보냈어요] — 보낼 안내와 같은 저장(보낸 글 · 활동 기록 · 되돌리기) */
 export const renewNoticeKey = (endsAt: string): string => `renew:${endsAt}`
 export function renewNotice(record: ClientOpsRecord, text: string): OutboundNotice {
@@ -259,8 +317,8 @@ export interface RenewDeal {
 }
 
 /**
- * [재계약했어요] — 새 기간 · 매달 받는 돈 이어 넣기(새 금액은 새로 넣는 달부터) · 한 번 받는 비용 줄 · 만들어 둔 제안은 지운다.
- * 앞 계약의 못 받은 달 · 금액은 건드리지 않는다. 두 번 눌러도 한 벌(줄 id 가 같다).
+ * [재계약했어요] — 새 기간 · 매달 받는 돈 이어 넣기(새 금액은 새 계약의 첫 달부터 · 미리 넣어 둔 달도) · 한 번 받는 비용 줄 · 만들어 둔 제안은 지운다.
+ * 앞 계약의 못 받은 달 · 이미 받은 달 · 그만 받았던 달은 건드리지 않는다. 두 번 눌러도 한 벌(줄 id 가 같다).
  */
 export function withRenewDeal(record: ClientOpsRecord, deal: RenewDeal, today: string, at: string = new Date().toISOString()): ClientOpsRecord {
   const from = renewFrom(record)
@@ -268,9 +326,9 @@ export function withRenewDeal(record: ClientOpsRecord, deal: RenewDeal, today: s
   if (next === record) return record
   for (const m of renewalMonthly(record, deal.end, today)) {
     const want = deal.monthly.find((x) => x.id === m.series.id)
-    if (!want) continue
-    next = withMonthlyMore(next, m.series.id, m.count, today, at)
-    if (want.amount > 0 && want.amount !== m.series.lastAmount) next = withMonthlyAmount(next, m.series.id, addYm(m.series.lastYm, 1), want.amount, at)
+    if (!want || !(want.amount > 0)) continue
+    next = withMonthlyMore(next, m.series.id, m.count, today, at, { first: m.first, amount: want.amount })
+    next = withMonthlyAmount(next, m.series.id, m.from, want.amount, at)
   }
   const have = new Set(next.fees.map((f) => f.id))
   const rows: FeeItem[] = deal.once

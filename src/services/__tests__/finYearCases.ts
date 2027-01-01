@@ -14,6 +14,7 @@ import { policyEvidence } from '../policyEvidence'
 import { mergeClientEdits } from '../clientMerge'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { meetingScript } from '../consultTalk'
+import { parseFinancialStatement } from '../finStatementParser'
 
 type Check = (name: string, ok: boolean, detail?: string) => void
 
@@ -116,6 +117,16 @@ export async function finYearCases(check: Check): Promise<void> {
   check('D-1104 스캔은 검산이 맞은 칸만 — 잘못 읽은 매출은 넣지 않는다', finYearsOf(scan)[0]?.values.revenue !== 5_284_000_000 && finYearsOf(scan)[0]?.values.totalAssets === 4_120_000_000, JSON.stringify(finYearsOf(scan)[0]))
   const other = await up(mk({ businessNumber: '120-81-47521' }), { text: fsText(2026, 9, GROW, '다른회사(주)'), fileName: '다른회사 재무제표.pdf' })
   check('D-1104 이름이 다른 회사의 재무제표는 이 회사 결산이 아니다', !field(other, '결산 2026년'), field(other, '결산 2026년'))
+
+  /* ── 칸 · 단위 읽기(독립 검토에서 나온 글) ── */
+  const HEAD = '재무상태표\n제 9(당)기 2026년 12월 31일 현재\n제 8(전)기 2025년 12월 31일 현재\n'
+  const IS = '손익계산서\n제 9(당)기 2026년 1월 1일부터 2026년 12월 31일까지\n제 8(전)기 2025년 1월 1일부터 2025년 12월 31일까지\n'
+  const noted = parseFinancialStatement(`${HEAD}(단위 : 천원)\n자산총계 4,120,000 3,400,000\n부채총계 2,900,000 2,180,000\n${IS}매출액 15 5,234,000 4,712,000\n영업이익 251,000 382,000\n이자비용 16 61,000\n당기순이익 135,000 271,000`)
+  check("D-1104 '주석' 이라는 글이 없어도 주석 번호는 금액이 아니다", noted.revenue === 5_234_000_000 && noted.revenuePrev === 4_712_000_000 && noted.interest !== 16_000, JSON.stringify(noted))
+  const units = parseFinancialStatement(`신용보고서 단위 : 만원 기준 한도\n${IS}(단위 : 원)\n매출액 5,234,000,000 4,712,000,000\n당기순이익 135,000,000 271,000,000`)
+  check('D-1104 앞쪽 다른 표의 단위를 따르지 않는다', units.revenue === 5_234_000_000 && units.netIncomePrev === 271_000_000, JSON.stringify(units))
+  const same = parseFinancialStatement(`${HEAD}(단위 : 원)\n자산총계 1,000,000,000 1,000,000,000\n부채총계 500,000,000 500,000,000\n미처분이익잉여금 300,000,000 300,000,000`)
+  check('D-1104 두 해 숫자가 같은 회사도 지난해 칸을 읽는다', same.totalAssets === 10 * E && same.totalAssetsPrev === 10 * E && same.totalLiabilitiesPrev === 5 * E && same.retainedEarningsPrev === 3 * E, JSON.stringify(same))
 
   /* ── 사람이 고친 줄 ── */
   const cf = one.customFields.find((f) => f.label === '결산 2025년')!

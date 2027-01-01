@@ -23,6 +23,7 @@ import { duePayments, receivePayments, undoReceive } from '../duePayments'
 import { buildRenewDoc, careWord, newRenew, priceText, renewNotice, renewSentOn, renewText, savedRenew, termWord, withRenewDeal, withRenewOffer } from '../renewOffer'
 import { careItemFor } from '../clientCare'
 import { mergeClientEdits } from '../clientMerge'
+import { renewCases } from './renewCases'
 
 let pass = 0
 let fail = 0
@@ -350,6 +351,8 @@ check('옮겨 오기 — 같은 목록을 또 넣어도 한 벌', againP.record.
   const m = mergeClientEdits(kept, a, b)
   check('두 기기에서 고친 제안은 한쪽을 통째로 — 기간과 금액이 섞이지 않는다', m.conflicts.length === 1 && m.conflicts[0].path === 'contract.renewal' && m.merged.contract.renewal?.end === '2029-03-01' && m.merged.contract.renewal?.monthly[0].amount === 400_000, m.conflicts.map((c) => c.path))
 }
+
+renewCases(check)
 
 console.log(`monthlyfee: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

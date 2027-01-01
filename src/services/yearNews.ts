@@ -11,11 +11,12 @@
  * 규칙 글이다(AI 아님) · 순수 함수.
  */
 import type { ClientOpsRecord } from '../types/clientOps'
+import { DURU_MAX_EMPLOYEES } from './duruRule'
 
 export const NEWS_YEAR = 2027
 export const NEWS_CHECKED_ON = '2027-01-01'
 
-export type NewsId = 'minwage' | 'insure' | 'freelance' | 'kosme' | 'semas' | 'childcare' | 'startup' | 'succession' | 'treasury' | 'aijob' | 'support'
+export type NewsId = 'minwage' | 'insure' | 'duru' | 'freelance' | 'kosme' | 'semas' | 'childcare' | 'startup' | 'succession' | 'treasury' | 'aijob' | 'support'
 
 export interface NewsFact {
   id: NewsId
@@ -52,6 +53,19 @@ export const NEWS: readonly NewsFact[] = [
     head: '국민연금 · 고용보험 · 장기요양이 1월부터 올랐어요',
     lines: ['국민연금 회사 · 직원 각 5.0%(작년 4.75%)', '고용보험 실업급여 회사 · 직원 각 1.0%(작년 0.9%)', '장기요양은 건강보험료의 13.90%(작년 13.14%)', '건강보험은 회사 · 직원 각 3.595% 그대로'],
     source: '국민연금법 부칙(법률 제20903호) · 고용산재보험료징수법 시행령(제37053호) · 노인장기요양보험법 시행령(제37003호) · 국민건강보험법 시행령(제37051호)',
+  },
+  {
+    id: 'duru',
+    name: '두루누리',
+    topic: '두루누리 지원이 80%에서 60%로',
+    head: '두루누리 국민연금 지원이 1월부터 80%에서 60%로 줄었어요',
+    lines: [
+      '직원 10명 미만 회사가 새로 가입하는 직원의 국민연금을 지원받는 제도 — 1월분부터 60%(작년 80%)',
+      '월 소득 270만 원 미만 · 신청 직전 1년 동안 직장 가입 이력이 없는 직원 · 한 사람 최대 36개월',
+      '이번 달 보험료를 기한 안에 내야 다음 달 보험료에서 빠진다',
+      '고용보험 쪽 비율은 근로복지공단 안내로 확인',
+    ],
+    source: '국민연금공단 공지(2026.12.22)',
   },
   {
     id: 'freelance',
@@ -164,10 +178,10 @@ export const newsNow = (today: string): NewsFact[] => NEWS.filter((n) => n.id !=
 /* ------------------------------------------------------------------ */
 
 /** 고객 글에 넣을 수 있는 것 — 보이는 차례. 세무 · 승계 이야기는 글이 아니라 만나서(민감한 말은 글에 쓰지 않는다) */
-export const TELL_ORDER = ['minwage', 'insure', 'freelance', 'kosme', 'semas', 'aijob', 'childcare'] as const
+export const TELL_ORDER = ['minwage', 'insure', 'duru', 'freelance', 'kosme', 'semas', 'aijob', 'childcare'] as const
 export type TellId = (typeof TELL_ORDER)[number]
 /** 처음에는 꺼 둔 것 — 누구에게나 걸리는 이야기가 아니다 */
-export const TELL_OFF: ReadonlySet<TellId> = new Set(['childcare', 'aijob'])
+export const TELL_OFF: ReadonlySet<TellId> = new Set(['childcare', 'aijob', 'duru'])
 
 const workOf = (r: ClientOpsRecord): string => [r.industry, r.businessCategory, r.businessItem].filter(Boolean).join(' ')
 const headsOf = (r: ClientOpsRecord): number | null => {
@@ -209,6 +223,8 @@ export function newsFor(r: ClientOpsRecord, today: string, judged?: FundTell): T
     if (id === 'kosme') return fund && (small === false || (small === true && /제조/.test(workOf(r))))
     if (id === 'semas') return fund && small === true
     if (id === 'aijob') return aiJobSize(r)
+    // 직원 수를 아는 10명 미만만 — 모르는 곳에 '10명 미만이시면' 까지 늘어놓지 않는다
+    if (id === 'duru') return staff && (headsOf(r) ?? DURU_MAX_EMPLOYEES) < DURU_MAX_EMPLOYEES
     return true
   })
 }
@@ -227,6 +243,8 @@ export function tellLine(id: TellId, r: ClientOpsRecord, today: string): string 
       return `최저임금 — 시급 10,700원, 주 40시간이면 월 2,236,300원입니다.${known ? '' : ' 직원이 있으시면'} ${pay} 맞춰 주시면 됩니다.`
     case 'insure':
       return `4대보험 — 국민연금 5.0%, 고용보험 1.0%(회사 · 직원 각각), 장기요양은 건강보험료의 13.90%로 올랐습니다.${known ? '' : ' 직원이 있으시면'} ${pay} 떼는 금액이 달라집니다.`
+    case 'duru':
+      return '두루누리 — 직원 국민연금을 지원받고 계시면, 1월분부터 지원이 80%에서 60%로 줄어 내시는 보험료가 늘어납니다.'
     case 'freelance':
       return '프리랜서 비용 — 프리랜서에게 주시는 돈이 있으시면, 1월 1일 지급부터는 3.3%가 아니라 2.2%를 떼시면 됩니다(의료보건 · 보험 모집 · 방문판매 · 음료 배달은 3.3% 그대로입니다).'
     case 'kosme': {
@@ -276,7 +294,7 @@ const FIELD_NEWS: Readonly<Record<string, readonly NewsId[]>> = {
   tax: ['freelance', 'startup', 'treasury'],
   corp: ['succession', 'treasury', 'startup'],
   cert: ['kosme', 'startup'],
-  hr: ['minwage', 'aijob', 'insure', 'childcare'],
+  hr: ['minwage', 'aijob', 'insure', 'duru', 'childcare'],
   finance: ['semas', 'kosme'],
 }
 /** 분야를 돌아가며 하나씩 → 누구나 찾는 것(최저임금 · 4대보험 · 프리랜서) → 나머지 */
@@ -327,6 +345,7 @@ export const newsFactLines = (n: NewsFact): string => `${NEWS_YEAR}년 기준(�
 const WORDS: Readonly<Record<NewsId, RegExp>> = {
   aijob: /청년\s*(?:AI|에이아이|인공지능)|(?:AI|에이아이|인공지능)\s*(?:첫\s*)?일자리|청년\s*첫\s*일자리/i,
   minwage: /최저\s*(?:임금|시급)/,
+  duru: /두루누리/,
   insure: /4대\s*보험|사대\s*보험|국민\s*연금|고용\s*보험|장기\s*요양|건강\s*보험|실업\s*급여/,
   freelance: /프리랜서|원천\s*(?:징수|세)|3\.3\s*(?:%|퍼센트|프로)|2\.2\s*(?:%|퍼센트|프로)/,
   kosme: /중진공|중소기업\s*정책\s*자금/,

@@ -71,8 +71,14 @@ const ITEMS: ['revenue' | 'operatingProfit' | 'netIncome' | 'totalAssets' | 'tot
 const NUM = /(\(\s*[\d,]+\s*\)|[△▲-]?\s*\d{1,3}(?:,\d{3})+|[△▲-]?\s*\d{4,})/g
 
 const UNIT_RE = /단\s*위\s*[:：]?\s*(백\s*만\s*원|천\s*원|만\s*원|억\s*원|원)/
+/** 이 표의 단위가 적힌 줄 — 첫 과목 줄 바로 앞의 것(앞쪽 다른 표의 '단위 : 만원' 이 아니라), 없으면 글의 첫 단위 줄 */
+function unitLine(lines: readonly string[]): string {
+  const at = lines.findIndex((l) => ITEMS.some(([, re]) => re.exec(l.trim())) && bigOf(l).length > 0)
+  for (let i = at; i >= 0; i -= 1) if (UNIT_RE.test(lines[i])) return lines[i]
+  return lines.find((l) => UNIT_RE.test(l)) ?? ''
+}
 function unitOf(text: string): number {
-  const u = UNIT_RE.exec(text)?.[1].replace(/\s/g, '') ?? ''
+  const u = [...unitLine(text.split(/\r?\n/)).matchAll(new RegExp(UNIT_RE.source, 'g'))].at(-1)?.[1].replace(/\s/g, '') ?? ''
   return { 백만원: 1_000_000, 천원: 1_000, 만원: 10_000, 억원: 100_000_000 }[u] ?? 1
 }
 
@@ -184,7 +190,7 @@ export function parseFinancialStatement(text: string): FinStatementValues {
     let picked = parts.join('\n')
     // 단위 줄이 그 부분에 없으면 파일의 첫 단위 줄을 앞에(천원 · 백만원 재무제표)
     if (!/단\s*위/.test(picked)) {
-      const u = all.find((l) => UNIT_RE.test(l))
+      const u = unitLine(all)
       if (u) picked = `${u}\n${picked}`
     }
     return parseOneStatement(picked)
@@ -201,7 +207,7 @@ export function parseFinancialStatements(text: string): FinStatementValues[] {
   const heads = all.map((l, i) => ({ i, y: curYearOfLine(l) })).filter((h): h is { i: number; y: number } => h.y !== null)
   const years = [...new Set(heads.map((h) => h.y))].sort((a, b) => b - a)
   if (years.length < 2) return [parseOneStatement(body)]
-  const unit = all.find((l) => UNIT_RE.test(l))
+  const unit = unitLine(all)
   return years.map((y) => {
     const part = heads.flatMap((h, k) => (h.y === y ? [all.slice(k === 0 ? 0 : h.i, k + 1 < heads.length ? heads[k + 1].i : all.length).join('\n')] : [])).join('\n')
     const v = parseOneStatement(!/단\s*위/.test(part) && unit ? `${unit}\n${part}` : part)
@@ -279,8 +285,11 @@ function parseOneStatement(text: string): FinStatementValues {
   })
   const pairs = counts.filter((c) => c.length === 2)
   const wide = counts.filter((c) => c.length >= 2).length
-  const twin = pairs.length >= 2 && pairs.length === wide && pairs.every(([a, b]) => a === b)
-  const table: Table = { two: wide >= 2 && !twin && wide > counts.filter((c) => c.length === 1).length, twin, unit, notes: /주\s*석/.test(text) }
+  // 머리줄에 '제 8(전)기' 가 있으면 두 해가 나란한 표다 — 두 해 숫자가 같은 회사(쉬는 회사)를 세부 · 합계 표로 보지 않는다
+  const twin = pairs.length >= 2 && pairs.length === wide && pairs.every(([a, b]) => a === b) && !/제\s*\d+\s*[(（]?\s*전\s*[)）]?\s*기/.test(text)
+  // 주석 칸 — '주석' 글이 안 읽혔어도 '매출액 15 5,234,000 4,712,000' 처럼 작은 번호 + 두 해가 있는 줄이 있으면
+  const notes = /주\s*석/.test(text) || lines.some((l) => [...CHECK_ITEMS, ...ITEMS].some(([, re]) => re.test(l)) && /(?:^|\s)\d{1,2}(?:\s+[(△▲-]?\s*\d{1,3}(?:,\d{3})+\)?){2}$/.test(l))
+  const table: Table = { two: wide >= 2 && !twin && wide > counts.filter((c) => c.length === 1).length, twin, unit, notes }
   const loanSeen = new Set<string>()
   let loanPrevOk = true
   // D-418 셈 확인용 — 과목마다 [당기, 전기](손실 과목은 음수)

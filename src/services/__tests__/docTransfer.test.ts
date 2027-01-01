@@ -119,7 +119,10 @@ const val = (r: ClientOpsRecord, k: string) => readFact(r, k)?.value ?? ''
   const e2 = withFactValue(e1, 'establishedAt', '2018-03-02', { now: '2026-03-01T00:00:00Z', source: 'businessRegistration' })
   check('T10 기록이 없어도 그때 그 서류에서 들어온 값', docTraceOf(e2, 'financialStatements').facts.some((f) => f.key === 'revenue') && !docTraceOf(e2, 'financialStatements').facts.some((f) => f.key === 'establishedAt'))
   const twin = withDocument({ ...e2, customDocuments: [...e2.customDocuments, { id: 'x1', key: 'custom_fs2', label: `${documentMetaOf(e2, 'financialStatements').label} (2)` } as never], documents: { ...e2.documents, custom_fs2: { ...e2.documents.financialStatements, fileName: '둘.pdf' } } as never }, 'custom_fs2' as DocumentKey, { uploadedAt: e2.documents.financialStatements.uploadedAt })
-  check('T11 같은 때 같은 종류를 둘 올렸으면 어느 것의 값인지 몰라 지우지 않는다', docTraceOf(twin, 'financialStatements').facts.length === 0, docTraceOf(twin, 'financialStatements').facts.map((f) => f.key))
+  // D-1104 결산 줄만은 나온 파일 이름이 남아 있어 안다 — 그 파일 것만
+  const t11 = docTraceOf(twin, 'financialStatements').facts.map((f) => f.key)
+  const t11b = docTraceOf(twin, 'custom_fs2' as DocumentKey).facts.map((f) => f.key)
+  check('T11 같은 때 같은 종류를 둘 올렸으면 어느 것의 값인지 몰라 지우지 않는다(파일 이름이 남은 결산 줄만 그 파일과 함께)', t11.length > 0 && t11.every((k) => /^cf:결산 20\d{2}년$/.test(k)) && t11b.length === 0, [t11, t11b])
 }
 
 // ④ 옮기기 — 두 벌 0 · 되돌리기 · 그 사이 바뀐 칸

@@ -99,7 +99,7 @@ MIRAE AI LAB OS × Customer Platform.
   **해마다 바뀌는 기준(D-1075 ~ D-1078 · D-1089 ~ D-1091)** — 값은 날짜로 고른다(오늘이 아니라 **그 일이 일어나는 날** — 신청하는 날 · 몇 월분 급여 · 휴직 시작일 · 과세연도). 지난해 값은 지우지 않는다. 새해 공고 · 고시 · 시행령이 나오면 아래 표 하나만 고친다:
   중진공 · 소상공인 공고는 `policyFunding/lib`(`judgeKosme` · `judgeSemas` 한 함수 — 카드 = 진단 = 목록 = 말) · **막힐 수 있는 사정(`holds`)이 하나라도 있으면 '맞아요' 라고 하지 않는다** · 업력 · 나이는 첫 신청일로(`applyDay factsOnApply`) ·
   창업감면 네 권역 `zones.ts` · 벤처 확인 기한 `ventureDeadline`(법이 연장되면 `VENTURE_UNTIL`) · 신고일 `yearDates` 한 표 · 청년도약 비수도권 네 군 `youthRegionOf`(이 지원금만) · 취업애로 요건 `employment/lib/constants ELIG` · 2027년 채용분 기한은 지침 전(`YOUTH_RULE_KNOWN_UNTIL`) ·
-  육아휴직 나머지 절반은 스스로 그만둔 직원도(`restAfterLeaving`) · 급여 소득세는 간이세액표 그대로(`withholdingTable` — 표가 개정되면 이 파일만 · `taxCalc` 와 다른 것) · 저장된 예전 표의 글은 `oldNotes` 로 알아본다(대상 조건은 늘 지금 규칙표로). **원문을 못 본 것은 적지 않거나 ★.**
+  육아휴직 나머지 절반은 스스로 그만둔 직원도(`restAfterLeaving`) · 급여 소득세는 간이세액표 그대로(`withholdingTable` — 표가 개정되면 이 파일만 · `taxCalc` 와 다른 것) · 두루누리 비율은 `services/duruRule.ts`(D-1106) · 저장된 예전 표의 글은 `oldNotes` 로 알아본다(대상 조건은 늘 지금 규칙표로). **원문을 못 본 것은 적지 않거나 ★.**
   **올해 달라진 것(D-1079 · D-1087)** — 사실은 `services/yearNews.ts` 한 표(출처 · 해당되는 회사) → 고객마다 안내 한 통 · 글 주제 · '올해 최저임금 얼마야'. 승계 · 자기주식 같은 민감한 이야기는 보내는 글 · AI 에 넣지 않고 만나서 할 말(`talkNews`)에만. 마케팅 사실(`snsRules`)은 서버 `mkKnowledge.js` 와 글자까지 같게.
   **정책자금 신청 준비(D-1080)** — 맞는 자금 → [신청 준비](`fundApply withFundApplication`) → 서류 부탁 → 신청하는 날(`fundDay`) → 냈는지 · 결과 · 입금까지 지원사업 신청 건과 한 길. 신청은 대표님이 직접 · 고객 글에 금액 · 가능성 0.
   **기간을 말하면 그 기간만(D-1081)** — 해 · 달 · 주 읽기는 `namedSpan` 한 곳(주는 월요일부터) · 못 읽는 때 말이면 답하지 않는다.
@@ -116,7 +116,7 @@ MIRAE AI LAB OS × Customer Platform.
   **결산은 해마다 한 줄(D-1104)** — 재무제표의 두 해 숫자는 `services/finYears.ts`(회사 정보 '결산 2026년' 줄 — 옛 해를 지우지 않는다 · 사람이 고친 줄은 덮지 않는다), 견주기 · 고객 글은 `services/finCompare.ts` 한 곳(창 `components/ops/FinSheet` · `?fin=1`) — 숫자는 서류 그대로 · 해 이름은 '지난해' 가 아니라 '2025년' 으로 ·
   **가결산 · 반년 치는 한 해 매출로 바로 넣지 않는다**(`interimOf`) · 가지급금 · 잉여금 · 판정이 달라진 것은 '나만 보기'(고객 종이 · 글에 0) · 좋고 나쁨 · 등급 · 대출 가능성을 말하지 않는다 · 이자보상배수 · 적자 · 한계기업은 정책자금 판정(`policyEvidence` → 중진공 ⑪)이 같은 줄에서 읽는다 · 결산 줄은 업체 찾기에서 뺀다(`FIN_LABEL_RE`). ·
   저절로 적은 결산 줄은 그 글과 파일 이름을 같이 남긴다(`auto · autoFrom` — 다르면 사람이 고친 줄) · 두 칸짜리 표에서 어느 해 숫자인지 모르면 비운다 · 상담에서 들은 숫자는 서류 숫자를 밀어내지 않는다 · 이 읽기를 고치면 `__tests__/finYearCases.ts` 에 그 서류 글을 먼저 적는다.
-  **재계약 제안서(D-1105)** — `services/renewOffer.ts` 한 곳(창 `components/ops/RenewOfferSheet` · `?renew=1` · 저장은 `contract.renewal` 통째로) — 함께한 일 · 앞으로 할 날은 성과 보고서 · 1년 일정표가 읽는 그대로 · '신고 · 신청해 드린다' 로 읽히는 줄은 `careWord` 로 바꾼다 · [보냈어요] 는 `notices['renew:<끝나는 날>']` · [재계약했어요] 는 `withRenewDeal` 하나(새 금액은 새로 넣는 달부터) · 재계약 줄에 단추를 더하면 [다른 자료] 안에.
+  **재계약 제안서(D-1105)** — `services/renewOffer.ts` 한 곳(창 `components/ops/RenewOfferSheet` · `?renew=1` · 저장은 `contract.renewal` 통째로) — 함께한 일 · 앞으로 할 날은 성과 보고서 · 1년 일정표가 읽는 그대로 · '신고 · 신청해 드린다' 로 읽히는 줄은 `careWord` 로 바꾼다 · [보냈어요] 는 `notices['renew:<끝나는 날>']` · [재계약했어요] 는 `withRenewDeal` 하나(창 `RenewDealSheet` · 새 금액은 새 계약의 첫 달부터 — 그 달은 `monthlyFee renewalMonthly` 가 센다 · 그만 받기로 한 묶음은 묻는다) · 비운 금액은 0 = '금액 협의' · 저장은 `keepRenew`(다른 기기에서 먼저 고쳤으면 묻기) · 재계약 줄에 단추를 더하면 [다른 자료] 안에.
   **한 분께 글이 몰리지 않게(D-1103)** — 새로 재촉하는 글을 만들면 간격은 `services/nudgeRest.ts` 로(갈수록 드물게 · 길어도 두 주) · 서류 요청이 둘 이상이면 한 통 · 급하지 않은 안내는 다른 글이 간 지 사흘 뒤에(`greeting withRest`) · 막지는 않는다(사람이 켜면 보낸다).
   **함께한 결과의 고용지원금(D-1102)** 은 [수령 확인]한 회차만(`subsidyIncome`).
   **날짜 칸은 `ui/DayInput` 하나** — 적는 중인 해('0002')로 저장하지 않는다(다 적은 20XX 날만).

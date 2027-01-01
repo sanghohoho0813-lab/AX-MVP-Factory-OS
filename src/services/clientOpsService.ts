@@ -238,7 +238,8 @@ function normalizeRenewal(raw: unknown): { renewal?: RenewOffer } {
       at: day(r.at),
       from,
       end,
-      monthly: rows(r.monthly).filter((x): x is { id: string; name: string; amount: number } => x.amount !== null).slice(0, 12),
+      // 비워 둔 금액('금액 협의')은 0 — 빼 버리면 다시 열 때 옛 금액으로 돌아간다
+      monthly: rows(r.monthly).map((x) => ({ ...x, amount: x.amount ?? 0 })).slice(0, 12),
       once: rows(r.once).slice(0, 6),
       terms: text(r.terms, 120),
       words: text(r.words, 300),

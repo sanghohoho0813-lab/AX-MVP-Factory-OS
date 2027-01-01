@@ -53,14 +53,14 @@ export function yearNewsCases(check: (name: string, ok: boolean, got?: unknown) 
   /* ③ 업체마다 해당되는 것 */
   const FOR: [string, Record<string, unknown>, string][] = [
     ['제조 22명', { industry: '금속가공 제조업', employeeCount: '22' }, 'minwage insure freelance kosme aijob childcare'],
-    ['제조 8명 — 소상공인이지만 만드는 회사는 중진공에도 낼 수 있다', { industry: '금속가공 제조업', employeeCount: '8명(대표 포함)' }, 'minwage insure freelance kosme semas childcare'],
-    ['음식점 3명', { industry: '음식점업', employeeCount: '3' }, 'minwage insure freelance semas childcare'],
+    ['제조 8명 — 소상공인이지만 만드는 회사는 중진공에도 낼 수 있다', { industry: '금속가공 제조업', employeeCount: '8명(대표 포함)' }, 'minwage insure duru freelance kosme semas childcare'],
+    ['음식점 3명', { industry: '음식점업', employeeCount: '3' }, 'minwage insure duru freelance semas childcare'],
     ['직원 없음', { industry: '도소매업', employeeCount: '0' }, 'freelance semas'],
     ['직원 수를 모름 — 정책자금은 뺀다', { industry: '도소매업', employeeCount: '' }, 'minwage insure freelance childcare'],
-    ['소프트웨어 7명 — AI 솔루션 공급기업은 5명부터', { industry: '소프트웨어 개발업', employeeCount: '7' }, 'minwage insure freelance kosme aijob childcare'],
-    ['소프트웨어 4명', { industry: '소프트웨어 개발업', employeeCount: '4' }, 'minwage insure freelance semas childcare'],
-    ['공고가 빼는 업종', { industry: '부동산 임대업', employeeCount: '2' }, 'minwage insure freelance childcare'],
-    ['약국(이름으로)', { companyName: '새봄약국', industry: '', employeeCount: '3' }, 'minwage insure freelance childcare'],
+    ['소프트웨어 7명 — AI 솔루션 공급기업은 5명부터', { industry: '소프트웨어 개발업', employeeCount: '7' }, 'minwage insure duru freelance kosme aijob childcare'],
+    ['소프트웨어 4명', { industry: '소프트웨어 개발업', employeeCount: '4' }, 'minwage insure duru freelance semas childcare'],
+    ['공고가 빼는 업종', { industry: '부동산 임대업', employeeCount: '2' }, 'minwage insure duru freelance childcare'],
+    ['약국(이름으로)', { companyName: '새봄약국', industry: '', employeeCount: '3' }, 'minwage insure duru freelance childcare'],
   ]
   for (const [name, over, want] of FOR) check(`해당 — ${name}`, newsFor(rec(over), D).join(' ') === want, newsFor(rec(over), D).join(' '))
   const big = (businessAddress: string) => rec({ industry: '제조업', employeeCount: '22', businessAddress })

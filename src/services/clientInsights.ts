@@ -11,6 +11,7 @@
  *  - 규칙 계산이다(AI · LLM 호출 없음). 저장하지 않고 볼 때마다 계산한다 — 업체 정보가 바뀌면 판정도 바로 바뀐다.
  */
 import type { ClientOpsRecord } from '../types/clientOps'
+import { DURU_MAX_EMPLOYEES, DURU_MONTHS, duruOn } from './duruRule'
 import { clientFacts, type ClientFacts } from '../tools/shared/clientPrefill'
 import { candidatesUntouched, clientLabFeasibility, savedAssessFor } from '../tools/labcare/lib/assessForm'
 import { customFactEntries, customFactValue, researchLabOf, usableFactValue } from './customerFacts'
@@ -518,14 +519,14 @@ function seniorRuleLine(record: ClientOpsRecord, seniorCount: unknown, sido: str
 }
 
 /**
- * D-376 두루누리 사회보험료 지원 — 상시 근로자 10명 미만 · 월평균보수 270만원 미만 신규 가입자의 국민연금 · 고용보험 80% · 최대 36개월(2026 공고 기준).
+ * D-376 두루누리 사회보험료 지원 — 근로자 10명 미만 · 월 보수 270만원 미만 새 가입자(비율은 해마다 — `duruRule.ts` 한 표).
  * 금액은 보험별 요율 · 계산 상한이 있어 계산하지 않는다(대상 여부만) — 공고 확인(★).
  */
-export const DURUNURI = { maxEmployees: 10, wageUnder: 2_700_000, rate: 80, months: 36 }
-export function durunuriLine(employees: number | null, newHires: number): string {
-  if (employees === null || employees < 1 || employees >= DURUNURI.maxEmployees) return ''
+export function durunuriLine(employees: number | null, newHires: number, today: string): string {
+  if (employees === null || employees < 1 || employees >= DURU_MAX_EMPLOYEES) return ''
+  const rule = duruOn(today)
   const who = newHires > 0 ? `최근 1년 입사 ${newHires}명 중 ` : '새로 들어오는 직원 중 '
-  return `직원 ${employees}명(10명 미만) — ${who}월 보수 ${manwonText(DURUNURI.wageUnder)} 미만은 국민연금 · 고용보험 ${DURUNURI.rate}% · 최대 ${DURUNURI.months}개월(두루누리 · ★ 공고 확인)`
+  return `직원 ${employees}명(10명 미만) — ${who}월 보수 ${manwonText(rule.wageUnder)} 미만은 국민연금${rule.employ === rule.pension ? ' · 고용보험' : ''} ${rule.pension}%${rule.employ === null ? '(고용보험 비율은 ★ 확인)' : ''} · 최대 ${DURU_MONTHS}개월(두루누리 · ★ 공고 확인)`
 }
 
 /**
@@ -616,14 +617,14 @@ const employmentInsight: Provider = ({ record, facts, today }) => {
         label: '고용지원금',
         tone: 'maybe',
         headline: heard.headline,
-        detail: [heard.detail, refund.line, yoyLine, durunuriLine(facts.employeeCount, 0)].filter(Boolean).join(' · '),
+        detail: [heard.detail, refund.line, yoyLine, durunuriLine(facts.employeeCount, 0, today)].filter(Boolean).join(' · '),
         missing: heard.missing,
         openPath: heardPath(heard, record),
         openLabel: '상황 예시로 보기',
         action: null,
         heard: heard.say,
       }
-    return { key: 'employment', label: '고용지원금', tone: 'need', headline: '4대보험 가입자 명부를 올리면 직원별 지원금 후보를 바로 봐요', detail: [refund.line, yoyLine, wh && !yoyLine ? `원천세 신고서 ${wh}${whOld ? ' — 반년 넘었어요, 최근 달 신고서로 다시' : ''}` : '', '청년 · 고령 · 신규 입사 후보와 청년도약 참여신청 기한, 통합고용세액공제 예상까지.', durunuriLine(facts.employeeCount, 0)].filter(Boolean).join(' · '), missing: ['4대보험 가입자 명부'], openPath: open, openLabel: '명부 진단', action: null }
+    return { key: 'employment', label: '고용지원금', tone: 'need', headline: '4대보험 가입자 명부를 올리면 직원별 지원금 후보를 바로 봐요', detail: [refund.line, yoyLine, wh && !yoyLine ? `원천세 신고서 ${wh}${whOld ? ' — 반년 넘었어요, 최근 달 신고서로 다시' : ''}` : '', '청년 · 고령 · 신규 입사 후보와 청년도약 참여신청 기한, 통합고용세액공제 예상까지.', durunuriLine(facts.employeeCount, 0, today)].filter(Boolean).join(' · '), missing: ['4대보험 가입자 명부'], openPath: open, openLabel: '명부 진단', action: null }
   }
   // 청년도약 참여신청 기한만 센다 — 명부 결과에는 다른 지원금의 '놓치면 끝나는 기한' 도 같이 붙는다
   const hard = roster.deadlines.filter((d) => d.hard && d.title.startsWith('청년도약 참여신청')).length
@@ -687,7 +688,7 @@ const employmentInsight: Provider = ({ record, facts, today }) => {
     tone: candidates || refund.won > 0 ? 'good' : credit > 0 ? 'maybe' : 'no',
     headline: !candidates && refund.won > 0 ? `${refund.year}년 신고서에 통합고용세액공제가 빠졌어요 — 경정청구로 돌려받을 수 있어 보여요` : creditHeadline ? '직원이 늘어 통합고용세액공제를 받을 수 있어 보여요' : roster.verdictLabel || roster.title,
     // D-336 2025년 이후 창업이면 세액공제와 창업감면을 같은 해 함께 못 받을 수 있다 — 금액을 볼 때 같이 알린다
-    detail: [refund.won > 0 ? refund.line : '', first.startsWith('[') ? '' : first, heard?.headline ?? '', unclaimedLine, retireLine, creditLine, refund.won > 0 ? '' : refund.line, credit > 0 && startupCreditOverlap(facts.establishedAt) === 'excluded' ? '2025년 이후 창업 — 창업감면과 같은 해 함께 못 받을 수 있어 큰 쪽 선택(★ 세무사)' : '', seniorRuleLine(record, data?.counts?.seniorCount, empSido), durunuriLine(facts.employeeCount, newHires)].filter(Boolean).join(' · '),
+    detail: [refund.won > 0 ? refund.line : '', first.startsWith('[') ? '' : first, heard?.headline ?? '', unclaimedLine, retireLine, creditLine, refund.won > 0 ? '' : refund.line, credit > 0 && startupCreditOverlap(facts.establishedAt) === 'excluded' ? '2025년 이후 창업 — 창업감면과 같은 해 함께 못 받을 수 있어 큰 쪽 선택(★ 세무사)' : '', seniorRuleLine(record, data?.counts?.seniorCount, empSido), durunuriLine(facts.employeeCount, newHires, today)].filter(Boolean).join(' · '),
     missing: [],
     openPath: open,
     openLabel: '명부 진단 보기',
