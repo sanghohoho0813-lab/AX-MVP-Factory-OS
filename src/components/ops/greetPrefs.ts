@@ -3,6 +3,7 @@
  * 보냈는지는 여기가 아니라 업체 기록(notices)에 — 다른 기기에서도 두 번 보내지 않게.
  */
 import type { GreetRow } from '../../services/greeting'
+import { TELL_ORDER, type TellId } from '../../services/yearNews'
 
 export interface GreetPrefs {
   /** 꺼 둔 분에서 켠 것 · 켜 둔 분에서 끈 것(업체 id) */
@@ -10,6 +11,8 @@ export interface GreetPrefs {
   off: string[]
   extra: string
   skip?: boolean
+  /** D-1079 제도 안내에 넣을 것 — 없으면 처음 켜 둔 것 그대로 */
+  tell?: TellId[]
 }
 export const NO_GREET_PREFS: GreetPrefs = { on: [], off: [], extra: '' }
 
@@ -20,7 +23,7 @@ export function readGreetPrefs(ws: string | null, season: string): GreetPrefs {
   try {
     const v = JSON.parse(localStorage.getItem(keyOf(ws, season)) ?? 'null') as Partial<GreetPrefs> | null
     if (!v || typeof v !== 'object') return NO_GREET_PREFS
-    return { on: ids(v.on), off: ids(v.off), extra: typeof v.extra === 'string' ? v.extra.slice(0, 200) : '', ...(v.skip === true ? { skip: true } : {}) }
+    return { on: ids(v.on), off: ids(v.off), extra: typeof v.extra === 'string' ? v.extra.slice(0, 200) : '', ...(v.skip === true ? { skip: true } : {}), ...(Array.isArray(v.tell) ? { tell: TELL_ORDER.filter((id) => (v.tell as unknown[]).includes(id)) } : {}) }
   } catch {
     return NO_GREET_PREFS
   }

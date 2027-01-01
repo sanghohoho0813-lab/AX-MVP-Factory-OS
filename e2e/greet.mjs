@@ -5,7 +5,7 @@
  *   GR2 한 분씩 — 분마다 다른 글(올해 함께 끝낸 일) · 금액 0 · 고치기 · [처음 글로] · [복사] = 보이는 글 · 휴대폰은 [문자로 열기](번호 + 글)
  *   GR3 [보냈어요] → 두 기록 모두에 적힘 · 다음 분 · [되돌리기] → 앞 분으로 다시 · [건너뛰기] · 끝나면 남은 분 수
  *   GR4 새로 고쳐도 보낸 분은 ✓ · 고친 글 · 켜고 끈 것 그대로 · 칩 숫자 줄어듦 · [이번엔 안 보내기] → 칩 사라짐 → 되돌리기
- *   GR5 말로 '고객들한테 새해 인사 보내 줘' · '설 인사 보내자'(때가 아니어도 그 인사로) · 때가 아니면(1/20) 칩 0
+ *   GR5 말로 '고객들한테 새해 인사 보내 줘' · '설 인사 보내자'(때가 아니어도 그 인사로) · 때가 아니면(1/30) 칩 0
  *   GR6 인사한 잠재고객을 다음 날 '다시 연락' 으로 또 권하지 않음 · 390/1440 넘침 0 · 단추 40px · 화면 오류 0
  */
 import { chromium } from 'playwright'
@@ -189,7 +189,7 @@ const text = (page) => page.getByTestId('greet-text').inputValue()
 }
 /* ---------------- 때가 아닐 때 · 다음 날 다시 연락 ---------------- */
 {
-  const a = await open(390, '2027-01-20')
+  const a = await open(390, '2027-01-30')
   await a.page.getByTestId('home-ask').first().waitFor({ timeout: 15_000 }).catch(() => undefined)
   await a.page.waitForTimeout(800)
   check('GR5 때가 아니면 칩 0', (await a.page.getByTestId('today-greet').count()) === 0)

@@ -7,6 +7,7 @@
  *  - 한 곳뿐인 것은 수를 말하지 않고 AI 에도 보내지 않는다(누구 이야기인지 짚이지 않게).
  *  - 주제 이름은 영업 관리 › 전략 목록 그대로(salesStrategyTopics) — 그 목록에 없는 분야(마케팅 · 경기 …)만 '이번 주 뜨는 주제' 의 이름으로 더한다.
  *  - 대표 계정은 전략 탭 차례 그대로(D-602) — 고객이 물은 것만 앞에 온다.
+ *  - D-1079 1 ~ 3월에는 '올해 달라진 것'(yearNews — 공식 문서로 확인한 사실) 하나를 처음 보이는 셋 안에 · 나머지는 그 바로 뒤에.
  * 규칙 계산이다(AI 아님).
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -126,22 +127,27 @@ export interface MyTopic {
   asked?: number
 }
 
+/** 올해 달라진 것 하나가 놓이는 자리 — 처음 보이는 셋의 맨 끝 */
+const NEWS_AT = 2
+
 /** 앞에 올리는 '고객이 물은 것' 의 수 — 처음 보이는 셋에 내 분야도 하나는 남게 */
 export const ASKED_FIRST = 2
 
 /** 우리 분야 주제 목록 — 고객이 물은 것(많이 물은 둘) → 내가 고른 · 적은 분야 → 나머지(물은 것이 더 있으면 그 자리에 표시) */
-export function myTopics(input: { asked?: readonly AskedCount[]; interests?: readonly string[]; field?: string }): MyTopic[] {
+export function myTopics(input: { asked?: readonly AskedCount[]; interests?: readonly string[]; field?: string; news?: readonly { topic: string; short: string }[] }): MyTopic[] {
   const names = strategyTopicNames()
   const asked = input.asked ?? []
   const count = new Map(asked.map((a) => [a.topic, a]))
-  const picked = (input.interests ?? []).filter((id) => INTEREST_GROUPS.some((g) => g.id === id))
-  const fields = [...new Set([...picked, ...fieldsIn(input.field ?? '')])]
+  const fields = myFields(input.interests, input.field)
   const order = [...new Set([...asked.slice(0, ASKED_FIRST).map((a) => a.topic), ...byFields(fields, names), ...asked.map((a) => a.topic), ...names])]
-  return order.map((topic) => {
+  const list = order.map((topic): MyTopic => {
     const a = count.get(topic)
     return a ? { topic, short: a.short, asked: a.count } : { topic }
   })
+  return [...list.slice(0, NEWS_AT), ...(input.news ?? []).map((n) => ({ topic: n.topic, short: n.short })), ...list.slice(NEWS_AT)]
 }
+/** 관심 분야 고른 것 · 적은 글 → 분야 묶음 이름(올해 달라진 것을 고를 때도 같은 차례) */
+export const myFields = (interests: readonly string[] = [], field = ''): string[] => [...new Set([...interests.filter((id) => INTEREST_GROUPS.some((g) => g.id === id)), ...fieldsIn(field)])]
 
 /** 고른 주제 아래 한 줄 — 관심 있는 고객이 없으면 ''. useFact: 이 사실을 글 쓰는 AI 에도 보내는가 */
 export function askedLine(a: AskedCount | undefined, useFact = false): string {

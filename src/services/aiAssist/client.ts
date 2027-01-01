@@ -593,13 +593,31 @@ async function recoverRun(first: AssistError, body: PostBody, signal?: AbortSign
   throw last
 }
 
+/** D-1079 올해 바뀐 제도를 묻는 낱말 — 있을 때만 확인한 사실 표를 불러온다(앱 뼈대가 늘 들고 있지 않게) */
+const YEAR_WORDS = /최저\s*(?:임금|시급)|보험|국민\s*연금|장기\s*요양|실업\s*급여|프리랜서|원천\s*(?:징수|세)|3\.3|중진공|정책\s*자금|소상공인|육아\s*휴직|창업.{0,4}감면|승계|자기\s*주식|자사주/
+/**
+ * D-1079 AI 는 올해 고시 · 공고를 모른다 — 물은 말에 최저임금 · 4대보험 · 정책자금 같은 낱말이 있으면 공식 문서로 확인한 올해 숫자를 [참고] 로 같이 보낸다.
+ * 못 불러와도 묻는 일은 그대로 한다.
+ */
+async function withYearFacts(context: AssistContext, ask: string): Promise<AssistContext> {
+  if (!YEAR_WORDS.test(ask)) return context
+  try {
+    const [{ newsAsked, newsFactLines }, { todayLocalDate }] = await Promise.all([import('../yearNews'), import('../../lib/appClock')])
+    const lines = newsAsked(ask, todayLocalDate()).slice(0, 4).map(newsFactLines)
+    return lines.length ? { ...context, facts: [...lines, ...(context.facts ?? [])] } : context
+  } catch {
+    return context
+  }
+}
+
 async function callAssistOnce(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; onText?: (text: string) => void; onItems?: (bodies: string[], titles: string[]) => void }): Promise<AssistRun> {
   const brand = brandForRequest()
   // D-629 자동이면 이 요청의 물음 · 단추로 모델을 정한다(직접 고른 모델은 그대로)
   const { choice, auto } = await resolveAssistChoice(req)
   // SAAS-1 이 작업공간의 브랜드 · AI 설정(있으면) — 서버는 대표가 아닌 계정에만 쓴다
   // D-740 글이 흐르는 것을 볼 화면(onText)만 흘려 받기를 청한다 — 서버가 흘려 보낼 수 없으면 예전처럼 한 번에 온다
-  const body: PostBody = { requestId: req.requestId, assistId: req.assistId, page: req.page, choice, context: req.context, ask: req.ask ?? '', ...(req.video ? { video: req.video } : {}), ...(req.audio ? { audio: req.audio } : {}), ...(req.skill ? { skill: req.skill } : {}), ...(brand ? { brand } : {}), ...(req.onItems ? { stream: 'items' } : req.onText ? { stream: true } : {}) }
+  const context = req.video || req.audio ? req.context : await withYearFacts(req.context, req.ask ?? '')
+  const body: PostBody = { requestId: req.requestId, assistId: req.assistId, page: req.page, choice, context, ask: req.ask ?? '', ...(req.video ? { video: req.video } : {}), ...(req.audio ? { audio: req.audio } : {}), ...(req.skill ? { skill: req.skill } : {}), ...(brand ? { brand } : {}), ...(req.onItems ? { stream: 'items' } : req.onText ? { stream: true } : {}) }
   let run: AssistRun
   try {
     run = await postAssist(body, req.signal, req.onText, req.onItems)

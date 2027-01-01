@@ -22,6 +22,7 @@ import { leftAs } from './leftClient'
 import type { OutboundNotice } from './outbound'
 import { lastContact, talkedOn, type ContactTouch } from './recontact'
 import { salesStageOf } from './salesPipeline'
+import { NEWS_YEAR, TELL_OFF, TELL_ORDER, newsInYear, tellBody, type TellId } from './yearNews'
 
 const DAY = /^\d{4}-\d{2}-\d{2}/
 const dayOf = (v: string | null | undefined): string => (v && DAY.test(v) ? (v.length > 10 ? localDateOf(v) : v) : '')
@@ -86,8 +87,24 @@ export function greetSeasonNow(today: string): GreetSeason | null {
 }
 /** 지금 · 아니면 다음에 올 때(말로 '설 인사 보낼래' 라고 했을 때) */
 export function greetSeasonNext(today: string, kind?: GreetKind | 'holiday' | null): GreetSeason | null {
+  if (kind === 'law') return newsSeason(today)
   return greetSeasons(today).find((s) => today <= s.until && (!kind || s.kind === kind || (kind === 'holiday' && s.kind !== 'year'))) ?? null
 }
+/**
+ * D-1079 '올해 달라진 것 안내' — 오늘 화면에는 1월 4일 ~ 29일(1월 급여 · 정책자금 첫 접수 앞), 말로는 그해 아무 때나 연다.
+ * 새해 인사와 따로 센다 — 인사에 제도 이야기를 섞지 않는다.
+ */
+export function newsSeason(today: string): GreetSeason | null {
+  return newsInYear(today) ? { kind: 'law', id: `${GREET_PREFIX}${NEWS_YEAR}-law`, word: GREET_WORD.law, from: `${NEWS_YEAR}-01-04`, until: `${NEWS_YEAR}-01-29`, day: `${NEWS_YEAR}-01-01`, back: '' } : null
+}
+/** 지금 오늘 화면에 띄울 차례 — 인사가 먼저, 다 보냈으면 제도 안내 */
+export function seasonsNow(today: string): GreetSeason[] {
+  const news = newsSeason(today)
+  return [greetSeasonNow(today), news && news.from <= today && today <= news.until ? news : null].filter((s): s is GreetSeason => s !== null)
+}
+/** 제도 안내에 처음 켜 두는 것 */
+export const TELL_DEFAULT: readonly TellId[] = TELL_ORDER.filter((id) => !TELL_OFF.has(id))
+
 const greetSeasons = (today: string): GreetSeason[] => {
   const y = Number(today.slice(0, 4))
   return [...seasonsOf(y), ...seasonsOf(y + 1)].sort((a, b) => a.from.localeCompare(b.from))
@@ -128,7 +145,8 @@ function groupOf(r: ClientOpsRecord, today: string, touch?: ContactTouch): { gro
 const ORDER: Readonly<Record<GreetGroup, number>> = { client: 0, talk: 1, other: 2 }
 
 /** 인사 드릴 분들 — 계약 고객 → 이야기 나눈 분 → 그 밖에(보관한 업체는 뺀다) */
-export function greetRows(records: readonly ClientOpsRecord[], season: GreetSeason, today: string, sender = '', touch?: ReadonlyMap<string, ContactTouch> | null, extra = ''): GreetRow[] {
+export function greetRows(records: readonly ClientOpsRecord[], season: GreetSeason, today: string, sender = '', touch?: ReadonlyMap<string, ContactTouch> | null, extra = '', tell: readonly TellId[] = TELL_DEFAULT): GreetRow[] {
+  const on = new Set(tell)
   const people = new Map<string, { r: ClientOpsRecord; group: GreetGroup; why: string; who: string }[]>()
   for (const r of records) {
     if (r.archivedAt) continue
@@ -146,6 +164,9 @@ export function greetRows(records: readonly ClientOpsRecord[], season: GreetSeas
     // 한 분의 기록이 여럿이면 가장 가까운 사이(계약 고객)로
     list.sort((a, b) => ORDER[a.group] - ORDER[b.group])
     const main = list[0]
+    // 제도 안내 — 해당되는 것이 하나도 없는 분께는 보낼 글이 없다
+    const law = season.kind === 'law' ? lawText(list.map((x) => x.r), on, today, sender, extra) : null
+    if (law === '') continue
     out.push({
       id: main.r.id,
       ids: list.map((x) => x.r.id),
@@ -154,7 +175,7 @@ export function greetRows(records: readonly ClientOpsRecord[], season: GreetSeas
       phone: main.r.contactPhone ?? '',
       group: main.group,
       why: main.why,
-      text: greetText(list.map((x) => x.r), main.group, season, today, sender, touch, extra),
+      text: law ?? greetText(list.map((x) => x.r), main.group, season, today, sender, touch, extra),
       sentOn: list.map((x) => x.r.notices?.[season.id] ?? '').filter(Boolean).sort().at(-1) ?? '',
     })
   }
@@ -227,6 +248,22 @@ function greetText(records: readonly ClientOpsRecord[], group: GreetGroup, seaso
     thanks(records, group, season, today, touch),
     wish(records, season, today),
     ...(extra.trim() ? [extra.trim()] : []),
+  ].join('\n')
+}
+
+/** 제도 안내 한 통 — 업체가 둘인 분께는 두 곳에 해당되는 것을 모아 한 번씩만(같은 줄은 겹치지 않게) */
+function lawText(records: readonly ClientOpsRecord[], on: ReadonlySet<TellId>, today: string, sender: string, extra: string): string {
+  const lines = [...new Set(records.flatMap((r) => tellBody(r, on, today).split('\n')).filter(Boolean))]
+  if (!lines.length) return ''
+  const me = sender.trim()
+  return [
+    `안녕하세요, ${customerWho(records[0])}.${me ? ` ${me}입니다.` : ''}`,
+    '올해 달라진 것 가운데 챙기실 것만 간단히 알려 드립니다.',
+    '',
+    ...lines,
+    '',
+    ...(extra.trim() ? [extra.trim()] : []),
+    '궁금하신 점은 편하게 말씀해 주세요.',
   ].join('\n')
 }
 

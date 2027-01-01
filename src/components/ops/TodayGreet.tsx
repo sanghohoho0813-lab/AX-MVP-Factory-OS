@@ -1,5 +1,6 @@
 /**
  * D-1044 오늘 — 새해 · 설 · 추석 앞에만 보이는 '새해 인사 12분' 칩(보낼 안내와 나란히). 다 보냈거나 [이번엔 안 보내기] 면 사라진다.
+ * D-1079 1월에는 인사를 마친 뒤 같은 자리에 '올해 달라진 것 안내 n분' — 한 번에 칩 하나만.
  * 말로 연 것('/?greet=1')은 때가 아니어도 다음에 올 인사로 열린다. 대표가 팀장 화면을 볼 때는 그리지 않는다.
  */
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
@@ -7,7 +8,7 @@ import { createPortal } from 'react-dom'
 import { PartyPopper } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { useViewingPilot } from '../../auth/osAccess'
-import { greetRows, greetSeasonNext, greetSeasonNow, type GreetSeason } from '../../services/greeting'
+import { greetRows, greetSeasonNext, seasonsNow, type GreetSeason } from '../../services/greeting'
 import type { GreetKind } from '../../services/greetMark'
 import type { ContactTouch } from '../../services/recontact'
 import { useToast } from '../ui/toastContext'
@@ -36,10 +37,21 @@ export function TodayGreet({
 }) {
   const viewing = useViewingPilot() !== null
   const { showToast } = useToast()
-  const now = useMemo(() => greetSeasonNow(today), [today])
   const [shown, setShown] = useState<GreetSeason | null>(null)
-  const season = shown ?? now
   const [store, setStore] = useState<{ key: string; prefs: GreetPrefs } | null>(null)
+  // 지금 띄울 것 — 인사가 먼저, 다 보냈거나 넘겼으면 그다음. 창이 열려 있는 동안에도 같은 셈(다 보내면 칩이 다음 것으로)
+  const { now, count } = useMemo(() => {
+    const none = { now: null as GreetSeason | null, count: 0 }
+    if (viewing) return none
+    for (const s of seasonsNow(today)) {
+      const p = store?.key === `${workspaceId ?? ''}|${s.id}` ? store.prefs : readGreetPrefs(workspaceId, s.id)
+      if (p.skip) continue
+      const left = greetRows(clients, s, today, '', touch, '', p.tell).filter((r) => !r.sentOn && isPicked(p, r)).length
+      if (left > 0) return { now: s, count: left }
+    }
+    return none
+  }, [clients, today, touch, viewing, store, workspaceId])
+  const season = shown ?? now
   const key = season ? `${workspaceId ?? ''}|${season.id}` : ''
   const prefs = useMemo(() => (store && store.key === key ? store.prefs : readGreetPrefs(workspaceId, season?.id ?? '')), [store, key, workspaceId, season])
   const keep = (next: GreetPrefs) => {
@@ -54,9 +66,7 @@ export function TodayGreet({
     // 열라는 신호가 바뀔 때만 — 날짜가 넘어가도 저절로 다시 열지 않는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n])
-  const left = useMemo(() => (now && !viewing ? greetRows(clients, now, today, '', touch).filter((r) => !r.sentOn && isPicked(prefs, r)).length : 0), [clients, now, today, touch, prefs, viewing])
   if (viewing) return null
-  const count = shown && now && shown.id !== now.id ? 0 : prefs.skip ? 0 : left
   const label = `${now?.word ?? ''} ${count}분`
   return (
     <>
@@ -67,7 +77,7 @@ export function TodayGreet({
           aria-label={`${label} — 한 분씩 넘기며 보내요`}
           data-testid="today-greet"
           data-count={count}
-          data-guide="fn-greet"
+          data-guide={now.kind === 'law' ? 'fn-year-news' : 'fn-greet'}
           className={
             chip
               ? 'tap inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-left hover:border-slate-300 hover:bg-slate-50'
@@ -99,11 +109,11 @@ export function TodayGreet({
               onPrefs={keep}
               onSaved={onSaved}
               onSkip={
-                now?.id === shown.id
+                seasonsNow(today).some((s) => s.id === shown.id)
                   ? () => {
                       keep({ ...prefs, skip: true })
                       setShown(null)
-                      showToast(`이번 ${shown.word}는 넘겼어요`, { label: '되돌리기', onClick: () => keep({ ...prefs, skip: false }) })
+                      showToast(shown.kind === 'law' ? '올해는 보내지 않기로 했어요' : `이번 ${shown.word}는 넘겼어요`, { label: '되돌리기', onClick: () => keep({ ...prefs, skip: false }) })
                     }
                   : undefined
               }

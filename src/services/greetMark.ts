@@ -6,7 +6,8 @@
  * 다른 서비스를 들여오지 않는 파일이다(recontact · clientCare · greeting 이 같이 쓴다).
  */
 export const GREET_PREFIX = 'greet:'
-export const GREET_WORD = { year: '새해 인사', seol: '설 인사', chuseok: '추석 인사' } as const
+/** law — D-1079 올해 달라진 것 안내(글은 services/yearNews). 인사는 아니지만 한 분씩 넘기며 보내는 길 · 며칠 쉬는 규칙이 같다 */
+export const GREET_WORD = { year: '새해 인사', seol: '설 인사', chuseok: '추석 인사', law: '올해 달라진 것 안내' } as const
 export type GreetKind = keyof typeof GREET_WORD
 
 export const isGreetKey = (key: string): boolean => key.startsWith(GREET_PREFIX)

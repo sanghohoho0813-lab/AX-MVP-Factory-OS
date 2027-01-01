@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'year-news',
+    date: '2027-01-01',
+    title: '올해 달라진 것을 고객마다 알려 줘요',
+    how: '최저임금 · 4대보험 · 프리랜서 원천징수처럼 공식 문서로 확인한 것 가운데 그 회사에 해당되는 것만 골라 한 통으로 만들어요. 한 분씩 넘기며 보내세요. ‘올해 최저임금 얼마야’ 라고 물어도 바로 답해요.',
+    path: '/?greet=law',
+    cta: '올해 달라진 것 안내 열기',
+  },
+  {
     id: 'journal-review',
     date: '2026-12-31',
     title: '이야기하고 잊은 고객을 찾아 줘요',
@@ -98,15 +106,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "오늘 화면 위쪽 '새해 인사' 를 누르세요. 분마다 부르는 말과 글이 달라요. 휴대폰에서는 [문자로 열기] 를 누르면 번호와 글이 채워진 문자 창이 열려요. 설 · 추석 앞에도 저절로 보여요.",
     path: '/?greet=1',
     cta: '새해 인사 보내기',
-  },
-  {
-    id: 'offer-sheet',
-    date: '2026-12-28',
-    title: '상담에서 들은 말로 제안서 한 장을 만들어요',
-    how: "영업 관리 › 미팅 준비에서 업체를 고르고 [제안서 만들기] 를 누르세요 — 말씀하신 것 · 해 드릴 일 · 비용만 고르면 인쇄하거나 카톡 글로 복사할 수 있어요. 3일 뒤 반응을 확인할 일이 생기고, 계약할 때 항목 · 금액을 다시 적지 않아도 돼요",
-    path: '/sales/meeting',
-    cta: '미팅 준비 열기',
-    basicOnly: true,
   },
 ]
 

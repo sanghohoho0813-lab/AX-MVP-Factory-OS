@@ -197,5 +197,8 @@ check('길잡이 — 인사 창', plan?.kind === 'open' && plan.path === '/?gree
 const one = planCommand('한솔테크 새해 인사 문구 써 줘', { today: T, clients: cs } as never) as { path?: string } | null
 check('한 곳만 말한 것은 인사 창으로 가로채지 않는다', !one?.path?.includes('greet='), one)
 
+/* D-1079 올해 달라진 것 */
+;(await import('./yearNewsCases')).yearNewsCases(check, rec)
+
 console.log(`greeting: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

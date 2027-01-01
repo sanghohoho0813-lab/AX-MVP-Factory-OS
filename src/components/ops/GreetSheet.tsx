@@ -4,6 +4,7 @@
  *  - 글은 규칙이 만든다(services/greeting) · 한 분 것만 고칠 수 있고, 고친 글 · 켜고 끈 것은 닫아도 이 기기에 남는다.
  *  - 휴대폰은 [문자로 열기](받는 분 번호 · 글이 채워진 채) · PC 는 [복사]. 보내는 것은 사람이라 [보냈어요] 를 눌러야 적힌다.
  *  - 같은 분의 업체가 둘이면 한 통 — 두 기록에 모두 적힌다.
+ *  - D-1079 '올해 달라진 것 안내' 도 이 창 — 무엇을 알릴지 켜고 끄면 분마다 해당되는 것만 글에 들어간다(services/yearNews).
  */
 import { useContext, useMemo, useState } from 'react'
 import { ArrowLeft, Check, ChevronRight, Copy } from 'lucide-react'
@@ -12,9 +13,10 @@ import { AuthContext } from '../../auth/authContext'
 import { errorText } from '../../lib/errorText'
 import { mobileDigits } from '../../lib/smsLink'
 import { useIsPhone } from '../../lib/useIsPhone'
-import { GREET_GROUP_WORD, backLine, greetNotice, greetRows, soundsAd, type GreetRow, type GreetSeason } from '../../services/greeting'
+import { GREET_GROUP_WORD, TELL_DEFAULT, backLine, greetNotice, greetRows, soundsAd, type GreetRow, type GreetSeason } from '../../services/greeting'
 import { markEachSent } from '../../services/noticeSend'
 import type { ContactTouch } from '../../services/recontact'
+import { TELL_ORDER, newsFor, newsNow, newsOf, type TellId } from '../../services/yearNews'
 import { copyText } from '../../lib/copyText'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Button } from '../ui/Button'
@@ -65,7 +67,17 @@ export function GreetSheet({
   const me = auth?.session?.user.id ?? 'local'
   const sender = useSenderLine()
   const isPhone = useIsPhone()
-  const rows = useMemo(() => greetRows(clients, season, today, sender, touch, prefs.extra), [clients, season, today, sender, touch, prefs.extra])
+  const law = season.kind === 'law'
+  const tell = prefs.tell ?? TELL_DEFAULT
+  const rows = useMemo(() => greetRows(clients, season, today, sender, touch, prefs.extra, tell), [clients, season, today, sender, touch, prefs.extra, tell])
+  /** 켤 수 있는 것 — 지금 철이 맞고, 해당되는 고객이 있는 것(곳 수) */
+  const tells = useMemo(() => {
+    if (!law) return []
+    const live = new Set(newsNow(today).map((n) => n.id))
+    const count = new Map<TellId, number>()
+    for (const c of clients) if (!c.archivedAt) for (const id of newsFor(c, today)) count.set(id, (count.get(id) ?? 0) + 1)
+    return TELL_ORDER.filter((id) => live.has(id) && count.has(id)).map((id) => ({ id, name: newsOf(id).name, count: count.get(id) ?? 0 }))
+  }, [law, clients, today])
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows])
   const picked = rows.filter((r) => isPicked(prefs, r))
   const left = picked.filter((r) => !r.sentOn)
@@ -241,7 +253,30 @@ export function GreetSheet({
       <div className="flex flex-col gap-4" data-testid="greet-sheet" data-season={season.id} data-step={!queue ? 'list' : over ? 'done' : 'one'}>
         {!queue && (
           <>
-            <p className="t-sub break-keep text-slate-600">분마다 부르는 말과 글이 달라요 — 글은 한 분씩 넘기며 고칠 수 있어요</p>
+            <p className="t-sub break-keep text-slate-600">{law ? '법령 · 고시 · 공고로 확인한 것만 — 분마다 해당되는 것만 글에 들어가요' : '분마다 부르는 말과 글이 달라요 — 글은 한 분씩 넘기며 고칠 수 있어요'}</p>
+            {law && (
+              <fieldset className="flex flex-col gap-1.5" data-testid="greet-tell">
+                <legend className="t-sub mb-1.5 font-semibold text-slate-800">무엇을 알려 드릴까요?</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {tells.map((t) => {
+                    const on = tell.includes(t.id)
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => onPrefs({ ...prefs, tell: TELL_ORDER.filter((id) => (id === t.id ? !on : tell.includes(id))) })}
+                        className={`tap t-sub inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 font-semibold ${on ? 'border-brand-600 bg-white text-brand-700' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}
+                        data-testid={`greet-tell-${t.id}`}
+                      >
+                        {on && <Check aria-hidden="true" className="size-4" />}
+                        {t.name} <span className="tabular-nums">{t.count}곳</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </fieldset>
+            )}
             <div className="flex flex-col gap-1.5">
               <label htmlFor="greet-extra" className="t-sub font-semibold text-slate-800">
                 모두에게 넣을 한마디(선택)
@@ -254,7 +289,7 @@ export function GreetSheet({
                 className="t-body min-h-11 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:border-brand-500 focus:outline-none"
                 data-testid="greet-extra"
               />
-              {!extra && (
+              {!extra && !law && (
                 <button type="button" onClick={() => saveExtra(backLine(season))} className="tap t-sub min-h-10 self-start text-left font-semibold break-keep text-brand-700 hover:underline" data-testid="greet-back-line">
                   + {backLine(season)}
                 </button>
@@ -265,7 +300,7 @@ export function GreetSheet({
                 </p>
               )}
             </div>
-            {rows.length === 0 && <p className="t-body break-keep text-slate-700">아직 등록한 고객이 없어요.</p>}
+            {rows.length === 0 && <p className="t-body break-keep text-slate-700">{law && clients.length ? '보낼 내용이 없어요 — 위에서 하나 이상 골라 주세요.' : '아직 등록한 고객이 없어요.'}</p>}
             {(['client', 'talk', 'other'] as const).map(list)}
           </>
         )}

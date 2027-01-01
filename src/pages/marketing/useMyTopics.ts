@@ -6,11 +6,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { listClients } from '../../services/clientOpsService'
 import { useBrandProfile } from '../../services/brandProfile'
-import { askedByClients, askedFact, askedLine, myTopics, type AskedCount, type MyTopic } from '../../services/marketing/myTopics'
+import { askedByClients, askedFact, askedLine, myFields, myTopics, type AskedCount, type MyTopic } from '../../services/marketing/myTopics'
 import { isMarketingCustomer } from '../../services/marketing/persona'
+import { newsFactText, newsOfTopic, newsSource, newsTopics } from '../../services/yearNews'
 import { readWeekTopics, topicChips, type TopicChip } from '../../services/marketing/quickStart'
 
 const WAIT_MS = 1500
+/** 대표 계정의 분야 — 전략 탭 차례에서 먼저 다루는 것 */
+const OWNER_FIELDS = ['gov_money', 'corp', 'tax', 'hr']
 
 export function useMyTopics(workspaceId: string | null, today: string, prefs: { interests?: readonly string[] }, prefsLoaded: boolean, topic: string) {
   const brand = useBrandProfile()
@@ -35,14 +38,23 @@ export function useMyTopics(workspaceId: string | null, today: string, prefs: { 
   useEffect(() => {
     // 한 번 그린 차례는 그 화면에 있는 동안 그대로 둔다
     if (shown?.ws === workspaceId) return
+    const news = (fields: readonly string[]) => newsTopics(today, fields).map((n) => ({ topic: n.topic, short: `올해 ${n.name}` }))
     if (known) {
       const p = brand.profile
-      setShown({ ws: workspaceId, list: myTopics({ asked, interests: customer ? prefs.interests : [], field: customer ? [p.specialties, p.industry].filter(Boolean).join(' · ') : '' }) })
-    } else if (late) setShown({ ws: workspaceId, list: myTopics({}) })
-  }, [known, late, workspaceId, shown, asked, prefs, brand.profile, customer])
+      const interests = customer ? (prefs.interests ?? []) : []
+      const field = customer ? [p.specialties, p.industry].filter(Boolean).join(' · ') : ''
+      setShown({ ws: workspaceId, list: myTopics({ asked, interests, field, news: news(customer ? myFields(interests, field) : OWNER_FIELDS) }) })
+    } else if (late) setShown({ ws: workspaceId, list: myTopics({ news: news([]) }) })
+  }, [known, late, workspaceId, shown, asked, prefs, brand.profile, customer, today])
 
   const list = shown?.ws === workspaceId ? shown.list : null
   const chips = useMemo<TopicChip[]>(() => topicChips(readWeekTopics(today), list ?? []), [today, list])
   const mine = useMemo(() => (asked ?? []).find((a) => a.topic === topic.trim()), [asked, topic])
-  return { chips, ready: list !== null, line: (ai: boolean) => askedLine(mine, ai), fact: askedFact(mine) }
+  const news = useMemo(() => newsOfTopic(topic, today), [topic, today])
+  return {
+    chips,
+    ready: list !== null,
+    line: (ai: boolean) => [news ? `${news.lines[0]} — ${newsSource(news)}${ai ? '. 이 사실도 글에 써요.' : ''}` : '', askedLine(mine, ai)].filter(Boolean).join(' '),
+    fact: [news ? newsFactText(news) : '', askedFact(mine)].filter(Boolean).join('\n'),
+  }
 }

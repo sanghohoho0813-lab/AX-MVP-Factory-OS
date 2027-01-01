@@ -828,7 +828,8 @@ function Ct(e, t) {
 RegExp(`— (?:${Object.values({
 	year: "새해 인사",
 	seol: "설 인사",
-	chuseok: "추석 인사"
+	chuseok: "추석 인사",
+	law: "올해 달라진 것 안내"
 }).join("|")})$`);
 //#endregion
 //#region src/services/outbound.ts

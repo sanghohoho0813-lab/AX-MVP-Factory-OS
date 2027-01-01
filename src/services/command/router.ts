@@ -54,6 +54,7 @@ import { deleteHowAsk, memoCommand, moneyFirstSay, moneyFixCommand, moneyWrite, 
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 import { docWhereAsk, type DocWhereAsk } from './docWhereCommand'
+import { newsAsk, newsHeard, newsTellAsk, type NewsAsk } from './newsCommand'
 import { mathCommand, type MathCommand } from './mathCommand'
 
 export type CommandPlan =
@@ -143,6 +144,7 @@ export type CommandPlan =
   | { kind: 'how'; ask: HowAsk; basic: boolean }
   /** D-825 서류 발급처 묻기('사업자등록증은 어디서 떼') — 있는 발급처 표 그대로 한 장 */
   | { kind: 'doc-where'; ask: DocWhereAsk }
+  | { kind: 'news'; ask: NewsAsk }
   /** D-827 간단한 셈('100만 원의 10%' · '부가세 빼면' · '곱하기 12') — 규칙 한 장 */
   | { kind: 'math'; cmd: MathCommand }
   | { kind: 'open'; path: string; label: string; heard: string; /** 열고 나서 알림 한 줄(없으면 '○○ 화면을 열었어요') */ toast?: string; /** 전문 모듈에서 나오는 화면(고객 계정에는 닫힘) */ pro?: boolean }
@@ -576,6 +578,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 0‴′ 서류 발급처(D-825) — '사업자등록증은 어디서 떼 · 납세증명서 어디서 발급받아'(서류 이름 + 묻는 꼬리가 둘 다 있을 때만 · 업체 이름이 있어도 답은 같다)
   const where = docWhereAsk(text)
   if (where) return { kind: 'doc-where', ask: where }
+  // D-1079 '고객들한테 올해 달라진 거 알려 줘 · 최저임금 오른 거 고객들에게 보내자' — 같은 창의 제도 안내
+  if (!named.length && !negated(text) && newsTellAsk(text, ctx.today)) return { kind: 'open', path: greetPath('law'), label: '올해 달라진 것 안내', heard: '고객에게 올해 달라진 것 알리기', toast: '해당되는 것만 분마다 골라 두었어요 — 보낸 분은 [보냈어요] 로 적어요' }
+  // D-1079 올해 달라진 것 — '올해 최저임금 얼마야 · 국민연금 몇 프로야 · 올해 뭐 달라졌어'(공식 문서로 확인한 표 그대로 · 계산 · 콘텐츠 · 적는 말은 아래 길)
+  const news = negated(text) ? null : newsAsk(text, ctx.today, named.length || !ctx.focusClientId || !/해당|알려\s*(?:드릴|줄)/.test(text) ? named : [ctx.focusClientId])
+  if (news) return { kind: 'news', ask: news }
   // D-1007 약속 결과 — '○○ 방문 취소됐어 · 취소해 줘' 는 그 업체 약속 결과 창으로(창에서 사람이 저장 — 말로 지우지 않는다) · 적어 둔 약속이 없으면 아래 안내 그대로
   //   ('○○ 방문했어 · 미뤄졌어' 는 할 일 끝내기 · 옮기기 자리에서 맞는 할 일이 먼저)
   const apptAt = (moved?: { date?: string; time?: string }) => apptSaid(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null, ctx.today, moved, ctx.nowMin ?? localNowMin(ctx.today))
@@ -1049,6 +1056,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'setting' || p.kind === 'nav') return p.cmd.heard
   if (p.kind === 'refuse') return p.cmd.target === 'send' ? '보내기(말로는 안 해요)' : '지우기(말로는 안 해요)'
   if (p.kind === 'account' || p.kind === 'how' || p.kind === 'doc-where') return p.ask.heard
+  if (p.kind === 'news') return newsHeard(p.ask)
   if (p.kind === 'math') return '셈'
   if (p.kind === 'goal') return p.cmd.heard
   if (p.kind === 'goals') return '맡긴 일 보기'

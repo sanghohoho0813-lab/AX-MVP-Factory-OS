@@ -149,7 +149,8 @@ const saved = withOfferSheet(heardRec, input, AT)
   const c = planCommand('한솔테크 상품 제안 열어 줘', { ...ctx, basic: true } as never) as { kind: string; path?: string } | null
   check('V2 구독 계정에 닫힌 상품 · 제안은 그대로 닫힘', !c?.path?.startsWith('/sales/proposal') && !c?.path?.includes('offer=1'), c)
   check('G1 안내 글 — 구독 계정에만', functionGuidesOf('sales', { pilot: true, basic: true }).some((x) => x.key === 'fn-offer-sheet') && !functionGuidesOf('sales').some((x) => x.key === 'fn-offer-sheet') && !functionGuidesOf('sales', { pilot: true }).some((x) => x.key === 'fn-offer-sheet'))
-  check('G2 새로 생긴 것 — 구독 계정에만', whatsNewFor({ marketingOpen: true, basic: true }).some((x) => x.id === 'offer-sheet') && !whatsNewFor({ marketingOpen: true, basic: false }).some((x) => x.id === 'offer-sheet'))
+  // '새로 생긴 것' 은 열 줄까지만 두고 오래된 것부터 내린다 — 내려간 뒤에도 '구독 계정에만 있는 줄' 이 다른 계정에 새지 않는지만 본다
+  check('G2 새로 생긴 것 — 구독 계정에만', !whatsNewFor({ marketingOpen: true, basic: false }).some((x) => x.id === 'offer-sheet' || x.basicOnly))
   const brand = normalizeBrand({ name: '박지원', phone: '010-1234-5678' })
   check('B1 연락처는 저장하되 AI 에 보내지 않는다', brand.phone === '010-1234-5678' && !('phone' in brandForAi(brand)) && !!BRAND_FIELDS.find((f) => f.key === 'phone')?.local)
 }
