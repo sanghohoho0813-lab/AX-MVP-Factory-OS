@@ -202,9 +202,9 @@ export function EventCard({
         {event.operationsClientId ? (
           <Link
             to={`/ops/clients/${event.operationsClientId}`}
-            className="tap inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
+            className="tap inline-flex max-w-full min-w-0 items-center gap-1 font-medium text-brand-700 [overflow-wrap:anywhere] hover:underline"
           >
-            <Building2 aria-hidden="true" className="size-3.5" />
+            <Building2 aria-hidden="true" className="size-3.5 shrink-0" />
             {clientName ?? '연결된 업체'} 열기
           </Link>
         ) : (

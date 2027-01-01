@@ -227,6 +227,69 @@ for (const [p, re] of [[`/up/${SLUG}`, /UploadFormPage/], [`/ask/${ASK}`, /Intak
   await g.ctx.close()
 }
 
+/* ---------- D-1088 오래된 휴대폰 ---------- */
+// iOS 16.3 까지의 사파리는 뒤돌아보기 정규식이 하나만 있어도 그 조각을 통째로 못 읽는다 — 공개 화면이 받는 조각에는 없어야 한다
+for (const p of [`/up/${SLUG}`, `/ask/${ASK}`]) {
+  const g = await guest()
+  const js = new Set()
+  g.page.on('request', (r) => /\/assets\/[^?]+\.js/.test(r.url()) && js.add(r.url()))
+  await g.page.goto(BASE + p)
+  await g.T(p.startsWith('/up') ? 'up-title' : 'intake-form').waitFor()
+  await g.page.waitForTimeout(300)
+  const bad = []
+  for (const u of js) {
+    const t = await (await fetch(u)).text()
+    const m = /.{0,40}\(\?<[=!].{0,30}/.exec(t)
+    if (m) bad.push(`${u.split('/').pop()} ${m[0]}`)
+  }
+  check(`옛 휴대폰1 ${p.slice(0, 4)} — 받는 조각 ${js.size}개에 오래된 사파리가 못 읽는 글 0`, js.size > 5 && bad.length === 0, bad)
+  await g.ctx.close()
+}
+// 그 사파리처럼 — 그 정규식을 만들면 오류
+const OLD = () => {
+  const R = RegExp
+  const guard = (a) => {
+    if (/\(\?<[=!]/.test(String(a[0]))) throw new SyntaxError('Invalid regular expression: invalid group specifier name')
+  }
+  window.RegExp = new Proxy(R, { construct: (t, a) => (guard(a), new t(...a)), apply: (t, th, a) => (guard(a), t(...a)) })
+}
+for (const [p, id] of [[`/up/${SLUG}`, 'up-title'], [`/ask/${ASK}`, 'intake-form']]) {
+  const g = await guest()
+  await g.page.addInitScript(OLD)
+  await g.page.goto(BASE + p)
+  const ok = await g.T(id).waitFor({ timeout: 8000 }).then(() => true, () => false)
+  check(`옛 휴대폰2 ${p.slice(0, 4)} — 옛 사파리에서도 그대로 열림 · 안내 0`, ok && !/오래돼서/.test(await g.text()), (await g.text()).slice(0, 200))
+  await g.ctx.close()
+}
+{
+  const g = await guest({ permissions: ['clipboard-read', 'clipboard-write'] })
+  await g.page.addInitScript(OLD)
+  await g.page.goto(`${BASE}/login`)
+  await g.page.waitForTimeout(1500)
+  const t = await g.text()
+  check('옛 휴대폰3 앱 — 끝없는 "불러오는 중" 대신 까닭과 길 · 로그인 칸까지 데려가지 않음', /인터넷 앱이 오래돼서 이 화면을 열 수 없어요/.test(t) && /소프트웨어 업데이트/.test(t) && !/불러오는 중|새로 고침해/.test(t) && !/비밀번호/.test(t), t)
+  const btn = g.page.locator('#boot-old-copy')
+  check('옛 휴대폰3 [주소 복사] 48px · 옆 넘침 0', (await btn.boundingBox()).height >= 48 && (await over(g.page)) <= 0)
+  await shot(g.page, 'old-phone-앱')
+  await btn.click()
+  check('옛 휴대폰3 누르면 이 주소가 복사됨', /복사했어요/.test(await btn.innerText()) && (await g.page.evaluate(() => navigator.clipboard.readText())).endsWith('/login'), await btn.innerText())
+  await g.ctx.close()
+}
+{
+  // 공개 화면이 정말로 멈췄을 때(첫 조각을 못 읽음) — 부탁한 분께 보내라고
+  const g = await guest()
+  await g.ctx.route(`${BASE}/assets/*.js`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: 'const a = /(?<x/' }))
+  // 실제 배포에서는 /up/* 이 up.html 로 간다(vercel.json)
+  const up = await (await fetch(`${BASE}/up.html`)).text()
+  await g.ctx.route(`${BASE}/up/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: up }))
+  await g.page.goto(`${BASE}/up/${SLUG}`)
+  await g.page.waitForTimeout(1200)
+  const t = await g.text()
+  check('옛 휴대폰4 서류 올리기가 정말 멈췄으면 — 부탁하신 분께 카카오톡으로 · OS 이름 0', /오래돼서/.test(t) && /부탁하신 분께 카카오톡/.test(t) && !/MIRAE|미래AI랩/.test(t), t)
+  await shot(g.page, 'old-phone-올리기')
+  await g.ctx.close()
+}
+
 await browser.close()
 stop()
 console.log(`\npublic e2e: ${pass} passed, ${fail} failed`)

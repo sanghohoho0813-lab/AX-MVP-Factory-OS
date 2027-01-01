@@ -1208,7 +1208,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                     {hardDue.map((a) => (
                       <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 lg:min-h-14 lg:py-1.5">
                         <span className="t-sub w-20 shrink-0 font-semibold whitespace-nowrap text-danger-700">{a.reason.startsWith('오늘') ? '오늘까지' : a.reason.split(' — ')[0]}</span>
-                        <Link to={a.href} className="tap t-body inline-flex items-center font-bold text-slate-900 hover:text-brand-700 hover:underline">
+                        <Link to={a.href} className="tap t-body inline-flex max-w-full min-w-0 items-center font-bold text-slate-900 [overflow-wrap:anywhere] hover:text-brand-700 hover:underline">
                           {a.clientName}
                         </Link>
                         <span className="t-body min-w-0 flex-[1_1_10rem] break-keep text-slate-700">{a.title}</span>
@@ -1240,7 +1240,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                           <span className={`t-sub w-20 shrink-0 font-semibold whitespace-nowrap ${late ? 'text-danger-700' : 'text-brand-700'}`}>
                             {e.daysLeft === 0 ? '오늘' : e.daysLeft === 1 ? '내일' : `${Math.abs(e.daysLeft ?? 0)}일 지남`}
                           </span>
-                          <Link to={`/ops/clients/${e.clientId}`} className="tap t-body inline-flex items-center font-bold text-slate-900 hover:text-brand-700 hover:underline">
+                          <Link to={`/ops/clients/${e.clientId}`} className="tap t-body inline-flex max-w-full min-w-0 items-center font-bold text-slate-900 [overflow-wrap:anywhere] hover:text-brand-700 hover:underline">
                             {e.clientName}
                           </Link>
                           <span className="t-body min-w-0 flex-[1_1_8rem] break-keep text-slate-700">

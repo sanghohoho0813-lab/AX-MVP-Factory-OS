@@ -22,6 +22,7 @@ const TITLE_FIRST = new RegExp(`^(${ROLE})\\s+([가-힣]{2,4})$`)
 const DEPT = /^(경리|총무|회계|재무|인사|관리|영업|구매|생산|물류|행정|기획|경영(?:지원)?|지원|사업|개발|연구|마케팅|홍보|품질|자재|무역|해외|공무|시설|고객)\s*(팀|부|과|실|본부)?\s*(?:담당자?)?$/
 /** '해외영업팀 · 경영지원본부' */
 const TEAM = /^([가-힣A-Za-z]{2,8}(?:팀|본부|부서|사업부))\s*(?:담당자?)?$/
+// D-1088 이 파일은 로그인 없는 서류 올리기 화면(/up)도 받는다 — iOS 16.3 까지의 사파리는 뒤돌아보기 정규식(?<= · ?<!)이 하나만 있어도 조각을 통째로 못 읽는다. 여기서는 쓰지 않는다(qa:public 이 잰다)
 /** '경리 김민수 · 김민수 경리 · 영업팀 김민수' — 이름에 맡은 일을 붙여 적은 칸(직함이 아니다) */
 const JOB = '(?:경리|총무|회계|재무|인사|관리|영업|구매|생산|물류|행정|기획|경영지원|지원|개발|연구|마케팅|홍보|품질|자재|무역|공무|시설|담당자?|실무자?|직원)(?:\\s*(?:팀|부|과|실|본부|담당자?))?'
 const JOB_NAME = new RegExp(`^(?:${JOB}\\s+([가-힣]{2,4})|([가-힣]{2,4})\\s+${JOB})$`)
@@ -39,7 +40,7 @@ const bare = (v: string | undefined): string => {
     .replace(/\s+/g, ' ')
     .trim()
     // '홍길동 1965년생 · 홍길동 65'
-    .replace(/(?<=[가-힣])\s+\d{2,4}\s*(?:년생?|세)?$/, '')
+    .replace(/([가-힣])\s+\d{2,4}\s*(?:년생?|세)?$/, '$1')
     .replace(/\s*님$/, '')
     .replace(/\s*CEO$/i, ' 대표')
     .trim()
@@ -60,7 +61,7 @@ const inParen = (v: string | undefined): string => (/[([]\s*([^)\]]{1,10}?)\s*[)
 const LEAD = /^(?:(?:공동|각자|단독)\s*)?(?:대표(?:이사|자)?|사장)님?(?:\s*[:：]\s*|\s+)(?=\S)/
 /** 대표 칸에 적힌 다른 직함('홍길동 부사장 · 홍길동 이사장') — 대표님으로 바꿔 부르지 않는다 */
 const OTHER_TITLE =
-  /(?:부사장|이사장|부대표|부회장|회장|원장|소장|교장|총장|관장|센터장|세무사|회계사|노무사|법무사|변호사|변리사|관세사)$|(?<!대표)(?:\s|^[가-힣]{1,3})(?:이사|상무|전무|본부장|부장|차장|과장|실장|팀장|감사|고문|교수|박사|선생)$/
+  /(?:부사장|이사장|부대표|부회장|회장|원장|소장|교장|총장|관장|센터장|세무사|회계사|노무사|법무사|변호사|변리사|관세사)$|(?:(?:^|[^표]|(?:^|[^대])표)\s|^[가-힣]{1,3})(?:이사|상무|전무|본부장|부장|차장|과장|실장|팀장|감사|고문|교수|박사|선생)$/
 
 export type WhoRecord = Partial<Pick<ClientOpsRecord, 'representativeName' | 'contactName' | 'contactTitle' | 'activity' | 'nextAction'>>
 
@@ -72,7 +73,7 @@ export function customerWho(record: WhoRecord, unknown = '대표님'): string {
     const x = bare(v).replace(LEAD, '')
     return BLANK.test(x) ? '' : x
   }
-  const rep = lead(record.representativeName).replace(/(?<=[가-힣]{2})\s*씨$/, '')
+  const rep = lead(record.representativeName).replace(/([가-힣]{2})\s*씨$/, '$1')
   const front = TITLE_FIRST.exec(rep)
   if (front && !ONLY_CEO.test(front[1])) return `${front[2]} ${front[1]}님`
   if (OTHER_TITLE.test(rep)) return `${rep}님`

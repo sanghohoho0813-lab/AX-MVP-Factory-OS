@@ -56,6 +56,10 @@
       .boot-name { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.02em; }
       .boot-msg { margin: 0; font-size: 16px; color: #475569; }
       .boot-slow { margin: 4px 0 0; font-size: 16px; color: #334155; }
+      .boot-old { max-width: 340px; font-size: 16px; line-height: 1.6; color: #334155; word-break: keep-all; }
+      .boot-old p { margin: 0 0 10px; }
+      .boot-old b { display: block; font-size: 18px; color: #0f172a; }
+      .boot-old button { margin-top: 6px; min-height: 48px; padding: 0 20px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; font: inherit; font-weight: 600; color: #0f172a; }
     </style>
   </head>
   <body>
@@ -65,14 +69,65 @@
         <p class="boot-name">MIRAE AI LAB OS</p>
         <p class="boot-msg">불러오는 중…</p>
         <p class="boot-slow" id="boot-slow" hidden>화면이 계속 안 뜨면 새로 고침해 주세요.</p>
+        <div class="boot-old" id="boot-old" role="alert" hidden>
+          <p><b>인터넷 앱이 오래돼서 이 화면을 열 수 없어요</b></p>
+          <p>아이폰 · 아이패드는 설정 › 일반 › 소프트웨어 업데이트를, 그 밖에는 크롬(Chrome)을 업데이트한 뒤 다시 열어 주세요.</p>
+          <p id="boot-old-more">급하시면 이 주소를 컴퓨터나 다른 휴대폰에서 열어 주세요.</p>
+          <button type="button" id="boot-old-copy">주소 복사</button>
+        </div>
       </div>
     </div>
     <script>
-      /* 10초가 지나도 이 화면이면(통신이 끊겼거나 스크립트를 못 받음) 새로 고침을 안내한다 — 앱이 뜨면 이 칸은 이미 없다 */
-      setTimeout(function () {
-        var el = document.getElementById('boot-slow')
-        if (el) el.hidden = false
-      }, 10000)
+      /* D-1088 이 브라우저가 앱을 읽을 수 있는지 — 못 읽으면 '불러오는 중' 이 끝나지 않는다. 오래된 브라우저에서 도는 글이라 옛 문법으로만 쓴다.
+         앱 조각은 뒤돌아보기 정규식(iOS 16.4 부터)을 쓴다. 로그인 없는 화면(/ask · /up)은 그것 없이도 열리게 만들어 두어, 실제로 멈췄을 때만 알린다. */
+      (function () {
+        var open = /^\/(ask|up)\//.test(location.pathname)
+        function byId(id) {
+          return document.getElementById(id)
+        }
+        function tooOld() {
+          var box = byId('boot-old')
+          if (!box || !box.hidden) return
+          var wait = document.querySelector('.boot-msg')
+          if (wait) wait.style.display = 'none'
+          byId('boot-slow').style.display = 'none'
+          if (/^\/up\//.test(location.pathname)) byId('boot-old-more').textContent = '급하시면 다른 휴대폰에서 이 주소를 여시거나, 서류를 부탁하신 분께 카카오톡으로 바로 보내 주세요.'
+          byId('boot-old-copy').onclick = function () {
+            var t = document.createElement('textarea')
+            t.value = location.href
+            document.body.appendChild(t)
+            t.select()
+            var ok = false
+            try {
+              ok = document.execCommand('copy')
+            } catch (e) {
+              ok = false
+            }
+            document.body.removeChild(t)
+            this.textContent = ok ? '주소를 복사했어요' : '위 주소 칸을 길게 눌러 복사해 주세요'
+          }
+          box.hidden = false
+        }
+        var modules = 'noModule' in document.createElement('script')
+        var behind = true
+        try {
+          new RegExp('(?<!a)b')
+        } catch (e) {
+          behind = false
+        }
+        if (!modules || (!behind && !open)) {
+          window.__axTooOld = true
+          tooOld()
+        }
+        window.addEventListener('error', function (e) {
+          if (e && (e.error instanceof SyntaxError || /^(Uncaught )?SyntaxError|Invalid regular expression/.test(String(e.message)))) tooOld()
+        })
+        /* 10초가 지나도 이 화면이면(통신이 끊겼거나 스크립트를 못 받음) 새로 고침을 안내한다 — 앱이 뜨면 이 칸은 이미 없다 */
+        setTimeout(function () {
+          var el = byId('boot-slow')
+          if (el) el.hidden = false
+        }, 10000)
+      })()
     </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
