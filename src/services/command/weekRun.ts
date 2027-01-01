@@ -20,8 +20,8 @@ const md = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${Number(iso.slic
 
 export function runWeekAsk(ask: WeekAsk, journal: readonly JournalEntry[], records: readonly ClientOpsRecord[], today: string): CommandResult {
   // D-801 하루를 물었으면 그 하루만(같은 함수에 기간만 정해 준다)
-  const day = ask.dayBack === undefined ? '' : shiftDay(today, -ask.dayBack)
-  const period = day ? { from: day, to: day, label: ask.dayBack === 2 ? '그저께' : ask.dayBack === 1 ? '어제' : '오늘' } : periodOf(ask.text, today)
+  const day = ask.day?.date ?? (ask.dayBack === undefined ? '' : shiftDay(today, -ask.dayBack))
+  const period = day ? { from: day, to: day, label: ask.day ? ask.day.said : ask.dayBack === 2 ? '그저께' : ask.dayBack === 1 ? '어제' : '오늘' } : periodOf(ask.text, today)
   const link = { label: '일정 열기', path: '/ops/calendar' }
   const label = period?.label ?? '이번 주'
   const section = weekSection(journal, records, today, ask.text, period ?? undefined)
@@ -48,7 +48,7 @@ export function runWeekAsk(ask: WeekAsk, journal: readonly JournalEntry[], recor
   // D-1063 그 기간에 계약한 곳 · 들어온 돈도 한 일이다(업무 일기에 안 적었어도)
   const deals = period && !ask.word ? dayDealRows(dayDeals(records, period.from, period.to, today), label) : []
   if (period && !rows.length && deals.length) {
-    return { kind: 'week', ok: true, title: `${label} — ${deals.map((r) => (r.label.includes('계약') ? r.label.replace(`${label} `, '') : `들어온 돈 ${r.value.split(' — ')[0]}`)).join(' · ')}`, heard: [ask.heard], rows: deals, notes: ['업무 일기에 남긴 기록은 없어요 — 계약일 · 입금 확인한 날로 셌어요'], links: [link], aiText: '' }
+    return { kind: 'week', ok: true, title: `${label} — ${deals.map((r) => (/계약|마친/.test(r.label) ? r.label.replace(`${label} `, '') : `들어온 돈 ${r.value.split(' — ')[0]}`)).join(' · ')}`, heard: [ask.heard], rows: deals, notes: ['업무 일기에 남긴 기록은 없어요 — 계약일 · 입금 확인한 날로 셌어요'], links: [link], aiText: '' }
   }
   if (!period || !rows.length) {
     return { kind: 'week', ok: true, title: `${label}${day ? '' : '에'} 남긴 기록이 아직 없어요 — 업무 일기에 적거나 할 일을 끝내면 여기에 모여요`, heard: [ask.heard], rows: [], links: [link], aiText: '' }

@@ -19,6 +19,7 @@ import { journalForAi } from '../kakaoShape'
 import { localDateOf } from '../../lib/appClock'
 import { isDailyTodo, todoDoneOn } from '../journalKind'
 import type { Expense, FinanceSettings, Income, Subscription } from '../finance/financeCore'
+import { namedSpan } from '../command/moneyCompare'
 import { fitSections, moneySectionsFor, overviewScopes, slimOverview } from './overview'
 
 /** D-748 매출 · 비용 화면이 쓰는 자료 — 물음이 내 돈을 가리킬 때만 읽는다 */
@@ -83,12 +84,15 @@ const ymdShift = (ymd: string, days: number) => {
 }
 
 /**
- * D-736 "이번 주 한 일 정리해 줘" — 그 7일(지난 주면 8~14일 전)의 업무 일기 · 끝낸 할 일을 날짜순으로.
+ * D-736 "이번 주 한 일 정리해 줘" — 그 주(월 ~ 일)의 업무 일기 · 끝낸 할 일을 날짜순으로.
+ * D-1081 주는 월요일부터 — 예전에는 '오늘부터 7일 · 8~14일 전' 이라 월요일에 물은 '지난주' 가 그 앞 주였다(주간 돌아보기 화면 · 돈 · 목록과 같은 주로).
  * 물음이 주간을 물을 때만 보낸다(평소 물음에는 안 실어 자료를 아낀다). 사람 이름 · 전화는 가린다(할 일과 같은 규칙).
  */
 /** D-737 월간 — 이번 달 · 지난달 · 월간 */
 // '한 달' 은 넣지 않는다('한 달 안에 받을 수 있어?' 같은 물음에 기록을 싣지 않게)
 const MONTH_ASK = /이번\s*달|금월|지난\s*달|저번\s*달|월간/
+/** 그 기간에 한 일 · 기록을 묻는 말 */
+const DID_ASK = /한\s*(?:일|거|것)|[뭐뭘]\s*했|무슨\s*일|끝낸|마친|기록|회고|돌아보|통화|전화|미팅|상담|방문|회의/
 const LAST_MONTH = /지난\s*달|저번\s*달/
 
 /** 물음이 가리키는 기간(주 · 달) — 없으면 null */
@@ -105,10 +109,12 @@ export function periodOf(question: string, today: string): { from: string; to: s
   }
   if (WEEK_ASK.test(question)) {
     const last = LAST_WEEK.test(question)
-    const to = last ? ymdShift(today, -7) : today
-    return { from: ymdShift(to, -6), to, label: last ? '지난 주' : '이번 주' }
+    const mon = ymdShift(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7))
+    return last ? { from: ymdShift(mon, -7), to: ymdShift(mon, -1), label: '지난 주' } : { from: mon, to: today, label: '이번 주' }
   }
-  return null
+  // D-1081 달 · 분기 · 해를 이름으로 — '12월 한 일 정리해 줘 · 작년에 뭐 했지'(한 일을 묻는 말만 — '12월에 받을 수 있어?' 같은 물음에 기록을 싣지 않게)
+  const named = DID_ASK.test(question) ? namedSpan(question, today) : null
+  return named
 }
 
 export function weekSection(journal: readonly JournalEntry[], clients: readonly ClientOpsRecord[], today: string, question: string, given?: { from: string; to: string; label: string }): AssistSection | null {

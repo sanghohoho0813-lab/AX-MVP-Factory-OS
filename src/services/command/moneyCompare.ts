@@ -125,16 +125,34 @@ function partnerOf(p: PeriodRef, today: string): PeriodRef {
   return { kind: 'month', key: thisYm, label: `이번 달(${Number(thisYm.slice(5))}월)` }
 }
 
+const rangeOfRef = (p: PeriodRef): { from: string; to: string } => {
+  const ms = monthsOf(p)
+  const last = ms[ms.length - 1]
+  const [yy, mm] = last.split('-').map(Number)
+  return { from: `${ms[0]}-01`, to: `${last}-${pad(new Date(Date.UTC(yy, mm, 0)).getUTCDate())}` }
+}
+
+/**
+ * D-1081 지난 기간을 이름으로 — '12월 · 작년 12월 · 지난 분기 · 작년'(돈 말고 계약 · 만남 · 한 일 · 성과를 그 기간으로 거를 때).
+ * 해를 안 말한 달은 이미 온 것 가운데 가장 가까운 달(1월에 말한 '12월' 은 지난해 12월). 기간이 둘이면 null.
+ */
+export function namedSpan(text: string, today: string): { from: string; to: string; label: string } | null {
+  const ps = periodsIn(text, today)
+  if (ps.length !== 1) return null
+  const r = rangeOfRef(ps[0])
+  const y = Number(today.slice(0, 4))
+  const yy = Number(r.from.slice(0, 4))
+  const label = ps[0].kind === 'month' ? `${yy === y ? '' : yy === y - 1 ? '작년 ' : `${yy}년 `}${Number(r.from.slice(5, 7))}월` : ps[0].label.replace(/\(.*\)$/, '')
+  return r.from <= today ? { from: r.from, to: r.to > today ? today : r.to, label } : null
+}
+
 /** D-871 말에 든 분기 · 반기 · 작년 달 하나 → 날짜 범위(쓴 돈을 갈래 · 이름으로 물은 말이 그 기간의 줄만 거르게 — 전에는 '3분기 식비' 가 이번 달로 답했다) */
 export function spanOfPeriod(text: string, today: string): { from: string; to: string; label: string } | null {
   const ps = periodsIn(text, today)
   if (ps.length !== 1) return null
   const p = ps[0]
   if (p.kind === 'year' || (p.kind === 'month' && (!/(작년|지난\s*해|전년)/.test(text) || p.key.slice(0, 4) === today.slice(0, 4)))) return null
-  const ms = monthsOf(p)
-  const last = ms[ms.length - 1]
-  const [yy, mm] = last.split('-').map(Number)
-  return { from: `${ms[0]}-01`, to: `${last}-${pad(new Date(Date.UTC(yy, mm, 0)).getUTCDate())}`, label: p.label }
+  return { ...rangeOfRef(p), label: p.label }
 }
 
 /**

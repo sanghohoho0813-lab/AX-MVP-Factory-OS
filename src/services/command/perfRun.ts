@@ -7,6 +7,8 @@
  *  - 끝낸 할 일(개인 일정 빼고) · 업체 기록(업무 일기 메모 · 통화) · 받은 서류(서류함에 넣은 기록 · 파일 수) · 끝낸 맡긴 일
  * 'OS 가 아껴 준 시간' 같은 어림은 넣지 않는다(잰 숫자만). 사람 이름 · 전화는 싣지 않는다 · AI 에 넘기지 않는다(한 장으로 끝).
  */
+import { dayDeals } from './dayDeals'
+import { namedSpan } from './moneyCompare'
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { isContractClient } from '../salesPipeline'
@@ -16,17 +18,21 @@ import { manWon } from './types'
 export type PerfSpan = 'month' | 'lastMonth' | 'year' | 'lastYear'
 export interface PerfAsk {
   span: PerfSpan
+  /** D-1081 달을 이름으로('12월 성과 · 작년 11월 실적') — 그 달 하나 */
+  ym?: string
   heard: string
 }
 
 /** '이번 달 성과 알려 줘 · 지난달 실적 어땠어 · 올해 성과 · 성적표 보여 줘' — 업체 이름 · 다른 낱말(매출 · 고객 …)이 붙지 않은 것만('결산' 은 회계 마감이라 받지 않는다) */
 const PERF =
-  /^(?:(이번\s*달|이달|금월|지난\s*달|저번\s*달|올해|금년|이번\s*해|올\s*한\s*해|작년|지난\s*해|전년)\s*(?:의|에)?\s*)?(?:내\s*|우리\s*|나의\s*)?(?:성과|실적|성적표)\s*(?:은|는|이|가|을|를|좀)?\s*(?:어때|어땠어|어떻게\s*돼|어떻게\s*됐어|알려\s*줘|보여\s*줘|정리해\s*줘|요약해\s*줘|뭐야|얼마야|볼래|보자)?\s*[?.!~]*$/
-export function perfAsk(text: string): PerfAsk | null {
+  /^(?:(이번\s*달|이달|금월|지난\s*달|저번\s*달|올해|금년|이번\s*해|올\s*한\s*해|(?:작년\s*|지난\s*해\s*|올해\s*)?(?:1[0-2]|[1-9])\s*월|작년|지난\s*해|전년)\s*(?:의|에)?\s*)?(?:내\s*|우리\s*|나의\s*)?(?:성과|실적|성적표)\s*(?:은|는|이|가|을|를|좀)?\s*(?:어때|어땠어|어떻게\s*돼|어떻게\s*됐어|알려\s*줘|보여\s*줘|정리해\s*줘|요약해\s*줘|뭐야|얼마야|볼래|보자)?\s*[?.!~]*$/
+export function perfAsk(text: string, today = ''): PerfAsk | null {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim()
   const m = PERF.exec(t)
   if (!m) return null
   const when = (m[1] ?? '').replace(/\s/g, '')
+  const named = /\d월$/.test(when) ? (today ? namedSpan(when, today) : null) : null
+  if (/\d월$/.test(when)) return named ? { span: 'month', ym: named.from.slice(0, 7), heard: `${named.label} 성과` } : null
   // D-1060 1월에 가장 많이 묻는 말 — '작년 성과 알려 줘'(예전에는 AI 로 넘어갔다)
   const span: PerfSpan = /작년|지난해|전년/.test(when) ? 'lastYear' : /지난달|저번달/.test(when) ? 'lastMonth' : /올해|금년|이번해|올한해/.test(when) ? 'year' : 'month'
   return { span, heard: span === 'lastYear' ? '작년 성과' : span === 'lastMonth' ? '지난달 성과' : span === 'year' ? '올해 성과' : '이번 달 성과' }
@@ -41,7 +47,12 @@ const localDay = (iso: string | null | undefined): string => {
 }
 
 /** 기간(달 목록 · 날짜 범위) */
-export function perfRange(span: PerfSpan, today: string): { from: string; to: string; months: string[]; label: string } {
+export function perfRange(span: PerfSpan, today: string, ym = ''): { from: string; to: string; months: string[]; label: string } {
+  if (ym) {
+    const [yy, mm] = ym.split('-').map(Number)
+    const end = `${ym}-${p2(new Date(Date.UTC(yy, mm, 0)).getUTCDate())}`
+    return { from: `${ym}-01`, to: end > today ? today : end, months: [ym], label: `${yy === Number(today.slice(0, 4)) ? '' : `${yy}년 `}${mm}월` }
+  }
   const y = Number(today.slice(0, 4))
   const m = Number(today.slice(5, 7))
   if (span === 'year') return { from: `${y}-01-01`, to: today, months: Array.from({ length: m }, (_, i) => `${y}-${p2(i + 1)}`), label: `${y}년` }
@@ -63,7 +74,7 @@ export interface PerfInput {
 }
 
 export function perfResult(ask: PerfAsk, inp: PerfInput, today: string): CommandResult {
-  const r = perfRange(ask.span, today)
+  const r = perfRange(ask.span, today, ask.ym)
   const inRange = (d: string) => !!d && d >= r.from && d <= r.to
   const live = inp.records.filter((x) => !x.archivedAt)
   const signed = live.filter((x) => isContractClient(x) && inRange((x.contract.signedAt ?? '').slice(0, 10)))
@@ -79,10 +90,13 @@ export function perfResult(ask: PerfAsk, inp: PerfInput, today: string): Command
   rows.push({ label: '들어온 돈', value: received === null ? '매출 · 비용 기록을 읽지 못했어요' : received > 0 ? manWon(received) : '아직 없어요', strong: true })
   rows.push({ label: '계약', value: signed.length ? `${signed.length}건 — ${signed.slice(0, 3).map((x) => x.companyName).join(', ')}${signed.length > 3 ? ` 외 ${signed.length - 3}곳` : ''}` : '0건', strong: signed.length > 0 })
   rows.push({ label: '새 고객', value: `${added.length}곳` })
+  // D-1081 마친 업무(업무 탭의 완료) — 할 일로 적지 않고 업무만 끝낸 달도 '한 일 0' 으로 보이지 않게
+  const works = dayDeals(live, r.from, r.to, today, false).done
+  if (works.length) rows.push({ label: '마친 업무', value: `${works.length}개 — ${works.slice(0, 3).join(', ')}${works.length > 3 ? ` 외 ${works.length - 3}개` : ''}`, strong: true })
   rows.push({ label: '끝낸 할 일', value: `${done.length}개${goalsDone.length ? ` · 맡긴 일 ${goalsDone.length}개 끝` : ''}` })
   rows.push({ label: '업체 기록', value: `${notes.length}건(메모 · 통화 · 상담)` })
   rows.push({ label: '받은 서류', value: files ? `${files}개 · 업체 ${new Set(live.filter((x) => (x.docUploads ?? []).some((u) => inRange(localDay(u.at)))).map((x) => x.id)).size}곳` : '0개' })
-  const parts = [received ? `들어온 돈 ${manWon(received)}` : '', signed.length ? `계약 ${signed.length}건` : '', `끝낸 일 ${done.length}개`].filter(Boolean)
+  const parts = [received ? `들어온 돈 ${manWon(received)}` : '', signed.length ? `계약 ${signed.length}건` : '', works.length ? `마친 업무 ${works.length}개` : '', `끝낸 일 ${done.length}개`].filter(Boolean)
   return {
     kind: 'perf',
     ok: true,
@@ -94,7 +108,7 @@ export function perfResult(ask: PerfAsk, inp: PerfInput, today: string): Command
       { label: '매출 · 비용 열기', path: '/money' },
       { label: '일정 열기', path: '/ops/calendar' },
     ],
-    says: ask.span === 'month' ? ['지난달 성과 알려 줘', today.slice(5, 7) === '01' ? '작년 성과 알려 줘' : '올해 성과 알려 줘', '지난달보다 매출 늘었어'] : ['이번 달 성과 알려 줘'],
+    says: ask.span === 'month' && !ask.ym ? ['지난달 성과 알려 줘', today.slice(5, 7) === '01' ? '작년 성과 알려 줘' : '올해 성과 알려 줘', '지난달보다 매출 늘었어'] : ['이번 달 성과 알려 줘'],
     aiText: '',
   }
 }

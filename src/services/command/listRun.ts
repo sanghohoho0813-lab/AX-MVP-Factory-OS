@@ -104,8 +104,8 @@ function localDay(iso: string): string {
 /** D-871 그 기간에 계약한 · 새로 등록한 업체 — 계약 칸의 계약일 · 업체를 등록한 날로 거르기만 */
 function spanResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
   // D-951 유입 경로로 거른 '글 보고 온 곳' 은 기간을 안 말했으면 모든 날(마케팅 화면 '글을 보고 온 곳' 과 같은 경로 값)
-  const allDays = !ask.span && !!ask.via
-  const { from, to } = allDays ? { from: '0000-01-01', to: '9999-12-31' } : spanRange(ask.span ?? 'month', today)
+  const allDays = !ask.span && !ask.range && !!ask.via
+  const { from, to } = allDays ? { from: '0000-01-01', to: '9999-12-31' } : ask.range ?? spanRange(ask.span ?? 'month', today)
   const signed = ask.by === 'signedIn'
   const via = ask.via ?? null
   const rows: Row[] = []

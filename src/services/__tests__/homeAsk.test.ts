@@ -2,6 +2,7 @@
  * D-497 오늘 대화창 — 업체 찾기 · 질문 종류 · 질문 세 줄 · 자료 묶기 · 규칙 답 · 쓰면서 배우기.
  *   npm run test:homeask
  */
+import { runYearTurn } from './yearTurnCases'
 import { ASSIST_PRESETS } from '../aiAssist/presets'
 import { RefBook, type AssistBundle } from '../aiAssist/context'
 import { DOWN_REASONS, EMPTY_FEEDBACK, docRequestText, isDocListItem, findClients, homeSuggestions, intentsOf, learnAliases, mergeBundles, nearNames, normName, parseFeedback, planChips, planSection, preferenceRules, priorTurnsSection, ruleAnswer, withFeedback, type PlanRunLite } from '../homeAsk/homeAsk'
@@ -2823,7 +2824,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
   check(`D-870 견주기 ${table.length}문장 — 분기('지난 분기보다 · 3분기 대비 4분기 · 작년 같은 분기') · 반기('상반기보다 하반기') · '작년 같은 달 · 작년 이맘때 · 전년 동월 · 작년 12월'(전에는 작년 전체 ↔ 올해로 읽히거나 규칙 답 없음) · 있던 달 · 해 견주기는 그대로`, bad.length === 0, bad)
-  const kept = ['지난 분기 매출 왜 줄었어', '다음 분기 매출 예상해 줘', '분기별 매출 알려 줘', '이번 분기 목표 얼마야', '지난주보다 매출 늘었어', '재작년보다 매출 늘었어', '작년 같은 달에 뭐 했어', '작년 이맘때 뭐 했지', '지난 분기 부가세 얼마야', '3분기 부가세 신고 언제야']
+  const kept = ['지난 분기 매출 왜 줄었어', '다음 분기 매출 예상해 줘', '분기별 매출 알려 줘', '이번 분기 목표 얼마야', '지난주보다 매출 늘었어', '재작년보다 매출 늘었어', '지난 분기 부가세 얼마야', '3분기 부가세 신고 언제야']
   const badKept = kept.filter((q) => rd(q) !== 'null').map((q) => `${q} → ${rd(q)}`)
   check(`D-870 받지 않는 말 ${kept.length}문장 — 까닭 · 예상 · 목표 · '분기별' · 주 · 재작년 · 한 일 · 세금 신고(대화 · 다른 길잡이가 그대로)`, badKept.length === 0, badKept)
   const x = planCommand('작년 3월보다 올해 3월 매출 늘었어', { today: D, clients: [] })
@@ -7196,7 +7197,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['그저께 만난 업체 어디야', '만남 meet day'],
     ['지난주 금요일에 통화한 고객 누구야', '만남 call day'],
     ['올해 몇 곳 만났어', '만남 meet thisYear 수'],
-    ['작년에 만난 업체 어디야', 'NOT만남'],
+    ['작년에 만난 업체 어디야', '만남 meet range'],
     ['3일 전에 통화한 고객 누구야', 'NOT만남'],
     ['통화한 고객 중 계약한 곳 몇 곳이야', 'NOT만남'],
     ['미팅한 업체 중에 계약 안 한 곳 어디야', 'NOT만남'],
@@ -7342,6 +7343,9 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const wrong = not.filter((q) => /^money|^open:\/me/.test(say(q, true))).map((q) => `${q} → ${say(q, true)}`)
   check('D-1030 받지 않는 말 — 정책자금 · 월급 · 얼마 받을지(가격) · 서류 · 고객 계좌 · 번호를 같이 말한 것 · 하지 말라는 말', wrong.length === 0, wrong.join(' / '))
 }
+
+// D-1081 해 · 달 · 주가 바뀐 뒤
+runYearTurn(check)
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

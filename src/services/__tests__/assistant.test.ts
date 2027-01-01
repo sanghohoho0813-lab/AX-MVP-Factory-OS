@@ -388,7 +388,7 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   const clients = [{ id: 'cl1', companyName: '한솔테크', representativeName: '김대표' } as ClientOpsRecord]
   const journal = [
     j('미팅 메모 김대표 통화 010-1234-5678', { entryDate: '2026-11-30', entryType: 'meeting', clientId: 'cl1' }),
-    j('서류 회신 확인', { entryDate: '2026-11-20', entryType: 'follow_up', completed: true, completedAt: '2026-12-01T03:00:00Z' }),
+    j('서류 회신 확인', { entryDate: '2026-11-23', entryType: 'follow_up', completed: true, completedAt: '2026-12-01T03:00:00Z' }),
     j('오래된 메모', { entryDate: '2026-11-10' }),
     j('개인 약속', { entryDate: '2026-12-01', serviceKey: 'personal' }),
     j('지난 주 메모', { entryDate: '2026-11-24' }),
@@ -396,9 +396,9 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('Z1 평소 물음에는 그 주 기록을 안 실음', weekSection(journal, clients, T, '한솔테크 정책자금 어떻게 해?') === null)
   const w = weekSection(journal, clients, T, '이번 주 한 일 정리해 줘')
   const flat = JSON.stringify(w?.rows ?? [])
-  check("Z2 '이번 주' — 7일 안 업무 일기 · 그 주에 끝낸 할 일(예전에 적었어도) · 개인 일정 · 오래된 것 빼고 · 날짜순 · 이름 · 전화 가림", !!w && w.rows.length === 2 && w.rows[0].날짜 === '2026-11-30' && w.rows[1].상태 === '끝냄' && w.rows[1].날짜 === '2026-12-01' && !flat.includes('김대표') && !flat.includes('1234-5678') && w.name.includes('2026-11-26 ~ 2026-12-02'), w)
+  check("Z2 '이번 주' — 월요일부터 오늘까지 업무 일기 · 그 주에 끝낸 할 일(예전에 적었어도) · 개인 일정 · 오래된 것 빼고 · 날짜순 · 이름 · 전화 가림", !!w && w.rows.length === 2 && w.rows[0].날짜 === '2026-11-30' && w.rows[1].상태 === '끝냄' && w.rows[1].날짜 === '2026-12-01' && !flat.includes('김대표') && !flat.includes('1234-5678') && w.name.includes('2026-11-30 ~ 2026-12-02'), w)
   const l = weekSection(journal, clients, T, '지난 주 회고 써 줘')
-  check("Z3 '지난 주' — 8 ~ 14일 전(11/19 ~ 11/25) · 그 주에 적고 이번 주에 끝낸 할 일은 '이후 끝냄'", !!l && l.rows.length === 2 && l.rows[0].상태 === '이후 끝냄' && l.rows[1].내용 === '지난 주 메모' && l.name.startsWith('지난 주 기록'), l)
+  check("Z3 '지난 주' — 지난 월요일 ~ 일요일(11/23 ~ 11/29) · 그 주에 적고 이번 주에 끝낸 할 일은 '이후 끝냄'", !!l && l.rows.length === 2 && l.rows[0].상태 === '이후 끝냄' && l.rows[1].내용 === '지난 주 메모' && l.name.startsWith('지난 주 기록'), l)
   const pm = periodOf('지난달 월간 보고 써 줘', '2026-01-15')
   const tm = periodOf('이번 달 한 일 정리', T)
   check("Z3b D-737 '지난달 · 이번 달' — 달 첫날 ~ 끝날(1월이면 지난해 12월) · 이번 달은 오늘까지 · 주와 달이 다 없으면 null", pm?.from === '2025-12-01' && pm.to === '2025-12-31' && pm.label === '지난달' && tm?.from === '2026-12-01' && tm.to === T && periodOf('정책자금 어떻게', T) === null, { pm, tm })

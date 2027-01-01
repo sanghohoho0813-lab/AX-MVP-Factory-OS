@@ -42,7 +42,7 @@ import { calcCommand, type CalcCommand } from './calcCommand'
 import { designCommand, type DesignCommand } from './designCommand'
 import { listAsk, type ListAsk, workListAsk } from './listCommand'
 import { grantsAsk, type GrantsAsk } from './grantsCommand'
-import { weekAsk, type WeekAsk } from './weekCommand'
+import { weekAsk, weekDayWord, type WeekAsk } from './weekCommand'
 import { historyAsk, type HistoryAsk } from './historyCommand'
 import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { dateAsk, nowAsk, type NowAsk } from './nowCommand'
@@ -50,7 +50,7 @@ import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick, docDate, docDateLike, type DocDate } from './tickCommand'
 import { greetAsk, greetPath } from './greetCommand'
 import { taxPackAsk } from './taxPackCommand'
-import { deleteHowAsk, memoCommand, moneyFirstSay, moneyFixCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyFix, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
+import { pastDateOf, deleteHowAsk, memoCommand, moneyFirstSay, moneyFixCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyFix, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 import { docWhereAsk, type DocWhereAsk } from './docWhereCommand'
@@ -605,7 +605,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   if (remindListAsk(text)) return { kind: 'reminders' }
   // D-912 성과 한 장 — '이번 달 성과 알려 줘 · 지난달 실적'(업체 이름이 없을 때만 — '○○ 성과 보고서' 는 그 업체 화면)
   if (!findClients(text, ctx.clients, ctx.aliases ?? {}).length) {
-    const perf = perfAsk(text)
+    const perf = perfAsk(text, ctx.today)
     if (perf) return { kind: 'perf', ask: perf }
     // D-953 '이번 주 몇 편 올렸어 · 오늘 올린 글 뭐야' — 글 보관함의 [올렸어요] 표시로(전에는 할 일 끝내기로 읽혔다)
     const posted = postedAsk(text)
@@ -740,7 +740,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   }
   // D-791 한 일 돌아보기 — '이번 주에 뭐 했어' 도 할 일 끝내기('…했어')보다 먼저(그 주 기록 한 장 · AI 비서는 이어서 정리)
   if (!named.length) {
-    const week = weekAsk(text)
+    const onDay = weekDayWord(text) ? pastDateOf(text, ctx.today) : null
+    const week = weekDayWord(text) && !onDay ? null : weekAsk(text, onDay)
     if (week) return { kind: 'week', ask: week }
     // D-866 하루 마무리 — '오늘 마무리해 줘' 가 할 일 끝내기('마무리해 줘')로 읽혀 하나 남은 할 일을 끝내 버리던 것 · 보기만 하는 한 장으로
     if (wrapAsk(text) && !negated(text)) return { kind: 'brief', wrap: true }
@@ -908,7 +909,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   }
   // 5″ 고객 목록 · 영업 현황(D-784 · D-785) — 여러 업체를 묻는 말('미수금 있는 업체 알려 줘')이 돈 한 장 · 고른 업체 한 줄로 가지 않게 그보다 먼저
   if (!named.length) {
-    const list = listAsk(text)
+    const list = listAsk(text, ctx.today)
     if (list) {
       // D-887 고른 업체(그 업체에 묶인 대화)에서 업체를 묻지 않은 서류 · 인증 물음('만료되는 서류 뭐 있어 · 벤처 인증 있어')은 그 업체 것으로 —
       //   '… 업체 어디야 · 고객 몇 곳' 처럼 여러 업체를 물은 말은 예전처럼 목록
