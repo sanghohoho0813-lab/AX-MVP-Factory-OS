@@ -79,7 +79,7 @@ import {
 } from '../../services/salesEngine'
 import { todayLocalDate, localDateOf } from '../../lib/appClock'
 import { useJudgedOffers } from '../../components/sales/useJudgedOffers'
-import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, type ClientOpsRecord, type SalesStage } from '../../types/clientOps'
+import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, contractStageOf, type ClientOpsRecord, type SalesStage } from '../../types/clientOps'
 import { josa, particle } from '../../lib/josa'
 import { SALES_SIMPLE } from '../../config/salesSimple'
 import { FromPostLine } from '../../components/sales/FromPostLine'
@@ -100,6 +100,9 @@ const MeetingYearNews = lazy(() => import('../../components/sales/MeetingYearNew
 const MeetingAgm = lazy(() => import('../../components/sales/MeetingAgm'))
 const MeetingKeep = lazy(() => import('../../components/sales/MeetingKeep'))
 const MeetingStaff = lazy(() => import('../../components/sales/MeetingStaff'))
+// D-1112 계약한 고객을 만나기 전 — 여쭐 것 · 그동안 한 일 · 지난 이야기
+const MeetingCare = lazy(() => import('../../components/sales/MeetingCare'))
+const MeetingStories = lazy(() => import('../../components/sales/MeetingStories'))
 const MeetingGrantTalk = lazy(() => import('../../components/grants/MeetingGrantTalk').then((m) => ({ default: m.MeetingGrantTalk })))
 
 /** D-167: 1차 미팅 준비 방법 — 고른 쪽을 이 브라우저에 남긴다(크레탑을 안 쓰는 사람은 매번 고르지 않게) */
@@ -792,6 +795,9 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
   const round: Round = (rp === '0' && SALES_SIMPLE.showFirstContact) || rp === '1' || rp === '2' || rp === '3' ? (Number(rp) as Round) : pinned ?? (stage === 'lead' && SALES_SIMPLE.showFirstContact ? 0 : liveRound)
   const closingN = record ? closingRoundOf(record) : 3
   const ahead = round > liveRound
+  // D-1112 계약한 고객은 차수(1 · 2 · 3차 · 클로징)가 아니라 만나서 여쭐 것부터 — 추가 계약 이야기면 차수를 눌러 연다
+  const signed = record !== null && contractStageOf(record.status) === 'signed'
+  const care = signed && rp === null && pinned === null
   const [savedPrepMode, setPrepModeState] = useState<'cretop' | 'direct'>(readPrepMode)
   // D-617 외부 구독 고객은 크레탑(전문 모듈 · D-562)이 닫혀 있다 — 1차 준비는 '항목만 바로 고르기' 하나
   const customer = useCustomerAudience()
@@ -810,6 +816,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
 
   // D-124: 업체를 바꾸면 기록을 남긴다 — 뒤로가기로 앞 업체에 돌아온다(예전엔 한 번에 영업 관리 밖으로 나갔다)
   const pick = (id: string) => setParams((p) => { const n = new URLSearchParams(p); n.set('client', id); n.delete('round'); return n })
+  const backToCare = () => setParams((p) => { const n = new URLSearchParams(p); n.delete('round'); return n }, { replace: true })
   const setRound = (r: Round) => setParams((p) => { const n = new URLSearchParams(p); if (record) n.set('client', record.id); n.set('round', String(r)); return n }, { replace: true })
 
   // D-1010 '먼저 볼 전략' · '핵심 이슈' 도 맞춤 추천과 같은 판정으로(읽는 동안은 관심사만으로)
@@ -818,6 +825,16 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
   const score = item ? scoreLead(item) : 0
   const tier = scoreTier(score)
   const theme = item ? MEETING_THEMES[detectTheme(item)] : null
+  /** 계약한 고객에게 이번에 이야기해 볼 것 — 맞춤 추천 카드의 머리글 둘까지(구독 고객은 판정이 닫혀 있어 없음) */
+  const careOffers = useMemo(() => {
+    if (!care || !item) return []
+    const names = new Map(recommendedStrategiesFor(item).map((st) => [st.id, st.name]))
+    return [...(judged ?? [])]
+      .sort((a, b) => b.score - a.score)
+      .map((j) => ({ name: j.pkg || (names.get(j.strat) ?? ''), why: j.why }))
+      .filter((o) => o.name)
+      .slice(0, 2)
+  }, [care, item, judged])
 
   const [book] = useState(() => savedBook<ClientOpsRecord>())
   /** 저장 — 됐으면 true. 실패하면 알리고 저장된 내용으로 조용히 다시 읽는다 */
@@ -906,7 +923,8 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
         title="영업 관리"
         sub={`${today} · 미팅 준비 — 1차는 ${customer ? '물어볼 항목 고르기' : '크레탑 분석기 또는 항목 바로 고르기'}, 2차부터 앞 미팅 메모 · ${customer ? '제안서' : '이어서 물을 것'}`}
       />
-      <SalesTabs />
+      {/* D-1112 계약한 고객에게는 '영업 순서 2/3 · 다음: 상품·제안' 을 그리지 않는다(누군지 읽기 전에도 — 떴다 사라지지 않게) */}
+      <SalesTabs part={care || (loading && rp === null && params.get('client') !== null) ? 'tabs' : 'all'} />
 
       {error && live.length > 0 && (
         <p role="alert" className="rounded-(--radius-control) border border-slate-200 bg-white px-4 py-3 text-[0.9375rem] text-danger-700">
@@ -962,15 +980,15 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                   <StageBadge stage={stage} label={salesStageLabelOf(record)} />
                   <span className="ml-auto"><CallButton phone={record.contactPhone.trim() || record.companyPhone.trim()} name={record.companyName} /></span>
                   {/* D-123: 점수(64점) 대신 중요도 5단계 색 — 빨강 · 주황 · 노랑 · 초록 · 파랑 */}
-                  <LeadLevel tier={tier.key} score={score} withHint booked={record.nextActionDueDate >= today && isMeetingAppt(record.nextAction)} />
-                  {theme && <span className="t-sub text-slate-500">미팅 테마 · {theme.label}</span>}
+                  {!care && <LeadLevel tier={tier.key} score={score} withHint booked={record.nextActionDueDate >= today && isMeetingAppt(record.nextAction)} />}
+                  {theme && !care && <span className="t-sub text-slate-500">미팅 테마 · {theme.label}</span>}
                 </div>
                 {/* D-1014 신청하며 남긴 말 · 대표 고민 — 질문을 고르기 전에 먼저 읽는다 */}
                 {record.sales && <FromLine from={referredBy(record, referIndex(records))?.label} />}
                 <FromPostLine code={record.sales?.postCode} workspaceId={workspaceId} />
                 <LeftWordsLine record={record} />
                 {/* D-508 이 업체 맞춤 추천 판정 그대로 만든 말하기 대본(미팅 순서 · 제안마다 '고객에게 이렇게 말하세요') */}
-                {customer ? (
+                {care ? null : customer ? (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <Button variant="secondary" onClick={() => offer.open(record)} data-testid="meeting-offer" data-guide="fn-offer-sheet">
                       <FileText aria-hidden="true" className="size-4" /> {savedOfferLine(record) ? '제안서 보기' : '제안서 만들기'}
@@ -1002,8 +1020,21 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                 onPathChange={(path) => void persist(withSalesPath(record, path), path ? '계약 경로를 정했습니다.' : '계약 경로를 비웠습니다.')}
               /></Suspense>}
 
+              {care && (
+                <Suspense fallback={<p role="status" className="t-sub py-3 text-slate-500">여는 중…</p>}>
+                  <MeetingCare key={record.id} record={record} workspaceId={workspaceId} today={today} offers={careOffers} onRounds={() => setRound(2)} talk={!customer} onOffer={customer ? () => offer.open(record) : undefined}>
+                    <MeetingStories record={record} today={today} onSave={persist} />
+                  </MeetingCare>
+                </Suspense>
+              )}
+              {signed && !care && (
+                <button type="button" onClick={backToCare} data-testid="care-back" className="tap t-sub min-h-10 self-start font-semibold text-brand-700 underline decoration-slate-300 underline-offset-4 hover:decoration-current">
+                  계약한 고객 만나기 준비로
+                </button>
+              )}
+
               {/* 차수 고르기 */}
-              <div role="group" aria-label="미팅 차수" data-testid="meeting-rounds" className={`grid ${ROUNDS.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} gap-1 rounded-(--radius-control) border border-slate-200 bg-white p-1 sm:inline-flex sm:self-start`}>
+              {!care && <div role="group" aria-label="미팅 차수" data-testid="meeting-rounds" className={`grid ${ROUNDS.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} gap-1 rounded-(--radius-control) border border-slate-200 bg-white p-1 sm:inline-flex sm:self-start`}>
                 {ROUNDS.map((r) => ({ ...r, label: r.key === 3 ? `${closingN}차 클로징` : r.label })).map((r) => (
                   <button
                     key={r.key}
@@ -1016,10 +1047,10 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                     {r.label}
                   </button>
                 ))}
-              </div>
+              </div>}
 
               {/* D-171: 클로징이 3차가 아닐 수도(4 · 5차) — 한 번 눌러 고른다. 단계는 그대로 '클로징' 하나 */}
-              {round === 3 && (
+              {!care && round === 3 && (
                 <div role="radiogroup" aria-label="클로징 차수" data-testid="closing-round" className="flex flex-wrap items-center gap-1.5">
                   <span className="t-sub font-semibold text-slate-600">몇 차 미팅에서 클로징하나요?</span>
                   {CLOSING_ROUNDS.map((n) => (
@@ -1038,17 +1069,17 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
               )}
 
               {/* D-124: 아직 오지 않은 차수는 미리 보기만 — 기록 · 회사 사정 칸은 그 미팅을 마친 뒤에 */}
-              {ahead && (
+              {!care && ahead && (
                 <p data-testid="round-ahead" className="t-sub break-keep rounded-(--radius-control) border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2.5 text-slate-600">
                   아직 {liveRound === 3 ? closingN : liveRound}차 미팅 단계입니다. {round === 3 ? closingN : round}차 미팅은 미리 보기만 — 기록은 그 미팅을 마친 뒤에 남깁니다.
                 </p>
               )}
 
-              {round === 0 && <FirstContactPlan item={item} />}
+              {!care && round === 0 && <FirstContactPlan item={item} />}
 
               {/* D-126: 미팅 날이 됐으면(오늘 · 지남) 기록 칸이 분석기 한참 아래에 있다 — 한 번에 내려가는 단추 */}
               {/* D-218: 1차 미팅 예정이고 1차 기록이 아직 없을 때만 — 예전엔 '첫 연락' 같은 다른 약속 날에도 '오늘 1차 미팅' 이라고 떴다 */}
-              {round === 1 && !ahead && stage === 'm1sched' && !(record.sales?.meetings ?? []).some((m) => m.round === 1) && record.nextActionDueDate !== '' && record.nextActionDueDate <= today && (
+              {!care && round === 1 && !ahead && stage === 'm1sched' && !(record.sales?.meetings ?? []).some((m) => m.round === 1) && record.nextActionDueDate !== '' && record.nextActionDueDate <= today && (
                 <button
                   type="button"
                   data-testid="meeting-jump-record"
@@ -1063,7 +1094,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                   </span>
                 </button>
               )}
-              {round === 1 && (
+              {!care && round === 1 && (
                 <>
                   {/* D-167: 1차 준비 방법 둘 — 크레탑 분석기로 · 크레탑 없이 항목만 바로 고르기(경험 많은 컨설턴트) */}
                   {!customer && <div role="radiogroup" aria-label="1차 미팅 준비 방법" data-testid="prep-mode" className="grid grid-cols-2 gap-1 rounded-(--radius-control) bg-slate-100 p-1 sm:inline-flex sm:self-start">
@@ -1118,17 +1149,17 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                 </>
               )}
 
-              {(round === 2 || round === 3) && <LaterRoundPlan record={record} item={item} round={round} onGoFirst={() => setRound(1)} onOffer={customer ? () => offer.open(record) : undefined} />}
+              {!care && (round === 2 || round === 3) && <LaterRoundPlan record={record} item={item} round={round} onGoFirst={() => setRound(1)} onOffer={customer ? () => offer.open(record) : undefined} />}
 
-              {round !== 0 && !ahead && <Suspense fallback={null}><MeetingYearNews record={record} today={today} /></Suspense>}
+              {!care && round !== 0 && !ahead && <Suspense fallback={null}><MeetingYearNews record={record} today={today} /></Suspense>}
               {/* D-1109 총회 철이면 — 임원 임기 · 보수 한도 · 배당 */}
-              {round !== 0 && !ahead && <Suspense fallback={null}><MeetingAgm record={record} today={today} /></Suspense>}
+              {!care && round !== 0 && !ahead && <Suspense fallback={null}><MeetingAgm record={record} today={today} /></Suspense>}
               {/* D-1110 곧 다시 신청할 인증 · 연차료 · 날짜를 모르는 인증 */}
-              {round !== 0 && !ahead && <Suspense fallback={null}><MeetingKeep record={record} today={today} /></Suspense>}
+              {!care && round !== 0 && !ahead && <Suspense fallback={null}><MeetingKeep record={record} today={today} /></Suspense>}
               {/* D-1108 직원이 늘면 새로 챙길 것 — 곧 넘거나 지금 해당되는 것만 */}
-              {round !== 0 && !ahead && <Suspense fallback={null}><MeetingStaff key={record.id} record={record} today={today} onSave={persist} /></Suspense>}
+              {!care && round !== 0 && !ahead && <Suspense fallback={null}><MeetingStaff key={record.id} record={record} today={today} onSave={persist} /></Suspense>}
 
-              {round !== 0 && !ahead && <MeetingRecorder
+              {!care && round !== 0 && !ahead && <MeetingRecorder
                   key={`${record.id}-${round}`}
                   record={record}
                   round={round}
@@ -1144,7 +1175,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                 />}
 
               {/* D-123: 미팅에서 알게 된 것은 미팅 기록 바로 아래 — 크레탑을 보기도 전(맨 위)에는 알 수 없는 것들이었다 */}
-              {round !== 0 && !ahead && <ProfileEditor key={record.id} record={record} onSave={persist} />}
+              {!care && round !== 0 && !ahead && <ProfileEditor key={record.id} record={record} onSave={persist} />}
 
               {(record.sales?.meetings?.length ?? 0) > 0 && (
                 <Disclosure title="지난 미팅 기록" hint={`${record.sales?.meetings?.length}건`}>
@@ -1353,7 +1384,7 @@ function LaterRoundPlan({ record, item, round, onGoFirst, onOffer }: { record: C
         {prevNotes}
         {saidRow}
         <div data-testid="meeting-plan" className="flex flex-col gap-3">
-          <ScriptBlock title="핵심 이슈 3가지">
+          <ScriptBlock title={`핵심 이슈 ${p.topIssues.length}가지`}>
             <NumberedList items={p.topIssues.map((t) => t.replace(/^\d+\.\s*/, ''))} />
           </ScriptBlock>
           {SALES_SIMPLE.showScripts && <ScriptBlock title="마무리 말" text={p.close} copy />}

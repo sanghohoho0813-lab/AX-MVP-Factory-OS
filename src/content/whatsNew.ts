@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'care-meeting',
+    date: '2027-01-02',
+    title: '계약한 고객을 만나기 전 한 장',
+    how: '계약한 고객과 만날 약속이 있으면 오늘 화면 약속 줄의 [미팅 준비] 를 누르세요. 아직 안 온 서류 · 지난번에 하신 말씀 · 그동안 한 일이 모여 있어, 만나서 무엇을 여쭐지 바로 보여요.',
+    path: '/sales/meeting',
+    cta: '미팅 준비 열기',
+  },
+  {
     id: 'keep-rights',
     date: '2027-01-02',
     title: '인증 · 특허가 끊기기 전에 알려 드려요',
@@ -97,14 +105,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '한 달 넘게 밀린 할 일은 오늘 화면에서 한 줄로 접혀요. [한 번에 정리] 를 누르고 골라서 끝낸 것으로 두거나 오늘로 옮기세요. 지난 기록은 일정 › [전체 기록] › [거르기] 에서 낱말로 찾을 수 있어요.',
     path: '/?tidy=1',
     cta: '밀린 할 일 보기',
-  },
-  {
-    id: 'doc-transfer',
-    date: '2027-01-01',
-    title: '다른 회사 서류가 섞이면 알려 주고, 한 번에 옮겨요',
-    how: '재무제표 · 가입자 명부 · 주주명부에 적힌 회사 이름이 이 업체와 다르면 값을 바로 넣지 않고 물어봐요. ‘○○로 옮기기’ 를 누르면 파일은 그대로, 숫자까지 맞는 업체로 가요.',
-    path: '/ops/clients',
-    cta: '고객 관리 열기',
   },
 ]
 

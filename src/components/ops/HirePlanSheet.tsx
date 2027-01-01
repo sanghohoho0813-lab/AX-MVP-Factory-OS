@@ -408,9 +408,9 @@ export function HirePlanSheet({
             <li key={p.id} className="flex flex-col gap-1.5 py-3" data-testid="hire-row" data-status="planned" data-id={p.id}>
               <p className="t-body font-semibold break-keep text-slate-900">{planTitle(p, today)}</p>
               <p className="t-sub break-keep text-slate-600 [overflow-wrap:anywhere]">
-                {p.recheck && !p.toldDoneOn ? `${md(p.recheck.on)}에 이렇게 들었어요: “${p.recheck.said}” — ${p.recheck.maybe ? '이 계획이 맞나요?' : '계획이 그대로인가요?'}` : p.toldDoneOn ? `이미 하셨다고 들었어요(${md(p.toldDoneOn)}) — ${info.dayLabel}을 적어 주세요` : out ? planOutText(p.kind) : lines[0]}
+                {p.recheck && !p.toldDoneOn ? `${md(p.recheck.on)}에 이렇게 들었어요: “${p.recheck.said}” — ${p.recheck.maybe ? '이 계획이 맞나요?' : '계획이 그대로인가요?'}` : p.toldDoneOn ? `이미 하셨다고 들었어요(${md(p.toldDoneOn)}) — ${info.dayLabel}을 적어 주세요` : late ? `${planWhenText(p.when, today)}이 지났어요 — 하셨으면 그 날짜를, 미뤄졌으면 [고치기] 에서 새 날짜를 적어 주세요` : out ? planOutText(p.kind) : lines[0]}
               </p>
-              {!ask && !p.toldDoneOn && planStaffLine(record, [p]) && (
+              {!ask && !late && planStaffLine(record, [p]) && (
                 <p className="t-sub break-keep text-slate-700" data-testid="hire-staff">
                   {planStaffLine(record, [p])}
                 </p>

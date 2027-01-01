@@ -667,11 +667,15 @@ export function planAskSay(record: Partial<Pick<ClientOpsRecord, 'hirePlans'>>, 
   if (isCustomerAudience()) return ''
   const kind = planKindOf(q)
   const p = kind ? openPlans(record).find((x) => x.kind === kind && (x.when || x.count)) : undefined
-  if (!p) return ''
+  return p ? planStillSay(p, today) : ''
+}
+/** 적어 둔 계획 하나 — 앞날이면 그대로인지, 그달이 지났으면 하셨는지 */
+export function planStillSay(p: HirePlan, today: string): string {
+  const past = Boolean(p.when) && planEnd(p) < today
   const act = p.kind === 'leave' ? '육아휴직을 쓰신다고' : p.kind === 'convert' ? '정규직으로 바꾸신다고' : '뽑으신다고'
   const who = p.kind === 'leave' ? `직원${p.count ? ` ${p.count}명` : '분'}이 ` : `${people(p)}${p.kind === 'convert' ? '을 ' : '을 '}`
   const at = p.when ? `${planWhenText(p.when, today)}${p.kind === 'leave' ? '부터' : '에'} ` : ''
-  const missing = !p.when ? '언제쯤으로 생각하세요?' : !p.count ? '몇 분으로 생각하세요?' : '그대로이신가요?'
+  const missing = past ? (p.kind === 'leave' ? '시작하셨어요?' : p.kind === 'convert' ? '바꾸셨어요?' : '뽑으셨어요?') : !p.when ? '언제쯤으로 생각하세요?' : !p.count ? '몇 분으로 생각하세요?' : '그대로이신가요?'
   return `${at}${who}${act} 하셨는데, ${missing}`
 }
 

@@ -493,6 +493,14 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     next: '미팅이 끝나면 정리 문자까지 이어 줘요.',
     basic: { effect: '2차 미팅부터는 지난 미팅 메모 · 상담 때 들은 말 · 제안서 한 장이 같이 떠요.' },
   },
+  'fn-care-meeting': {
+    label: '계약한 고객 미팅 준비',
+    menu: 'sales',
+    what: '계약한 고객을 만나기 전에 여쭐 것 · 끝낼 일 · 지난 만남 뒤 한 일 · 지난번 이야기를 한 화면에 모아요.',
+    why: '‘그동안 뭐 했어요?’ 라고 물으셨을 때 바로 답하고, 기다리는 서류 · 답을 빠뜨리지 않고 여쭈려고 있어요.',
+    effect: '한 일은 인쇄하거나 문구로 만들어 드릴 수 있고, 만난 뒤에는 [결과 남기기] 로 들은 말과 다음 약속을 한 번에 적어요.',
+    next: '만난 뒤 남긴 말에서 다음 만남에 여쭐 것을 더 잘 골라 드려요.',
+  },
   'fn-offer-sheet': {
     label: '제안서 한 장',
     menu: 'sales',

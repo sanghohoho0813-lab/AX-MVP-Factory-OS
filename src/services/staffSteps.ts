@@ -196,11 +196,18 @@ export function staffTalk(r: StaffBase, today: string): StaffTalk[] {
   const out: StaffTalk[] = []
   // 곧 넘는 문턱 — 들은 계획이 먼저, 없으면 한 사람 남았을 때
   const plans = plansOf(r).filter((p) => p.status === 'planned' && adds(p) && !p.toldDoneOn && !p.recheck).sort((a, b) => (a.when || '9999').localeCompare(b.when || '9999'))
-  const more = plans.reduce((n, p) => n + (p.count ?? 1), 0)
+  const ahead = plans.filter((p) => !p.when || p.when >= today.slice(0, p.when.length))
+  const more = ahead.reduce((n, p) => n + (p.count ?? 1), 0)
+  // 그달이 지났는데 뽑으셨는지 모르는 계획 — '뽑으시면' 이 아니라 '뽑으셨으면'
+  const gone = plans.filter((p) => !ahead.includes(p))
+  const went = gone.reduce((n, p) => n + (p.count ?? 1), 0)
   const next = steps.find((s) => s.at > cur && !known(r, s.at))
   if (next && more > 0 && cur + more >= next.at) {
-    const when = plans[0].when ? `${planWhenText(plans[0].when, today)}에 ` : ''
-    out.push({ at: next.at, name: next.name, say: `${when}${plans.every((p) => p.count) ? `${more}명을 ` : ''}더 뽑으시면 직원이 ${plans.every((p) => p.count) ? '' : '적어도 '}${cur + more}명이 되시는데, ${next.at}명부터는 ${next.short}. 근로계약서와 급여를 그 전에 한 번 살펴보시면 좋아요.` })
+    const when = ahead[0].when ? `${planWhenText(ahead[0].when, today)}에 ` : ''
+    out.push({ at: next.at, name: next.name, say: `${when}${ahead.every((p) => p.count) ? `${more}명을 ` : ''}더 뽑으시면 직원이 ${ahead.every((p) => p.count) ? '' : '적어도 '}${cur + more}명이 되시는데, ${next.at}명부터는 ${next.short}. 근로계약서와 급여를 그 전에 한 번 살펴보시면 좋아요.` })
+  } else if (next && went > 0 && cur + went >= next.at) {
+    const when = `${planWhenText(gone[0].when, today)}에 `
+    out.push({ at: next.at, name: next.name, say: `${when}${gone.every((p) => p.count) ? `${went}명을 ` : ''}뽑으셨으면 직원이 ${gone.every((p) => p.count) ? '' : '적어도 '}${cur + went}명이 되셨을 텐데, ${next.at}명부터는 ${next.short}. 근로계약서와 급여를 한 번 살펴보시면 좋아요.` })
   } else if (next && cur === next.at - 1) out.push({ at: next.at, name: next.name, say: `한 분만 더 오시면 직원이 ${next.at}명이 되시는데, ${next.at}명부터는 ${next.short}. 올해 더 뽑으실 생각이 있으세요?` })
   // 지금 해당되는 것 — 받아 둔 취업규칙이 있으면 만들었는지 여쭙지 않는다
   const now = steps.filter((s) => s.at <= cur && !(s.under && cur >= s.under) && (s.at > 5 || cur < 10) && !known(r, s.at) && !(s.at === 10 && hasRules(r))).slice(-2)

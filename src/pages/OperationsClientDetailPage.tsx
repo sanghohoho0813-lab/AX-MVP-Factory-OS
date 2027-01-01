@@ -12,7 +12,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { LINK_BUTTON } from '../components/sales/salesStyle'
 import { ClientAssistButton } from '../components/ai/ClientAssistButton'
 import { ClientSplit } from '../components/ops/ClientSideList'
-import { navFromOf } from '../lib/navFrom'
+import { fromState, navFromOf } from '../lib/navFrom'
 import {
   MessageSquareQuote,
   ArrowLeft,
@@ -1812,6 +1812,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 return ok
               }}
               onGo={() => openGo(record.id)}
+              // D-1112 계약한 고객도 — 만나기 전에 여쭐 것 · 그동안 한 일(계약 전 업체는 맨 위 [미팅 준비])
+              onPrep={contractStageOf(record.status) === 'signed' ? () => navigate(`/sales/meeting?client=${encodeURIComponent(record.id)}`, { state: fromState(location) }) : undefined}
             />
           </div>
           {/* D-1014 계약 전 — 상담 신청에 남긴 말(대표 고민)을 전화하기 전에 */}

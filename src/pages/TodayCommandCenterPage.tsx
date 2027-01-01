@@ -95,7 +95,7 @@ import { useGoOut } from '../components/ops/useGoOut'
 import { calStale, goKindOf } from '../services/goOut'
 import { apptDue, apptOrder, firstAppts, minutesNow } from '../services/apptDue'
 import { splitLate } from '../services/tidyTodos'
-import { apptName, isMeetingAppt } from '../services/apptKind'
+import { apptName, isMeetingAppt, meetPrepPath } from '../services/apptKind'
 import { isFirstCall, leftWords } from '../services/leftWords'
 import { missKindOf, missWord, missesOf } from '../services/missed'
 import { FromLine, SaidLine } from '../components/sales/LeftWordsLine'
@@ -1297,8 +1297,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                                 미팅 준비 →
                               </Link>
                             ) : (
-                              <Link to={`/ops/clients/${e.clientId}`} className="tap t-sub inline-flex items-center font-semibold text-brand-700 hover:underline">
-                                업체 열기 →
+                              <Link to={meetPrepPath(e.clientId, e.title) || `/ops/clients/${e.clientId}`} data-testid="today-appt-open" className="tap t-sub inline-flex items-center font-semibold text-brand-700 hover:underline">
+                                {meetPrepPath(e.clientId, e.title) ? '미팅 준비 →' : '업체 열기 →'}
                               </Link>
                             )}
                             {/* D-125: 약속 줄에서 바로 전화 */}

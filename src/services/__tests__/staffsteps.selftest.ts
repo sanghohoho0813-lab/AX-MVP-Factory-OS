@@ -82,6 +82,7 @@ ok(staffSteps({ industry: '제조업 / 금속가공' }).some((s) => s.at === 20)
 /* ── 만나서 할 말 ── */
 ok(staffTalk(base(), TODAY)[0]?.at === 5 && /한 분만 더/.test(staffTalk(base(), TODAY)[0].say), '한 사람 남았으면 그 이야기부터')
 ok(/2월에 2명을 더 뽑으시면 직원이 10명이/.test(staffTalk(plan(base({ employeeCount: '8명' }), 2), TODAY)[0]?.say ?? ''), '들은 계획대로면 넘는 문턱', JSON.stringify(staffTalk(plan(base({ employeeCount: '8명' }), 2), TODAY)))
+ok(/2월에 2명을 뽑으셨으면 직원이 10명이 되셨을 텐데/.test(staffTalk(plan(base({ employeeCount: '8명' }), 2), '2027-03-20')[0]?.say ?? ''), '그달이 지났으면 지난 말로', JSON.stringify(staffTalk(plan(base({ employeeCount: '8명' }), 2), '2027-03-20')))
 ok(staffTalk(base({ employeeCount: '12명' }), TODAY).map((t) => t.at).join() === '10' && staffTalk(base({ employeeCount: '35명' }), TODAY).map((t) => t.at).join() === '30,10', '지금 해당되는 것은 큰 쪽부터 둘', staffTalk(base({ employeeCount: '35명' }), TODAY).map((t) => t.at).join())
 ok(staffTalk(withStaffKnown(base({ employeeCount: '12명' }), 10, NOW), TODAY).length === 0 && staffTalk(base({ employeeCount: '' }), TODAY).length === 0, '이미 챙긴 것 · 직원 수를 모르면 없다')
 const rules = base({ employeeCount: '12명', customDocuments: [{ id: 'd1', key: 'customdoc_d1', label: '취업규칙(2026)', validMonths: null, sensitive: false }] as never, documents: { customdoc_d1: { received: true, updatedAt: '2026-12-01T00:00:00Z' } } as never })

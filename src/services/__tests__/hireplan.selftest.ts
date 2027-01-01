@@ -1,6 +1,6 @@
 /** D-1107 뽑기 전에 챙기기 — 들은 말 읽기 · 계획 · 안내 글 · 물을 것 · 일정 · 합치기 */
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { heardHiring } from '../heardNeeds'
+import { heardFollow, heardHiring } from '../heardNeeds'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { buildYearPlan } from '../yearPlan'
 import { gatheredRecord } from '../clientGather'
@@ -175,6 +175,8 @@ ok(buildYearPlan(a, [], [], '2027-03-10').months.flatMap((m) => m.items).some((x
 const F = clientFacts(base(), new Date(`${TODAY}T00:00:00`))
 ok(heardHiring(a, F, TODAY)?.headline.startsWith('말씀하신 청년 채용 계획(3월 · 2명) — ') === true, '추천 카드에 때 · 사람 수', heardHiring(a, F, TODAY)?.headline)
 ok(heardHiring(hear(base(), '3월에 직원 2명 충원하신대요'), F, TODAY)?.headline.startsWith('말씀하신 직원 채용 계획(3월 · 2명) — ') === true, '누구인지 모르는 계획도')
+ok(planAskSay(a, 'hireYouth', '2027-04-05') === '3월에 청년 2명을 뽑으신다고 하셨는데, 뽑으셨어요?', '그달이 지났으면 하셨는지', planAskSay(a, 'hireYouth', '2027-04-05'))
+ok(heardFollow({ hirePlans: a.hirePlans }, TODAY).hire && heardFollow({ hirePlans: a.hirePlans }, TODAY).asks.join() === '3월에 청년 2명을 뽑으신다고 하셨는데, 그대로이신가요?', '답 없이 계획만 적어 두어도 처음처럼 묻지 않는다', heardFollow({ hirePlans: a.hirePlans }, TODAY))
 ok(planAskSay(a, 'hireYouth', TODAY) === '3월에 청년 2명을 뽑으신다고 하셨는데, 그대로이신가요?', '대본은 다시 묻지 않고 그대로인지', planAskSay(a, 'hireYouth', TODAY))
 ok(planAskSay(hear(base(), '육아휴직 쓸 직원이 있대요, 3월부터'), 'childcare', TODAY) === '3월부터 직원분이 육아휴직을 쓰신다고 하셨는데, 몇 분으로 생각하세요?', '육아휴직 말', planAskSay(hear(base(), '육아휴직 쓸 직원이 있대요, 3월부터'), 'childcare', TODAY))
 

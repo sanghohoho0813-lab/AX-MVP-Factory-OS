@@ -18,7 +18,8 @@ import { todayLocalDate } from '../lib/appClock'
 import { josa } from '../lib/josa'
 import { wonOf } from './customerFacts'
 import { placeOf } from './grants/grantMatch'
-import { openPlans, planAskSay } from './hirePlan'
+import { isCustomerAudience } from '../config/customerAudience'
+import { openPlans, planAskSay, planStillSay } from './hirePlan'
 import { hireSaidText, planKindOf, planWhenText } from './hirePlanShape'
 import { scenarioAnswer, type QuestionKey } from './scenarioAnswers'
 import { scenarioPreset, type ScenarioPreset } from './scenarioPresets'
@@ -215,10 +216,12 @@ export function heardFollow(record: Partial<Pick<ClientOpsRecord, 'decided' | 't
   const loanKnown = loan !== ''
   // 서류로 0원이 확인된 가지급금은 다시 꺼내지 않는다
   const on = FOLLOW.filter((f) => scenarioAnswer(decided, f.q) === 'yes' && !(f.q === 'loan' && loanKnown && wonOf(loan) === 0))
+  // 답으로 들은 것이 없어도 계획만 적어 두었으면(채용 계획 창 · 말로) 처음처럼 묻지 않는다
+  const told = isCustomerAudience() ? [] : openPlans(record).filter((p) => (p.when || p.count) && !on.some((f) => planKindOf(f.q) === p.kind))
   return {
     labels: on.slice(0, 3).map((f) => f.label),
-    asks: on.filter((f) => !(f.q === 'loan' && loanKnown)).slice(0, 3).map((f) => planAskSay(record, f.q, today) || f.ask),
-    hire: on.some((f) => f.about === 'hire'),
+    asks: [...on.filter((f) => !(f.q === 'loan' && loanKnown)).map((f) => planAskSay(record, f.q, today) || f.ask), ...told.map((p) => planStillSay(p, today))].slice(0, 3),
+    hire: on.some((f) => f.about === 'hire') || told.some((p) => p.kind !== 'convert' && p.kind !== 'leave'),
     fund: on.some((f) => f.about === 'fund'),
   }
 }

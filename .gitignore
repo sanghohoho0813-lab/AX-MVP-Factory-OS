@@ -37,6 +37,7 @@ dist-ssr
 .keep-out/
 .staffsteps-out
 .agm-out
+.meetcare-out
 .kakao-out
 .card-out
 .partaccept-out

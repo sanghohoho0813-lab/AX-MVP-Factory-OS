@@ -19,7 +19,7 @@ import {
   relativeDay,
   withNextAction,
 } from '../../services/clientOpsNextAction'
-import { suggestsFirstMeeting } from '../../services/apptKind'
+import { isMeetingAppt, suggestsFirstMeeting } from '../../services/apptKind'
 import { calStale, goKindOf, hasAhead } from '../../services/goOut'
 import { minutesNow } from '../../services/apptDue'
 import { nowDate } from '../../lib/appClock'
@@ -108,6 +108,7 @@ export function NextStepEditor({
   hideLabel = false,
   onResult,
   onGo,
+  onPrep,
 }: {
   record: ClientOpsRecord
   today: string
@@ -120,6 +121,8 @@ export function NextStepEditor({
   onResult?: () => void
   /** D-1043 나서기 전 — 길찾기 · 내 달력에 넣기(앞날 약속일 때만 그린다) */
   onGo?: () => void
+  /** D-1112 만나는 약속이 앞에 있으면 미팅 준비로(없으면 단추를 두지 않는다) */
+  onPrep?: () => void
 }) {
   const [open, setOpen] = useState(false)
   // D-651 '몇 시에' — 글 뒤의 ' · 오후 2시' 를 떼어 칸에 넣고, 저장할 때 다시 붙인다(저장 모양 그대로)
@@ -181,6 +184,11 @@ export function NextStepEditor({
         {onResult && (
           <Button size="sm" variant="primary" onClick={onResult} data-testid="next-step-result" data-guide="fn-appt-result">
             결과 남기기
+          </Button>
+        )}
+        {onPrep && hasAhead(record, today) && isMeetingAppt(record.nextAction) && (
+          <Button size="sm" variant="secondary" onClick={onPrep} data-testid="next-step-prep" data-guide="fn-care-meeting">
+            미팅 준비
           </Button>
         )}
         {ahead && (

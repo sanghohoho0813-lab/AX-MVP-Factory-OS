@@ -10,6 +10,7 @@
  *  - 바로 위 칸에 이미 있는 것은 뺀다: 오늘 · 밀린 할 일, 지난 · 오늘 · 내일 약속, 놓치면 끝나는 기한
  */
 import type { JournalEntry } from '../types/bridge'
+import { meetPrepPath } from './apptKind'
 import { SCHEDULE_KIND_LABEL, type ScheduleEvent, type ScheduleKind } from './clientOpsSchedule'
 
 export type AgendaKind = ScheduleKind | 'todo' | 'content'
@@ -62,7 +63,7 @@ export function buildAgenda(o: {
         ? `/sales/meeting?client=${e.clientId}`
         : e.kind === 'payment'
           ? `/ops/clients/${e.clientId}?tab=fees`
-          : `/ops/clients/${e.clientId}`
+          : (e.kind === 'next' && meetPrepPath(e.clientId, e.title)) || `/ops/clients/${e.clientId}`
     out.push({ id: e.id, date: e.date, daysLeft: left, kind: e.kind, kindLabel: e.kind === 'next' ? '약속' : SCHEDULE_KIND_LABEL[e.kind], clientId: e.clientId, clientName: e.clientName, title: e.title, detail: e.detail, href })
   }
   for (const j of journal) {

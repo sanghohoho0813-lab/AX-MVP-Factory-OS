@@ -270,7 +270,15 @@ export function progressDue(records: readonly ClientOpsRecord[], today: string, 
   return out.sort((a, b) => b.days - a.days || a.client.companyName.localeCompare(b.client.companyName, 'ko'))
 }
 
-export function buildMonthNews(record: ClientOpsRecord, journal: readonly JournalEntry[], today: string, ym: string, subsidy: SubsidyBook = EMPTY_SUBSIDY): MonthNews {
+export function buildMonthNews(
+  record: ClientOpsRecord,
+  journal: readonly JournalEntry[],
+  today: string,
+  ym: string,
+  subsidy: SubsidyBook = EMPTY_SUBSIDY,
+  /** D-1112 이날부터 — 지난 만남 뒤 한 일(미팅 준비). 글을 보낸 날과 상관없이 센다 */
+  sinceOn = '',
+): MonthNews {
   const live = isNowNews(ym)
   if (!live && !YM.test(ym)) return { ym, lines: [] }
   const from = live ? '' : `${ym}-01`
@@ -278,8 +286,8 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
   const to = end < today ? end : today
   const until = live ? addDaysLocal(today, 31) : dueIn(addYm(ym, 1), LAST_DAY)
   // 지난달 글을 25일에 보냈으면 그 뒤 월말까지 한 일은 이번 달 글에(어느 달 글에도 안 실리는 날이 없게)
-  const lastSent = live ? newsTold(record) : (record.notices?.[newsKey(addYm(ym, -1))] ?? '')
-  const since = live ? progressSince(record, lastSent, today) : DAY.test(lastSent) && lastSent < from ? addDaysLocal(lastSent, 1) : from
+  const lastSent = live ? (sinceOn ? '' : newsTold(record)) : (record.notices?.[newsKey(addYm(ym, -1))] ?? '')
+  const since = live ? sinceOn || progressSince(record, lastSent, today) : DAY.test(lastSent) && lastSent < from ? addDaysLocal(lastSent, 1) : from
   const inMonth = (d: string) => DAY.test(d) && d >= since && d <= to
   // D-1057 지난번 글을 보낸 그날의 일 — 시각을 알면 보낸 뒤 것만, 모르면 꺼 둔 채 묻는다(그 앞날 일은 지난번 글에 있다)
   const sentAt = live && DAY.test(lastSent) ? (record.activity ?? []).filter((a) => a.sent && dayOf(a.at) === lastSent && /진행 상황|한 일/.test(a.text)).map((a) => a.at).sort().at(-1) ?? '' : ''
