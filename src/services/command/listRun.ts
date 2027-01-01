@@ -20,6 +20,7 @@ import { careList } from '../clientCare'
 import { cardRecoChips } from '../clientInsights'
 import { kosmeClients } from '../kosmeClients'
 import { kosmeInYear, kosmeOpensText } from '../../tools/policyFunding/kosme/judge'
+import { semasInYear } from '../../tools/policyFunding/semas/judge'
 import { SCHEDULE_KIND_LABEL, buildAllSchedule, type ScheduleKind } from '../clientOpsSchedule'
 import { askedWhen, requestSummary } from '../docRequests'
 import { feeStateOf, fundingFactsOf, moneyPlanOf } from '../feeStatus'
@@ -367,10 +368,17 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
     })
     return listResult(ask, rows, '고객 회신을 기다리는', view('waiting'), '', '고객 회신을 기다리는 업체가 없어요')
   }
-  if (ask.key === 'module' && ask.kosme && kosmeInYear(today) && usable('policy-funding')) {
+  if (ask.key === 'module' && ask.kosme === 'semas' && semasInYear(today) && usable('policy-funding')) {
+    const k = kosmeClients(live, today, 'semas')
+    const rows = k.open.map((r, i) => ({ name: r.client.companyName, value: [r.fund || '확인부터', r.round ? `접수 ${r.round}` : '', r.offices[0] ?? ''].filter(Boolean).join(' · '), rank: -i }))
+    const res = listResult(ask, rows, '올해 소상공인 자금에 신청할', { label: '소상공인 자금 공고 열기', path: '/tools/policy-funding/notice?of=semas' }, '', '올해 소상공인 자금 조건에 바로 맞는 업체가 아직 없어요')
+    const rest = [k.check.length ? `확인할 곳 ${k.check.length}` : '', k.closed.length ? `안 되는 곳 ${k.closed.length}` : '', k.other ? `소상공인이 아닌 곳 ${k.other}` : '', k.unknown.length ? `업종 · 설립일을 몰라 못 본 곳 ${k.unknown.length}` : ''].filter(Boolean).join(' · ')
+    return { ...res, notes: [...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), ...(rest ? [rest] : []), '소상공인 정책자금 2027년 공고 조건과 견준 것이에요 — 평가 통과를 뜻하지 않아요'] }
+  }
+  if (ask.key === 'module' && ask.kosme && ask.kosme !== 'semas' && kosmeInYear(today) && usable('policy-funding')) {
     const k = kosmeClients(live, today)
     const list = ask.kosme === 'again' ? [...k.open, ...k.check].filter((r) => r.again) : k.open
-    const rows = list.map((r, i) => ({ name: r.client.companyName, value: [r.judgement.fits.find((f) => f.state === 'fit')?.fund.name.replace(/\(.*\)$/, '') ?? '확인부터', r.again ? '지난해 떨어짐 · 올해 다시' : '', r.offices[0] ?? ''].filter(Boolean).join(' · '), rank: -i }))
+    const rows = list.map((r, i) => ({ name: r.client.companyName, value: [r.fund || '확인부터', r.again ? '지난해 떨어짐 · 올해 다시' : '', r.offices[0] ?? ''].filter(Boolean).join(' · '), rank: -i }))
     const res = listResult(ask, rows, ask.kosme === 'again' ? '올해 중진공에 다시 낼 수 있는' : '올해 중진공에 신청할', { label: '중진공 공고 열기', path: '/tools/policy-funding/notice' }, '', ask.kosme === 'again' ? '지난해 떨어진 중진공 신청 건이 적힌 업체가 없어요' : '올해 중진공 공고 조건에 바로 맞는 업체가 아직 없어요')
     const rest = [k.check.length ? `확인할 곳 ${k.check.length}` : '', k.closed.length ? `안 되는 곳 ${k.closed.length}` : '', k.unknown.length ? `업종 · 설립일을 몰라 못 본 곳 ${k.unknown.length}` : ''].filter(Boolean).join(' · ')
     return { ...res, notes: [...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), ...(rest && ask.kosme === 'open' ? [rest] : []), ...(kosmeOpensText(today) ? [kosmeOpensText(today)] : []), '중진공 2027년 공고 조건과 견준 것이에요 — 평가 통과를 뜻하지 않아요'] }

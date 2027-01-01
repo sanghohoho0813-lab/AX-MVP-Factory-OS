@@ -10,7 +10,7 @@
     { "trigger": "제조·기술·특허 보유", "recommendKeys": ["corporateResearchLab", "venture", "innobiz"], "note": "연구소·벤처·이노비즈 인증" },
     { "trigger": "매출 10억 이상 법인", "recommendKeys": ["corporateTaxSaving", "businessSuccession"], "note": "절세·정관·임원보수·법인 리스크 관리" },
     { "trigger": "창업 초기·청년 대표", "recommendKeys": ["startupTaxRelief", "govProject"], "note": "창업감면·청년창업·소진공/재단" },
-    { "trigger": "수출 실적/계획 있음", "recommendKeys": ["exportVoucher"], "note": "수출바우처·무역금융" },
+    { "trigger": "수출 실적/계획 있음", "recommendKeys": ["exportVoucher"], "note": "수출 지원사업·무역금융" },
     { "trigger": "R&D 가능성(기술 개발)", "recommendKeys": ["govProject", "corporateResearchLab"], "note": "무상지원금/R&D 우선 검토" },
     { "trigger": "개인사업자 매출 증가", "recommendKeys": ["corporateConversion"], "note": "법인전환 검토" },
     { "trigger": "재무제표 오류·과다 납부 의심", "recommendKeys": ["taxReclaim"], "note": "경정청구 환급 검토" },

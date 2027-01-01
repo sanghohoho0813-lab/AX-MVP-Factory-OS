@@ -68,6 +68,8 @@ export interface FormData {
   overconcentration: Overconcentration | ''
   /** D-318 사업장이 수도권 인구감소지역(가평 · 연천 · 강화 · 옹진)인지 — 2026년 이후 창업은 수도권 밖과 같은 감면율. 예전 저장분은 없음 */
   popDecline?: YesNoUnknown | ''
+  /** D-1077 2027년 이후 창업 — 네 권역 가운데 어디인지(업체 주소로 저절로). 예전 저장분은 없음 */
+  zone27?: '1' | '2' | '3' | '4' | 'unknown' | ''
   /** D-325 벤처기업 확인일(YYYY-MM-DD · 없으면 '') — 창업 3년 안이면 창업벤처중소기업 감면 50%(조특법 §6② · 권역 무관) */
   ventureDate?: string
   industry: Industry | ''
@@ -202,7 +204,7 @@ export interface JudgementResult {
   lineage: Lineage
 
   /** D-318 법인세 · 소득세 감면율 — 창업 연도 · 권역 · 청년으로 고른 값(applied: 청년 여부를 모르면 null) */
-  taxRate: { zone: 'outside' | 'metro' | 'metro_unsure' | 'overcrowded' | 'unknown'; youth: number | null; general: number | null; applied: number | null; line: string; venture: boolean; lastYear: number | null; baseYear: number }
+  taxRate: { zone: 'outside' | 'metro' | 'metro_unsure' | 'zone2' | 'zone3' | 'zone4' | 'local_unsure' | 'overcrowded' | 'unknown'; youth: number | null; general: number | null; applied: number | null; line: string; venture: boolean; lastYear: number | null; baseYear: number }
 
   // 창업 인정 분석
   startupRecognition: Verdict

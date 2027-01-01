@@ -30,7 +30,7 @@ import { HelpHeading } from '../../components/ui/fold'
 import { Badge, MetricTile, Section, Surface } from '../../components/ui/primitives'
 import { ToolResultAttach } from '../shared/ToolResultAttach'
 import type { Client } from './types'
-import { CATEGORY_RATES, formatKRW, formatManwon, getTaxCreditEstimate } from './lib/taxCredit'
+import { CATEGORY_RATES, formatKRW, formatManwon, getTaxCreditEstimate, rndZoneNote } from './lib/taxCredit'
 import { BENEFIT_OPTIONS, composeBenefitText } from './lib/report'
 
 /* ───────────────── 저장 ───────────────── */
@@ -343,11 +343,14 @@ function TaxTab() {
   const toggleBenefit = (key: string) => setForm((f) => ({ ...f, benefitKeys: f.benefitKeys.includes(key) ? f.benefitKeys.filter((k) => k !== key) : [...f.benefitKeys, key] }))
 
   const est = useMemo(() => getTaxCreditEstimate(taxClientOf(form)), [form])
+  // D-1077 지방 회사면 2027년 과세연도부터의 지역 비율 한 줄(직접 넣은 공제율 · 중견 · 대기업이면 그 표가 아니라 말하지 않는다)
+  const zoneNote = clientRecord && form.rate === '' && form.size !== '중견기업' && form.size !== '대기업' ? rndZoneNote(clientFacts(clientRecord, new Date()).address, form.category) : ''
+  const assumptions = zoneNote ? [zoneNote, ...est.assumptions] : est.assumptions
   const benefitText = composeBenefitText(form.benefitKeys)
   const summaryText = [
     `[연구개발비 세액공제 예상] ${est.category} · ${est.taxType} · 적용률 ${est.rate}% (예시)${est.sizeAssumed ? ' · ★ 중소기업 기준' : ''}`,
     `당해연도 연구개발비 ${formatKRW(est.totalRnd)} → 연간 예상 ${formatKRW(est.annual)} (월 ${formatManwon(est.monthly)} · 일 ${formatManwon(est.daily)})`,
-    ...est.assumptions.map((a) => `- ${a}`),
+    ...assumptions.map((a) => `- ${a}`),
     ...(benefitText ? ['', '추가 검토 가능 영역', benefitText] : []),
     '',
     '※ 예상치입니다. 실제 공제 여부와 금액은 연구개발비 범위·구분경리·세무조정에 따라 달라지며 세무 대리인 검토가 필요합니다.',
@@ -444,7 +447,7 @@ function TaxTab() {
             </Surface>
             <Section title="적용 가정">
               <Surface>
-                <Bullets items={est.assumptions} tone="muted" />
+                <Bullets items={assumptions} tone="muted" />
               </Surface>
             </Section>
           </>

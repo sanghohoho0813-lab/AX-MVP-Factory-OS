@@ -26,6 +26,7 @@ import { grantWhatIfs, whatIfLine } from './grants/grantWhatIf'
 import { DEFAULT_INPUT as DEFAULT_POLICY_INPUT, runDiagnosis } from '../tools/policyFunding/diagnosis'
 import { kosmeInYear, kosmeNowText, kosmeOfficesOf, kosmeOpensText } from '../tools/policyFunding/kosme/judge'
 import { kosmeHistory } from '../tools/policyFunding/kosme/history'
+import { semasFirstOpen, semasInYear, semasNowText, semasOfficesOf, semasWait } from '../tools/policyFunding/semas/judge'
 import { policyCliff } from '../tools/policyFunding/lib/policyCliff'
 import { policyInputOf } from './policyInputOf'
 import { policyOngoing } from './policyOngoing'
@@ -34,6 +35,7 @@ import { judge } from '../tools/startupTax/lib/judgement'
 import { EMPTY_FORM, openSavedForm } from '../tools/startupTax/lib/formDefaults'
 import { isStartupTaxJudged, loadStartupTaxForm, normalizeStartupTaxForm, startupTaxEditedAt, startupTaxJudgedAt } from '../tools/startupTax/lib/formStore'
 import { METRO_POP_DECLINE, startupCreditOverlap } from '../tools/startupTax/lib/rules'
+import { zone27Of, type Zone27 } from '../tools/startupTax/lib/zones'
 import type { FormData as StartupForm, Region } from '../tools/startupTax/types'
 import { placeOf } from './grants/grantMatch'
 import { DEFAULT_PROGRAMS, programForRegion, rosterSubsidyTotal } from '../tools/employment/lib/programs'
@@ -189,8 +191,18 @@ const policyInsight: Provider = ({ record, facts, today }) => {
   const kosmeText = kosme
     ? [kosme.state !== 'closed' ? past.again || past.check : '', kosme.line + (office.length ? `(맡는 곳 ${office.join(' 또는 ')})` : ''), kosme.state !== 'closed' ? kosmeOpensText(today, facts.address) : ''].filter(Boolean).join(' · ')
     : ''
+  // 중진공이 막힌 소상공인은 소상공인 자금 공고로 — 진단 화면의 '소상공인 자금 공고로 보면' 칸과 같은 판정 · 같은 글
+  const semas = semasInYear(today) && (!kosme || kosme.state === 'closed') && r.semas && r.semas.state !== 'none' ? r.semas : null
+  const semasWaiting = semas && semas.state !== 'closed' ? semasWait(record, today) : ''
+  const semasPlace = semas && semas.state !== 'closed' ? semasOfficesOf(facts.address) : []
+  const semasFirst = semas && semas.state === 'open' && !semasWaiting ? semasFirstOpen(semas, today) : null
+  const semasText = semas
+    ? [semasWaiting, semas.line + (semasPlace.length ? `(맡는 곳 소진공 ${semasPlace.join(' 또는 ')})` : ''), semasFirst?.when ? `${semasFirst.fund.name} 접수 ${semasFirst.when}` : ''].filter(Boolean).join(' · ')
+    : ''
   // 지금 연락할 까닭 — 올해 신청이 열리는 때 · 지난해 떨어졌는데 해가 바뀐 때(진행 중인 업체는 빼고)
-  const openNow = kosme && !now && kosme.state !== 'closed' && !past.check ? kosmeNowText(kosme, past.again, today, facts.address) : ''
+  const openNow =
+    (kosme && !now && kosme.state !== 'closed' && !past.check ? kosmeNowText(kosme, past.again, today, facts.address) : '') ||
+    (semas && !now && !semasWaiting ? semasNowText(semas, today) : '')
   return {
     key: 'policy-funding',
     label: '정책자금',
@@ -199,7 +211,9 @@ const policyInsight: Provider = ({ record, facts, today }) => {
     detail: [
       now?.text ?? '',
       more.length ? `${why} · ${josa(more.join(' · '), '을/를')} 알면 더 정확해요${noHeadcount ? '(지금은 직원 1~4명 · 소상공인으로 가정)' : ''}` : why,
+      semas && semas.state !== 'closed' ? semasText : '',
       kosmeText,
+      semas && semas.state === 'closed' ? semasText : '',
       cliff?.card ?? '',
       ...ev.notes.slice(0, 3),
       docsLine,
@@ -238,12 +252,13 @@ const policyInsight: Provider = ({ record, facts, today }) => {
  *        남양주(호평 · 평내 등 일부 동만) · 시흥(반월특수지역 제외)은 동까지 봐야 해 '모름'. 그 밖의 시 · 군은 밖.
  *  인천: 강화 · 옹진군은 밖. 서구(일부 동 · 청라) · 연수구(송도) · 중구(영종) · 남동구(국가산업단지)는 경제자유구역 · 산업단지가 빠져
  *        동 · 번지까지 봐야 해 '모름'. 동구 · 미추홀구 · 부평구 · 계양구는 안.
+ *        2026년 새 구 — 서해구 · 검단구(옛 서구) · 영종구(옛 중구 영종)도 동까지 봐야 해 '모름'. 제물포구(옛 중구 내륙 · 동구)는 안.
  * 예전에는 경기 · 인천을 모두 '모름' 으로 두어 상황 예시가 성남 · 인천 업체에도 '이미 밖' 이라고 말했다.
  */
 const GG_OVER = ['의정부시', '구리시', '하남시', '고양시', '수원시', '성남시', '안양시', '부천시', '광명시', '과천시', '의왕시', '군포시']
 const GG_PART = ['남양주시', '시흥시']
 const IC_OUT = ['강화군', '옹진군']
-const IC_PART = ['서구', '연수구', '중구', '남동구']
+const IC_PART = ['서구', '연수구', '중구', '남동구', '서해구', '검단구', '영종구']
 function metroOver(sido: string, city: string): StartupForm['overconcentration'] {
   if (!city) return 'unknown'
   if (sido === '경기') return GG_OVER.includes(city) ? 'yes' : GG_PART.includes(city) ? 'unknown' : 'no'
@@ -260,21 +275,24 @@ export function smeConfirmed(record: ClientOpsRecord): boolean {
 }
 
 /** D-318 popDecline — 수도권 인구감소지역(가평 · 연천 · 강화 · 옹진)인지. 2026년 이후 창업 감면율을 가른다(시 · 군을 모르면 '') */
-export function startupRegion(address: string): { region: Region | ''; over: StartupForm['overconcentration']; popDecline: NonNullable<StartupForm['popDecline']> } {
+export function startupRegion(address: string): { region: Region | ''; over: StartupForm['overconcentration']; popDecline: NonNullable<StartupForm['popDecline']>; zone27: Zone27 | '' } {
   const { sido, city } = placeOf(address)
-  if (sido === '서울') return { region: 'seoul', over: 'yes', popDecline: 'no' }
-  if (sido === '경기' || sido === '인천') return { region: 'gyeonggi_incheon', over: metroOver(sido, city), popDecline: !city ? '' : METRO_POP_DECLINE.includes(city) ? 'yes' : 'no' }
-  if (['부산', '대구', '광주', '대전', '울산'].includes(sido)) return { region: 'metro_city', over: 'no', popDecline: '' }
-  if (sido) return { region: 'other_local', over: 'no', popDecline: '' }
-  return { region: '', over: '', popDecline: '' }
+  // D-1077 2027년 이후 창업은 네 권역 — 주소(시 · 군 · 구)로
+  const zone27 = zone27Of(address)
+  if (sido === '서울') return { region: 'seoul', over: 'yes', popDecline: 'no', zone27 }
+  if (sido === '경기' || sido === '인천') return { region: 'gyeonggi_incheon', over: metroOver(sido, city), popDecline: !city ? '' : METRO_POP_DECLINE.includes(city) ? 'yes' : 'no', zone27 }
+  if (['부산', '대구', '광주', '대전', '울산'].includes(sido)) return { region: 'metro_city', over: 'no', popDecline: '', zone27 }
+  if (sido) return { region: 'other_local', over: 'no', popDecline: '', zone27 }
+  return { region: '', over: '', popDecline: '', zone27: '' }
 }
 
 /** 창업감면 판정기에 넣을 값 — 업체 기록 그대로(맞춤 추천 · 지난 해 다시 보기가 같이 쓴다) */
 function startupFormOf(facts: ClientFacts): StartupForm {
-  const { region, over, popDecline } = startupRegion(facts.address)
+  const { region, over, popDecline, zone27 } = startupRegion(facts.address)
   return {
     ...EMPTY_FORM,
     popDecline,
+    zone27,
     ventureDate: facts.ventureConfirmedAt ?? '',
     businessType: facts.businessType,
     birthDate: facts.representativeBirth,
@@ -322,6 +340,11 @@ export function prefillStartupForm(form: StartupForm, facts: ClientFacts): { nex
       if (!next.popDecline && place.popDecline) next.popDecline = place.popDecline
       filled.push('사업장 지역(주소)')
     }
+  }
+  // D-1077 네 권역(2027년 이후 창업 · 2027년부터 받은 벤처 확인) — 고른 지역이 회사 주소와 같을 때만
+  if (!next.zone27 && facts.address) {
+    const place = startupRegion(facts.address)
+    if (place.zone27 && place.region === next.region) next.zone27 = place.zone27
   }
   return { next, filled }
 }

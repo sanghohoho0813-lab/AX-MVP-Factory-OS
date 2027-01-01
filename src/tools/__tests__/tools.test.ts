@@ -8,6 +8,7 @@
  */
 
 import { kosmeCases } from './kosmeCases'
+import { semasCases } from './semasCases'
 import { buildAgenda, contentAgenda } from '../../services/upcomingAgenda'
 import { DEFAULT_INPUT, SAMPLE_INPUT, runDiagnosis } from '../policyFunding/diagnosis'
 import { subjectMismatch } from '../shared/toolSubject'
@@ -330,7 +331,7 @@ function check(name: string, cond: boolean, detail?: string): void {
   const cafe59 = runDiagnosis(mk(DEFAULT_INPUT, { industry: '카페', actualBusiness: '음식점·카페', employees: '5~9명', purpose: '시설자금' }))
   check('정책자금 D-136: 카페 직원 5~9명 → 소진공은 추천 3곳에 없다', !cafe59.agencies.some((a) => a.name === '소상공인시장진흥공단'), cafe59.agencies.map((a) => a.name).join())
   check('정책자금 D-136: 카페 직원 5~9명 → 소진공 "대상 아님" 사유', (cafe59.deprioritized ?? []).some((d) => d.name === '소상공인시장진흥공단' && /대상 아님/.test(d.reason)), JSON.stringify(cafe59.deprioritized))
-  check('정책자금 D-136: 소상공인 아니면 혁신성장촉진자금(소상공인 전용) 없음', !(cafe59.specialTracks ?? []).some((t) => t.name === '혁신성장촉진자금'), (cafe59.specialTracks ?? []).map((t) => t.name).join())
+  check('정책자금 D-136: 소상공인 아니면 성장촉진자금(소상공인 전용) 없음', !(cafe59.specialTracks ?? []).some((t) => t.name === '성장촉진자금'), (cafe59.specialTracks ?? []).map((t) => t.name).join())
   const mfg59 = runDiagnosis(mk(DEFAULT_INPUT, { industry: '식품 가공', actualBusiness: '제조', employees: '5~9명' }))
   check('정책자금 D-136: 제조 5~9명은 소상공인(10인 미만) — 소진공이 빠지지 않는다', !(mfg59.deprioritized ?? []).some((d) => /대상 아님/.test(d.reason)), JSON.stringify(mfg59.deprioritized))
   for (const ind of ['카페', '식품 가공', '인테리어 시공', '']) {
@@ -395,6 +396,7 @@ function check(name: string, cond: boolean, detail?: string): void {
 
   // 중진공 2027년 공고
   kosmeCases(check)
+  semasCases(check)
 
   // 12) 빈 값이 와도 멈추지 않는다
   const messy = { ...DEFAULT_INPUT, strengths: null, industry: undefined, memo: null, companyName: null, bonusItems: undefined } as unknown as DiagnosisInput

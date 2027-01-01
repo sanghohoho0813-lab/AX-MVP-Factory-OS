@@ -94,7 +94,7 @@ export const SCENARIO_PRESETS: readonly ScenarioPreset[] = [
   // 절세 11 — 절세 설계 '원하는 결과로 찾기' 와 같은 문장
   p({ id: 'tax-cash-1e', module: 'tax', title: '대표가 1억 가져오기', when: '이번에 목돈이 필요할 때 — 급여 · 배당 · 주식 · 퇴직금 중 가장 싼 길', taxText: '1억 현금화하고 싶어' }),
   p({ id: 'tax-cash-3e-split', module: 'tax', title: '3억을 여러 해에 나눠 가져오기', when: '한 번에 가져오면 세금이 클 때 — 1 · 2 · 3 · 5년 나눠 비교', taxText: '3억 현금화하고 싶어', taxSplit: true }),
-  p({ id: 'tax-treasury', module: 'tax', title: '자사주로 1억 가져오기', when: '배당가능이익이 쌓여 있을 때 — 양도(보유)와 소각(의제배당) 비교', taxText: '자사주로 1억 가져오기', taxCompare: ['shareSale', 'shareBurn'] }),
+  p({ id: 'tax-treasury', module: 'tax', title: '자사주로 1억 가져오기', when: '배당가능이익이 쌓여 있을 때 — 2027년부터 회사가 사면 배당으로 과세 · 다른 길과 비교', taxText: '자사주로 1억 가져오기', taxCompare: ['shareSale', 'shareBurn'] }),
   p({ id: 'tax-salary-rate', module: 'tax', title: '대표 급여 — 실효세율 20%에 맞추기', when: '급여를 얼마로 정할지 고민할 때', taxText: '급여 실효세율 20%로' }),
   p({ id: 'tax-salary-net', module: 'tax', title: '대표 급여 — 세후 월 800만원 받기', when: '손에 쥘 금액부터 정하고 싶을 때', taxText: '세후 월 800만원 받게 급여' }),
   p({ id: 'tax-gift-10', module: 'tax', title: '자녀에게 지분 10% 증여', when: '주식 가치가 오르기 전에 미리 넘길 때', taxText: '자녀에게 지분 10% 증여' }),

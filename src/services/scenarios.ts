@@ -14,7 +14,7 @@ import { formatWon } from './customerFacts'
 import { manwonText, startupRegion } from './clientInsights'
 import { requestItemFor, requestMessage, type RequestItem } from './recoRequest'
 import { SCENARIO_MODULE_LABEL, SCENARIO_PRESETS, presetStartup, scenarioPath, type ScenarioModule, type ScenarioPreset } from './scenarioPresets'
-import {
+import { BUYBACK_DIVIDEND_FROM,
   GOAL_LABEL,
   cashPlan,
   filledTaxProfile,
@@ -34,7 +34,7 @@ import {
   calcNo,
 } from './taxPlan'
 import { hiringPlanOf } from './heardNeeds'
-import { getTaxCreditEstimate } from '../tools/labcare/lib/taxCredit'
+import { getTaxCreditEstimate, rndZoneNote } from '../tools/labcare/lib/taxCredit'
 import type { Client as LabClient } from '../tools/labcare/types'
 import { judge } from '../tools/startupTax/lib/judgement'
 import { EMPTY_FORM } from '../tools/startupTax/lib/formDefaults'
@@ -142,11 +142,13 @@ function runTax(s: ScenarioPreset, record: ClientOpsRecord, today: string): Omit
         amount = amount || `순부담 ${krw(cash.best.netBurden)}`
         if (cash.best.verify.length > 0) verify.push(`${cash.best.label}: ${cash.best.verify[0]}`)
         const compared = []
-        for (const key of s.taxCompare ?? []) {
+        // D-1077 2027년부터 회사가 자기주식을 사면 배당으로 과세 — '팔기 vs 소각' 대신 자사주 · 배당을 나란히(다른 사람에게 파는 길은 참고로만)
+        const keys = today >= BUYBACK_DIVIDEND_FROM && s.taxCompare?.includes('shareSale') ? (['shareBurn', 'dividend', 'shareSale'] as const) : (s.taxCompare ?? [])
+        for (const key of keys) {
           const r = cash.routes.find((x) => x.key === key)
           if (!r) continue
           lines.push(`${r === cash.best ? '[추천] ' : ''}${r.label} — ${r.ok ? `순부담 ${krw(r.netBurden)}` : `안 됨: ${r.reason}`}`)
-          if (r.ok) compared.push(r)
+          if (r.ok && !r.needsBuyer) compared.push(r)
         }
         if (compared.length >= 2) {
           const [lo, hi] = [...compared].sort((a, b) => a.netBurden - b.netBurden)
@@ -174,7 +176,7 @@ function runTax(s: ScenarioPreset, record: ClientOpsRecord, today: string): Omit
     }
     if (goal === 'gift') {
       const gm = g.gift ?? DEFAULT_GIFT_GOAL
-      const gift = giftPlan(p, reg, sv, { recipientId: kid?.id ?? '', mode: gm.mode, amount: gm.amount })
+      const gift = giftPlan(p, reg, sv, { recipientId: kid?.id ?? '', mode: gm.mode, amount: gm.amount }, today)
       if (gift.ok) {
         okGoals.push(goal)
         lines.push(`${gift.recipient}에게 — 증여세 ${krw(gift.tax)} · 대표 지분 ${gift.ceoAfterPct.toFixed(1)}%`)
@@ -183,7 +185,7 @@ function runTax(s: ScenarioPreset, record: ClientOpsRecord, today: string): Omit
       } else lines.push(gift.message || '증여받을 자녀 · 주주명부가 필요해요')
     }
     if (goal === 'inherit') {
-      const inh = inheritancePlan(p, reg, sv, null)
+      const inh = inheritancePlan(p, reg, sv, null, today)
       if (inh.ok) {
         okGoals.push(goal)
         lines.push(`지금 상속되면 상속세 ${krw(inh.taxNow)}${inh.familyBiz ? ` · ★ 가업상속공제면 ${krw(inh.familyBiz.tax)}` : ''}`)
@@ -294,7 +296,7 @@ function runLab(s: ScenarioPreset, facts: ClientFacts): ReturnType<typeof runTax
   return {
     state: !est.available ? 'need' : needs.every((n) => n.ok) ? 'ready' : 'partial',
     headline: est.available ? `연구개발비 ${krw(est.totalRnd)} → ${est.taxType} 연간 약 ${manwonText(est.annual)} 공제(예상)` : est.warnings[0] ?? '연구개발비를 알면 계산해요',
-    lines: est.available ? [`공제율 ${est.rate}%(${est.category}${est.sizeAssumed ? ' · ★ 중소기업으로 가정' : ''}) · 월 약 ${manwonText(est.monthly) || '0원'}`, '연구소(전담부서) 인정 · 구분경리 · 연구노트가 있어야 받을 수 있어요'] : [],
+    lines: est.available ? [...(rndZoneNote(facts.address, l.category) ? [rndZoneNote(facts.address, l.category)] : []), `공제율 ${est.rate}%(${est.category}${est.sizeAssumed ? ' · ★ 중소기업으로 가정' : ''}) · 월 약 ${manwonText(est.monthly) || '0원'}`, '연구소(전담부서) 인정 · 구분경리 · 연구노트가 있어야 받을 수 있어요'] : [],
     amount: est.available ? `연간 약 ${manwonText(est.annual)}` : '',
     needs,
     filledFrom: [],
@@ -308,10 +310,12 @@ function runLab(s: ScenarioPreset, facts: ClientFacts): ReturnType<typeof runTax
 
 /** 창업감면 판정기 입력 — 업체 사실 + 상황 값(상황별 설계서 '창업 5년 안 채용' 도 같이 쓴다) */
 export function startupFormOf(facts: ClientFacts, over: ScenarioPreset['startup']): StartupForm {
-  const { region, over: oc, popDecline } = startupRegion(facts.address)
+  const { region, over: oc, popDecline, zone27 } = startupRegion(facts.address)
   return {
     ...EMPTY_FORM,
     popDecline,
+    // 상황이 다른 지역을 가정하면(본점을 밖으로) 그 지역의 권역은 모른다
+    zone27: over?.region ? '' : zone27,
     ventureDate: facts.ventureConfirmedAt ?? '',
     businessType: facts.businessType,
     birthDate: facts.representativeBirth,
@@ -340,7 +344,7 @@ function runStartup(s: ScenarioPreset, facts: ClientFacts, today: string): Retur
   if (s.id === 'startup-venture') {
     const now = judge(startupFormOf(facts, { startupForm: s.startup?.startupForm }), date)
     if (!now.notice) {
-      headline = r.taxRate.venture ? `벤처 확인을 받으면 ${now.taxRate.applied ?? 0}% → ${r.taxRate.applied}%(창업벤처 · 권역 무관)` : r.oneLineConclusion
+      headline = r.taxRate.venture ? `벤처 확인을 받으면 ${now.taxRate.applied ?? 0}% → ${r.taxRate.applied}%(창업벤처${(r.taxRate.applied ?? 0) > 50 ? ' · 2027년부터 확인은 권역마다' : ' · 권역 무관'})` : r.oneLineConclusion
       lines.splice(0, lines.length,
         `지금(벤처 확인 없음): ${now.taxRate.line}`,
         `벤처 확인을 받으면: ${r.taxRate.line}`,

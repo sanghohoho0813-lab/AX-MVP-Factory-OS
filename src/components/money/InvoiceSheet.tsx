@@ -5,7 +5,8 @@ import { Link } from 'react-router-dom'
 import { ChevronDown, ExternalLink } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { InvoiceSettings } from '../../services/finance/financeCore'
-import { HOMETAX_URL, INVOICE_LAW, REFUND_INVOICE_SOURCE, invoiceAskText, invoiceBuyer, invoiceCopyText, invoiceFrom, invoiceMd as md, invoiceRows, invoiceSplit, invoiceWhenText, invoiceWhyText, markInvoiced, saveFeeVat, undoInvoiced, type InvoiceRow } from '../../services/taxInvoice'
+import { josa } from '../../lib/josa'
+import { HOMETAX_URL, INVOICE_LAW, REFUND_INVOICE_SOURCE, invoiceAskText, invoiceBuyer, invoiceCopyText, invoiceDateLabel, invoiceFrom, invoiceMd as md, invoiceRows, invoiceSplit, invoiceWhenText, invoiceWhyText, markInvoiced, saveFeeVat, undoInvoiced, type InvoiceRow } from '../../services/taxInvoice'
 import { patchSettings } from '../../services/finance/financeStore'
 import { customerWho } from '../../services/customerWho'
 import { copyText } from '../../lib/copyText'
@@ -260,7 +261,7 @@ function InvoiceInfo({
   return (
     <div className="mb-3 flex flex-col gap-3 rounded-(--radius-control) border border-slate-200 bg-white p-3" data-testid="invoice-info">
       <dl className="flex flex-col gap-1">
-        {[{ label: '작성일자', value: row.base }, ...buyer.rows, ...(split ? [{ label: '공급가액', value: formatKrw(split.supply) }, { label: '세액', value: formatKrw(split.tax) }, { label: '합계', value: formatKrw(split.total) }] : [])].map((x) => (
+        {[{ label: invoiceDateLabel(row.base), value: row.base }, ...buyer.rows, ...(split ? [{ label: '공급가액', value: formatKrw(split.supply) }, { label: '세액', value: formatKrw(split.tax) }, { label: '합계', value: formatKrw(split.total) }] : [])].map((x) => (
           <div key={x.label} className="t-sub flex gap-3">
             <dt className="w-28 shrink-0 whitespace-nowrap text-slate-500">{x.label}</dt>
             <dd className="min-w-0 flex-1 font-medium break-keep text-slate-900 [overflow-wrap:anywhere]">{x.value}</dd>
@@ -269,10 +270,10 @@ function InvoiceInfo({
       </dl>
       {row.refundId ? (
         <p className="t-sub break-keep text-slate-600" title={REFUND_INVOICE_SOURCE} data-testid="invoice-refund-note">
-          홈택스의 [수정발급]에서 금액을 빼는(-) 계산서로 발행해요. 작성일자는 계약을 없앤 날(금액만 줄였으면 줄인 날)이에요 — 돌려준 날({md(row.base)})과 다르면 그날로 적으세요.
+          홈택스의 [수정발급]에서 금액을 빼는(-) 계산서로 발행해요. {josa(invoiceDateLabel(row.base), '은/는')} 계약을 없앤 날(금액만 줄였으면 줄인 날)이에요 — 돌려준 날({md(row.base)})과 다르면 그날로 적으세요.
         </p>
       ) : (
-        <p className="t-sub break-keep text-slate-600">홈택스의 작성일자는 오늘이 아니라 {md(row.base)}로 적으세요.</p>
+        <p className="t-sub break-keep text-slate-600">홈택스의 {josa(invoiceDateLabel(row.base), '은/는')} 오늘이 아니라 {md(row.base)}로 적으세요.</p>
       )}
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="이 돈의 부가세">
         <span className="t-sub w-full break-keep text-slate-600">이 돈에 적은 금액에 부가세가</span>

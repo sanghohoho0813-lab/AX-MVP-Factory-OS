@@ -141,7 +141,7 @@ function DiagnosisScreen() {
     setSeed((s) => {
       const r = fillFrom(s.input, facts)
       // 사람이 고르는 칸이 아닌 것(부채비율 · 직원 수를 모르고 셌다는 표시)만 달라져도 진단에 넣는다 — 맞춤 추천 카드와 같은 입력이 되게
-      const quiet = r.next.debtRatioPct !== s.input.debtRatioPct || r.next.employeesAssumed !== s.input.employeesAssumed
+      const quiet = r.next.debtRatioPct !== s.input.debtRatioPct || r.next.niceScore !== s.input.niceScore || r.next.employeesAssumed !== s.input.employeesAssumed
       return r.filled.length > 0 || quiet ? { input: r.next, key: s.key + 1 } : s
     })
     return filled

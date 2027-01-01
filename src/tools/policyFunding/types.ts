@@ -167,6 +167,8 @@ export interface DiagnosisInput {
   haveDocs?: string[];
   // 재무제표로 셈한 부채비율(%) — 업체로 열면 채운다(사람이 고르는 칸이 아니다). 자본잠식은 9999. 업종별 제한 비율과 견준다
   debtRatioPct?: number;
+  /** 대표 NICE 점수(조회서 · 회사 정보 칸) — 소상공인 자금의 839점 · 919점 기준에 대어 본다. 사람이 고르는 칸이 아니다 */
+  niceScore?: number;
   // 업체 기록에 직원 수가 없어 기본값으로 센 칸 — 그때의 값(사람이 바꾸면 employees 와 달라져 더는 가정이 아니다)
   employeesAssumed?: Employees;
 }
@@ -352,6 +354,7 @@ export interface HeadlineAssessment {
 
 /** 중진공 그해 공고에 대어 본 것 — kosme/judge 한 함수 */
 import type { KosmeJudgement } from "./kosme/judge";
+import type { SemasJudgement } from "./semas/judge";
 export type { KosmeJudgement };
 
 export interface SpecialTrackCandidate {
@@ -467,6 +470,8 @@ export interface DiagnosisResult {
   agencies: AgencyRecommendation[];
   /** 중진공 2027년 공고에 대어 본 것(낼 수 있는 자금 · 막히는 것 · 확인할 것) */
   kosme?: KosmeJudgement;
+  /** 소상공인 정책자금 그해 공고에 대어 본 것 — semas/judge 한 함수(소상공인이 아니면 state 'none') */
+  semas?: SemasJudgement;
   coach: CoachContent;
   documents: string[];
   cases: SimilarCase[];

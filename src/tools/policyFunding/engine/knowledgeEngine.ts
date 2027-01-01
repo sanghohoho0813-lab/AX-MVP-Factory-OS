@@ -54,6 +54,7 @@ import { checkDocuments } from "./documentEngine";
 import { getGrowthPoints } from "./growthEngine";
 import { detectSpecialTracks } from "./trackEngine";
 import { judgeKosme } from "../kosme/judge";
+import { judgeSemas } from "../semas/judge";
 // ── 사업계획 전략 AI (12차) ──
 import {
   getPlanStrategy,
@@ -765,6 +766,7 @@ export function runKnowledgeDiagnosis(rawInput: DiagnosisInput): DiagnosisResult
     likelihoodLevel: likelihoodOf(overallScore),
     specialTracks,
     kosme: judgeKosme(profile),
+    semas: judgeSemas(profile),
     headline,
     // 사업계획 전략 AI (12차)
     planStrategy,

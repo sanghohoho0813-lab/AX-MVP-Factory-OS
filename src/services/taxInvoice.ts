@@ -4,6 +4,7 @@
  * 돈이 들어온 것까지는 적는데 세금계산서는 컨설턴트가 달마다 따로 외워야 했다(다음 달 10일을 넘기면 늦은 발행이 된다).
  *  - 발행은 홈택스에서 사람이 한다. 여기는 **언제까지 · 어디에 · 얼마**를 모아 주고, 했다고 적는 곳이다(보내지 않는다).
  *  - 작성일자(발행하는 날이 아니라 받은 · 마친 날)를 같이 알려 준다 — 다음 달에 오늘 날짜로 적으면 틀린 발행이 된다.
+ *    2027-07-01 부터 그 칸 이름이 '공급 연월일' 로 바뀐다(부가가치세법 제22149호 제32조 ① 4호 · 부칙 제1조) — 적는 날짜는 같다.
  *  - 먼저 묻는다 — 세금계산서를 발행하지 않는 분(프리랜서 등)에게는 아무것도 띄우지 않는다. 켠 달보다 앞의 돈은 들추지 않는다.
  *  - 아직 안 들어온 돈은 일을 마쳤거나(그 업무 완료 · 조건을 채움) 매달 받기로 한 날이 지난 것만 — 계약금을 못 받았는데 발행하라고 하지 않는다.
  *  - 금액은 수금 탭에 적힌 그대로다. 부가세가 들어 있는지는 사람이 고른 대로만 나눠 보여 준다(짐작하지 않는다).
@@ -251,13 +252,16 @@ export function invoiceSplit(amount: number, vat: InvoiceSettings['vat']): { sup
 
 const wonText = (n: number) => `${n.toLocaleString('ko-KR')}원`
 
+/** 그 날짜 칸의 이름 — 2027-07-01 부터 '공급 연월일'(그전은 '작성일자') */
+export const invoiceDateLabel = (base: string): string => (base >= '2027-07-01' ? '공급 연월일' : '작성일자')
+
 /** 홈택스에 옮겨 적을 글 */
 export function invoiceCopyText(r: ClientOpsRecord, row: Pick<InvoiceRow, 'label' | 'amount' | 'base' | 'refundId' | 'first'>, vat: InvoiceSettings['vat']): string {
   const s = invoiceSplit(row.amount, vat)
   return [
     // 발행하는 날이 아니라 돈을 받은(일을 마친) 날 — 다음 달 10일까지 봐주는 것은 작성일자를 그 달로 적을 때다(제34조 ③)
     ...(row.refundId ? ['종류: 수정 세금계산서'] : []),
-    `작성일자: ${row.base}`,
+    `${invoiceDateLabel(row.base)}: ${row.base}`,
     ...invoiceBuyer(r).rows.map((x) => `${x.label}: ${x.value}`),
     // D-1059 품목은 고객이 받는 종이에 찍힌다 — 이름에 같이 적은 우리끼리 메모는 뗀다
     `품목: ${sayName(row.label) || '대금'}`,

@@ -119,18 +119,18 @@ check('현금: 대표 주식이 없으면 주식 팔기는 까닭을 댄다', ca
 check('현금: 취임일이 없으면 퇴직금은 까닭을 댄다', cashPlan(viewProfile({ ...raw, ceoStartDate: '' }), reg, sv, 1e8, TODAY).routes.find((r) => r.key === 'retire')?.reason.includes('취임일') === true)
 
 /* ---- 증여 ---- */
-const g10 = giftPlan(p, reg, sv, { recipientId: 'c', mode: 'pct', amount: 10 })
+const g10 = giftPlan(p, reg, sv, { recipientId: 'c', mode: 'pct', amount: 10 }, TODAY)
 const expectTax = inheritGiftTax(Math.max(10000 * sv.perShare - 5e7, 0))
 check('증여 10%: 1만주 · 성년 자녀 공제 5천만 · 세금은 세율표 그대로', g10.ok && g10.qty === 10000 && g10.deduction === 5e7 && Math.abs(g10.tax - expectTax) < 1, { tax: g10.tax, expectTax })
 check('증여 10%: 대표 60% → 50% · 자녀 0% → 10%', Math.abs(g10.ceoAfterPct - 50) < 1e-9 && Math.abs(g10.recipientAfterPct - 10) < 1e-9)
-const free = giftPlan(p, reg, sv, { recipientId: 'c', mode: 'free', amount: 0 })
+const free = giftPlan(p, reg, sv, { recipientId: 'c', mode: 'free', amount: 0 }, TODAY)
 check('증여 · 세금 없이: 공제 5천만 안의 주식 수 · 세금 0', free.tax === 0 && free.qty === Math.floor(5e7 / sv.perShare))
-const budget = giftPlan(p, reg, sv, { recipientId: 'c', mode: 'budget', amount: 1e8 })
-const nextTax = giftPlan(p, reg, sv, { recipientId: 'c', mode: 'shares', amount: budget.qty + 1 }).tax
+const budget = giftPlan(p, reg, sv, { recipientId: 'c', mode: 'budget', amount: 1e8 }, TODAY)
+const nextTax = giftPlan(p, reg, sv, { recipientId: 'c', mode: 'shares', amount: budget.qty + 1 }, TODAY).tax
 check('증여 · 세금 1억 이하 최대: 한 주 더 주면 1억 넘음', budget.tax <= 1e8 && nextTax > 1e8, { q: budget.qty, tax: budget.tax, nextTax })
-const minor = giftPlan(p, [...reg.slice(0, 2), { id: 'm', name: '막내', relation: 'minor_child', shares: 0, acquirePrice: 0 }], sv, { recipientId: 'm', mode: 'free', amount: 0 })
+const minor = giftPlan(p, [...reg.slice(0, 2), { id: 'm', name: '막내', relation: 'minor_child', shares: 0, acquirePrice: 0 }], sv, { recipientId: 'm', mode: 'free', amount: 0 }, TODAY)
 check('증여 · 미성년 자녀 공제 2천만', minor.deduction === 2e7)
-check('증여 · 받는 사람 없으면 묻는다', !giftPlan(p, reg, sv, { recipientId: 'zz', mode: 'pct', amount: 10 }).ok)
+check('증여 · 받는 사람 없으면 묻는다', !giftPlan(p, reg, sv, { recipientId: 'zz', mode: 'pct', amount: 10 }, TODAY).ok)
 
 /* ---- D-131: 자사주 소각 · 배우자 증여 후 소각 ---- */
 const burn = cash.routes.find((r) => r.key === 'shareBurn')!
@@ -141,31 +141,55 @@ const spouse = cash.routes.find((r) => r.key === 'spouseBurn')!
 check('배우자 증여 후 소각: 계산은 하되 추천하지 않고 맨 뒤 · ★ · 돈은 배우자에게', spouse.unsafe === true && cash.best?.key !== 'spouseBurn' && cash.routes[cash.routes.length - 1].key === 'spouseBurn' && spouse.receiver === '배우자' && spouse.verify.length >= 2)
 check('배우자 증여 후 소각: 1억어치는 배우자 공제 6억 안이라 증여세 0', spouse.personalTax === 0, spouse.personalTax)
 
+/* ---- D-1077: 2027년 — 회사가 자기주식을 사면 배당(의제배당) ---- */
+{
+  const c27 = cashPlan(p, reg, sv, 1e8, '2027-01-04')
+  const sale27 = c27.routes.find((r) => r.key === 'shareSale')!
+  const burn27 = c27.routes.find((r) => r.key === 'shareBurn')!
+  check('2027 주식 팔기는 회사가 아닌 사람에게만 — 회사에서 나가는 돈 0 · 추천하지 않음 · 세금 식은 그대로', sale27.needsBuyer === true && sale27.companyOut === 0 && sale27.fromEarnings === undefined && c27.best?.key !== 'shareSale' && sale27.label.includes('회사가 아닌') && sale27.conditions.join().includes('회사가 사들이면 보유 목적이어도 배당'), sale27)
+  check('2027 자사주 — 보유든 소각이든 의제배당 · 세금은 소각과 같은 값(식 그대로)', burn27.ok && burn27.personalTax === burn.personalTax && burn27.label === '자사주 — 회사가 사기(의제배당)' && burn27.conditions.join().includes('양도소득세(20~25%)로 낼 수 없습니다') && burn27.basis.join().includes('§17②1의2'), burn27)
+  check('2026년까지는 예전 그대로(양도 길이 추천될 수 있음)', cash.routes.find((r) => r.key === 'shareSale')!.companyOut > 0 && !cash.routes.find((r) => r.key === 'shareSale')!.needsBuyer)
+  const sp27 = splitPlan(p, reg, sv, 2e8, '2027-01-04')
+  check('2027 나눠 가져오기에도 주식 팔기를 고르지 않는다', sp27.rows.every((r) => r.steps.every((x) => x.key !== 'shareSale')))
+}
+
+/* ---- D-1077: 가업승계 — 2027.6.30 증여까지 예전 기준 · 7.1 부터 20년 · 연수 × 20억 ---- */
+check('특례 한도 2027.7.1: 19년 0 · 20년 400억 · 25년 500억 · 40년 800억 · 50년 1,000억 · 6/30 까지는 예전', successionLimit(19, '2027-07-01') === 0 && successionLimit(20, '2027-07-01') === 4e10 && successionLimit(25, '2027-07-01') === 5e10 && successionLimit(40, '2027-07-01') === 8e10 && successionLimit(50, '2027-07-01') === 1e11 && successionLimit(12, '2027-06-30') === 3e10)
+{
+  const fifteen = viewProfile({ ...raw, ceoAge: '65', bizYears: '15' })
+  const before = giftPlan(fifteen, reg, sv, { recipientId: 'c', mode: 'pct', amount: 10 }, '2027-06-30').succession!
+  const later = giftPlan(fifteen, reg, sv, { recipientId: 'c', mode: 'pct', amount: 10 }, '2027-07-01').succession!
+  check('경영 15년 — 6/30 까지는 요건 됨 · 기한을 말함 / 7/1 부터는 20년이 안 돼 안 됨 · 사후관리 10년', before.checks.find((x) => x.label.includes('경영'))!.state === 'ok' && before.lines.join().includes('2027년 6월 30일까지 증여') && later.state === 'no' && later.checks.find((x) => x.label.includes('경영'))!.label.includes('20년') && later.verify.join().includes('사후관리 10년') && before.verify.join().includes('사후관리 5년'), [before.lines, later.verify])
+  const old25 = giftPlan(viewProfile({ ...raw, ceoAge: '65', bizYears: '25' }), reg, sv, { recipientId: 'c', mode: 'pct', amount: 10 }, '2027-02-01').succession!
+  check('경영 25년 — 7/1 부터 한도 500억(지금 400억) · 사후관리 10년을 같이 말함', old25.limit === 4e10 && old25.lines.join().includes('한도 500억원(지금 400억원)') && !old25.lines.join().includes('6월 30일까지 증여해야'), old25.lines)
+  check('가업상속공제도 같은 날로 — 15년 회사는 7/1 상속부터 없음', inheritancePlan(fifteen, reg, sv, null, '2027-06-30').familyBiz !== null && inheritancePlan(fifteen, reg, sv, null, '2027-07-01').familyBiz === null)
+}
+
 /* ---- D-131: 가업승계 증여세 과세특례 ---- */
 check('특례 세액: 50억 → (50억 − 10억) × 10% = 4억', successionSpecialTax(5e9) === 4e8)
 check('특례 세액: 150억 → 120억 × 10% + 20억 × 20% = 16억', successionSpecialTax(1.5e10) === 1.2e9 + 2e9 * 0.2)
 check('특례 세액: 10억 이하는 0', successionSpecialTax(1e9) === 0 && successionSpecialTax(3e8) === 0)
 check('특례 한도: 10년 300억 · 20년 400억 · 30년 600억 · 10년 미만 0', successionLimit(10) === 3e10 && successionLimit(25) === 4e10 && successionLimit(31) === 6e10 && successionLimit(9) === 0 && successionLimit(null) === 0)
 const pOld = viewProfile({ ...raw, ceoAge: '65', bizYears: '15' })
-const big = giftPlan(pOld, reg, sv, { recipientId: 'c', mode: 'pct', amount: 50 })
+const big = giftPlan(pOld, reg, sv, { recipientId: 'c', mode: 'pct', amount: 50 }, TODAY)
 check('특례: 요건(60세 · 18세 자녀 · 10년) 맞으면 · 업종은 확인 필요', !!big.succession && big.succession.checks[0].state === 'ok' && big.succession.checks[2].state === 'ok' && big.succession.state === 'unknown')
 check('특례: 22억(5만주) → (22억 − 10억) × 10% = 1.2억 · 일반보다 적음', !!big.succession && big.succession.specialTax === (5e4 * sv.perShare - 1e9) * 0.1 && big.succession.total < big.tax, big.succession)
 check('특례: 가업자산 비율을 안 적으면 ★', big.succession!.verify.some((v) => v.includes('가업자산 비율')))
-const young = giftPlan(viewProfile({ ...raw, ceoAge: '52', bizYears: '15' }), reg, sv, { recipientId: 'c', mode: 'pct', amount: 10 })
+const young = giftPlan(viewProfile({ ...raw, ceoAge: '52', bizYears: '15' }), reg, sv, { recipientId: 'c', mode: 'pct', amount: 10 }, TODAY)
 check('특례: 대표 52세면 요건 안 됨', young.succession?.state === 'no' && young.succession.checks[0].state === 'no')
-const half = giftPlan(viewProfile({ ...raw, ceoAge: '65', bizYears: '15', bizAssetRatio: '80' }), reg, sv, { recipientId: 'c', mode: 'pct', amount: 50 })
+const half = giftPlan(viewProfile({ ...raw, ceoAge: '65', bizYears: '15', bizAssetRatio: '80' }), reg, sv, { recipientId: 'c', mode: 'pct', amount: 50 }, TODAY)
 check('특례: 가업자산 80% → 20% 몫은 특례 밖(일반 증여세)', !!half.succession && Math.abs(half.succession.excessValue - 5e4 * sv.perShare * 0.2) < 1 && half.succession.excessTax > 0)
-check('특례: 배우자에게는 특례 비교 없음', giftPlan(pOld, reg, sv, { recipientId: 'b', mode: 'shares', amount: 100 }).succession === null)
+check('특례: 배우자에게는 특례 비교 없음', giftPlan(pOld, reg, sv, { recipientId: 'b', mode: 'shares', amount: 100 }, TODAY).succession === null)
 
 /* ---- 상속 ---- */
-const inh = inheritancePlan(p, reg, sv, g10)
+const inh = inheritancePlan(p, reg, sv, g10, TODAY)
 check('상속: 대표 재산 = 부동산 + 금융 + 주식(6만주 × 1주 가치)', inh.ok && inh.estate === 15e8 + 3e8 + 60000 * sv.perShare && inh.taxNow > 0, inh)
 check('상속: 증여 뒤 10년 지나면 상속세가 준다', !!inh.withGift && inh.withGift.after10 < inh.taxNow)
 check('상속: 10년 안이면 증여가 다시 더해진다(10년 뒤보다 많다)', !!inh.withGift && inh.withGift.within10 >= inh.withGift.after10)
 
-const fb = inheritancePlan(viewProfile({ ...raw, bizYears: '15' }), reg, sv, null)
+const fb = inheritancePlan(viewProfile({ ...raw, bizYears: '15' }), reg, sv, null, TODAY)
 check('가업상속공제 ★: 15년 경영 → 주식가치 전부 공제(한도 300억 안) · 상속세가 준다', !!fb.familyBiz && fb.familyBiz.deduction === 60000 * sv.perShare && fb.familyBiz.tax < fb.taxNow && fb.familyBiz.verify.length > 0)
-check('가업상속공제: 경영 햇수를 모르면 계산하지 않는다', inheritancePlan(p, reg, sv, null).familyBiz === null)
+check('가업상속공제: 경영 햇수를 모르면 계산하지 않는다', inheritancePlan(p, reg, sv, null, TODAY).familyBiz === null)
 
 /* ---- 가지급금 · 퇴직금 ---- */
 const loan = loanPlan(p)
@@ -288,8 +312,8 @@ check('금액: "1억 5천" = 1억 5천만 · "5천" 은 5천원인지 5천만원
     try {
       const cp = cashPlan(pv, regR, svR, target, TODAY)
       const sp = salaryPlan(pv, { mode: pick(['rate', 'net', 'min'] as const), ratePct: pick([12, 20, 35]), netMonthly: pick([3e6, 8e6, 3e7]) })
-      const gp = giftPlan(pv, regR, svR, { recipientId: 'b', mode: pick(['pct', 'free', 'budget', 'value'] as const), amount: pick([10, 1e8, 5e8]) })
-      const ip = inheritancePlan(pv, regR, svR, gp)
+      const gp = giftPlan(pv, regR, svR, { recipientId: 'b', mode: pick(['pct', 'free', 'budget', 'value'] as const), amount: pick([10, 1e8, 5e8]) }, TODAY)
+      const ip = inheritancePlan(pv, regR, svR, gp, TODAY)
       const lp = loanPlan(pv)
       const rp = retirePlan(pv, TODAY)
       const nums = [
@@ -374,7 +398,7 @@ check('금액: "1억 5천" = 1억 5천만 · "5천" 은 5천원인지 5천만원
   const recEstate = { ...rec, taxProfile: { ...rec.taxProfile, estateRealEstate: '15억', estateFinancial: '3억', children: '2' } }
   const pE = viewProfile(recEstate.taxProfile)
   const t4out = runWith('t4', 'i1', calcPrefill('t4', recEstate).values)
-  const inhNow = inheritancePlan(pE, reg, shareValueOf(pE, reg), null)
+  const inhNow = inheritancePlan(pE, reg, shareValueOf(pE, reg), null, TODAY)
   check('미리 채움: 08 상속세 계산기 = 절세 설계 "지금 상속되면"', inhNow.ok && Math.abs(lineWon(t4out, 'h_out', '납부할 상속세') - inhNow.taxNow) <= 1, [lineWon(t4out, 'h_out', '납부할 상속세'), inhNow.taxNow])
   check('미리 채움: 모르는 칸을 0 으로 둔 것을 알린다', calcPrefill('t3', rec).names.includes('모르는 칸은 0(절세 설계와 같게)'))
   const calcIds = new Set<string>()

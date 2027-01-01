@@ -24,6 +24,7 @@ import { calcAge, formatDate, parseLocalDate } from '../lib/date'
 import { calendarYearsBetween, formatAge, formatTaxRemaining } from '../lib/lineage'
 import { EMPTY_FORM, PLACEHOLDER_BIRTH, PLACEHOLDER_STARTUP, openSavedForm, withoutPlaceholders } from '../lib/formDefaults'
 import { REVISED_RULE_ALERT } from '../lib/rules'
+import { ZONE27_ALERT, zone27Listed, zone27Of } from '../lib/zones'
 import {
   BUSINESS_TYPES,
   INDUSTRIES,
@@ -34,6 +35,7 @@ import {
 
 // 로컬 달력 날짜 (new Date('YYYY-MM-DD') 는 UTC 라 시간대마다 날짜가 달라진다)
 const BASE = new Date(2026, 5, 24) // 2026-06-24
+const BASE27 = new Date(2027, 5, 24)
 const BASE_YEAR = BASE.getFullYear()
 
 const EMPTY_ADV: AdvancedInput = {
@@ -140,7 +142,8 @@ function effectiveOver(f: FormData): boolean {
 // ---------------------------------------------------------------------------
 // 1) 구조적 불변식 — 모든 조합에 적용
 // ---------------------------------------------------------------------------
-function checkStructure(f: FormData, r: JudgementResult) {
+function checkStructure(f: FormData, r: JudgementResult, base: Date = BASE) {
+  const baseYear = base.getFullYear()
   check(VERDICTS.includes(r.overall), 'overall 유효값', `overall=${r.overall}`, f)
   check(
     r.oneLineConclusion === (r.notice ?? VERDICT_ONELINE[r.overall]),
@@ -241,14 +244,14 @@ function checkStructure(f: FormData, r: JudgementResult) {
   if (L.taxRemainingYears !== null) {
     check(Number.isInteger(L.taxRemainingYears), '감면 잔여 정수', `${L.taxRemainingYears}`, f)
     check(L.hasTaxRemaining === L.taxRemainingYears >= 1, '감면 잔여 표시 일치', `${L.taxRemainingYears}/${L.hasTaxRemaining}`, f)
-    check(L.taxLastYear !== null && L.taxRemainingYears === Math.max(0, L.taxLastYear - BASE_YEAR + 1), '감면 잔여 = 마지막해-올해+1', `${L.taxLastYear}`, f)
+    check(L.taxLastYear !== null && L.taxRemainingYears === Math.max(0, L.taxLastYear - baseYear + 1), '감면 잔여 = 마지막해-올해+1', `${L.taxLastYear}`, f)
   }
 }
 
 // ---------------------------------------------------------------------------
 // 2) 도메인 규칙
 // ---------------------------------------------------------------------------
-function checkDomain(f: FormData, r: JudgementResult) {
+function checkDomain(f: FormData, r: JudgementResult, base: Date = BASE) {
   const tax = r.frameworks[0]
   const startup = r.frameworks[1]
   const income = r.coreItems.find((i) => i.key === 'incomeTax')
@@ -316,7 +319,7 @@ function checkDomain(f: FormData, r: JudgementResult) {
     }
   }
   if (validDate(f.birthDate)) {
-    const now = ageAt(f.birthDate, formatDate(BASE))
+    const now = ageAt(f.birthDate, formatDate(base))
     check(r.youth.startupLaw === now <= 39, '창업지원법청년 39이하(오늘 나이)', `${now}`, f)
   }
 
@@ -342,15 +345,21 @@ function checkDomain(f: FormData, r: JudgementResult) {
   }
 
   // D-318: 2026 이후 창업은 개정 감면율표 — 경기 · 인천 과밀억제권역 밖인데 인구감소지역인지 모르면 good 금지 · 주소 안내
-  if (f.startupDate >= '2026-01-01' && f.region === 'gyeonggi_incheon' && f.overconcentration === 'no' && !(f.popDecline === 'yes' || f.popDecline === 'no')) {
+  if (f.startupDate >= '2026-01-01' && f.startupDate < '2027-01-01' && f.region === 'gyeonggi_incheon' && f.overconcentration === 'no' && !(f.popDecline === 'yes' || f.popDecline === 'no')) {
     check(r.overall !== 'good', '2026 경기·인천 인구감소지역 모름 종합 good아님', r.overall, f)
     check(r.alerts.includes(REVISED_RULE_ALERT), '2026 경기·인천 인구감소지역 안내', r.alerts.join('|'), f)
   }
   // D-318: 감면율은 표 안의 값만 — 청년 100 · 75 · 50 / 일반 50 · 25 · 0
-  check([100, 75, 50, null].includes(r.taxRate.youth) && [50, 25, 0, null].includes(r.taxRate.general), '감면율 표 안의 값', JSON.stringify(r.taxRate), f)
+  // D-1077: 2027년부터 창업은 네 권역 — 일반 60 · 70 은 그때만 · 권역을 모르면 good 금지가 아니라 폭으로(일반은 null) · 고시 기준이라는 안내
+  if (f.startupDate >= '2027-01-01' && f.overconcentration !== 'yes' && f.region !== 'seoul' && f.region !== '') check(r.alerts.includes(ZONE27_ALERT), '2027 권역 시행령 전 안내', r.alerts.join('|'), f)
+  if (f.startupDate >= '2027-01-01' && f.region === 'gyeonggi_incheon' && f.popDecline !== 'yes') {
+    for (const it of r.coreItems) if (it.key !== 'incomeTax') check(it.verdict !== 'good', '2027 수도권 지방세 good아님(과밀 밖이어도)', `${it.key}=${it.verdict}`, f)
+  }
+  if (f.startupDate < '2027-01-01') check([50, 25, 0, null].includes(r.taxRate.general), '2026년까지 창업은 60 · 70 구간 없음', JSON.stringify(r.taxRate), f)
+  check([100, 75, 50, null].includes(r.taxRate.youth) && [70, 60, 50, 25, 0, null].includes(r.taxRate.general), '감면율 표 안의 값', JSON.stringify(r.taxRate), f)
   if (f.startupDate < '2026-01-01') check(r.taxRate.youth !== 75 && r.taxRate.general !== 25, '2025년까지 창업은 75 · 25 구간 없음', JSON.stringify(r.taxRate), f)
   // D-136: 예비창업(창업일이 아직 안 옴) → 안내 · good 금지
-  if (validDate(f.startupDate) && f.startupDate > formatDate(BASE) && validDate(f.birthDate)) {
+  if (validDate(f.startupDate) && f.startupDate > formatDate(base) && validDate(f.birthDate)) {
     check(r.notice === NOTICE_PRE_STARTUP, '예비창업 안내', `${r.notice}`, f)
     check(r.overall !== 'good', '예비창업 종합 good아님', r.overall, f)
   }
@@ -365,7 +374,7 @@ function checkDomain(f: FormData, r: JudgementResult) {
 // ---------------------------------------------------------------------------
 const AGES = ['1995-06-01', '1988-06-01', '1986-06-01', '1971-06-01']
 // 업력 2년 / 10년 / 마지막 과세연도(2022+4=2026) / 2026 창업(개정) / 예비창업(아직 안 옴)
-const STARTUP_DATES = ['2024-01-01', '2016-01-01', '2022-03-01', '2026-02-01', '2026-12-01']
+const STARTUP_DATES = ['2024-01-01', '2016-01-01', '2022-03-01', '2026-02-01', '2026-12-01', '2027-02-01']
 const ADV_VARIANTS: { name: string; adv: Partial<AdvancedInput> }[] = [
   { name: 'none', adv: {} },
   { name: 'orig2024', adv: { originalStartDate: '2024-03-01', prevIndustryRelation: 'same' } },
@@ -390,19 +399,20 @@ for (const bt of BUSINESS_TYPES) {
                   birthDate: birth,
                   startupDate: sd,
                   region: REGIONS[total % REGIONS.length].value,
+                  ...(sd >= '2027-01-01' ? { zone27: (['', '1', '2', '3', '4', 'unknown'] as const)[total % 6], popDecline: (['', 'yes', 'no'] as const)[total % 3] } : {}),
                 },
                 av.adv,
               )
               let r: JudgementResult
               try {
-                r = judge(f, BASE)
+                r = judge(f, sd >= '2027-01-01' ? BASE27 : BASE)
               } catch (e) {
                 failures.push({ rule: '예외 발생', detail: String(e), form: describe(f) })
                 total++
                 continue
               }
-              checkStructure(f, r)
-              checkDomain(f, r)
+              checkStructure(f, r, sd >= '2027-01-01' ? BASE27 : BASE)
+              checkDomain(f, r, sd >= '2027-01-01' ? BASE27 : BASE)
               total++
             }
           }
@@ -592,6 +602,86 @@ const CASES: Expect[] = [
     form: mkForm({ startupDate: '2024-01-01', birthDate: '1995-06-01', region: 'gyeonggi_incheon', overconcentration: 'no' }),
     expect: (r) => [rate(r) === 100 && !r.alerts.includes(REVISED_RULE_ALERT) && r.taxRate.line.includes('2025년까지'), `rate=${rate(r)} line=${r.taxRate.line}`],
   },
+  // ---- D-1077 2027년 이후 창업 — 네 권역(조특법 §6① · 부칙 §40) ----
+  ...(
+    [
+      ['1', 'gyeonggi_incheon', 75, 25],
+      ['2', 'other_local', 100, 50],
+      ['3', 'other_local', 100, 60],
+      ['4', 'other_local', 100, 70],
+    ] as const
+  ).flatMap(([z, region, youth, general]) => [
+    {
+      name: `[D-1077] 2027 창업 · ${z}권역 · 청년 → ${youth}%`,
+      form: mkForm({ startupDate: '2027-02-01', birthDate: '1995-06-01', region, overconcentration: 'no', zone27: z, popDecline: z === '1' ? 'no' : '' }),
+      base: BASE27,
+      expect: (r: JudgementResult): [boolean, string] => [rate(r) === youth && item(r, 'incomeTax') === 'good' && r.taxRate.line.includes('2027년 이후') && r.taxRate.line.includes(`${z}권역`), `rate=${rate(r)} line=${r.taxRate.line}`],
+    },
+    {
+      name: `[D-1077] 2027 창업 · ${z}권역 · 일반 → ${general}%`,
+      form: mkForm({ startupDate: '2027-02-01', birthDate: '1971-06-01', region, overconcentration: 'no', zone27: z, popDecline: z === '1' ? 'no' : '' }),
+      base: BASE27,
+      expect: (r: JudgementResult): [boolean, string] => [rate(r) === general && r.coreItems[0].reasons.some((x) => x.includes(`${general}%`)) && !r.coreItems[0].reasons.some((x) => x.includes('2026년 이후 창업')), `rate=${rate(r)} ${r.coreItems[0].reasons.join('|')}`],
+    },
+  ]),
+  {
+    name: '[D-1077] 2026.12.31 창업 · 4권역 · 일반 → 종전 표 50%(부칙 §40①)',
+    form: mkForm({ startupDate: '2026-12-31', birthDate: '1971-06-01', zone27: '4' }),
+    base: BASE27,
+    expect: (r) => [rate(r) === 50 && !r.alerts.includes(ZONE27_ALERT), `rate=${rate(r)} ${r.alerts.join('|')}`],
+  },
+  {
+    name: '[D-1077] 2027 창업 · 서울 · 일반 → 0% · 생계형 1억 400만원',
+    form: mkForm({ startupDate: '2027-02-01', birthDate: '1971-06-01', region: 'seoul', overconcentration: 'yes' }),
+    base: BASE27,
+    expect: (r) => [rate(r) === 0 && r.coreItems[0].reasons.some((x) => x.includes('1억 400만원')) && !r.alerts.includes(ZONE27_ALERT), `rate=${rate(r)} ${r.coreItems[0].reasons.join('|')}`],
+  },
+  {
+    name: '[D-1077] 2027 창업 · 지방인데 권역 모름 · 일반 → 폭으로(50~70%) · 지어내지 않음',
+    form: mkForm({ startupDate: '2027-02-01', birthDate: '1971-06-01' }),
+    base: BASE27,
+    expect: (r) => [rate(r) === null && r.taxRate.line.includes('50~70%') && r.coreItems[0].reasons.some((x) => x.includes('주소(시 · 군 · 구) ★확인')), `line=${r.taxRate.line}`],
+  },
+  {
+    name: '[D-1077] 2027 창업 · 화성(수도권 과밀 밖) → 취득세 · 재산세 대상 아님 · 가평이면 봄 · 2026 창업은 예전 그대로',
+    form: mkForm({ startupDate: '2027-02-01', birthDate: '1995-06-01', region: 'gyeonggi_incheon', overconcentration: 'no', zone27: '1', popDecline: 'no' }),
+    base: BASE27,
+    expect: (r) => {
+      const g = judge(mkForm({ startupDate: '2027-02-01', birthDate: '1995-06-01', region: 'gyeonggi_incheon', overconcentration: 'no', zone27: '3', popDecline: 'yes' }), BASE27)
+      const o = judge(mkForm({ startupDate: '2026-12-01', birthDate: '1995-06-01', region: 'gyeonggi_incheon', overconcentration: 'no', zone27: '1', popDecline: 'no' }), BASE27)
+      const v = [r, g, o].map((x) => `${item(x, 'acquisitionTax')}/${item(x, 'propertyTax')}`)
+      return [v.join() === 'bad/bad,good/good,good/good', v.join()]
+    },
+  },
+  {
+    name: '[D-1077] 2026 창업 · 4권역 · 2027년 벤처 확인 → 80%(확인일로 표를 고름 · 부칙 §40②) · 2026년 확인은 그대로 50%',
+    form: mkForm({ startupDate: '2026-02-01', birthDate: '1971-06-01', zone27: '4', ventureDate: '2027-02-01' }),
+    base: BASE27,
+    expect: (r) => {
+      const o = judge(mkForm({ startupDate: '2026-02-01', birthDate: '1971-06-01', zone27: '4', ventureDate: '2026-12-01' }), BASE27)
+      const s = judge(mkForm({ startupDate: '2026-02-01', birthDate: '1971-06-01', region: 'seoul', overconcentration: 'yes', ventureDate: '2027-02-01' }), BASE27)
+      return [rate(r) === 80 && r.taxRate.line.includes('벤처') && r.alerts.includes(ZONE27_ALERT) && rate(o) === 50 && rate(s) === 50, `${rate(r)} ${rate(o)} ${rate(s)} ${r.taxRate.line}`]
+    },
+  },
+  {
+    name: '[D-1077] 주소 → 권역(고시 별표 229곳) — 시 · 군 · 구를 모르면 비움',
+    form: mkForm({}),
+    expect: () => {
+      const want: [string, string][] = [
+        ['서울특별시 강남구 테헤란로 1', '1'], ['경기도 화성시 동탄대로 1', '1'], ['경기도 안성시 공도읍 1', '2'], ['경기도 동두천시 1', '3'], ['경기 가평군 1', '3'], ['경기도 광주시 1', '1'],
+        ['인천광역시 연수구 1', '1'], ['인천 강화군 1', '3'], ['대전 유성구 1', '2'], ['세종특별자치시 한누리대로 1', '2'], ['제주특별자치도 제주시 1', '3'],
+        ['부산광역시 해운대구 1', '2'], ['부산 서구 1', '3'], ['대구광역시 서구 1', '3'], ['대구 군위군 1', '4'], ['대구 수성구 1', '2'], ['울산 울주군 1', '3'], ['울산 중구 1', '2'],
+        ['전남광주통합특별시 북구 1', '2'], ['광주광역시 서구 1', '2'], ['전라남도 순천시 1', '3'], ['전남 해남군 1', '4'], ['강원특별자치도 원주시 1', '2'], ['강원 홍천군 1', '3'], ['강원도 삼척시 1', '4'],
+        ['충청북도 청주시 흥덕구 1', '2'], ['충북 영동군 1', '4'], ['충북 제천시 1', '3'], ['충청남도 천안시 서북구 1', '2'], ['충남 공주시 1', '3'], ['충남 금산군 1', '4'],
+        ['전북특별자치도 전주시 덕진구 1', '2'], ['전북 완주군 1', '3'], ['전북 정읍시 1', '4'], ['경상북도 구미시 1', '2'], ['경북 포항시 남구 1', '3'], ['경북 안동시 1', '4'],
+        ['경상남도 창원시 성산구 1', '3'], ['경남 밀양시 1', '4'], ['경기도', ''], ['부산', ''], ['', ''], ['대전', '2'],
+      ]
+      const bad = want.filter(([a, z]) => zone27Of(a) !== z).map(([a, z]) => `${a}→${zone27Of(a)}(${z})`)
+      // 고시의 곳 수: 3권역 = 따로 적힌 54 + 제주 1 = 55 / 4권역 = 따로 적힌 것 + 나머지로 둔 도
+      const n3 = ['전남', '부산', '대구', '인천', '울산', '경기', '강원', '충북', '충남', '전북', '경북', '경남'].reduce((a, x) => a + zone27Listed(x, '3'), 0)
+      return [bad.length === 0 && n3 === 54, `${bad.join(' ')} 3권역=${n3}`]
+    },
+  },
   {
     name: '[D-336] 2025년 이후 창업 → 같은 해 통합고용세액공제와 함께 못 받을 수 있음 ★ · 2024년 창업은 그 안내 없음',
     form: mkForm({ startupDate: '2025-03-01', birthDate: '1995-06-01', region: 'other_local', overconcentration: 'no' }),
@@ -713,7 +803,7 @@ const CASES: Expect[] = [
   {
     name: '[2] 비청년 + 과밀 → 조특법·종합 good 아님, 생계형·벤처 ★확인',
     form: mkForm({ birthDate: '1971-06-01', region: 'gyeonggi_incheon', overconcentration: 'yes' }),
-    expect: (r) => [r.overall !== 'good' && tax(r) === 'conditional' && item(r, 'incomeTax') === 'conditional' && hasAlert(r, '생계형(연 매출 8천만원 이하)'), `overall=${r.overall} tax=${tax(r)}`],
+    expect: (r) => [r.overall !== 'good' && tax(r) === 'conditional' && item(r, 'incomeTax') === 'conditional' && hasAlert(r, '생계형(연 수입금액 1억 400만원 이하'), `overall=${r.overall} tax=${tax(r)}`],
   },
   {
     name: '[2] 청년 + 과밀 → 주의(50%) — 비청년보다 나쁘지 않음',

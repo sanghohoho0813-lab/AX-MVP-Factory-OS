@@ -43,10 +43,13 @@ const flat = (s: string | null | undefined) => String(s ?? '').replace(/[\s·・
 const hit = (text: string, words: readonly string[]) => words.some((w) => text.includes(w.toLowerCase()))
 
 /** 업종 글이 융자제외 업종인가 — 여러 업종이 적혀 있으면(제조 · 도소매 …) 주된 업종을 모르므로 단정하지 않는다 */
-export function kosmeExcluded(industry: string): { rule: ExcludedIndustry; sure: boolean } | null {
+export const kosmeExcluded = (industry: string) => excludedIn(KOSME_EXCLUDED, industry)
+
+/** 공고의 제외 업종 표(중진공 · 소상공인)에 대어 본다 */
+export function excludedIn(list: readonly ExcludedIndustry[], industry: string): { rule: ExcludedIndustry; sure: boolean } | null {
   const text = flat(industry)
   if (!text) return null
-  for (const rule of KOSME_EXCLUDED) {
+  for (const rule of list) {
     if (!hit(text, rule.words)) continue
     if (rule.allow && hit(text, rule.allow)) continue
     const OTHER = ['제조', '제작', '소프트웨어', '플랫폼', '앱개발', '연구개발', '컨설팅', '프로그램', '디자인', '도소매', '도매', '유통', '음식', '숙박', '운송', '엔지니어링', '설계', '광고', '간판', '장비', '자재', '용품', '의자']

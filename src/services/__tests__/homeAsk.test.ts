@@ -1054,6 +1054,13 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     const r = runListAsk(listAsk('중진공 신청할 수 있는 업체 어디야')!, all, '2027-01-04')
     check('D-1075 지난해 떨어진 곳 먼저 · 자금 · 맡는 지부 · 안 되는 곳 수 · 통과를 뜻하지 않는다고', r.title.includes('2곳') && r.rows[0].label === '가람기계' && /올해 다시 · 경기남부지부/.test(r.rows[0].value) && (r.notes ?? []).some((n) => n.includes('안 되는 곳 1')) && (r.notes ?? []).some((n) => n.includes('뜻하지 않아요')), JSON.stringify([r.title, r.rows, r.notes]))
     check('D-1075 다시 낼 곳만 · 닫힌 계정은 목록 0 · 2028년에는 예전 목록', runListAsk(listAsk('작년에 중진공 떨어진 업체 어디야')!, all, '2027-01-04').rows.length === 1 && runListAsk(listAsk('중진공 신청할 수 있는 업체 어디야')!, all, '2027-01-04', () => false).rows.length === 0 && !(runListAsk(listAsk('중진공 신청할 수 있는 업체 어디야')!, all, '2028-01-04').notes ?? []).some((n) => n.includes('2027년')))
+    // D-1078 소상공인 자금은 소상공인 공고 목록으로 — 나래유통(직원 2명 도매)은 중진공이 아니라 여기
+    const semas: [string, string | undefined][] = [['소진공 신청할 수 있는 업체 어디야', 'semas'], ['소상공인 정책자금 되는 업체 알려 줘', 'semas'], ['소상공인 자금 신청할 업체 어디야', 'semas'], ['성장촉진자금 받을 수 있는 업체 어디야', 'semas'], ['소상공인 업체 몇 곳이야', undefined]]
+    const off = semas.filter(([q, want]) => { const a = listAsk(q); return (a?.key === 'module' ? a.kosme : undefined) !== want })
+    check('D-1078 소상공인 자금을 말한 여러 업체 묻기', off.length === 0, JSON.stringify(off.map(([q]) => [q, listAsk(q)])))
+    const low = mk('k4', '두리분식', { industry: '분식점', businessCategory: '음식점업', employeeCount: '2명', customFacts: {} })
+    const sr = runListAsk(listAsk('소진공 신청할 수 있는 업체 어디야')!, [...all, low], '2027-01-04')
+    check('D-1078 소상공인이 아닌 곳 · 확인할 곳 수를 같이 · 통과를 뜻하지 않는다고', (sr.notes ?? []).some((n) => /소상공인이 아닌 곳 2/.test(n)) && (sr.notes ?? []).some((n) => /확인할 곳 2/.test(n)) && (sr.notes ?? []).some((n) => n.includes('뜻하지 않아요')), JSON.stringify([sr.title, sr.rows, sr.notes]))
   }
   const big = runListAsk(listAsk('미수금 있는 업체 알려 줘')!, many, T)
   check("D-784 많으면 8곳까지 · '그 밖에 n곳' 한 줄 · 머리 글의 수 · 합계는 전체", big.rows.length === 8 && big.rows[0].label === '많은업체10' && (big.notes ?? []).some((n) => /그 밖에 3곳/.test(n)) && big.title === '받을 돈이 있는 업체 11곳 · 모두 6,600,000원', { n: big.rows.length, title: big.title })

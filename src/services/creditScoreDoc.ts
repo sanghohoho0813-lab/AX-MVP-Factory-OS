@@ -63,6 +63,13 @@ export function lowestScoreOf(value: string): number | null {
   return nums.length ? Math.min(...nums) : null
 }
 
+/** NICE 점수(소상공인 자금은 NICE 로 본다) — NICE 라고 적힌 것만. 기관 이름 없이 하나만 적었으면 그 점수 · KCB 만 있으면 null */
+export function niceScoreOf(value: string): number | null {
+  const nice = /(?:NICE|나이스|지키미)\s*[:：]?\s*(\d{3})(?!\d)/i.exec(String(value || ''))
+  if (nice) return Number(nice[1])
+  return /KCB|올크레딧/i.test(String(value || '')) ? null : lowestScoreOf(value)
+}
+
 /** D-388 칸 글의 조회일(YYYY-MM-DD) — 없으면 '' */
 export function creditScoreDateOf(value: string): string {
   return /(20\d{2}-\d{2}-\d{2})\s*조회/.exec(String(value || ''))?.[1] ?? ''

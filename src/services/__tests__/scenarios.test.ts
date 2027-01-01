@@ -240,6 +240,18 @@ check(
 )
 check('F14 업력 28년 — 창업감면 3가지는 안 맞음(창업 5년 지남)', ['startup-new', 'startup-convert', 'startup-move'].every((id) => bK[id] === 'no') && bigRuns.find((x) => x.id === 'startup-new')!.fit.why.includes('5년'))
 check('F15 가업승계 근거 — 업력 · 대표 나이 · 자녀가 한 줄에', /업력 28년 · 대표 만 64세 · 자녀 2명/.test(bigRuns.find((x) => x.id === 'tax-succession')!.fit.why), bigRuns.find((x) => x.id === 'tax-succession')!.fit.why)
+{
+  // D-1077 가업승계 기준이 2027.7.1 에 바뀐다 — 15년 회사는 6/30 까지가 마지막 · 28년 회사는 한도와 사후관리가 바뀐다
+  const why = (founded: string, on: string) => runScenarios({ ...big, establishedAt: founded }, on, () => true, true).find((x) => x.id === 'tax-succession')!.fit
+  const mid = why('2011-05-01', '2027-02-01')
+  const midAfter = why('2011-05-01', '2027-07-01')
+  const long = why(big.establishedAt, '2027-02-01')
+  check('D-1077 가업승계 — 15년 회사: 6/30 까지 증여 · 7/1 부터는 안 맞음(20년) · 28년 회사: 7/1 부터 한도 · 사후관리 10년', mid.kind === 'fit' && mid.why.includes('2027.6.30까지') && midAfter.kind === 'no' && midAfter.why.includes('20년 이상') && long.kind === 'fit' && long.why.includes('사후관리 10년(지금 400억'), [mid, midAfter, long])
+  // 자사주 — 2027년부터 회사가 사면 배당. '팔기 vs 소각' 대신 자사주 vs 배당, 다른 사람에게 파는 길은 참고로만
+  const own = (on: string) => runScenarios(big, on, () => true, true).find((x) => x.id === 'tax-treasury')!
+  const [o26, o27] = [own('2026-12-20'), own('2027-01-04')]
+  check('D-1077 자사주 상황 예시 — 2027년에는 추천 · 비교에 주식 팔기가 없다(회사가 아닌 사람에게 팔 때만) · 2026년은 예전 그대로', !/\[추천\] 주식 팔기|추천 주식 팔기/.test(o27.lines.join('\n')) && o27.lines.some((l) => l.includes('회사가 사기(의제배당)')) && o26.lines.some((l) => l.includes('주식 팔기(자기주식 등)')), [o26.lines, o27.lines])
+}
 // 연구소가 이미 있으면 설립 상황은 안 맞음
 const bigLab = mk({ ...JSON.parse(JSON.stringify(big)), id: 'bl', factValues: { ...big.factValues, researchLab: '기업부설연구소(2015 인정)' } })
 check('F16 연구소가 이미 있으면 "연구소 설립" 은 안 맞음(까닭: 이미 있음)', kinds(runScenarios(bigLab, today))['lab-two'] === 'no')

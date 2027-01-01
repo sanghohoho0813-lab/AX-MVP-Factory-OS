@@ -1384,7 +1384,8 @@ check('지역: 빈 주소는 빈 값', regionOf('') === '' && regionOf('   ') ==
     const r = unlistedShareValuation({ ...base, income: [100_000_000, 200_000_000, 300_000_000] })
     check('세금: 비상장주식 순손익 가중 · 일반법인 2:3 · 1주 220,000원', Math.round(r.perShareIncomeValue) === 233333 && Math.round(r.finalPerShare) === 220000, JSON.stringify({ i: r.perShareIncomeValue, f: r.finalPerShare }))
     // D-332 기준 연도 · 다음 점검 — 해가 바뀌면 알림(고용 · 창업 · 연구소 기준)
-    check('D-332 기준표 2026년 · 다음 점검 2027-01-01 · 2026-12-31 은 그대로 · 2027-01-01 부터 알림', lawBasisStatus('2026-12-31').stale === false && lawBasisStatus('2027-01-01').stale === true && lawBasisStatus('2026-10-29').nextReview === '2027-01-01')
+    check('D-332 기준표 2027년(D-1077 개정 반영) · 다음 점검 2028-01-01 · 2027-12-31 은 그대로 · 2028-01-01 부터 알림', lawBasisStatus('2027-12-31').stale === false && lawBasisStatus('2028-01-01').stale === true && lawBasisStatus('2027-01-01').nextReview === '2028-01-01')
+    check('D-1077 기준표 — 법인세 칸에 06 계산기 세율이 2026년부터 낡았다고 · 상속 칸에 가업승계 6/30 · 7/1 · 자기주식 · 연구 칸에 지방 비율', !!lawBasis().find((b) => b.id === 'corp')!.note?.includes('10 · 20 · 22 · 25%') && ['2027.6.30까지', '2027.7.1부터', '자기주식'].every((w) => lawBasis().find((b) => b.id === 'inherit')!.rows.some((x) => x.label.includes(w))) && lawBasis().find((b) => b.id === 'rnd')!.rows.some((x) => x.value.includes('4권역 150%')))
     // D-321 · D-341 계산 기준표 — 세금 칸은 검토본 계산기 함수에서 읽은 값
     const basis = lawBasis()
     const sec = (id: string) => basis.find((b) => b.id === id)

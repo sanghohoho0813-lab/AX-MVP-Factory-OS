@@ -19,12 +19,14 @@ import { clientFacts, type ClientFacts } from '../tools/shared/clientPrefill'
 import { customFactValue, formatWon, parseWonInput, researchLabOf } from './customerFacts'
 import { continuingOf } from './workRules'
 import { startupRegion } from './clientInsights'
+import { startupRates, startupZone } from '../tools/startupTax/lib/rules'
+import { ZONE27_FROM, ventureRateOf } from '../tools/startupTax/lib/zones'
 import { entityKindOf } from './clientOrder'
 import { latestEmploymentRoster } from './toolResultGroups'
 import { policyHiring } from './policyEvidence'
 import { isExcludedIndustryText } from '../tools/labcare/lib/assessmentOptions'
 import type { ScenarioPreset } from './scenarioPresets'
-import { parseGoalText, profileSuggestions, salaryPlan, viewProfile, type ProfileView, type TaxProfile } from './taxPlan'
+import { parseGoalText, profileSuggestions, salaryPlan, SUCCESSION_NEW_FROM, successionLimit, successionMinYears, viewProfile, type ProfileView, type TaxProfile } from './taxPlan'
 import { CONVERT_MIN, convertCompare } from './corpConvert'
 
 export type FitKind = 'fit' | 'ask' | 'data' | 'no'
@@ -65,6 +67,8 @@ function rndWhy(record: ClientOpsRecord): string {
 /* ------------------------------------------------------------------ */
 
 export interface FitContext {
+  /** 판정하는 날(YYYY-MM-DD) — 해마다 바뀌는 기준을 고를 때 */
+  today: string
   record: ClientOpsRecord
   facts: ClientFacts
   /** 법인 · 개인(근거가 확실) · 모름(이름에 '주식회사' 가 없을 뿐) */
@@ -119,6 +123,7 @@ export function fitContext(record: ClientOpsRecord, today: string): FitContext {
   const roster = latestEmploymentRoster(record)
   const rd = roster ? (roster.data as { counts?: { youthCount?: number; seniorCount?: number; activeCount?: number } }).counts : null
   return {
+    today,
     record,
     facts,
     entity,
@@ -261,15 +266,18 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
     case 'tax-succession': {
       const corp = corpOnly(c, '가업승계 증여특례 받기')
       if (corp) return corp
-      if (months !== null && months < 120) return no(`업력 ${Math.floor(months / 12)}년 — 가업승계 증여특례는 10년 이상 경영한 회사`)
+      const need = successionMinYears(c.today)
+      if (months !== null && months < need * 12) return no(`업력 ${Math.floor(months / 12)}년 — 가업승계 증여특례는 ${need}년 이상 경영한 회사`)
       if (age !== null && age < 50) return no(`대표 만 ${age}세 — 증여특례는 60세 이상 부모가 줄 때(지금 준비할 단계는 아님)`)
-      if (months === null || age === null) return data('업력 · 대표 나이를 알면 판단해요(10년 이상 경영 · 60세 이상)', [months === null ? '설립일' : '', age === null ? '대표 생년월일' : ''].filter(Boolean))
+      if (months === null || age === null) return data(`업력 · 대표 나이를 알면 판단해요(${need}년 이상 경영 · 60세 이상)`, [months === null ? '설립일' : '', age === null ? '대표 생년월일' : ''].filter(Boolean))
       const a = scenarioAnswer(c.record, 'succession')
       if (a === 'no') return no('대표 답: 자녀에게 지분을 넘길 계획 없음', 'succession')
       if (c.children === 0) return no('자녀 없음(절세 현황)')
       const basis = `업력 ${Math.floor(months / 12)}년 · 대표 만 ${age}세`
-      if (c.children !== null && c.children > 0) return fit(`${basis} · 자녀 ${c.children}명`)
-      if (a === 'yes') return fit(`${basis} · 대표 답: 물려줄 계획 있음`, 'succession')
+      // D-1077 2027.7.1 부터 20년 이상 경영한 회사만 — 10 ~ 20년 회사는 6/30 까지가 마지막, 20년 이상은 한도 · 사후관리가 바뀐다
+      const due = c.today >= SUCCESSION_NEW_FROM ? '' : months < 240 ? ' — 2027.6.30까지 증여해야 해요(7/1부터 20년 이상 경영한 회사만)' : ` — 2027.7.1부터 한도 ${krw(successionLimit(Math.floor(months / 12), SUCCESSION_NEW_FROM))} · 사후관리 10년(지금 ${krw(successionLimit(Math.floor(months / 12)))} · 5년)`
+      if (c.children !== null && c.children > 0) return fit(`${basis} · 자녀 ${c.children}명${due}`)
+      if (a === 'yes') return fit(`${basis} · 대표 답: 물려줄 계획 있음${due}`, 'succession')
       return ask('succession', `${SCENARIO_QUESTIONS.succession} — ${basis}`)
     }
     case 'tax-inherit': {
@@ -410,13 +418,22 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
       const birth = f.representativeBirth
       const ageAtStart = /^\d{4}-\d{2}-\d{2}$/.test(birth) ? Number(est.slice(0, 4)) - Number(birth.slice(0, 4)) - (est.slice(5) < birth.slice(5) ? 1 : 0) : null
       if (ageAtStart !== null && ageAtStart <= 34) return no(`대표가 창업 당시 만 ${ageAtStart}세(청년) — 청년 감면이 같거나 더 커요`)
-      const { region, over, popDecline } = startupRegion(f.address)
+      const { region, over, popDecline, zone27 } = startupRegion(f.address)
       if (!region) return data('본점 주소를 알면 판단해요(과밀억제권역 · 수도권 일반 창업이 대상)', ['회사 주소'])
       // D-443 재무제표 연구개발비가 5,000만원 이상이면 — 벤처 확인 길(연구개발기업 유형)을 같이(판정은 그대로 · 기업인증에서 확인)
       const rv = customFactValue(c.record, '연구개발비')
       const rw = rv ? parseWonInput(/^(?:20\d{2}년\s*)?([^(]+)/.exec(rv)?.[1] ?? '') : null
       const rndRoute = rw !== null && rw >= 50_000_000 ? ` · 재무제표 연구개발비 ${rv.replace(/\s*\([^)]*\)\s*$/, '')} — 연구개발기업 유형으로 벤처 확인 검토(기업인증)` : ''
       if (over === 'yes') return fit(`본점 ${f.address.split(' ').slice(0, 2).join(' ')} — 과밀억제권역 일반 창업은 지금 0%, 벤처 확인이면 50%${rndRoute}`)
+      // D-1077 2027년부터 받는 벤처 확인은 권역마다 50 ~ 80% — 수도권 밖도 오른다. 지금 감면율은 창업한 해의 표로
+      if (c.today >= ZONE27_FROM && (zone27 || region !== 'gyeonggi_incheon')) {
+        const place = f.address.split(' ').slice(0, 2).join(' ')
+        if (!zone27) return data(`본점 ${place} — 2027년부터 벤처 확인은 권역마다 50 ~ 80%예요. 시 · 군 · 구를 알면 판단해요`, ['회사 주소(시 · 군 · 구)'])
+        const now = startupRates(startupZone({ region, overconcentration: over, popDecline, zone27 }, est >= '2026-01-01', est >= ZONE27_FROM), est >= '2026-01-01', est >= ZONE27_FROM).general
+        const after = ventureRateOf(c.today, false, zone27)
+        if (now !== null && after > now) return fit(`본점 ${place}(${zone27}권역) — 일반 창업 ${now}%, 지금 벤처 확인을 받으면 ${after}%${rndRoute}`)
+        if (now !== null) return no(`본점 ${place}(${zone27}권역) — 지금 ${now}%라 벤처 확인으로 더 오르지 않아요`)
+      }
       if (region === 'gyeonggi_incheon' && est >= '2026-01-01' && popDecline !== 'yes') return fit(`2026년 창업 · 본점 ${f.address.split(' ').slice(0, 2).join(' ')} — 수도권 일반 창업 25%, 벤처 확인이면 50%${rndRoute}`)
       if (over === 'unknown') return data(`본점 ${f.address.split(' ').slice(0, 2).join(' ')} — 과밀억제권역인지 동까지 봐야 해요. 창업감면 판정에서 확인해요`, ['본점이 과밀억제권역 안인지'])
       return no('수도권 밖 일반 창업은 이미 50% — 벤처 확인으로 더 오르지 않아요')

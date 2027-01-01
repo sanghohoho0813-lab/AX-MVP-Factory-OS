@@ -27,13 +27,13 @@ import { vatYearOverYear, vatYoyText } from './vatReturnDoc'
 import { trendShort, vatTrendOf } from './vatDoc'
 import { latestEmploymentRoster } from './toolResultGroups'
 import { headcountOf, headText } from '../tools/employment/lib/taxCredit'
-import { creditBandOf, creditScoreDateOf, lowestScoreOf } from './creditScoreDoc'
+import { creditBandOf, creditScoreDateOf, lowestScoreOf, niceScoreOf } from './creditScoreDoc'
 import { wonOf } from './taxPlan'
 import { DEBT_RATIO_NO_EQUITY } from '../tools/policyFunding/kosme/notice2027'
 
 export interface PolicyEvidence {
   /** 진단 입력에 덮어쓸 값(미확인을 채우는 것만) */
-  input: Partial<Pick<DiagnosisInput, 'taxArrears' | 'insuranceArrears' | 'debtRatioStatus' | 'bonusItems' | 'strengths' | 'youthEmployment' | 'haveDocs' | 'revenueTrend3y' | 'thisYearTrend' | 'creditBand' | 'debtRatioPct'>>
+  input: Partial<Pick<DiagnosisInput, 'taxArrears' | 'insuranceArrears' | 'debtRatioStatus' | 'bonusItems' | 'strengths' | 'youthEmployment' | 'haveDocs' | 'revenueTrend3y' | 'thisYearTrend' | 'creditBand' | 'niceScore' | 'debtRatioPct'>>
   /** 무엇으로 채웠는지 한 줄씩 */
   notes: string[]
   /** 받으면 확인되는 서류(있으면 더 정확) */
@@ -112,6 +112,8 @@ export function policyEvidence(record: ClientOpsRecord, facts: Pick<ClientFacts,
   const score = lowestScoreOf(scoreText)
   if (score !== null) {
     input.creditBand = creditBandOf(score)
+    const nice = niceScoreOf(scoreText)
+    if (nice !== null) input.niceScore = nice
     // D-388 석 달 넘은 조회면 새로 확인하라고(신청 땐 기관이 새로 조회한다)
     const asked = creditScoreDateOf(scoreText)
     const old = asked && daysBetween(asked, today) > FRESH_DAYS ? ` · ${md(asked)} 조회 — 석 달 넘었어요, 새로 확인` : ''

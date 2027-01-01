@@ -14,6 +14,7 @@ import {
 import ChatBubble from "./ChatBubble";
 import PlanChecklistCard from "./PlanChecklistCard";
 import { KosmeCard } from "../../kosme/KosmeCard";
+import { SemasCard } from "../../semas/SemasCard";
 
 // 심사 포인트 별점 (1~5)
 function FocusStars({ n }: { n: number }) {
@@ -264,8 +265,10 @@ export default function ResultCard({
         </div>
       )}
 
-      {/* 중진공 — 그해 공고에 대어 본 것(낼 수 있는 자금 · 막히는 것 · 맡는 지부) */}
+      {/* 그해 공고에 대어 본 것(낼 수 있는 자금 · 막히는 것 · 맡는 곳) — 중진공이 막힌 소상공인이면 소상공인 자금을 먼저 */}
+      {result.semas && result.semas.state !== "none" && result.kosme?.state === "closed" && <SemasCard semas={result.semas} />}
       {result.kosme && <KosmeCard kosme={result.kosme} />}
+      {result.semas && result.semas.state !== "none" && result.kosme?.state !== "closed" && <SemasCard semas={result.semas} />}
 
       {/* ── ② 추천 기관 & 세부 자금 트랙 ───────────────────────── */}
       <SectionLabel step="②" title="추천 기관 & 세부 자금 트랙" />

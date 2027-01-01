@@ -1,4 +1,4 @@
-// Track Engine — 세부 자금 트랙(혁신성장촉진자금·스마트공장 등) 후보 판정.
+// Track Engine — 세부 자금 트랙(성장촉진자금·스마트공장 등) 후보 판정.
 // 트랙 정의·조건·멘트는 전부 knowledge/special-funding-tracks.json 에서 읽고,
 // 엔진은 signals 키를 프로필로 평가해 가능성(높음/보통)과 근거를 조립한다.
 
@@ -7,6 +7,8 @@ import type { LikelihoodLevel, SpecialTrackCandidate } from "../types";
 import tracksJson from "../knowledge/special-funding-tracks.json";
 import { smallBizStatus } from "./eligibility";
 import { judgeKosme } from "../kosme/judge";
+import { judgeSemas } from "../semas/judge";
+import type { SemasFundKey } from "../semas/notice2027";
 import type { KosmeFundKey } from "../kosme/notice2027";
 
 interface TrackDef {
@@ -16,7 +18,7 @@ interface TrackDef {
   recommendConditions: string[];
   signals: { all?: string[]; any?: string[]; boost?: string[] };
   // D-136: 트랙 요건 — 안 맞으면 후보에서 빼거나 '높음'으로 두지 않는다
-  requires?: { smallBiz?: boolean; maxYears?: number; notInBankruptcy?: boolean; kosme?: KosmeFundKey };
+  requires?: { smallBiz?: boolean; maxYears?: number; notInBankruptcy?: boolean; kosme?: KosmeFundKey; semas?: SemasFundKey };
   checkQuestions: string[];
   requiredDocuments: string[];
   favorableIndustries: string[];
@@ -100,6 +102,7 @@ export function detectSpecialTracks(profile: Profile, limit = 5): SpecialTrackCa
 
   const sb = smallBizStatus(profile);
   const kosme = judgeKosme(profile);
+  const semas = judgeSemas(profile);
   const inBankruptcy =
     profile.input.debtRelief === "파산" || profile.input.debtRelief === "회생";
 
@@ -119,6 +122,14 @@ export function detectSpecialTracks(profile: Profile, limit = 5): SpecialTrackCa
       if (fit.state === "maybe") {
         capLevel = "보통";
         extraCautions.push(`★ ${kosme.checks[0] ?? fit.why}`);
+      }
+    }
+    if (req.semas) {
+      const fit = semas.state === "closed" ? undefined : semas.fits.find((f) => f.fund.key === req.semas);
+      if (!fit) continue;
+      if (fit.state === "maybe") {
+        capLevel = "보통";
+        extraCautions.push(`★ ${fit.why}`);
       }
     }
     if (req.smallBiz) {

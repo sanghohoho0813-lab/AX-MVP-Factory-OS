@@ -9,6 +9,7 @@
 //  - 공제액은 그해 낼 세금을 넘을 수 없다 · 전년 연구개발비가 있으면 증가분 방식 비교를 알린다.
 
 import type { Client } from "../types";
+import { zone27Of, type Zone27 } from "../../startupTax/lib/zones";
 
 export interface TaxCreditEstimate {
   /** 계산 가능 여부 (입력값이 없거나, 규모 때문에 공제율을 모르면 false) */
@@ -42,6 +43,21 @@ export const CATEGORY_RATES: Record<NonNullable<Client["taxCreditCategory"]>, nu
   국가전략기술: 40,
   미정: 25,
 };
+
+/**
+ * D-1077 지방 회사 — 2027-01-01 이후 시작하는 과세연도부터 기본 공제율에 '발생 지역' 비율(1권역 100 · 2권역 110 · 3권역 130 · 4권역 150%)을 곱한다
+ * (조특법 제22152호 §10① · 부칙 §41 · 합계 50% 한도). 그전에 시작한 과세연도(2027년 3월 신고분)는 지금 비율 그대로다.
+ * 지역을 어떻게 볼지(대통령령)가 아직이라 예상 금액에는 넣지 않고 한 줄로만 말한다. 1권역 · 모르는 주소는 말하지 않는다.
+ */
+const RND_ZONE_PCT: Record<Zone27, number> = { "1": 100, "2": 110, "3": 130, "4": 150 };
+export const RND_ZONE_CAP = 50;
+export function rndZoneNote(address: string, category: Client["taxCreditCategory"] = "일반 R&D"): string {
+  const zone = zone27Of(address);
+  if (!zone || zone === "1") return "";
+  const base = CATEGORY_RATES[category ?? "일반 R&D"];
+  const rate = Math.min(RND_ZONE_CAP, (base * RND_ZONE_PCT[zone]) / 100);
+  return `2027년에 시작하는 과세연도부터 지방은 더 받아요 — ${zone}권역 ${base}% → ${rate}%(시행령 전 ★ · 이 금액에는 안 넣음)`;
+}
 
 /** 금액 입력 정리 — 숫자가 아니거나 음수면 0 (0 으로 고쳤으면 fixed=true) */
 function cleanWon(v: number | undefined): { won: number; fixed: boolean } {

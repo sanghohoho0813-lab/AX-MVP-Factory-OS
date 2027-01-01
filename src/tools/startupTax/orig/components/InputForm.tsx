@@ -10,6 +10,7 @@ import {
   YES_NO_UNKNOWN,
 } from '../../lib/options'
 import { REVISED_RULE_FROM } from '../../lib/rules'
+import { ZONE27_FROM } from '../../lib/zones'
 import { Accordion, ChoiceGroup, FieldLabel, HintText, Section } from './ui'
 import DateSelect from './DateSelect'
 import AdvancedSection from './AdvancedSection'
@@ -25,6 +26,21 @@ interface Props {
 
 /** 2019-03-02 → 2019.03.02 */
 const dot = (d: string) => d.replaceAll('-', '.')
+/** D-1077 네 권역 고르기 — 고시 별표의 이름난 곳만 예로 적는다(다 적으면 길다 · 주소가 있으면 저절로) */
+const ZONE27_CAPITAL: { value: string; label: string }[] = [
+  { value: '1', label: '그 밖의 경기 · 인천(1권역)' },
+  { value: '2', label: '안성 · 포천 · 여주 · 양평(2권역)' },
+  { value: '3', label: '가평 · 연천 · 강화 · 옹진(3권역)' },
+  { value: '3n', label: '동두천(3권역)' },
+  { value: 'unknown', label: '잘 모르겠어요' },
+]
+const ZONE27_LOCAL: { value: string; label: string }[] = [
+  { value: '2', label: '2권역 — 대전 · 세종 · 광주 · 청주 · 천안 · 전주 등' },
+  { value: '3', label: '3권역 — 창원 · 포항 · 순천 · 제천 · 공주 · 제주 등' },
+  { value: '4', label: '4권역 — 군 지역이 많은 곳(안동 · 밀양 · 정읍 등)' },
+  { value: 'unknown', label: '잘 모르겠어요' },
+]
+
 type Q = 'businessType' | 'birthDate' | 'startupDate' | 'region' | 'overconcentration' | 'ventureDate' | 'industry' | 'startupForm'
 const Q_ORDER: readonly Q[] = ['businessType', 'birthDate', 'startupDate', 'region', 'overconcentration', 'ventureDate', 'industry', 'startupForm']
 const Q_LABEL: Record<Q, string> = {
@@ -76,13 +92,18 @@ export default function InputForm({ form, onChange, onSubmit, onReset, currentYe
   }
   const folded = (key: string, answered: boolean) => answered && !opened.has(key) && !touched.current.has(key)
   const openQ = (key: string) => setOpened((x) => new Set(x).add(key))
-  const needPop = form.region === 'gyeonggi_incheon' && form.overconcentration !== 'yes' && form.startupDate >= REVISED_RULE_FROM
+  const needPop = form.region === 'gyeonggi_incheon' && form.overconcentration !== 'yes' && form.startupDate >= REVISED_RULE_FROM && form.startupDate < ZONE27_FROM
+  // D-1077 2027년 이후 창업은 네 권역 — 업체 주소가 있으면 저절로 채워진다. 과밀억제권역이면 묻지 않는다
+  const needZone = form.startupDate >= ZONE27_FROM && form.overconcentration !== 'yes' && !!form.region && form.region !== 'seoul'
+  const capital = form.region === 'gyeonggi_incheon'
+  const zoneValue = !form.zone27 ? '' : form.zone27 === 'unknown' ? 'unknown' : capital && form.zone27 === '3' ? (form.popDecline === 'no' ? '3n' : '3') : form.zone27
+  const zoneText = form.zone27 && form.zone27 !== 'unknown' ? `${form.zone27}권역` : form.zone27 === 'unknown' ? '권역 모름' : ''
   const fold = {
     businessType: folded('businessType', !!form.businessType),
     birthDate: folded('birthDate', !!form.birthDate),
     startupDate: folded('startupDate', !!form.startupDate),
     region: folded('region', !!form.region),
-    overconcentration: folded('overconcentration', !!form.overconcentration && !(needPop && !form.popDecline)),
+    overconcentration: folded('overconcentration', !!form.overconcentration && !(needPop && !form.popDecline) && !(needZone && !form.zone27)),
     ventureDate: folded('ventureDate', form.ventureDate !== undefined),
     industry: folded('industry', !!form.industry),
     startupForm: folded('startupForm', !!form.startupForm),
@@ -99,7 +120,7 @@ export default function InputForm({ form, onChange, onSubmit, onReset, currentYe
     birthDate: !!form.birthDate,
     startupDate: !!form.startupDate,
     region: !!form.region,
-    overconcentration: !!form.overconcentration && !(needPop && !form.popDecline),
+    overconcentration: !!form.overconcentration && !(needPop && !form.popDecline) && !(needZone && !form.zone27),
     ventureDate: form.ventureDate !== undefined,
     industry: !!form.industry,
     startupForm: !!form.startupForm,
@@ -185,7 +206,11 @@ export default function InputForm({ form, onChange, onSubmit, onReset, currentYe
       ) : (
       <Section>
         <FieldLabel step={4}>사업장 지역</FieldLabel>
-        <ChoiceGroup options={REGIONS} value={form.region} onSelect={(v) => update('region', v)} />
+        <ChoiceGroup options={REGIONS} value={form.region} onSelect={(v) => {
+          touched.current.add('region')
+          // 지역을 바꾸면 앞 지역의 권역은 남기지 않는다
+          onChange({ ...form, region: v, ...(v === form.region ? {} : { zone27: '' as const }) })
+        }} />
       </Section>
       )}
 
@@ -194,7 +219,7 @@ export default function InputForm({ form, onChange, onSubmit, onReset, currentYe
         <Answered
           n={5}
           label="수도권 과밀억제권역"
-          value={`${labelOf(OVERCONCENTRATIONS, form.overconcentration)}${needPop && form.popDecline ? ` · 인구감소지역 ${labelOf(YES_NO_UNKNOWN, form.popDecline)}` : ''}`}
+          value={`${labelOf(OVERCONCENTRATIONS, form.overconcentration)}${needPop && form.popDecline ? ` · 인구감소지역 ${labelOf(YES_NO_UNKNOWN, form.popDecline)}` : ''}${needZone && zoneText ? ` · ${zoneText}` : ''}`}
           k="overconcentration"
           raw={form.overconcentration}
           onOpen={() => openQ('overconcentration')}
@@ -210,11 +235,27 @@ export default function InputForm({ form, onChange, onSubmit, onReset, currentYe
         />
         <HintText>과밀억제권역 여부에 따라 감면율과 적용 여부가 크게 달라집니다.</HintText>
         {/* D-318 2026년 이후 창업 · 경기 · 인천 과밀억제권역 밖이면 — 인구감소지역인지로 감면율이 한 단계 갈린다 */}
-        {form.region === 'gyeonggi_incheon' && form.overconcentration !== 'yes' && form.startupDate >= REVISED_RULE_FROM && (
+        {needPop && (
           <div className="mt-4 border-t border-gray-100 pt-4" data-testid="startup-pop-decline">
             <p className="mb-3 break-keep text-base font-bold text-gray-800">가평 · 연천 · 강화 · 옹진(수도권 인구감소지역)인가요?</p>
             <ChoiceGroup options={YES_NO_UNKNOWN} value={form.popDecline ?? ''} onSelect={(v) => update('popDecline', v)} columns={3} />
             <HintText>2026년 이후 창업은 이 네 곳이면 수도권 밖과 같은 감면율(청년 100% · 일반 50%), 아니면 청년 75% · 일반 25%입니다.</HintText>
+          </div>
+        )}
+        {needZone && (
+          <div className="mt-4 border-t border-gray-100 pt-4" data-testid="startup-zone27">
+            <p className="mb-3 break-keep text-base font-bold text-gray-800">2027년부터는 권역마다 감면율이 달라요 — 어디인가요?</p>
+            <ChoiceGroup
+              options={capital ? ZONE27_CAPITAL : ZONE27_LOCAL}
+              value={zoneValue}
+              onSelect={(v) => {
+                touched.current.add('overconcentration')
+                const z = (v === '3n' ? '3' : v) as FormData['zone27']
+                onChange({ ...form, zone27: z, ...(capital ? { popDecline: v === 'unknown' ? 'unknown' : v === '3' ? 'yes' : 'no' } : {}) })
+              }}
+              columns={2}
+            />
+            <HintText>일반 창업은 2권역 50% · 3권역 60% · 4권역 70%(수도권 1권역 25%), 청년은 2 ~ 4권역 100%입니다. 업체 주소가 있으면 저절로 골라져요. 권역은 시행령이 나오기 전이라 정부 고시로 봤어요(★ 확인).</HintText>
           </div>
         )}
       </Section>
@@ -241,7 +282,7 @@ export default function InputForm({ form, onChange, onSubmit, onReset, currentYe
               <DateSelect groupLabel="벤처기업 확인일" value={form.ventureDate} onChange={(v) => update('ventureDate', v)} startAt={form.startupDate || '2024-01-01'} minYear={1990} maxYear={currentYear} yearStep={5} />
             </div>
           )}
-          <HintText>창업 후 3년 안에 확인받았으면 사업장 권역과 상관없이 5년간 50% 감면(창업벤처중소기업). 업체 서류함에 벤처기업확인서가 있으면 저절로 채워져요.</HintText>
+          <HintText>창업 후 3년 안에 확인받았으면 5년간 50% 감면(창업벤처중소기업) — 2027년부터 확인받으면 권역마다 50 ~ 80%. 업체 서류함에 벤처기업확인서가 있으면 저절로 채워져요.</HintText>
         </div>
       </Section>
       )}

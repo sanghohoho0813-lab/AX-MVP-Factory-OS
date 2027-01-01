@@ -12,6 +12,7 @@ import { MIN_WAGE_TABLE } from '../tools/employment/lib/constants'
 import { DEFAULT_PROGRAMS, programForRegion } from '../tools/employment/lib/programs'
 import { CLAIM_RULES, CLAIM_RULES_CHECKED_ON } from '../tools/employment/lib/claimRules'
 import { VENTURE_STARTUP_RATE, startupRates } from '../tools/startupTax/lib/rules'
+import { ZONE27_RATES, ZONE27_SOURCE } from '../tools/startupTax/lib/zones'
 import { CATEGORY_RATES } from '../tools/labcare/lib/taxCredit'
 
 export interface BasisRow {
@@ -53,7 +54,7 @@ function bracketRows(table: readonly (readonly [number, number, number])[], unit
  * D-332 기준 연도 · 다음 점검 — 세법은 해마다 1월 · 7월(4대보험 상한)에 바뀐다. 해가 바뀌었는데 숫자를 다시 보지 않았으면 기준표 머리에 알린다.
  * 숫자를 고친 해에 LAW_BASIS_YEAR 를 올린다(그 해의 개정을 반영했다는 뜻).
  */
-export const LAW_BASIS_YEAR = 2026
+export const LAW_BASIS_YEAR = 2027
 export function lawBasisStatus(today: string): { year: number; nextReview: string; stale: boolean } {
   const nextReview = `${LAW_BASIS_YEAR + 1}-01-01`
   return { year: LAW_BASIS_YEAR, nextReview, stale: today >= nextReview }
@@ -96,6 +97,8 @@ export function lawBasis(): BasisSection[] {
         { label: '07 가지급금 — 법인세 적용세율', value: `기본 ${t1v.g_corp ?? ''}%(화면에서 고칠 수 있음)` },
       ],
       usedIn: '세금 계산기 01 · 05 · 06 · 07 · 절세 설계',
+      // 계산기 식은 대표 결정 뒤에만 고친다(D-341) — 낡은 줄은 낡았다고 그대로 말한다
+      note: '2026년에 시작한 사업연도부터 법인세율은 10 · 20 · 22 · 25%예요(법인세법 제21217호) — 06 계산기의 법인세 상당액은 그전 세율로 계산돼요(★ 확인).',
     },
     {
       id: 'income',
@@ -157,6 +160,9 @@ export function lawBasis(): BasisSection[] {
         ...giftRels.map((r) => ({ label: `증여공제 · ${r}`, value: `${man(giftDeduction(r))}원(10년 합산)` })),
         { label: '상속 일괄공제', value: '5억(기초 2억 + 인적공제가 더 크면 그 금액)' },
         { label: '신고세액공제', value: '08 상속세 계산기 3%' },
+        { label: '가업승계 · 가업상속 — 2027.6.30까지', value: '경영 10년부터 · 한도 300억 / 400억(20년) / 600억(30년) · 사후관리 5년' },
+        { label: '가업승계 · 가업상속 — 2027.7.1부터', value: '경영 20년부터 · 한도 경영 연수 × 20억(50년 이상 1,000억) · 사후관리 10년(상증법 제22150호 · 조특법 제22152호)' },
+        { label: '회사가 자기주식을 살 때 — 2027년부터', value: '보유든 소각이든 배당(의제배당)으로 과세(소득세법 제22151호 §17②)' },
       ],
       usedIn: '세금 계산기 04(증여세) · 08(상속세) · 절세 설계(증여 · 상속)',
     },
@@ -226,12 +232,17 @@ export function lawBasis(): BasisSection[] {
         { label: '2026~ 수도권 밖 · 인구감소지역', value: s26.text },
         { label: '2026~ 수도권(과밀 · 인구감소지역 밖)', value: s26m.text },
         { label: '2026~ 과밀억제권역', value: s26o.text },
-        { label: '창업 3년 안 벤처 확인(창업벤처)', value: `권역 · 나이 상관없이 ${VENTURE_STARTUP_RATE}%(확인받은 뒤 처음 소득이 난 해부터 5년 · §6②)` },
+        // D-1077 2027년부터 창업 — 네 권역(시행령 전이라 고시로)
+        { label: '2027~ 1 · 2 · 3 · 4권역(일반)', value: (['1', '2', '3', '4'] as const).map((z) => `${ZONE27_RATES[z].general}%`).join(' · ') },
+        { label: '2027~ 1 · 2 · 3 · 4권역(청년)', value: (['1', '2', '3', '4'] as const).map((z) => `${ZONE27_RATES[z].youth}%`).join(' · ') },
+        { label: '2027~ 과밀억제권역', value: '청년 50% · 일반 0%(그대로)' },
+        { label: '창업 3년 안 벤처 확인(창업벤처)', value: `2026년까지 확인 ${VENTURE_STARTUP_RATE}%(권역 무관) · 2027년부터 확인은 1 ~ 4권역 ${(['1', '2', '3', '4'] as const).map((z) => `${ZONE27_RATES[z].venture}%`).join(' · ')} — 확인받은 뒤 처음 소득이 난 해부터 5년(§6②)` },
+        { label: '취득세 · 재산세(지방세)', value: '2026년까지 창업 — 과밀억제권역 밖 · 2027년부터 창업 — 수도권 밖(수도권 인구감소지역 포함)만(지특법 §58의3)' },
         // D-336
         { label: '같은 해 통합고용세액공제와', value: '2025년 이후 창업은 함께 못 받을 수 있음(큰 쪽 선택 · 범위 ★ 세무사) · 2024년까지 창업은 함께 받는 쪽' },
       ],
       usedIn: '창업감면 판정 · 상황 예시 · 한 장 설계서(창업 5년 안 채용) · 맞춤 추천',
-      note: '수도권 인구감소지역 = 경기 가평 · 연천, 인천 강화 · 옹진(회사 주소로 저절로).',
+      note: `수도권 인구감소지역 = 경기 가평 · 연천, 인천 강화 · 옹진(회사 주소로 저절로). 1 ~ 4권역은 시행령이 나오기 전이라 ${ZONE27_SOURCE}로 봐요(★ 확인).`,
     },
     {
       id: 'rnd',
@@ -239,8 +250,10 @@ export function lawBasis(): BasisSection[] {
       basis: '조특법 §10',
       rows: Object.entries(CATEGORY_RATES)
         .filter(([k]) => k !== '미정')
-        .map(([k, v]) => ({ label: k, value: `${v}%${k === '일반 R&D' ? '' : ' 부터(분야 · 비중에 따라 더)'}` })),
+        .map(([k, v]) => ({ label: k, value: `${v}%${k === '일반 R&D' ? '' : ' 부터(분야 · 비중에 따라 더)'}` }))
+        .concat([{ label: '지방 회사 — 2027년에 시작하는 과세연도부터', value: '위 비율 × 1권역 100 · 2권역 110 · 3권역 130 · 4권역 150%(합계 50% 한도 · 조특법 제22152호)' }]),
       usedIn: '연구소 › 세액공제 예상 · 한 장 설계서(연구소 만들기) · 상황 예시',
+      note: '지방 비율은 시행령이 나오기 전이라 예상 금액에는 넣지 않고 한 줄로만 말해요(★ 확인).',
     },
   ]
 }

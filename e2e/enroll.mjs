@@ -120,7 +120,7 @@ for (const vp of [
   const up = page.getByTestId('unclaimed-panel')
   const upTxt = await up.innerText().catch(() => '')
   const rowsOf = (st) => up.locator(`[data-testid="unclaimed-row"][data-status="${st}"]`)
-  check(`${vp.tag} D-978 미청구 지원금 발굴 판 — '가능성 검토 · 지급 확정이 아니에요' · 기준 확인한 날`, upTxt.includes('미청구 지원금 발굴') && upTxt.includes('지급 확정이 아니에요') && upTxt.includes('2026-12-17') && upTxt.includes('견줬어요') && (await up.getByTestId('unclaimed-reg').getAttribute('data-state')) === 'ready', upTxt.slice(0, 160))
+  check(`${vp.tag} D-978 미청구 지원금 발굴 판 — '가능성 검토 · 지급 확정이 아니에요' · 기준 확인한 날`, upTxt.includes('미청구 지원금 발굴') && upTxt.includes('지급 확정이 아니에요') && upTxt.includes('2027-01-01') && upTxt.includes('견줬어요') && (await up.getByTestId('unclaimed-reg').getAttribute('data-state')) === 'ready', upTxt.slice(0, 160))
   const urgentTxt = (await rowsOf('urgent').allInnerTexts()).join(' | ')
   check(`${vp.tag} D-978 기한 3개월 − 2일 청년 → '신청기한 임박' · 참여신청 D-n`, urgentTxt.includes('급한청년') && urgentTxt.includes('청년일자리도약장려금') && /참여신청 [\d.\/ ]+까지 · D-\d/.test(urgentTxt), urgentTxt.slice(0, 200))
   check(`${vp.tag} D-978 지금 챙길 줄은 다섯까지 + [n개 더 보기]`, (await up.locator('ul').first().locator('> li[data-testid="unclaimed-row"]').count()) <= 5 && (await up.getByTestId('unclaimed-more').count()) === 1)

@@ -106,7 +106,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const burnCard = cash.locator('[data-route="shareBurn"]')
   check('자사주 소각(의제배당): 양도와 나란히 · 순부담 4,338만원 · ★ 검증 필요', ((await burnCard.innerText()) ?? '').includes('4,338만원') && ((await burnCard.innerText()) ?? '').includes('★ 검증 필요'), (await burnCard.innerText()).slice(0, 200))
   const risky = page.getByTestId('route-risky')
-  check('더 쉽게: 추천만 펼쳐 두고 나머지는 한 줄(순부담만)', (await cash.locator('[data-route] details[open]').count()) === 1 && (await cash.locator('[data-route="shareSale"] details[open]').count()) === 1, String(await cash.locator('[data-route] details[open]').count()))
+  check('더 쉽게: 추천만 펼쳐 두고 나머지는 한 줄(순부담만)', (await cash.locator('[data-route] details[open]').count()) === 1 && (await cash.locator('[data-route="shareBurn"] details[open]').count()) === 1, String(await cash.locator('[data-route] details[open]').count()))
   check('더 쉽게: ★ 추천하지 않는 방법은 접힌 묶음', (await risky.evaluate((e) => e.open)) === false && ((await risky.innerText()) ?? '').includes('추천하지 않는 방법 1개'))
   check('퇴직금 줄: 퇴임할 때만 · 법인세가 더 줄면 이득', ((await cash.locator('[data-route="retire"] summary').first().innerText()) ?? '').includes('퇴임할 때만') && /이득|순부담/.test((await cash.locator('[data-route="retire"] summary').first().innerText()) ?? ''))
   await risky.locator('summary').first().click()
@@ -114,15 +114,18 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check('배우자 증여 후 소각: 추천하지 않는 ★ 묶음에 · 돈은 배우자에게', (await risky.locator('[data-route="spouseBurn"]').count()) === 1 && ((await risky.innerText()) ?? '').includes('배우자 손에') && ((await risky.innerText()) ?? '').includes('실질과세'))
   check('★ 표시 안내가 결과 머리에', ((await page.locator('[aria-labelledby="plan-result"]').innerText()) ?? '').includes('★ = 확실하지 않아'))
   const best = (await page.getByTestId('route-best').innerText()) ?? ''
-  check('현금 1억: 추천 — 주식 팔기 · 순부담 2,397만원', best.includes('주식 팔기') && best.includes('2,397만원'), best)
+  // D-1077 2027.1.1 부터 회사가 사는 자사주는 태우든 들고 있든 배당으로 — '주식 팔기'(양도세)는 회사가 아닌 사람이 살 때만이라 추천 · 비교에서 뺀다
+  check('현금 1억: 추천 — 회사가 사기(의제배당) · 순부담 4,338만원 · 주식 팔기는 추천하지 않음', best.includes('회사가 사기') && best.includes('4,338만원') && !best.includes('주식 팔기'), best)
+  const sellCard = (await cash.locator('[data-route="shareSale"]').innerText()) ?? ''
+  check('주식 팔기 줄: 살 사람이 있을 때만(회사가 아닌 사람)', sellCard.includes('살 사람이 있을 때만') && sellCard.includes('회사가 아닌 사람'), sellCard.slice(0, 160))
   const order = await cash.locator('[data-route]').evaluateAll((els) => els.map((e) => e.getAttribute('data-route')))
-  check('현금 1억: 추천이 맨 위 · 퇴직금(퇴임 때만)은 뒤 · ★다툼 있는 방법은 맨 끝', order[0] === 'shareSale' && order.indexOf('retire') > order.indexOf('dividend') && order[order.length - 1] === 'spouseBurn', order.join(','))
+  check('현금 1억: 추천이 맨 위 · 퇴직금(퇴임 때만)은 뒤 · ★다툼 있는 방법은 맨 끝', order[0] === 'shareBurn' && order.indexOf('retire') > order.indexOf('dividend') && order[order.length - 1] === 'spouseBurn', order.join(','))
   const divCard = cash.locator('[data-route="dividend"]')
   await divCard.locator('summary').first().click()
   const glance = (await page.getByTestId('plan-glance').innerText()) ?? ''
-  check('한눈에: 목표마다 한 줄 · 9종 식으로 계산', glance.includes('주식 팔기') && glance.includes('2,397만원') && glance.includes('계산기 9종'), glance)
+  check('한눈에: 목표마다 한 줄 · 9종 식으로 계산', glance.includes('자사주') && glance.includes('4,338만원') && glance.includes('계산기 9종'), glance)
   const proofs = await page.locator('[data-proof]').evaluateAll((els) => els.map((e) => e.getAttribute('data-proof')))
-  check('계산기 대조: 결과마다 ✓ 계산기 같은 숫자 · 다른 숫자 0', proofs.includes('ok') && !proofs.includes('bad') && ((await cash.locator('[data-route="shareSale"]').innerText()) ?? '').includes('계산기 03과 같은 숫자'), proofs.join(','))
+  check('계산기 대조: 결과마다 ✓ 계산기 같은 숫자 · 다른 숫자 0', proofs.includes('ok') && !proofs.includes('bad') && /계산기 0\d(과|와) 같은 숫자/.test((await cash.locator('[data-route="shareBurn"]').innerText()) ?? ''), proofs.join(','))
   const filled = (await page.getByTestId('plan-filled').innerText()) ?? ''
   check('현황: 채운 칸 표시', /채운 칸 \d+\/\d+/.test(filled), filled)
   await page.locator('[data-glance="cash"]').click()
@@ -135,7 +138,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.getByTestId('split-best').waitFor({ timeout: 5000 })
   const splitText = (await split.innerText()) ?? ''
   check('나눠 가져오기: 1 · 2 · 3 · 5년 네 줄 · 가장 적음 표시', (await split.locator('[data-split]').count()) === 4 && (await split.locator('text=가장 적음').count()) === 1, splitText.slice(0, 300))
-  check('나눠 가져오기: 1년 줄 = 추천 순부담(2,397만원) · 나누면 덜 내는 돈', splitText.includes('2,397만원') && /\d+년에 나누면/.test(splitText) && splitText.includes('덜 냅니다'), splitText.slice(0, 300))
+  check('나눠 가져오기: 1년 줄 = 추천 순부담(4,338만원) · 나누면 덜 내는 돈', splitText.includes('4,338만원') && /\d+년에 나누면/.test(splitText) && splitText.includes('덜 냅니다'), splitText.slice(0, 300))
   check('나눠 가져오기: 해마다 계산기와 같은 숫자 · ★ 해마다 더한 것', (await split.locator('[data-proof="ok"]').count()) === 1 && splitText.includes('★ 해마다 같은 급여'))
   check('한눈에: 나누면 덜 내는 돈도 한 줄에', ((await page.getByTestId('plan-glance').innerText()) ?? '').includes('년에 나누면'))
   // D-133 대표님께 드릴 한 장
@@ -202,7 +205,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForTimeout(400)
   const succ2 = (await page.getByTestId('succession').innerText()) ?? ''
   check('특례 10%(4.4억): (4.4억 − 10억 공제) → 증여세 0원 · 일반보다 6,800만원 적음', succ2.includes('특례 적용 시 증여세 0원') && succ2.includes('6,800만원 적음'), succ2.slice(0, 400))
-  check('특례: 요건 ✓ 3 · 업종 ? · ★ 검증 필요(2023년 개정 기준 · 가업자산 비율 · 사후관리)', (await page.getByTestId('succession').locator('[data-check="ok"]').count()) === 3 && succ2.includes('2023년 개정') && succ2.includes('사후관리'))
+  check('특례: 요건 ✓ 3 · 업종 ? · ★ 검증 필요(2027.6.30까지 증여하는 기준 · 가업자산 비율 · 사후관리)', (await page.getByTestId('succession').locator('[data-check="ok"]').count()) === 3 && /2027년 6월 30일까지 증여/.test(succ2) && succ2.includes('사후관리'), succ2.slice(0, 700))
   const inh = (await page.getByTestId('result-inherit').innerText()) ?? ''
   check('상속: 지금 · 증여 후 10년 안 · 10년 뒤 비교', inh.includes('지금 상속되면') && inh.includes('10년 안에') && inh.includes('10년 뒤'), inh.slice(0, 300))
   const fb = (await page.getByTestId('family-biz').innerText().catch(() => '')) ?? ''
@@ -310,8 +313,8 @@ for (const width of [1440, 390, 360]) {
   const corp = await page.locator('[data-testid="tax-basis-section"][data-id="corp"]').innerText()
   // D-978 고용지원금 신청기한(subsidyClaim) 칸이 더해져 11칸
   check(`D-321 ${width} 기준표 11칸(법인세 · 소득세 · 퇴직 · 4대보험 · 상속증여 · 가지급금 · 고용 · 고용지원금 · 고용지원금 신청기한 · 창업 · 연구소) · 주소 m=basis · 법인세 칸은 검토본 계산기 세율(05 특정법인 10% · 06 감자 · 증자 9%)`, ids.join() === 'corp,income,retire,insurance,inherit,loan,employ,subsidy,subsidyClaim,startup,rnd' && page.url().includes('m=basis') && corp.includes('세무사 검토본') && corp.includes('10% · 20% · 22% · 25%') && corp.includes('9% · 19% · 21% · 24%'), ids.join())
-  // D-332 기준 연도 · 다음 점검(올해는 알림 없이 '다음 점검 2027-01-01')
-  check(`D-332 ${width} 기준표 머리 — 세금 계산기는 검토본 그대로 · 다음 점검 2027-01-01 · 새해 알림 없음`, (await page.getByTestId('tax-basis-review').innerText()).includes('2027-01-01') && (await page.getByTestId('tax-basis-review').innerText()).includes('세무사 검토본') && (await page.getByTestId('tax-basis-stale').count()) === 0)
+  // D-332 기준 연도 · 다음 점검(올해는 알림 없이 '다음 점검 2028-01-01')
+  check(`D-332 ${width} 기준표 머리 — 세금 계산기는 검토본 그대로 · 다음 점검 2028-01-01 · 새해 알림 없음`, (await page.getByTestId('tax-basis-review').innerText()).includes('2028-01-01') && (await page.getByTestId('tax-basis-review').innerText()).includes('세무사 검토본') && (await page.getByTestId('tax-basis-stale').count()) === 0)
   const before = await page.locator('[data-testid="tax-basis-section"][data-id="income"] dl > div').count()
   await page.locator('[data-testid="tax-basis-section"][data-id="income"]').getByTestId('tax-basis-more').click()
   check(`D-321 ${width} [n줄 더 보기] → 다 보임(소득세 10억 초과 45%)`, (await page.locator('[data-testid="tax-basis-section"][data-id="income"] dl > div').count()) > before && (await page.locator('[data-testid="tax-basis-section"][data-id="income"]').innerText()).includes('45%'))

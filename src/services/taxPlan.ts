@@ -12,6 +12,7 @@
 import { calculatorOf, computeSalary, defaultValues, koreanWon, unlistedShareValuation, type Output, type UnlistedShareResult } from './taxCalc'
 import type { ClientOpsRecord, ShareholderRelation, ShareholderRow } from '../types/clientOps'
 import { josa } from '../lib/josa'
+import { todayLocalDate } from '../lib/appClock'
 
 /* ------------------------------------------------------------------ */
 /* 현황 — 업체 기록 taxProfile(글자) ↔ 계산용 숫자                        */
@@ -645,6 +646,8 @@ export interface CashRoute {
   open: CalcOpen | null
   /** ★ 확실하지 않아 세무사 검증이 필요한 것 — 화면에 별표로 */
   verify: string[]
+  /** 살 사람이 있어야 되는 길(D-1077 회사가 아닌 사람에게 주식 팔기) — 회사 돈을 가져오는 방법이 아니라 추천 · 나눠 가져오기에서 뺀다 */
+  needsBuyer?: true
   /** 다툼이 있는 방법 — 추천에서 빼고 맨 뒤 '검증 필요' 로 */
   unsafe?: boolean
   /** 돈을 받는 사람이 대표가 아닐 때(배우자) */
@@ -787,11 +790,26 @@ const SHARE_SALE_BASIS = [
   '회사가 사들이면 자기주식 취득(상법 §341: 배당가능이익 한도 · 주주총회 결의). 소각 목적이면 의제배당(소득세법 §17②)으로 과세될 수 있다',
 ]
 
+/**
+ * D-1077 2027-01-01 이후 회사가 자기주식을 사면 목적(보유 · 소각)과 상관없이 배당(의제배당)으로 과세한다 —
+ * 소득세법 제22151호 §17②1의2 · 부칙 §4(이 법 시행 이후 취득하는 경우부터). 양도소득은 회사가 아닌 사람에게 팔 때만(§94①3 후단).
+ */
+export const BUYBACK_DIVIDEND_FROM = '2027-01-01'
+const SHARE_SALE_BASIS_27 = [
+  SHARE_SALE_BASIS[0],
+  SHARE_SALE_BASIS[1],
+  SHARE_SALE_BASIS[2],
+  '2027년 1월 1일부터 회사가 사들이면 보유든 소각이든 양도소득이 아니라 의제배당(소득세법 §17②1의2 · 부칙 §4) — 이 길은 회사가 아닌 사람에게 팔 때만',
+]
+
 function shareSaleRoute(c: Ctx, target: number): CashRoute {
+  const after = c.today >= BUYBACK_DIVIDEND_FROM
+  const label = after ? '주식 팔기(회사가 아닌 사람에게)' : '주식 팔기(자기주식 등)'
+  const basis = after ? SHARE_SALE_BASIS_27 : SHARE_SALE_BASIS
   const ceo = ceoOf(c.reg)
   const V = c.sv.perShare
-  if (!ceo || ceo.shares <= 0) return failRoute('shareSale', '주식 팔기(자기주식 등)', '주주명부에 대표 주식 수를 적어 주세요.', SHARE_SALE_BASIS)
-  if (!(V > 0)) return failRoute('shareSale', '주식 팔기(자기주식 등)', '1주당 가치를 알아야 합니다(자산 · 순이익 또는 직접 적기).', SHARE_SALE_BASIS)
+  if (!ceo || ceo.shares <= 0) return failRoute('shareSale', label, '주주명부에 대표 주식 수를 적어 주세요.', basis)
+  if (!(V > 0)) return failRoute('shareSale', label, '1주당 가치를 알아야 합니다(자산 · 순이익 또는 직접 적기).', basis)
   const H = ceo.shares
   const total = c.sv.totalShares
   const acquire = ceo.acquirePrice > 0 ? ceo.acquirePrice : c.p.par
@@ -800,16 +818,18 @@ function shareSaleRoute(c: Ctx, target: number): CashRoute {
   const run1 = (q: number) => t9({ today: c.today, qty: q, price: V, acquire, totalShares: total, held: H, isMajor })
   const f = (q: number) => q * V - run1(q).gainTax
   const all = f(H)
-  if (all < target) return failRoute('shareSale', '주식 팔기(자기주식 등)', `대표 주식을 다 팔아도 세후 ${fmt(all)}입니다.`, SHARE_SALE_BASIS)
+  if (all < target) return failRoute('shareSale', label, `대표 주식을 다 팔아도 세후 ${fmt(all)}입니다.`, basis)
   const qRaw = solveUp(f, target, 0, H, H)
   const q = Math.min(H, Math.ceil(qRaw ?? H))
   const r = run1(q)
   return {
     key: 'shareSale',
-    label: '주식 팔기(자기주식 등)',
+    label,
     ok: true,
     reason: '',
-    companyOut: q * V,
+    // 회사가 아닌 사람이 사면 회사 돈은 나가지 않는다
+    companyOut: after ? 0 : q * V,
+    ...(after ? { needsBuyer: true as const } : {}),
     personalTax: r.gainTax,
     corpSaving: 0,
     netBurden: r.gainTax,
@@ -820,17 +840,20 @@ function shareSaleRoute(c: Ctx, target: number): CashRoute {
     ],
     conditions: [
       ...(ceo.acquirePrice > 0 ? [] : [c.p.par > 0 ? `취득가를 몰라 액면가(${fmt(c.p.par)})로 보았습니다.` : '취득가 · 액면가를 몰라 0원으로 보았습니다 — 세금이 실제보다 많게 나옵니다.']),
-      ...(c.p.retainedEarnings > 0 && q * V > c.p.retainedEarnings
+      ...(!after && c.p.retainedEarnings > 0 && q * V > c.p.retainedEarnings
         ? [`회사가 사기에는 배당 가능한 이익(${fmt(c.p.retainedEarnings)})이 모자랍니다(${fmt(q * V)} 필요) — 모자란 만큼은 다른 사람에게 팔아야 합니다.`]
         : []),
-      '회사가 사들이면 배당가능이익 한도 · 주주총회 결의가 필요하고, 소각하면 의제배당으로 과세될 수 있습니다 — 세무사 확인.',
+      after
+        ? '회사가 아닌 사람(투자자 · 임직원 · 다른 주주 등)이 살 때만 됩니다 — 2027년부터 회사가 사들이면 보유 목적이어도 배당으로 과세됩니다(아래 "자사주 — 회사가 사기").'
+        : '회사가 사들이면 배당가능이익 한도 · 주주총회 결의가 필요하고, 소각하면 의제배당으로 과세될 수 있습니다 — 세무사 확인.',
+      ...(after ? ['살 사람을 먼저 찾아야 하고, 지분이 회사 밖으로 나갑니다.'] : []),
     ],
-    basis: SHARE_SALE_BASIS,
+    basis,
     open: { calc: 't9', sub: 'inc_a', values: r.values, label: '03 소득세(1안)에서 열기' },
     proof: { calc: 't9', sub: 'inc_a', values: r.values, blockId: 'inc_a_out1', k: '⑫ 양도소득세 총부담액', expect: r.gainTax },
     soldShares: q,
-    fromEarnings: q * V,
-    verify: ['회사가 사들인 주식을 보유 · 다시 팔 목적이어야 양도소득입니다 — 소각할 목적이면 의제배당(아래 "자사주 소각")으로 과세됩니다. 계약서 · 이사회 · 주주총회 결의 내용으로 판단'],
+    ...(after ? {} : { fromEarnings: q * V }),
+    verify: after ? ['가족 등 특수관계인에게 팔면 시가와 다른 값은 부당행위 · 증여로 볼 수 있습니다 — 세무사 확인'] : ['회사가 사들인 주식을 보유 · 다시 팔 목적이어야 양도소득입니다 — 소각할 목적이면 의제배당(아래 "자사주 소각")으로 과세됩니다. 계약서 · 이사회 · 주주총회 결의 내용으로 판단'],
   }
 }
 
@@ -893,6 +916,11 @@ function retireRoute(c: Ctx, target: number): CashRoute {
   }
 }
 
+const SHARE_BURN_BASIS_27 = [
+  '03 소득세 계산기(종합소득세)의 식 그대로 — 2027년부터 회사가 자기주식을 사면 보유든 소각이든 받은 돈 − 취득가가 배당(의제배당, 소득세법 §17②1의2)이 되어 지금 급여와 합쳐 종합과세',
+  '자기주식 취득은 배당가능이익 한도 안에서 · 주주총회 결의(상법 §341)',
+  '1주당 가격은 09 비상장주식 가치평가(상증세법 §63)',
+]
 const SHARE_BURN_BASIS = [
   '03 2026 소득세 계산기(종합소득세)의 식 그대로 — 회사가 주식을 사서 소각하면 받은 돈 − 취득가가 배당(의제배당, 소득세법 §17②)이 되어 지금 급여와 합쳐 종합과세',
   '자기주식 취득은 배당가능이익 한도 안에서 · 주주총회 결의(상법 §341)',
@@ -901,11 +929,13 @@ const SHARE_BURN_BASIS = [
 
 /** 자사주 소각(이익소각 · 감자) — 대표에게는 배당(의제배당). 양도(보유 목적)와 나란히 비교한다 */
 function shareBurnRoute(c: Ctx, target: number): CashRoute {
-  const label = '자사주 소각(의제배당)'
+  const after = c.today >= BUYBACK_DIVIDEND_FROM
+  const label = after ? '자사주 — 회사가 사기(의제배당)' : '자사주 소각(의제배당)'
+  const basis = after ? SHARE_BURN_BASIS_27 : SHARE_BURN_BASIS
   const ceo = ceoOf(c.reg)
   const V = c.sv.perShare
-  if (!ceo || ceo.shares <= 0) return failRoute('shareBurn', label, '주주명부에 대표 주식 수를 적어 주세요.', SHARE_BURN_BASIS)
-  if (!(V > 0)) return failRoute('shareBurn', label, '1주당 가치를 알아야 합니다(자산 · 순이익 또는 직접 적기).', SHARE_BURN_BASIS)
+  if (!ceo || ceo.shares <= 0) return failRoute('shareBurn', label, '주주명부에 대표 주식 수를 적어 주세요.', basis)
+  if (!(V > 0)) return failRoute('shareBurn', label, '1주당 가치를 알아야 합니다(자산 · 순이익 또는 직접 적기).', basis)
   const H = ceo.shares
   const acquire = ceo.acquirePrice > 0 ? ceo.acquirePrice : c.p.par
   const r0 = computeSalary(c.p.monthlySalary)
@@ -913,7 +943,7 @@ function shareBurnRoute(c: Ctx, target: number): CashRoute {
   const at = (q: number) => t9({ today: c.today, salary: r0.annual, insDed: r0.insTotal, interest: c.p.otherFinIncome, dividend: Math.max(0, q * (V - acquire)) })
   const f = (q: number) => q * V - (at(q).incomeTax - base)
   const all = f(H)
-  if (all < target) return failRoute('shareBurn', label, `대표 주식을 다 소각해도 세후 ${fmt(all)}입니다.`, SHARE_BURN_BASIS)
+  if (all < target) return failRoute('shareBurn', label, `대표 주식을 회사가 다 사도 세후 ${fmt(all)}입니다.`, basis)
   const q = Math.min(H, Math.ceil(solveUp(f, target, 0, H, H) ?? H))
   const r = at(q)
   const tax = r.incomeTax - base
@@ -929,13 +959,14 @@ function shareBurnRoute(c: Ctx, target: number): CashRoute {
     corpSaving: 0,
     netBurden: tax,
     net: out - tax,
-    lines: [`대표 주식 ${q.toLocaleString('ko-KR')}주 × 1주 ${fmt(V)} → 소각`, `의제배당 ${fmt(Math.max(0, q * (V - acquire)))} (받은 돈 − 취득가)`],
+    lines: [`대표 주식 ${q.toLocaleString('ko-KR')}주 × 1주 ${fmt(V)} → ${after ? '회사가 삼' : '소각'}`, `의제배당 ${fmt(Math.max(0, q * (V - acquire)))} (받은 돈 − 취득가)`],
     conditions: [
       ...(ceo.acquirePrice > 0 ? [] : [c.p.par > 0 ? `취득가를 몰라 액면가(${fmt(c.p.par)})로 보았습니다.` : '취득가 · 액면가를 몰라 0원으로 보았습니다.']),
       ...(c.p.retainedEarnings === 0 ? ['배당 가능한 이익을 적으면 살 수 있는 한도를 가립니다.'] : []),
+      ...(after ? ['2027년부터는 소각하지 않고 회사가 갖고 있어도 배당으로 과세됩니다 — 예전처럼 양도소득세(20~25%)로 낼 수 없습니다.'] : []),
       '소각하면 다른 주주 지분율이 올라갑니다(주식 수가 줄어서).',
     ],
-    basis: SHARE_BURN_BASIS,
+    basis,
     open: { calc: 't9', sub: 'inc_a', values: r.values, label: '03 소득세(1안)에서 열기' },
     proof: { calc: 't9', sub: 'inc_a', values: r.values, blockId: 'inc_a_out3', k: '종합소득세 총부담세액', expect: r.incomeTax },
     soldShares: q,
@@ -1035,15 +1066,15 @@ export function cashPlan(p: ProfileView, reg: ShareholderRow[], sv: ShareValue, 
   const c: Ctx = { p, reg, sv, today }
   const routes: CashRoute[] = [salaryRoute(c, target), dividendRoute(c, target), shareSaleRoute(c, target), shareBurnRoute(c, target), retireRoute(c, target)]
   const mix = mixRoute(c, target)
-  const bestSingle = routes.filter((r) => r.ok && r.key !== 'retire').sort((a, b) => a.netBurden - b.netBurden)[0]
+  const bestSingle = routes.filter((r) => r.ok && r.key !== 'retire' && !r.needsBuyer).sort((a, b) => a.netBurden - b.netBurden)[0]
   if (mix && (!bestSingle || mix.netBurden < bestSingle.netBurden - 1)) routes.push(mix)
   else notes.push('급여와 배당을 섞어도 한 가지 방법보다 싸지 않았습니다.')
   routes.push(spouseBurnRoute(c, target))
   if (p.monthlySalary === 0) notes.push('대표 월 급여(지금)를 적으면 모든 방법이 더 정확해집니다.')
-  // 줄 세우기: 되는 것(순부담 적은 순) → 퇴직금(퇴임할 때만) → ★ 다툼 있는 방법 → 안 되는 것
-  const rank = (r: CashRoute) => (r.unsafe ? 3 : !r.ok ? 2 : r.key === 'retire' ? 1 : 0)
+  // 줄 세우기: 되는 것(순부담 적은 순) → 퇴직금(퇴임할 때만) · 주식 팔기(살 사람이 있을 때만) → ★ 다툼 있는 방법 → 안 되는 것
+  const rank = (r: CashRoute) => (r.unsafe ? 3 : !r.ok ? 2 : r.key === 'retire' || r.needsBuyer ? 1 : 0)
   const ranked = [...routes].sort((a, b) => rank(a) - rank(b) || a.netBurden - b.netBurden)
-  const best = ranked.find((r) => r.ok && !r.unsafe && r.key !== 'retire') ?? null
+  const best = ranked.find((r) => r.ok && !r.unsafe && r.key !== 'retire' && !r.needsBuyer) ?? null
   return { target, routes: ranked, best, notes }
 }
 
@@ -1093,7 +1124,7 @@ export interface SplitPlan {
   notes: string[]
 }
 
-export const SPLIT_OUTSIDE = '해마다 같은 급여 · 같은 세법(2026년)으로 보고, 해마다 계산기 결과를 더한 것 — 새로 생기는 이익 · 주식가치 변화는 넣지 않았습니다'
+export const SPLIT_OUTSIDE = '해마다 같은 급여 · 지금 세법으로 보고, 해마다 계산기 결과를 더한 것 — 새로 생기는 이익 · 주식가치 변화는 넣지 않았습니다'
 
 export function splitPlan(p: ProfileView, reg: ShareholderRow[], sv: ShareValue, target: number, today: string): SplitPlan {
   const empty: SplitPlan = { target, rows: [], best: null, oneShot: null, saving: 0, outside: SPLIT_OUTSIDE, notes: [] }
@@ -1163,9 +1194,19 @@ export interface GiftGoal {
 /** 가업승계 증여세 과세특례(조세특례제한법 §30의6) — 2023년 1월 1일 이후 증여분 기준 */
 export const SUCCESSION = { deduction: 1e9, bracket: 1.2e10, lowRate: 0.1, highRate: 0.2 }
 
-/** 특례 한도 — 부모가 가업을 경영한 기간 10년 300억 · 20년 400억 · 30년 600억 */
-export function successionLimit(years: number | null): number {
+/**
+ * D-1077 2027-07-01 이후 증여 · 상속은 경영 20년부터 · 한도 = 경영 연수 × 20억(50년 이상 1,000억) · 사후관리 10년.
+ *  그 전날까지 증여한 것은 종전 그대로 — 조특법 제22152호 §30의6 · 부칙 §49 / 상증법 제22150호 §18의2① · 부칙 §2②.
+ *  지분 보유 기간 · 대표이사 재직 요건은 시행령이 아직이라 바꾸지 않는다.
+ */
+export const SUCCESSION_NEW_FROM = '2027-07-01'
+export const SUCCESSION_OLD_LAST = '2027-06-30'
+export const successionMinYears = (on: string): number => (on >= SUCCESSION_NEW_FROM ? 20 : 10)
+
+/** 특례 한도 — 부모가 가업을 경영한 기간 10년 300억 · 20년 400억 · 30년 600억(2027.6.30 증여까지) */
+export function successionLimit(years: number | null, on = ''): number {
   if (years === null) return 0
+  if (on >= SUCCESSION_NEW_FROM) return years >= 50 ? 1e11 : years >= 20 ? Math.floor(years) * 2e9 : 0
   return years >= 30 ? 6e10 : years >= 20 ? 4e10 : years >= 10 ? 3e10 : 0
 }
 
@@ -1238,7 +1279,7 @@ function giftTax(V: number, qty: number, prior: number, rel: string) {
   return { tax: lineWon(out, 'k_out', '납부할 증여세', 0), deduction: lineWon(out, 'k_out', '증여공제', 0), values }
 }
 
-export function giftPlan(p: ProfileView, reg: ShareholderRow[], sv: ShareValue, goal: GiftGoal): GiftResult {
+export function giftPlan(p: ProfileView, reg: ShareholderRow[], sv: ShareValue, goal: GiftGoal, today: string = todayLocalDate()): GiftResult {
   const ceo = ceoOf(reg)
   const who = reg.find((r) => r.id === goal.recipientId) ?? null
   const empty: GiftResult = {
@@ -1299,7 +1340,7 @@ export function giftPlan(p: ProfileView, reg: ShareholderRow[], sv: ShareValue, 
     basis: GIFT_BASIS,
     open: { calc: 't5', sub: 'j2', values: g.values, label: '04 증여세 비교에서 열기' },
     proof: { calc: 't5', sub: 'j2', values: g.values, blockId: 'k_out', k: '납부할 증여세', expect: g.tax },
-    succession: who.relation === 'child' || who.relation === 'minor_child' ? successionPlan(p, who.relation, capped * V, g.tax, prior, rel) : null,
+    succession: who.relation === 'child' || who.relation === 'minor_child' ? successionPlan(p, who.relation, capped * V, g.tax, prior, rel, today) : null,
   }
 }
 
@@ -1310,7 +1351,16 @@ const SUCCESSION_BASIS = [
   '일반 증여세는 04 증여세 비교 계산기의 식 그대로',
 ]
 
-function successionPlan(p: ProfileView, relation: ShareholderRelation, value: number, generalTax: number, prior: number, rel: string): SuccessionResult {
+const SUCCESSION_BASIS_27 = [
+  '조세특례제한법 §30의6 가업승계 증여세 과세특례(2027년 7월 1일 이후 증여분): 가업주식 가액에서 10억 공제 → 120억까지 10% · 넘는 부분 20%',
+  '특례 한도: 부모가 20년 이상 경영 — 경영 연수(1년 미만 버림) × 20억 · 50년 이상 1,000억',
+  ...SUCCESSION_BASIS.slice(2),
+]
+
+function successionPlan(p: ProfileView, relation: ShareholderRelation, value: number, generalTax: number, prior: number, rel: string, today: string): SuccessionResult {
+  const after = today >= SUCCESSION_NEW_FROM
+  const minYears = successionMinYears(today)
+  const years = p.bizYears
   const checks: SuccessionResult['checks'] = [
     {
       label: '증여자(대표) 60세 이상',
@@ -1323,25 +1373,26 @@ function successionPlan(p: ProfileView, relation: ShareholderRelation, value: nu
       note: relation === 'child' ? '성년 자녀' : '미성년 자녀 — 18세 이상이면 됩니다',
     },
     {
-      label: '대표가 10년 이상 계속 경영',
-      state: p.bizYears === null ? 'unknown' : p.bizYears >= 10 ? 'ok' : 'no',
+      label: `대표가 ${minYears}년 이상 계속 경영`,
+      state: p.bizYears === null ? 'unknown' : p.bizYears >= minYears ? 'ok' : 'no',
       note: p.bizYears === null ? '경영한 햇수를 적어 주세요' : `${p.bizYears}년`,
     },
     { label: '중소기업 · 중견기업(가업상속공제 대상 업종)', state: 'unknown', note: '업종 · 규모 확인 필요' },
   ]
   const state: CheckState = checks.some((c) => c.state === 'no') ? 'no' : checks.some((c) => c.state === 'unknown') ? 'unknown' : 'ok'
-  const limit = successionLimit(p.bizYears !== null && p.bizYears >= 10 ? p.bizYears : 10)
+  const limit = successionLimit(p.bizYears !== null && p.bizYears >= minYears ? p.bizYears : minYears, today)
+  const nextLimit = successionLimit(years, SUCCESSION_NEW_FROM)
   const specialValue = Math.min(value * p.bizAssetRatio, limit)
   const excessValue = Math.max(0, value - specialValue)
   const specialTax = successionSpecialTax(specialValue)
   const excessTax = excessValue > 0 ? giftTax(excessValue, 1, prior, rel).tax : 0
   const total = specialTax + excessTax
   const verify = [
-    '금액 · 세율 · 한도는 2023년 개정 조세특례제한법 기준입니다 — 2026년 현재 그대로인지 확인',
+    after ? '경영 20년 이상 · 한도(경영 연수 × 20억)는 2027년 7월 1일부터의 기준입니다 — 지분 보유 · 대표이사 재직 요건은 시행령으로 확인' : '2027년 6월 30일까지 증여하는 경우의 기준입니다(경영 10년 이상 · 300억 ~ 600억)',
     ...(p.bizAssetRatioGiven ? [] : ['가업자산 비율을 100%로 보았습니다 — 사업과 무관한 자산(임대 부동산 · 과다 현금 등) 몫은 특례가 안 되어 세금이 늘어납니다']),
     ...(excessValue > 0 ? ['특례를 넘는 부분을 일반 증여세로 따로 계산했습니다 — 실제 합산 방법은 세무사 확인'] : []),
     '특례에는 신고세액공제(3%)를 적용하지 않았습니다',
-    '사후관리 5년(받은 사람이 가업에 종사 · 3년 안 대표이사 취임 · 지분 유지)을 어기면 일반 증여세와 이자를 추징합니다',
+    `사후관리 ${after ? 10 : 5}년(받은 사람이 가업에 종사 · 3년 안 대표이사 취임 · 지분 유지)을 어기면 일반 증여세와 이자를 추징합니다`,
   ]
   return {
     state,
@@ -1358,9 +1409,12 @@ function successionPlan(p: ProfileView, relation: ShareholderRelation, value: nu
       `특례 가액 ${eokOf(specialValue)}${excessValue > 0 ? ` · 특례 밖 ${eokOf(excessValue)}` : ''} (한도 ${eokOf(limit)})`,
       excessValue > 0 ? `특례 증여세 ${fmt(specialTax)} + 특례 밖 일반 증여세 ${fmt(excessTax)} = ${fmt(total)}` : `특례 증여세 ${fmt(specialTax)} ((특례 가액 − 10억) × 10%)`,
       `일반 증여세 ${fmt(generalTax)} → ${generalTax - total > 0 ? `${eokOf(generalTax - total)} 적음` : '차이 없음'}`,
+      // 기한 — 경영 10 ~ 20년은 6/30 이 지나면 못 받는다 · 20년 이상은 한도와 사후관리가 바뀐다
+      ...(!after && (years === null || years < 20) ? ['2027년 6월 30일까지 증여해야 이 기준입니다 — 7월 1일부터는 20년 이상 경영한 회사만'] : []),
+      ...(!after && years !== null && years >= 20 ? [`7월 1일부터 증여하면 한도 ${eokOf(nextLimit)}(지금 ${eokOf(limit)}) · 사후관리 10년(지금 5년)`] : []),
     ],
     verify,
-    basis: SUCCESSION_BASIS,
+    basis: after ? SUCCESSION_BASIS_27 : SUCCESSION_BASIS,
     outside: '조세특례제한법 §30의6 식 — 계산기 9종에 없는 식(일반 증여세는 04 식)',
   }
 }
@@ -1377,7 +1431,7 @@ export interface InheritResult {
   taxNow: number
   /** 계획한 증여가 있을 때 — 10년 안 상속(합산) · 10년 뒤 상속 */
   withGift: { giftValue: number; giftTax: number; within10: number; after10: number } | null
-  /** 가업상속공제(상증세법 §18의2)를 받으면 ★ — 대표가 10년 이상 경영했을 때만 */
+  /** 가업상속공제(상증세법 §18의2)를 받으면 ★ — 대표가 10년(2027.7.1 부터 20년) 이상 경영했을 때만 */
   familyBiz: { deduction: number; tax: number; verify: string[]; proof: Proof; outside: string } | null
   lines: string[]
   conditions: string[]
@@ -1404,7 +1458,8 @@ function inheritTax(p: ProfileView, etc: number, gift: number, giftCredit: numbe
   return { tax: lineWon(out, 'h_out', '납부할 상속세'), values }
 }
 
-export function inheritancePlan(p: ProfileView, reg: ShareholderRow[], sv: ShareValue, gift: GiftResult | null): InheritResult {
+export function inheritancePlan(p: ProfileView, reg: ShareholderRow[], sv: ShareValue, gift: GiftResult | null, today: string = todayLocalDate()): InheritResult {
+  const after = today >= SUCCESSION_NEW_FROM
   const ceo = ceoOf(reg)
   const shareValue = ceo && sv.perShare > 0 ? ceo.shares * sv.perShare : 0
   const estate = p.estateRealEstate + p.estateFinancial + p.estateOther + shareValue
@@ -1420,8 +1475,8 @@ export function inheritancePlan(p: ProfileView, reg: ShareholderRow[], sv: Share
     withGift = { giftValue: gift.value, giftTax: gift.tax, within10, after10 }
   }
   let familyBiz: InheritResult['familyBiz'] = null
-  if (shareValue > 0 && p.bizYears !== null && p.bizYears >= 10) {
-    const deduction = Math.min(shareValue * p.bizAssetRatio, successionLimit(p.bizYears))
+  if (shareValue > 0 && p.bizYears !== null && p.bizYears >= successionMinYears(today)) {
+    const deduction = Math.min(shareValue * p.bizAssetRatio, successionLimit(p.bizYears, today))
     const fbt = inheritTax(p, p.estateOther + shareValue - deduction, p.priorGift, 0)
     familyBiz = {
       deduction,
@@ -1429,9 +1484,9 @@ export function inheritancePlan(p: ProfileView, reg: ShareholderRow[], sv: Share
       proof: { calc: 't4', sub: 'i1', values: fbt.values, blockId: 'h_out', k: '납부할 상속세', expect: fbt.tax },
       outside: '공제액(상증세법 §18의2)은 계산기 9종 밖 — 공제한 뒤 상속세는 08 식',
       verify: [
-        '가업상속공제 요건(대표가 10년 이상 경영 · 지분 40% 이상을 10년 이상 보유 · 대표이사 재직 기간, 상속인이 가업에 종사 · 대표이사 취임)을 모두 갖춰야 합니다',
-        '사후관리 5년(가업 · 고용 · 지분 유지)을 어기면 추징합니다',
-        '한도(10년 300억 · 20년 400억 · 30년 600억)와 가업자산 비율은 2023년 개정 기준 — 2026년 현재 확인',
+        `가업상속공제 요건(대표가 ${successionMinYears(today)}년 이상 경영 · 지분 40% 이상을 10년 이상 보유 · 대표이사 재직 기간, 상속인이 가업에 종사 · 대표이사 취임)을 모두 갖춰야 합니다${after ? ' — 지분 보유 기간은 시행령으로 확인' : ''}`,
+        `사후관리 ${after ? '10년(경영 20 ~ 30년이면 더 길어짐)' : '5년'}(가업 · 고용 · 지분 유지)을 어기면 추징합니다`,
+        after ? '한도는 경영 연수 × 20억 · 50년 이상 1,000억(2027년 7월 1일 이후 상속)' : '한도(10년 300억 · 20년 400억 · 30년 600억)는 2027년 6월 30일까지의 상속 — 7월 1일부터는 20년 이상 경영한 회사만(경영 연수 × 20억 · 50년 이상 1,000억 · 사후관리 10년)',
       ],
     }
   }
@@ -1630,7 +1685,7 @@ export function parseGoalText(text: string): ParsedGoal {
   }
   if (has(/자사주|자기주식|이익소각|소각/)) {
     add('cash')
-    out.heard.push('자사주 — 양도(보유 목적)와 소각(의제배당) 비교')
+    out.heard.push(todayLocalDate() >= BUYBACK_DIVIDEND_FROM ? '자사주 — 회사가 사면 배당으로 과세(2027년부터) · 다른 길과 비교' : '자사주 — 양도(보유 목적)와 소각(의제배당) 비교')
   }
   if (has(/특례/) && !out.goals.includes('gift')) {
     add('gift')

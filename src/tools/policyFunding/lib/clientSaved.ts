@@ -127,7 +127,7 @@ export function prefillPolicyInput(base0: DiagnosisInput, facts: ClientFacts, op
   // D-306 서류함 납세증명서 · 완납증명서 → 체납 없음 · 자본잠식 → 부채비율 높음(맞춤 추천과 같은 근거) — 아직 '미확인' 인 칸만
   if (opts.record) {
     const ev = policyEvidence(opts.record, facts, opts.today)
-    const put = <K extends 'taxArrears' | 'insuranceArrears' | 'debtRatioStatus' | 'youthEmployment' | 'creditBand'>(k: K, label: string) => {
+    const put = <K extends 'taxArrears' | 'insuranceArrears' | 'debtRatioStatus' | 'youthEmployment' | 'creditBand' | 'revenueTrend3y' | 'thisYearTrend'>(k: K, label: string) => {
       const v = ev.input[k]
       if (v && isUntouched(k) && (next[k] ?? '미확인') === '미확인') {
         next[k] = v as DiagnosisInput[K]
@@ -145,6 +145,12 @@ export function prefillPolicyInput(base0: DiagnosisInput, facts: ClientFacts, op
     put('youthEmployment', '청년 고용 있음(4대보험 명부)')
     // D-381 대표 신용점수 조회서 → 대표 신용 칸(아직 '미확인' 일 때만)
     if (ev.input.creditBand) put('creditBand', `대표 신용 ${ev.input.creditBand}(신용점수 조회서)`)
+    // 대표 신용 칸을 사람이 바꿨으면 기록의 점수를 쓰지 않는다
+    if (ev.input.niceScore === undefined || !isUntouched('creditBand')) delete next.niceScore
+    else next.niceScore = ev.input.niceScore
+    // 회사 정보 '매출 추이' → 매출 추세 두 칸(맞춤 추천 카드는 이미 이 값으로 봤다 — 진단 화면만 '미확인' 이었다)
+    if (ev.input.revenueTrend3y) put('revenueTrend3y', `3년 매출 ${ev.input.revenueTrend3y}(매출 추이)`)
+    if (ev.input.thisYearTrend) put('thisYearTrend', `올해 매출 ${ev.input.thisYearTrend}(매출 추이)`)
     // D-311 서류함에 있는 준비 서류 → 자료 체크 '확보' — 사람이 고르는 칸이 아니라 늘 지금 서류함대로
     const docs = ev.input.haveDocs ?? []
     if (docs.join() !== (next.haveDocs ?? []).join()) {

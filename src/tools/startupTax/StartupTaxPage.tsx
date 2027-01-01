@@ -114,7 +114,7 @@ function StartupTaxScreen() {
     if (!preset || preset.module !== 'startup-tax') return
     const place = startupRegion(clientRecord?.businessAddress ?? '')
     const applied: Partial<StartupTaxForm> = { ...(presetStartup(preset.startup, todayLocalDate()) ?? {}) }
-    const filledRegion = form.region ? {} : { region: place.region, overconcentration: place.over, popDecline: place.popDecline }
+    const filledRegion = form.region ? {} : { region: place.region, overconcentration: place.over, popDecline: place.popDecline, zone27: place.zone27 }
     const base = { ...form, ...filledRegion }
     const before: Partial<StartupTaxForm> = Object.fromEntries(Object.keys(applied).map((k) => [k, base[k as keyof StartupTaxForm]]))
     setForm((f) => ({ ...f, ...(f.region ? {} : filledRegion), ...applied }))

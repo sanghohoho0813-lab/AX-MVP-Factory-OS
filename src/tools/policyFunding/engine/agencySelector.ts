@@ -8,6 +8,7 @@ import type { AgencyRecommendation, DeprioritizedAgency } from "../types";
 import exclusionJson from "../knowledge/agency-exclusion-rules.json";
 import { smallBizNote, smallBizStatus } from "./eligibility";
 import { judgeKosme } from "../kosme/judge";
+import { judgeSemas } from "../semas/judge";
 
 const clamp = (n: number, min = 0, max = 100) =>
   Math.max(min, Math.min(max, Math.round(n)));
@@ -312,9 +313,11 @@ export function selectAgencies(
   const sbStatus = smallBizStatus(profile);
   // 중진공 — 그해 공고의 융자제한(제외 업종 · 소상공인 · 부채비율 · 체납)에 분명히 걸리면 순위에 넣지 않는다.
   // 모르는 것이 남아 있으면('확인') 그대로 둔다. 까닭은 후순위 목록에 공고 글로.
+  // 소상공인 자금도 같은 방식(약국 · 병의원 · 법무/세무처럼 그해 공고에서 빠지는 업종 · 체납).
   const kosme = judgeKosme(profile);
+  const semas = judgeSemas(profile);
   const notEligible = all.filter(
-    (x) => (x.rule.key === "semas" && sbStatus === "no") || (x.rule.key === "kosme" && kosme.state === "closed"),
+    (x) => (x.rule.key === "semas" && (sbStatus === "no" || semas.state === "closed")) || (x.rule.key === "kosme" && kosme.state === "closed"),
   );
   const scored = all
     .filter((x) => !notEligible.includes(x))
@@ -357,7 +360,9 @@ export function selectAgencies(
       reason: notEligible.includes(x)
         ? x.rule.key === "kosme"
           ? `${kosme.stops[0].text}(2027년 공고 ${kosme.stops[0].rule})`
-          : smallBizNote(profile)
+          : semas.state === "closed"
+            ? `${semas.stops[0].text}(2027년 공고 ${semas.stops[0].rule})`
+            : smallBizNote(profile)
         : (x.deprioritizedReason ?? genericDeprioritizedReason(x.rule, profile)),
     }))
     .filter((d): d is DeprioritizedAgency => Boolean(d.reason));

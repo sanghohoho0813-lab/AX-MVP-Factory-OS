@@ -19,8 +19,8 @@ const HEAD: Record<KosmeJudgement['state'], { text: string; cls: string }> = {
   closed: { text: '올해는 대상이 아니에요', cls: 'text-red-700' },
 }
 
-/** 자금 한 줄 — 누르면 한도 · 금리 · 기간 */
-export function KosmeFundRow({ fund, why, note, testId }: { fund: KosmeFund; why: string; note?: string; testId?: string }) {
+/** 공고의 자금 한 줄(중진공 · 소상공인 같이) — 누르면 한도 · 금리 · 기간 · (있으면) 어디에 내나 */
+export function KosmeFundRow({ fund, why, note, testId }: { fund: Omit<KosmeFund, 'key'> & { way?: string }; why: string; note?: string; testId?: string }) {
   const [open, setOpen] = useState(false)
   return (
     <li className="rounded-xl border border-slate-200 bg-white">
@@ -42,6 +42,12 @@ export function KosmeFundRow({ fund, why, note, testId }: { fund: KosmeFund; why
           <dd className="break-keep text-slate-800">{fund.rate}</dd>
           <dt className="text-slate-500">기간</dt>
           <dd className="break-keep text-slate-800">{fund.term}</dd>
+          {fund.way && (
+            <>
+              <dt className="text-slate-500">신청</dt>
+              <dd className="break-keep text-slate-800">{fund.way}</dd>
+            </>
+          )}
           <dt className="text-slate-500">공고</dt>
           <dd className="break-keep text-slate-500">{fund.page}쪽 · 한도는 공고 기준이고 실제 금액은 평가로 정해요</dd>
         </dl>

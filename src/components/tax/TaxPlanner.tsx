@@ -316,7 +316,7 @@ export function TaxPlanner({ onOpenCalc }: { onOpenCalc: (open: CalcOpen) => voi
     if (now.length) parts.push({ title: '현황', lines: now })
     if (cash) {
       const lines = cash.routes.map((r) => {
-        const tag = r === cash.best ? '[추천] ' : r.unsafe ? '[추천하지 않음] ' : r.key === 'retire' && r.ok ? '[퇴임할 때만] ' : ''
+        const tag = r === cash.best ? '[추천] ' : r.unsafe ? '[추천하지 않음] ' : r.key === 'retire' && r.ok ? '[퇴임할 때만] ' : r.needsBuyer && r.ok ? '[살 사람이 있을 때만] ' : ''
         const burden = r.netBurden < 0 ? `이득 ${krw(-r.netBurden)}` : `순부담 ${krw(r.netBurden)}`
         return `${tag}${r.verify.length > 0 ? '★' : ''}${r.label}: ${r.ok ? `세금 ${krw(r.personalTax)} · 법인세 절감 ${krw(r.corpSaving)} · ${burden}` : `안 됨 — ${r.reason}`}`
       })
@@ -1466,7 +1466,7 @@ function Outcome(props: {
 
 function CashRoutes({ plan, onOpen }: { plan: NonNullable<ReturnType<typeof cashPlan>>; onOpen: (o: CalcOpen) => void }) {
   const best = plan.best
-  const others = plan.routes.filter((r) => r.ok && r !== best && r.key !== 'retire' && !r.unsafe)
+  const others = plan.routes.filter((r) => r.ok && r !== best && r.key !== 'retire' && !r.needsBuyer && !r.unsafe)
   const saving = best && others.length > 0 ? Math.min(...others.map((r) => r.netBurden)) - best.netBurden : 0
   const main = plan.routes.filter((r) => !r.unsafe)
   const risky = plan.routes.filter((r) => r.unsafe)
@@ -1590,6 +1590,7 @@ function RouteCard({ r, best, onOpen }: { r: CashRoute; best: boolean; onOpen: (
             <span className="t-card font-bold break-keep text-slate-900">{r.label}</span>
             {r.verify.length > 0 && <span className="t-meta rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-bold whitespace-nowrap text-amber-900">★ 검증 필요</span>}
             {r.key === 'retire' && r.ok && <span className="t-meta rounded-full border border-slate-300 bg-slate-50 px-2 py-0.5 font-semibold whitespace-nowrap text-slate-700">퇴임할 때만</span>}
+            {r.needsBuyer && r.ok && <span className="t-meta rounded-full border border-slate-300 bg-slate-50 px-2 py-0.5 font-semibold whitespace-nowrap text-slate-700">살 사람이 있을 때만</span>}
           </span>
           <span className={`ml-auto shrink-0 text-right font-bold whitespace-nowrap tabular-nums ${r.ok ? 'text-[1rem] text-navy-900' : 't-sub text-slate-500'}`}>
             {!r.ok ? '안 됨' : r.netBurden < 0 ? `이득 ${krw(-r.netBurden)}` : `순부담 ${krw(r.netBurden)}`}
@@ -1612,7 +1613,7 @@ const ROUTE_SHORT: Record<CashRouteKey, string> = {
   salary: '급여',
   dividend: '배당',
   shareSale: '주식 팔기',
-  shareBurn: '자사주 소각',
+  shareBurn: '자사주(회사가 사기)',
   spouseBurn: '배우자 증여 후 소각',
   retire: '퇴직금',
   mix: '급여+배당',

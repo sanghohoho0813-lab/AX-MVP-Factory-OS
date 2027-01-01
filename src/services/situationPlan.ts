@@ -32,7 +32,7 @@ import { claimRuleOf, dayBefore, endWindowExpiresOn } from '../tools/employment/
 import { addMo, parseYMD, periodEnd, ymdString } from '../tools/employment/lib/dates'
 import { leaveRoundsOf, leaveSpan } from '../tools/employment/lib/leaveRounds'
 import { creditYears, defaultTaxUnits, estimateTaxCredit, regionTypeOf, type RegionType } from '../tools/employment/lib/taxCredit'
-import { getTaxCreditEstimate } from '../tools/labcare/lib/taxCredit'
+import { getTaxCreditEstimate, rndZoneNote } from '../tools/labcare/lib/taxCredit'
 import type { Client as LabClient } from '../tools/labcare/types'
 import { runDiagnosis } from '../tools/policyFunding/diagnosis'
 import { policyInputFromFacts } from '../tools/policyFunding/clientInput'
@@ -366,6 +366,7 @@ function rndBlock(record: ClientOpsRecord, facts: ClientFacts, count: number): P
       `공제율 ${est.rate}%(일반 R&D${est.sizeAssumed ? ' · ★ 중소기업으로 가정' : ''}) — 연구원 1명 연봉 ${man(RESEARCHER_PAY)}으로 계산`,
       `${count}명이면 ${kind} 기준(소기업 연구소는 ${labNeed}명${early ? ' — 창업 3년 안' : ''} · 전담부서는 1명 · 중기업 연구소는 5명)`,
       '연구소(전담부서) 인정 · 연구노트 · 연구개발비 구분경리가 있어야 받아요',
+      ...(rndZoneNote(facts.address) ? [rndZoneNote(facts.address)] : []),
     ],
     assumptions: [...est.assumptions.slice(0, 2), '공제액은 그해 낼 세금을 넘을 수 없어요(★ 세무사 확인)', '연구원을 새로 뽑으면 통합고용세액공제도 따로 — 청년 채용 설계서에서 확인'],
   }

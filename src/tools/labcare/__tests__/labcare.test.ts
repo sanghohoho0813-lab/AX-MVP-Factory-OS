@@ -7,7 +7,7 @@
 import type { CheckAnswers, Client, FeasibilityInput, ResearcherCandidate } from '../types'
 import { assessCeo, assessFeasibility, requiredForLab } from '../lib/feasibility'
 import { computeLevel, evaluateRisk } from '../lib/riskEngine'
-import { getTaxCreditEstimate } from '../lib/taxCredit'
+import { getTaxCreditEstimate, rndZoneNote } from '../lib/taxCredit'
 import { addMonthsClamped, changeDeadlineOf, daysBetween, ddayOf, isCheckDue, nextCheckDate, parseYmd, ymdLocal, ymLocal } from '../lib/deadlines'
 import { businessAgeLabel, withinStartupYears } from '../lib/startup'
 import { ASSESS_SAVED_AT, assessInputOf, attachedAssessForm, candidatesUntouched, clientLabFeasibility, defaultAssessForm, labVerdictLine, newCandidate as blankCandidate, pickAssessSaved, prefillAssessForm, restoreAssessForm, sameAssessAnswers, savedAssessFor } from '../lib/assessForm'
@@ -170,6 +170,7 @@ const t40 = getTaxCreditEstimate(client({ currentYearRndCost: 100_000_000, taxCr
 check('국가전략기술 40%: 1억 → 4,000만원 · 개인은 종합소득세', t40.rate === 40 && t40.annual === 40_000_000 && t40.taxType === '종합소득세')
 const tOverride = getTaxCreditEstimate(client({ currentYearRndCost: 100_000_000, taxCreditCategory: '일반 R&D', estimatedTaxCreditRate: 10 }))
 check('공제율 직접 지정이 우선', tOverride.rate === 10 && tOverride.annual === 10_000_000)
+check('D-1077 지방 비율 한 줄 — 청주(2권역) 25→27.5% · 포항(3권역) 32.5% · 영동(4권역) 국가전략 50% 한도 · 서울 · 모르는 주소는 없음', rndZoneNote('충북 청주시 흥덕구').includes('25% → 27.5%') && rndZoneNote('경북 포항시 남구').includes('32.5%') && rndZoneNote('충북 영동군', '국가전략기술').includes('40% → 50%') && rndZoneNote('서울 강남구') === '' && rndZoneNote('') === '')
 const tNone = getTaxCreditEstimate(client({}))
 check('입력 없음 → available=false · 미정은 25% 예시', tNone.available === false && tNone.rate === 25 && tNone.category === '미정')
 check('가정 문구는 확정 표현이 아니다', t25.assumptions.every((a) => !a.includes('됩니다')) && t25.assumptions.length >= 3)

@@ -2,7 +2,7 @@
 import { normalizeClientOps } from '../clientOpsService'
 import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
 import { normalizeSettings, DEFAULT_SETTINGS, withRate, type InvoiceSettings } from '../finance/financeCore'
-import { invoiceAskText, invoiceBuyer, invoiceCopyText, invoiceDeadline, invoiceFrom, invoiceRows, invoiceSoon, invoiceSplit, invoiceSummary, invoiceWhenText, invoiceWhyText, markInvoiced, saveFeeVat, undoInvoiced, withInvoice } from '../taxInvoice'
+import { invoiceDateLabel, invoiceAskText, invoiceBuyer, invoiceCopyText, invoiceDeadline, invoiceFrom, invoiceRows, invoiceSoon, invoiceSplit, invoiceSummary, invoiceWhenText, invoiceWhyText, markInvoiced, saveFeeVat, undoInvoiced, withInvoice } from '../taxInvoice'
 
 import { invoiceAsk } from '../command/askCommand'
 import { invoiceResult } from '../command/invoiceRun'
@@ -106,6 +106,7 @@ check('I2 부가세 — 별도면 더하고 · 포함이면 나눠도 합계는 
 const text = invoiceCopyText(full, { label: '계약금', amount: 5_000_000, base: '2026-12-05' }, 'excl')
 check('I3 복사 글 — 상대 정보 · 품목 · 공급가액 · 세액', text.includes('사업자등록번호: 123-45-67890') && text.includes('공급가액: 5,000,000원') && text.includes('세액: 500,000원') && invoiceCopyText(full, { label: '계약금', amount: 5_000_000, base: '' }, undefined).includes('금액: 5,000,000원'), text)
 check('I3b 작성일자는 받은 날(발행하는 날이 아니다) — 맨 앞 줄', text.startsWith('작성일자: 2026-12-05'), text)
+check('I3b2 2027-07-01 부터는 그 칸 이름이 공급 연월일(적는 날짜는 그대로)', invoiceDateLabel('2027-06-30') === '작성일자' && invoiceDateLabel('2027-07-01') === '공급 연월일')
 check('I4 부탁 글 — 없는 것만', invoiceAskText('김한솔 대표님', '상상 컨설팅', ['받을 이메일']).includes('세금계산서를 받으실 이메일 주소를 보내') && !invoiceAskText('김한솔 대표님', '상상 컨설팅', ['받을 이메일']).includes('사업자등록증') && invoiceAskText('김한솔 대표님', '상상 컨설팅', ['사업자등록번호']).includes('사업자등록증 사본을 보내'), invoiceAskText('김한솔 대표님', '상상 컨설팅', ['사업자등록번호', '받을 이메일']))
 
 /* 적기 · 되돌리기 */

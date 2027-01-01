@@ -229,14 +229,16 @@ function marginSub(keyName, cp) {
 }
 
 // 예상 법인세(단순 추정) — 당기순이익을 과세표준으로 가정한 누진세율 + 지방소득세(법인세의 10%)
-export function estCorpTaxWon(niEok) {
+// 세율은 결산 연도로 — 2026-01-01 이후 시작하는 사업연도부터 10 · 20 · 22 · 25%(법인세법 §55) · 그전(또는 연도를 모르면)은 9 · 19 · 21 · 24%
+export function estCorpTaxWon(niEok, year) {
   if (typeof niEok !== "number" || niEok <= 0) return 0;
   const x = niEok * 1e8; // 원
+  const [r1, r2, r3, r4] = Number(year) >= 2026 ? [0.1, 0.2, 0.22, 0.25] : [0.09, 0.19, 0.21, 0.24];
   let base;
-  if (x <= 2e8) base = x * 0.09;
-  else if (x <= 200e8) base = 0.18e8 + (x - 2e8) * 0.19;          // 2억 이하분 1,800만 + 초과분 19%
-  else if (x <= 3000e8) base = 0.18e8 + 198e8 * 0.19 + (x - 200e8) * 0.21;
-  else base = 0.18e8 + 198e8 * 0.19 + 2800e8 * 0.21 + (x - 3000e8) * 0.24;
+  if (x <= 2e8) base = x * r1;
+  else if (x <= 200e8) base = 2e8 * r1 + (x - 2e8) * r2;
+  else if (x <= 3000e8) base = 2e8 * r1 + 198e8 * r2 + (x - 200e8) * r3;
+  else base = 2e8 * r1 + 198e8 * r2 + 2800e8 * r3 + (x - 3000e8) * r4;
   return base * 1.1; // 지방소득세(법인세의 10%) 포함
 }
 function fmtTaxWon(won) {
@@ -245,13 +247,13 @@ function fmtTaxWon(won) {
   return "약 " + (Math.round(won / 1e7) / 10).toLocaleString() + "억원";
 }
 // 예상 법인세 카드(추정치 · 정보)
-function TaxCard({ cp, dense }) {
+function TaxCard({ cp, dense, lastY }) {
   const ni = cp.netIncome;
   const niEok = ni && typeof ni.eok === "number" ? ni.eok : null;
   const neg = typeof niEok === "number" && niEok < 0;
   const z = coreCardSize(dense, useNarrow());
   // 휴대폰 3칸에서는 '약' 을 빼고(태그 '추정' 이 같은 뜻) 금액만 — '약 / 2,022만원' 으로 쪼개지던 것
-  const full = niEok == null ? (z.stack ? "원문 확인" : "원문 확인 필요") : neg ? "약 0원(적자)" : fmtTaxWon(estCorpTaxWon(niEok));
+  const full = niEok == null ? (z.stack ? "원문 확인" : "원문 확인 필요") : neg ? "약 0원(적자)" : fmtTaxWon(estCorpTaxWon(niEok, (ni && ni.year) || lastY));
   const val = z.stack && !neg && niEok != null ? full.replace(/^약\s*/, "") : full;
   const tag = <CardTag text="추정" color={T.flat} z={z} />;
   return (
@@ -300,7 +302,7 @@ function CoreGrid({ ui, grade, lastY, compact }) {
       {/* [D-113] 휴대폰은 3칸 — 예전에는 한 칸에 하나씩 세로로 길게 내려갔다 */}
       <div data-testid="cretop-core-grid" style={{ display: "grid", gridTemplateColumns: narrow ? "repeat(3,minmax(0,1fr))" : `repeat(auto-fill,minmax(min(100%,${compact ? 124 : 160}px),1fr))`, gap: narrow ? 6 : compact ? 6 : 10 }}>
         {CORE_SUMMARY_KEYS.map((key) => key === "creditGrade" ? <GradeCard key={key} grade={grade} dense={compact} /> : <CoreCard key={key} keyName={key} obj={cp[key]} sub={marginSub(key, cp)} dense={compact} />)}
-        <TaxCard cp={cp} dense={compact} />
+        <TaxCard cp={cp} dense={compact} lastY={lastY} />
       </div>
     </div>
   );

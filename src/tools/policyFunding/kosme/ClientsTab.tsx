@@ -1,5 +1,5 @@
 /**
- * 올해 중진공 공고에 맞는 내 업체 — 접수가 열리기 전에 먼저 연락할 곳.
+ * 올해 중진공 · 소상공인 공고에 맞는 내 업체 — 접수가 열리기 전에 먼저 연락할 곳.
  * 판정 · 글은 진단 화면 · 맞춤 추천과 같은 함수(`services/kosmeClients`). 줄을 누르면 그 업체의 정책자금 진단으로.
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -9,7 +9,7 @@ import { ClientsMissed } from '../../shared/ClientsMissed'
 import { useToolClient } from '../../shared/toolClientContext'
 import { todayLocalDate } from '../../../lib/appClock'
 import type { ClientOpsRecord } from '../../../types/clientOps'
-import { kosmeClients, type KosmeClientRow } from '../../../services/kosmeClients'
+import { kosmeClients, type KosmeClientRow, type NoticeOrg } from '../../../services/kosmeClients'
 
 type Group = 'open' | 'check' | 'closed'
 const GROUPS: { key: Group; label: string }[] = [
@@ -23,11 +23,10 @@ const FIRST = 4
 function underOf(r: KosmeClientRow, group: Group): string {
   if (group === 'closed') return r.judgement.stops[0]?.text ?? ''
   if (group === 'check') return r.wait || r.judgement.checks[0] || r.judgement.line
-  const names = r.judgement.fits.filter((f) => f.state === 'fit').map((f) => f.fund.name.replace(/\(.*\)$/, ''))
-  return [names[0], r.again ? '지난해 떨어짐 · 올해 다시' : ''].filter(Boolean).join(' · ')
+  return [r.fund, r.again ? '지난해 떨어짐 · 올해 다시' : ''].filter(Boolean).join(' · ')
 }
 
-export function KosmeClientsTab() {
+export function KosmeClientsTab({ org = 'kosme' }: { org?: NoticeOrg }) {
   const { loadClients, missed } = useToolClient()
   const [clients, setClients] = useState<ClientOpsRecord[] | null>(null)
   const [group, setGroup] = useState<Group>('open')
@@ -41,7 +40,7 @@ export function KosmeClientsTab() {
       alive = false
     }
   }, [loadClients])
-  const list = useMemo(() => (clients && !missed ? kosmeClients(clients, todayLocalDate()) : null), [clients, missed])
+  const list = useMemo(() => (clients && !missed ? kosmeClients(clients, todayLocalDate(), org) : null), [clients, missed, org])
   if (missed) return <ClientsMissed />
   if (!list) return <p className="t-sub text-slate-400">업체를 읽는 중…</p>
   const rows = list[group]
@@ -99,9 +98,9 @@ export function KosmeClientsTab() {
           {more ? '접기' : `${rows.length - FIRST}곳 더 보기`}
         </button>
       )}
-      {more && (list.busy.length > 0 || list.unknown.length > 0) && (
+      {more && (list.busy.length > 0 || list.unknown.length > 0 || list.other > 0) && (
         <p className="text-sm break-keep text-slate-500" data-testid="kosme-clients-rest">
-          {[list.busy.length ? `이미 진행 중이거나 받은 지 1년 안 ${list.busy.length}곳` : '', list.unknown.length ? `업종 · 설립일을 몰라 못 본 곳 ${list.unknown.length}` : ''].filter(Boolean).join(' · ')}
+          {[list.busy.length ? `이미 진행 중이거나 받은 지 1년 안 ${list.busy.length}곳` : '', list.unknown.length ? `업종 · 설립일을 몰라 못 본 곳 ${list.unknown.length}` : '', list.other ? `소상공인이 아닌 곳 ${list.other}` : ''].filter(Boolean).join(' · ')}
         </p>
       )}
     </div>
