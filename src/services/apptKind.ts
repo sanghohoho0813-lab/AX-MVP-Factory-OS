@@ -3,7 +3,7 @@ import type { ClientOpsRecord } from '../types/clientOps'
 import { splitNextTime } from './clientOpsNextAction'
 import { apptDue } from './apptDue'
 import { HELLO_NEXT_ACTION, isFirstCall } from './leftWords'
-import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS } from './outbound'
+import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS } from './noticeShape'
 import { salesStageOf } from './salesPipeline'
 
 /**

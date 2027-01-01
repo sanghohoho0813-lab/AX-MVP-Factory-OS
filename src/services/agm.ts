@@ -11,11 +11,10 @@
  *  - 글: 정하실 것만. 얼마를 배당하라 · 급여를 올려라는 말 0 · 등기 · 의사록 작성을 저희가 해 드린다는 말 0(법무사 · 세무사의 일) · 잉여금 같은 숫자는 '나만 보기'(inner)에만
  * 규칙 글(AI 아님) · 순수 함수.
  */
-import { localDateOf } from '../lib/appClock'
-import { businessTypeOf } from '../tools/shared/clientPrefill'
+import { businessTypeOf } from './clientOrder'
 import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
 import { allDocumentMetas } from './clientOpsDocuments'
-import { CUSTOM_FACT_PREFIX, customFactValue, directorYearsOf, formatWon, parseWonInput, usableFactValue } from './customerFacts'
+import { customFactValue, directorYearsOf, formatWon, parseWonInput, usableFactValue } from './customerFacts'
 import { customerWho } from './customerWho'
 import { finYearsOf } from './finYears'
 import { settleMonthOf } from './fiscalMonth'
@@ -25,6 +24,7 @@ import { leftAs } from './leftClient'
 import { talkedOn, type ContactTouch } from './recontact'
 import { isAuditor, officerEndsWith, officerTermsOf } from './registryTax'
 import { noShares } from './yearDates'
+import { OFFICER_LABEL, STRETCH } from './officerLetter'
 
 /** 며칠 전부터 · 며칠 전까지(열흘 · 2주 전에 알려야 해서 그 뒤에는 늦다) */
 export const AGM_AHEAD = 60
@@ -32,9 +32,6 @@ export const AGM_LATE = 14
 export const AGM_LAW = '상법 제363조 · 제365조 · 제383조 · 제388조 · 제410조 · 제449조 · 제462조'
 export const AGM_TAX_LAW = '법인세법 시행령 제43조 · 제44조'
 export const AGM_CHECKED_ON = '2027-01-01'
-
-/** 등기부등본에서 읽은 임원 임기가 있는 회사 정보 칸 */
-const OFFICER_LABEL = '임원 임기'
 
 const addDays = (ymd: string, n: number): string => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 const between = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
@@ -149,7 +146,6 @@ export function agmPlanOf(record: ClientOpsRecord, today: string): AgmPlan | nul
 /* ------------------------------------------------------------------ */
 
 const REDO = '다시 맡으시거나 새로 뽑으시면 새 임기가 시작되는 날부터 2주 안에 등기하셔야 합니다.'
-const STRETCH = '정관에 ‘정기총회가 끝날 때까지 늘린다’ 는 말이'
 
 /** 임원 임기 — 같은 날 끝나는 분은 한 줄로. 아무 일도 없으면 빈 줄 */
 function officerLines(p: AgmPlan): string[] {
@@ -297,67 +293,4 @@ export function agmRows(records: readonly ClientOpsRecord[], season: GreetSeason
     })
   }
   return out.sort((a, b) => (a.group === b.group ? a.name.localeCompare(b.name, 'ko') : a.group === 'client' ? -1 : 1))
-}
-
-/* ------------------------------------------------------------------ */
-/* 임원 임기 한 통(오늘 '보낼 안내') — 총회 철이 아닐 때 끝나는 이사 · 끝난 뒤 등기 확인      */
-/* ------------------------------------------------------------------ */
-
-/** 임기가 끝나기 며칠 전부터 · 끝난 뒤 며칠까지 */
-export const OFFICER_AHEAD = 30
-export const OFFICER_AFTER = 45
-/** 총회 준비 글에서 말씀드린 지 이만큼 안이면 다시 꺼내지 않는다 */
-const OFFICER_TOLD = 45
-
-/**
- * 계약 고객에게만. 총회 준비 글에서 얼마 전에 말씀드린 것은 앞에서 또 보내지 않고, 끝난 뒤에는 등기를 마쳤는지 한 번 묻는다(새 등기부등본이 오면 임기가 새로 적혀 저절로 사라진다).
- * 오래된 등기부등본의 옛 임기로 글이 나가지 않게 끝난 지 45일이 지나면 없다.
- */
-export function officerLetter(record: ClientOpsRecord, today: string): { ids: string[]; title: string; lines: string[] } | null {
-  if (businessTypeOf(record) !== 'corporation' || noShares(record.companyName) || contractStageOf(record.status) !== 'signed' || record.archivedAt) return null
-  const years = directorYearsOf(record)
-  const settle = settleMonthOf(record) ?? 12
-  // 총회 준비 글을 달포 안에 드렸고 그때 이미 임기를 알고 있었으면 그 글에 들어 있다(등기부등본을 나중에 받았으면 아니다)
-  const knownOn = localDateOf(record.factMeta?.[`${CUSTOM_FACT_PREFIX}${OFFICER_LABEL}`]?.updatedAt ?? '')
-  const told = Object.entries(record.notices ?? {}).some(([k, v]) => /^greet:\d{4}-agm$/.test(k) && between(v, today) <= OFFICER_TOLD && !(knownOn && knownOn > v))
-  const key = (o: { ends: string; done: boolean }): string => `officer:${o.ends}${o.done ? '@done' : ''}`
-  /** 결산한 뒤 총회 전에 끝나는 분은 그 총회에서 같이 정한다(정관에 따라 총회까지 늘어난다) */
-  const meetingOf = (ends: string): string | undefined =>
-    [0, 1].map((n) => Number(ends.slice(0, 4)) - n).flatMap((y) => (monthEnd(y, settle) <= ends && ends <= monthEnd(y, settle + 3) ? [monthEnd(y, settle + 3)] : []))[0]
-  const near = officerTermsOf(customFactValue(record, OFFICER_LABEL))
-    .flatMap((t) => {
-      const ends = officerEndsWith(t, years, settle)
-      const audit = isAuditor(t.role)
-      // 등기했는지는 총회 달이 지난 뒤에 한 번에 묻는다
-      const met = meetingOf(ends)
-      const over = between(met ?? ends, today)
-      const left = between(today, ends)
-      // 감사는 정기총회로 끝난다 — 그 전 이야기는 총회 준비 글이 한다
-      if (left >= 0) return left <= OFFICER_AHEAD && !audit && !told ? [{ ...t, ends, done: false, audit, met }] : []
-      return over >= 3 && over <= OFFICER_AFTER ? [{ ...t, ends, done: true, audit, met }] : []
-    })
-    .filter((o) => !record.notices?.[key(o)])
-    .sort((a, b) => a.ends.localeCompare(b.ends))
-  if (!near.length) return null
-  // 끝난 분은 모두 한 통으로 · 곧 끝나는 분은 그날 끝나는 분끼리
-  const ended = near.filter((o) => o.done)
-  const list = ended.length ? ended : near.filter((o) => o.ends === near[0].ends)
-  const md = (d: string): string => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
-  const say = (d: string): string => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`
-  const ends = list[0].ends
-  const who = ended.length
-    ? list.map((o) => `${o.role} ${o.name}님(${o.audit ? `${Number(o.ends.slice(5, 7))}월 정기 주주총회` : say(o.ends)})`).join(' · ')
-    : list.map((o) => `${o.role} ${o.name}님`).join(' · ')
-  return {
-    ids: [...new Set(list.map(key))],
-    title: ended.length ? `임원 임기 ${[...new Set(list.map((o) => md(o.ends)))].join(' · ')} 끝남 · 등기 확인` : `임원 임기 ${md(ends)}까지`,
-    lines: ended.length
-      ? [`${who} 임기가 끝나는 것으로 적혀 있어 확인차 연락드립니다.`, '연임하셨거나 새로 뽑으셨으면 새 임기가 시작된 날부터 2주 안에 등기하셔야 합니다. 등기를 마치셨으면 새 등기부등본을 보내 주세요. 다음 임기를 새로 적어 두겠습니다.']
-      : [
-          `${who} 임기가 ${say(ends)}에 끝납니다${years ? `(정관 임기 ${years}년)` : '(등기부등본 날짜에서 3년)'}.`,
-          '계속 맡으시려면 그 전에 주주총회에서 정하시고, 새 임기가 시작되는 날부터 2주 안에 등기하셔야 합니다. 연임하셔도 등기는 새로 하셔야 합니다.',
-          ...(list[0].met ? [`${STRETCH} 있으면 ${Number(list[0].met.slice(5, 7))}월 정기총회에서 정하셔도 됩니다.`] : []),
-          ...(years ? [] : ['정관에 임기를 2년으로 정한 회사도 있으니 정관을 먼저 확인해 주세요.']),
-        ],
-  }
 }

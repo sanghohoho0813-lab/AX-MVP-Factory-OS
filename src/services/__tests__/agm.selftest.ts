@@ -3,7 +3,8 @@
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { normalizeClientOps } from '../clientOpsService'
-import { agmInner, agmItems, agmPlanOf, agmRows, agmSeason, agmTalk, nextAgm, officerLetter } from '../agm'
+import { agmInner, agmItems, agmPlanOf, agmRows, agmSeason, agmTalk, nextAgm } from '../agm'
+import { officerLetter } from '../officerLetter'
 import { buildClientSchedule } from '../clientOpsSchedule'
 import { meetingScript } from '../consultTalk'
 import { greetRows, greetSeasonNext, seasonsNow } from '../greeting'

@@ -68,7 +68,7 @@ import { CONTRACT_KIND_LABEL, FEE_CONDITION_ORDER, emptyContract, isCustomDocume
 import { documentMetaOf, makeCustomDocumentKey } from './clientOpsDocuments'
 import { normalizeSales } from './salesPipeline'
 import { normalizeDocRequests } from './docRequests'
-import { normalizeNotices, normalizeSentTrace } from './outbound'
+import { normalizeNotices, normalizeSentTrace } from './noticeShape'
 import { normalizeUploadHint } from './uploadHint'
 import { normalizeApptGo } from './apptGo'
 import { normalizeReviews } from './reviewShape'
