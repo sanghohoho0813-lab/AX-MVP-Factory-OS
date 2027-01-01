@@ -16,6 +16,9 @@ import fs from 'node:fs'
 import { chromium } from 'playwright'
 import { seedScript } from './seed.mjs'
 
+// 대표 나이는 태어난 해로 센다(1962년생) — 해가 바뀌면 시험의 나이도 같이
+const ceoAge = new Date().getFullYear() - 1962
+
 const BASE = process.argv[2] ?? 'http://localhost:4390'
 const CRETOP = fs.readFileSync(new URL('./fixtures/cretop-company.txt', import.meta.url), 'utf8')
 let pass = 0
@@ -60,7 +63,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.getByRole('button', { name: '분석' }).click()
   await page.getByTestId('intake-company').waitFor()
   const comp = await page.getByTestId('intake-company').innerText()
-  check('확인: 회사 · 사업자번호 · 대표(나이) · 직원 · 설립일', comp.includes('한빛정밀(주)') && comp.includes('214-87-35291') && comp.includes('김한빛 · 64세') && comp.includes('23명') && comp.includes('2008-04-15'), comp.slice(0, 300))
+  check('확인: 회사 · 사업자번호 · 대표(나이) · 직원 · 설립일', comp.includes('한빛정밀(주)') && comp.includes('214-87-35291') && comp.includes(`김한빛 · ${ceoAge}세`) && comp.includes('23명') && comp.includes('2008-04-15'), comp.slice(0, 300))
   const ins = await page.getByTestId('intake-insight').innerText()
   check('확인: 먼저 볼 것 · 추천 컨설팅 · 관심사', ins.includes('현금성 자산') && ins.includes('정책자금') && ins.includes('가업승계') && ins.includes('1차 미팅 때 물어볼 주제'), ins.slice(0, 300))
   check('확인: 같은 업체가 없으면 붙이기 안내가 없다', (await page.getByTestId('intake-match').count()) === 0)
@@ -77,7 +80,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const rec = list.find((c) => c.id === id)
   check('등록: 업체 하나 늘었다', list.length === before + 1)
   check('등록: 기본 정보 채움(사업자번호 · 대표 · 업종 · 직원 · 설립 · 주소)', rec.businessNumber === '214-87-35291' && rec.representativeName === '김한빛' && rec.industry.includes('제조업') && rec.employeeCount === '23명' && rec.establishedAt === '2008-04-15' && rec.businessAddress.startsWith('경기'), JSON.stringify({ b: rec.businessNumber, r: rec.representativeName, e: rec.employeeCount }))
-  check('등록: 영업 칸 — 1차 미팅 예정 · 소개 · 관심사 · 대표 나이 · 매출', rec.sales.stage === 'm1sched' && rec.sales.source === '소개' && rec.sales.interests.includes('정책자금') && rec.sales.ceoAge === 64 && rec.sales.revenueM === 6704, JSON.stringify(rec.sales).slice(0, 200))
+  check('등록: 영업 칸 — 1차 미팅 예정 · 소개 · 관심사 · 대표 나이 · 매출', rec.sales.stage === 'm1sched' && rec.sales.source === '소개' && rec.sales.interests.includes('정책자금') && rec.sales.ceoAge === ceoAge && rec.sales.revenueM === 6704, JSON.stringify(rec.sales).slice(0, 200))
   check('등록: 다음 할 일 = 1차 미팅 · 날짜 · 담당자', rec.nextAction === '1차 미팅' && rec.nextActionDueDate === plusDays(3) && rec.contactName === '이실장' && rec.status === 'waiting')
   check('등록: 도구 결과(크레탑 분석) — 순위 26 · 진단 요약', rec.toolResults[0]?.toolKey === 'cretop' && rec.toolResults[0].data.ranked.length === 26 && rec.toolResults[0].data.diagnosis.length > 0)
   const hist = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.module.cretop.analyses') ?? '[]'))

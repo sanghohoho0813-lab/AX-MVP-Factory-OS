@@ -1,7 +1,8 @@
 /** D-1079 올해 달라진 것 한 장 — 글은 `yearNews` 표 그대로(새 사실을 짓지 않는다). 업체를 짚으면 그 업체에 해당되는 것과 보낼 문구. */
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { greetRows, newsSeason } from '../greeting'
-import { NEWS_CHECKED_ON, NEWS_YEAR, newsAt, newsFor, newsNow, newsOf, newsSource, tellLine } from '../yearNews'
+import { NEWS_CHECKED_ON, NEWS_YEAR, newsAt, newsNow, newsOf, newsSource, tellLine } from '../yearNews'
+import { newsForClient } from '../fundNews'
 import { newsHeard, type NewsAsk } from './newsCommand'
 import { talkNews } from '../talkNews'
 import type { CommandResult } from './types'
@@ -11,7 +12,7 @@ const TELL = { label: '고객에게 알리기', path: '/?greet=law' }
 export function newsResult(ask: NewsAsk, today: string, client: ClientOpsRecord | null, sender = ''): CommandResult {
   const base = { kind: 'news', ok: true, heard: [newsHeard(ask)] }
   if (client) {
-    const lines = newsFor(client, today).map((id) => tellLine(id, client, today))
+    const lines = newsForClient(client, today).map((id) => tellLine(id, client, today))
     const season = newsSeason(today)
     const text = season ? (greetRows([client], season, today, sender)[0]?.text ?? '') : ''
     // D-1087 보내는 글에는 쓰지 않는 것(승계 · 자기주식)은 만나서 할 말로 — 줄에만(보낼 문구 · AI 0)

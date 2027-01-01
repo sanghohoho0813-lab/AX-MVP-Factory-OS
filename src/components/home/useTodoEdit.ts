@@ -64,19 +64,19 @@ export function useTodoEdit(deps: TodoEditDeps) {
   depsRef.current = deps
   const seq = useRef(0)
 
-  const apply = async (base: TodoEditState, targets: readonly JournalEntry[]) => {
+  const apply = async (base: TodoEditState, targets: readonly JournalEntry[], rest = '') => {
     const today = todayLocalDate()
     setState({ ...base, busy: true })
     const applied: TodoEditState['applied'] = []
     let failure: unknown = null
-    for (const e of targets) {
+    const one = async (e: JournalEntry): Promise<void> => {
       try {
         // D-850 중요 표시 — 업무 일기 표가 아니라 표시 창고(할 일 창의 색 고르기와 같은 함수)
         if (base.cmd.action === 'mark') {
           const prevMark = markOf(readMarks(), e.id)
           setMark(e.id, base.cmd.mark ?? null)
           applied.push({ before: e, after: e, prevMark })
-          continue
+          return
         }
         // D-931 알림 달기 — 업무 일기 표가 아니라 이 기기 표시(remindAt — '30분 뒤에 알려 줘' 와 같은 창고)
         if (base.cmd.action === 'remind') {
@@ -85,7 +85,7 @@ export function useTodoEdit(deps: TodoEditDeps) {
           if ((base.cmd.lead ?? 0) < 0) unmarkRemind(e.id)
           else markRemind([{ id: e.id, lead: base.cmd.lead ?? 0 }])
           applied.push({ before: e, after: e, prevRemind })
-          continue
+          return
         }
         const raw = todoEditPatch(base.cmd, e, today, depsRef.current.clientName)
         const patch = base.cmd.action === 'done' ? dailyPatch(e, raw, today, nowIso()) : raw
@@ -95,9 +95,10 @@ export function useTodoEdit(deps: TodoEditDeps) {
         applied.push({ before: e, after })
       } catch (err) {
         failure = err
-        break
       }
     }
+    // 여섯씩 같이 — '밀린 거 다 끝내 줘' 가 수십 줄일 때 하나씩 기다리지 않게. 하나라도 못 바꾸면 거기서 멈춘다
+    for (let i = 0; i < targets.length && !failure; i += 6) await Promise.all(targets.slice(i, i + 6).map(one))
     if (applied.length) depsRef.current.onRecorded?.()
     if (!applied.length) {
       setState({ ...base, busy: false })
@@ -106,7 +107,7 @@ export function useTodoEdit(deps: TodoEditDeps) {
     }
     setState({ ...base, phase: 'done', applied, choices: [], busy: false })
     const head = todoEditDoneText(base.cmd, applied.length, today, applied[0].after.dueDate)
-    showToast(failure ? `${head} · ${targets.length - applied.length}개는 못 바꿨어요` : head)
+    showToast([head, failure ? `${targets.length - applied.length}개는 못 바꿨어요` : '', rest].filter(Boolean).join(' · '))
     speakResult(`${head}. ${applied.map((a) => a.after.content).slice(0, 2).join(', ')}`)
     // D-769 '방금 거 취소해 줘' — 바꾸기 전으로
     rememberUndo(head, async () => {
@@ -139,7 +140,14 @@ export function useTodoEdit(deps: TodoEditDeps) {
     const today = todayLocalDate()
     const m = matchTodoEdit(cmd, entries, today, depsRef.current.clientName, Date.parse(nowIso()))
     const ready = { ...base, busy: false }
-    if (m.picked.length) return apply(ready, m.picked)
+    const rest = [m.more ? `${m.more}개가 더 남았어요` : '', m.reply ? `고객 반응 확인 ${m.reply}개는 남겨 두었어요` : ''].filter(Boolean).join(' · ')
+    if (m.picked.length) return apply(ready, m.picked, rest)
+    // 남은 것이 고객 반응을 확인하는 할 일뿐이면 — 못 찾았다고 하지도, 한꺼번에 '확인함' 으로 만들지도 않는다
+    if (m.reply) {
+      setState(null)
+      showToast(`남은 것은 고객 반응 확인 ${m.reply}개예요 — 그 할 일을 눌러 하나씩 반응을 남겨 주세요`)
+      return
+    }
     // D-1007 맞는 할 일이 없고 그 업체에 적어 둔 약속이면 — 약속 결과 창으로('했어요 · 바뀌었어요' 를 고른 채 · 저장은 사람이)
     if (cmd.appt && !m.choices.length) {
       setState(null)

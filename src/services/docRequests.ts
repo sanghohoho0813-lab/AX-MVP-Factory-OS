@@ -238,7 +238,7 @@ export function openRequests(record: Pick<ClientOpsRecord, 'docRequests'>): DocR
 }
 
 /** 같은 서류를 부르는 두 이름 — '주주명부(최근 것)' 와 '주주명부' · '통장사본' 과 '통장 사본' · '정관 사본' 과 '정관'(칸이 없는 서류도 두 줄이 되지 않게) */
-const bare = (s: string) => compact(s).replace(/^최근|지급|임원/g, '').replace(/사본$|원본$|(?<=증명)원$/, '')
+const bare = (s: string) => compact(s).replace(/부가가치세/g, '부가세').replace(/^최근|지급|임원/g, '').replace(/사본$|원본$|(?<=증명)원$/, '')
 const sameName = (a: string, b: string): boolean => bare(a) !== '' && bare(a) === bare(b)
 
 /** 이름들 가운데 이미 부탁해 두고 기다리는 것(D-1009) — 같은 서류를 처음처럼 다시 묻거나 요청이 두 줄이 되지 않게 */

@@ -23,6 +23,7 @@ import type { OutboundNotice } from './outbound'
 import { lastContact, talkedOn, type ContactTouch } from './recontact'
 import { salesStageOf } from './salesPipeline'
 import { docSeason, yearDocRows } from './yearDocs'
+import { newsForClient } from './fundNews'
 import { NEWS_YEAR, TELL_OFF, TELL_ORDER, newsInYear, tellBody, type TellId } from './yearNews'
 
 const DAY = /^\d{4}-\d{2}-\d{2}/
@@ -152,7 +153,9 @@ export function greetRows(records: readonly ClientOpsRecord[], season: GreetSeas
   const people = new Map<string, { r: ClientOpsRecord; group: GreetGroup; why: string; who: string }[]>()
   for (const r of records) {
     if (r.archivedAt) continue
-    const g = groupOf(r, today, touch?.get(r.id))
+    const near = groupOf(r, today, touch?.get(r.id))
+    // 제도 안내는 지금 맡은 고객부터 — 계약이 끝난 고객은 꺼 둔 채(지난해 서류 부탁과 같은 기준)
+    const g = season.kind === 'law' && near.group === 'client' && contractStageOf(r.status) === 'closed' ? { group: 'other' as const, why: '계약 끝남' } : near
     const who = customerWho(r)
     const digits = phoneDigits(r.contactPhone ?? '')
     // 번호만 같고 부르는 말이 다르면 다른 분이다(세무사 사무실 번호를 여러 업체에 적어 둔 것)
@@ -255,14 +258,14 @@ function greetText(records: readonly ClientOpsRecord[], group: GreetGroup, seaso
 
 /** 제도 안내 한 통 — 업체가 둘인 분께는 두 곳에 해당되는 것을 모아 한 번씩만(같은 줄은 겹치지 않게) */
 function lawText(records: readonly ClientOpsRecord[], on: ReadonlySet<TellId>, today: string, sender: string, extra: string): string {
-  const lines = [...new Set(records.flatMap((r) => tellBody(r, on, today).split('\n')).filter(Boolean))]
-  if (!lines.length) return ''
+  const body = tellBody(records, on, today, (r) => newsForClient(r, today))
+  if (!body) return ''
   const me = sender.trim()
   return [
     `안녕하세요, ${customerWho(records[0])}.${me ? ` ${me}입니다.` : ''}`,
     '올해 달라진 것 가운데 챙기실 것만 간단히 알려 드립니다.',
     '',
-    ...lines,
+    body,
     '',
     ...(extra.trim() ? [extra.trim()] : []),
     '궁금하신 점은 편하게 말씀해 주세요.',

@@ -28,6 +28,7 @@ import { rejectedTwinOf } from './grantRetry'
 import { customerWho, type WhoRecord } from '../customerWho'
 import { sayName } from '../sayName'
 import { addDaysLocal } from '../clientOpsNextAction'
+import { awaitedNames } from '../docRequests'
 
 /** 공고 글에 제출서류가 없을 때 — 정부 지원사업에 흔히 내는 것 */
 export const DEFAULT_APPLY_DOCS: readonly string[] = [
@@ -336,18 +337,30 @@ export const GRANT_DOC_WHERE: Readonly<Record<string, string>> = {
   벤처기업확인서: '벤처확인종합관리시스템',
 }
 
+/**
+ * D-1094 이미 부탁해 두고 기다리는 서류는 처음처럼 또 부탁하지 않는다(지난해 서류로 부탁한 명부를 신청 서류로 다시) — 새로 부탁할 것과 지난번에 부탁한 것으로 가른다.
+ * 모두 부탁해 둔 것이면 그대로 다시(다시 부탁하는 글이 된다).
+ */
+function splitAsked(record: ClientOpsRecord, need: readonly ApplyDocView[]): { ask: readonly ApplyDocView[]; asked: string[] } {
+  const waiting = new Set(awaitedNames(record, need.map((v) => v.label)))
+  const ask = need.filter((v) => !waiting.has(v.label))
+  return ask.length && waiting.size ? { ask, asked: need.filter((v) => waiting.has(v.label)).map((v) => v.label) } : { ask: need, asked: [] }
+}
+const askedLine = (asked: readonly string[]): string[] => (asked.length ? ['', `지난번에 부탁드린 ${asked.join(' · ')}도 준비되시면 함께 보내 주세요.`] : [])
+
 /** 고객에게 보낼 서류 요청 카톡 문구 — 모자란 것만. 다 있으면 '다 받았다' 문구 */
 export function grantDocRequestMessage(record: ClientOpsRecord, app: FundingApplication, today: string): string {
   const r = applyReadiness(record, app, today)
   const who = customerWho(record, `${record.companyName} 담당자님`)
-  if (app.fund) return fundDocRequest(app, r, who, today)
+  const { ask, asked } = splitAsked(record, r.needFromClient)
+  if (app.fund) return fundDocRequest(app, r, who, today, ask, asked)
   const due = dueLine(app, today)
   const past = r.daysLeft !== null && r.daysLeft < 0
   const head = [`안녕하세요, ${who}.`, `'${sayName(app.programName) || '지원사업'}' 신청을 준비하고 있습니다.${due && !past ? `\n마감: ${due}` : ''}`]
   if (r.needFromClient.length === 0) {
     return [...head, '', '필요한 서류는 모두 받았습니다. 신청서 작성이 끝나면 다시 연락드리겠습니다.'].join('\n')
   }
-  const lines = r.needFromClient.map((v, i) => {
+  const lines = ask.map((v, i) => {
     const where = GRANT_DOC_WHERE[docIdentity(v.label)]
     const why = v.state === 'expires_before_due' ? ' — 마감 전에 유효기간이 끝나 새로 발급이 필요합니다' : v.state === 'expired' ? ' — 갖고 있는 것이 만료되어 새로 발급이 필요합니다' : ''
     return `${i + 1}. ${v.label}${where ? ` (발급: ${where})` : ''}${why}`
@@ -358,6 +371,7 @@ export function grantDocRequestMessage(record: ClientOpsRecord, app: FundingAppl
     '',
     '아래 서류를 보내 주세요.',
     ...lines,
+    ...askedLine(asked),
     ...(have.length ? ['', `이미 받은 서류: ${have.join(' · ')}`] : []),
     '',
     // D-1059 마감이 내일인데 '이번 주 안에' 라고 하지 않는다 · 지난 마감은 재촉하지 않는다
@@ -376,7 +390,7 @@ export function fundReadyBy(app: Pick<FundingApplication, 'applyDueDate' | 'appl
 }
 
 /** D-1080 정책자금 서류 부탁 — 신청하는 날(마감이 아니다) 전에 모은다. 신청은 대표님이 직접 내시므로 '신청서를 써 드린다' 고 하지 않는다 */
-function fundDocRequest(app: FundingApplication, r: ApplyReadiness, who: string, today: string): string {
+function fundDocRequest(app: FundingApplication, r: ApplyReadiness, who: string, today: string, ask: readonly ApplyDocView[], asked: readonly string[]): string {
   const day = (iso: string) => dayBefore(addDaysLocal(iso, 1))
   const open = app.applyOpenDate ?? ''
   const due = app.applyDueDate
@@ -390,11 +404,12 @@ function fundDocRequest(app: FundingApplication, r: ApplyReadiness, who: string,
     ...head,
     '',
     '아래 서류를 보내 주세요.',
-    ...r.needFromClient.map((v, i) => {
+    ...ask.map((v, i) => {
       const where = GRANT_DOC_WHERE[docIdentity(v.label)]
       const why = v.state === 'expires_before_due' ? ' — 신청하는 날 전에 유효기간이 끝나 새로 발급이 필요합니다' : v.state === 'expired' ? ' — 갖고 있는 것이 만료되어 새로 발급이 필요합니다' : ''
       return `${i + 1}. ${v.label}${where ? ` (발급: ${where})` : ''}${why}`
     }),
+    ...askedLine(asked),
     ...(have.length ? ['', `이미 받은 서류: ${have.join(' · ')}`] : []),
     '',
     left === null || left > 7 ? '감사합니다.' : left <= 1 ? '신청하는 날이 바로라 가능하시면 지금 부탁드립니다. 감사합니다.' : `신청하는 날에 맞출 수 있게 가능하면 ${dayBefore(by)}까지 부탁드립니다. 감사합니다.`,
@@ -407,7 +422,7 @@ function fundDocRequest(app: FundingApplication, r: ApplyReadiness, who: string,
  */
 export function grantDocRequestLines(record: ClientOpsRecord, app: FundingApplication, today: string): { title: string; text: string; names: string[]; due: string } {
   const r = applyReadiness(record, app, today)
-  const need = r.needFromClient
+  const need = splitAsked(record, r.needFromClient).ask
   const text = need
     .map((v, i) => {
       const where = GRANT_DOC_WHERE[docIdentity(v.label)]

@@ -1,6 +1,6 @@
 import { LoadFailed } from '../components/ui/LoadFailed'
 import { useMissedRead } from '../lib/useMissedRead'
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { HomeAskGate } from '../components/home/HomeAskGate'
 import { homeSuggestions, type HomeIntent, type PickLite, type PlanChip } from '../services/homeAsk/homeAsk'
 import type { TalkAnswer, TalkNumber } from '../services/homeAsk/homeTalk'
@@ -654,7 +654,13 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const dailyList = useMemo(() => dailyTodos(journal, today), [journal, today])
   const dailyOpen = useMemo(() => dailyList.filter((e) => !dailyDoneOn(e, today)).length, [dailyList, today])
   // D-1086 한 달 넘게 밀린 것이 쌓이면 한 줄로 접는다 — 어제 밀린 일 · 오늘 일이 화면 밖으로 밀리지 않게(정리는 한 창에서)
-  const late = useMemo(() => splitLate(overdueTodos, today), [overdueTodos, today])
+  // 한 번 접었으면 이 화면에 있는 동안은 그대로 접는다 — 셋 가운데 하나를 끝내면 둘이 펼쳐지며 '오늘 할 일' 수가 늘어나 보였다
+  const folded = useRef(false)
+  const late = useMemo(() => {
+    const cut = splitLate(overdueTodos, today, folded.current ? 1 : undefined)
+    if (cut.old.length) folded.current = true
+    return cut
+  }, [overdueTodos, today])
   const todoCount = openTodos.length - late.old.length + dailyOpen
   // D-282 맨 위 KPI — 화면이 이미 센 것만(확인할 것은 아래 '확인할 것' 칸과 같은 판정)
   // D-479 업체가 많으면 나눠 계산(다 모이기 전엔 0) — 결과는 아래 '확인할 것' 목록과 함께 쓴다
@@ -976,7 +982,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             {/* D-482 읽는 동안은 짧게(한 줄) — 긴 '불러오는 중' 문구가 휴대폰에서 두 줄이었다가 '오늘 할 일 n건' 한 줄로 줄며 아래가 통째로 밀렸다 */}
             {loading ? (
               '오늘 할 일'
-            ) : todoCount > 0 ? (
+            ) : todoCount > 0 || late.old.length > 0 ? (
               // D-651 'n건' 을 누르면 바로 그 목록으로(같은 화면 아래 할 일 칸) — 꾸미기로 그 칸을 숨겼으면 업무 일기로
               <button
                 type="button"
@@ -988,7 +994,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                 }}
                 className="tap text-left hover:text-brand-700 hover:underline"
               >
-                오늘 할 일 {todoCount}건
+                {/* 오늘 것은 다 했고 오래 밀린 것만 남았으면 그렇게 — '적어 보세요' 라고 하지 않는다 */}
+                {todoCount > 0 ? `오늘 할 일 ${todoCount}건` : `밀린 할 일 ${late.old.length}건`}
               </button>
             ) : (
               // D-1063 할 일이 없어도 약속이 있는 날은 빈 날이 아니다
@@ -1687,7 +1694,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             clientNames={clientNames}
             canReply={pitchReply.canReplyTodo}
             onPickOne={(e) => (pitchReply.canReplyTodo(e) ? pitchReply.openTodo(e) : setTodoPick(e))}
-            onChanged={() => listJournal(workspaceId).then(setJournal, () => undefined)}
+            onChanged={() => listJournal(workspaceId).then(setJournal)}
             onClose={() => setTidy(false)}
           />
         </Suspense>

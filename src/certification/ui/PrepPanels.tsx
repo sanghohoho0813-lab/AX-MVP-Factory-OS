@@ -424,9 +424,10 @@ export function SubmitGatePanel({
     } else onAct?.(id)
   }
   const request = async () => {
-    const added = await onRequestDocs(gate.docs.need.map((d) => d.label)).catch(() => -1)
+    // 복사가 먼저 — 아이폰은 저장을 기다린 뒤의 복사를 막는다(누른 그 순간만 된다)
     const copied = await copyText(missingDocsRequest(companyName, gate.cert, gate.docs, sender))
-    showToast(added < 0 ? '서류함에 칸을 만들지 못했습니다' : `${copied ? '모자란 자료만 요청하는 문구를 복사했습니다' : '문구를 복사하지 못했습니다'}${added > 0 ? ` · 서류함에 칸 ${added}개` : ''}`)
+    const added = await onRequestDocs(gate.docs.need.map((d) => d.label)).catch(() => -1)
+    showToast(added < 0 ? `${copied ? '문구는 복사했습니다 · ' : ''}서류함에 칸을 만들지 못했습니다` : `${copied ? '모자란 자료만 요청하는 문구를 복사했습니다' : '문구를 복사하지 못했습니다'}${added > 0 ? ` · 서류함에 칸 ${added}개` : ''}`)
   }
   return (
     <Surface>

@@ -17,6 +17,8 @@ import { ENTRY_SAVED } from '../../services/journalKind'
 import { applyTalk } from '../../services/homeAsk/talkApply'
 import { LoadFailed } from '../ui/LoadFailed'
 import { useMissedRead } from '../../lib/useMissedRead'
+import { useSearchParams } from 'react-router-dom'
+import { X } from 'lucide-react'
 
 /**
  * 업체 상세 > 업무 일기 탭 — 이 고객과 관련된 기록만. 고객에게는 보이지 않는다.
@@ -47,6 +49,9 @@ export function ClientJournalTab({
   /** D-1069 못 읽었으면 '기록이 없습니다' 대신 [다시 불러오기] */
   const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
   const [pendingDelete, setPendingDelete] = useState<JournalEntry | null>(null)
+  /** 말로 찾은 낱말('골프 얘기 나온 기록') — 그 낱말이 든 기록만 보인다(긴 목록에서 다시 찾지 않게) */
+  const [params, setParams] = useSearchParams()
+  const find = (params.get('find') ?? '').trim()
 
   /** 한 번 읽은 뒤로는 다시 읽는 동안에도 목록을 그대로 둔다(끝낼 때마다 처음부터 그려지지 않게) */
   const [readFor, setReadFor] = useState<string | null | undefined>(undefined)
@@ -69,6 +74,11 @@ export function ClientJournalTab({
   }, [load])
 
   const mine = useMemo(() => applyJournalFilter(entries, { range: 'all', clientId: record.id }, today), [entries, record.id, today])
+  const found = useMemo(() => {
+    const words = find.replace(/\s+/g, ' ').split(' ').map((w) => w.toLowerCase()).filter(Boolean)
+    const has = (e: JournalEntry) => words.some((w) => e.content.toLowerCase().includes(w))
+    return words.length ? mine.filter(has) : mine
+  }, [mine, find])
   const clientNames = useMemo(() => new Map([[record.id, record.companyName]]), [record.id, record.companyName])
 
   /** 됐으면 true — 실패하면 false 를 돌려줘서 적던 글을 지우지 않게 한다(D-122) */
@@ -106,13 +116,34 @@ export function ClientJournalTab({
           카톡 대화 붙여넣기
         </button>
       )}
+      {find && !missed && (
+        <div className="flex items-center justify-between gap-2" data-testid="journal-find">
+          <p className="t-sub min-w-0 [overflow-wrap:anywhere] text-slate-700">'{find}' 이 든 기록 {found.length}개</p>
+          <button
+            type="button"
+            onClick={() =>
+              setParams(
+                (p) => {
+                  const n = new URLSearchParams(p)
+                  n.delete('find')
+                  return n
+                },
+                { replace: true },
+              )
+            }
+            className="tap t-sub inline-flex min-h-10 shrink-0 items-center gap-1 px-2 font-semibold text-brand-700 hover:underline"
+          >
+            <X aria-hidden="true" className="size-4" /> 모두 보기
+          </button>
+        </div>
+      )}
       {missed ? (
         <LoadFailed busy={loading} onRetry={() => void load()} />
       ) : loading && readFor !== workspaceId ? (
         <p className="py-6 text-center text-[0.9375rem] text-slate-500">불러오는 중…</p>
       ) : (
         <JournalList
-          entries={mine}
+          entries={found}
           clientNames={clientNames}
           today={today}
           showClient={false}
@@ -120,7 +151,7 @@ export function ClientJournalTab({
           onTogglePin={(e) => mutate(() => updateJournalEntry(e, { pinned: !e.pinned }))}
           onEdit={(e, content) => mutate(() => updateJournalEntry(e, { content }), '수정했습니다.')}
           onDelete={(e) => setPendingDelete(e)}
-          emptyTitle="이 업체에 대한 기록이 없습니다."
+          emptyTitle={find ? `'${find}' 이 든 업무 일기는 없습니다.` : '이 업체에 대한 기록이 없습니다.'}
           emptyHint="통화·결정·할 일을 남기면 이 업체의 이력이 시간순으로 이어집니다."
         />
       )}

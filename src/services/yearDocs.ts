@@ -24,6 +24,8 @@ import { GREET_WORD } from './greetMark'
 import type { GreetRow, GreetSeason } from './greeting'
 import { leftAs } from './leftClient'
 import { uploadHintLines } from './uploadHint'
+import { settleMonthOf } from './fiscalMonth'
+import { looksVatFree } from './yearDates'
 
 export interface YearDoc {
   id: 'roster' | 'vat' | 'exempt' | 'fs' | 'income' | 'sme'
@@ -65,6 +67,21 @@ export function vatTraceOf(record: ClientOpsRecord): { exempt: boolean; seen: bo
     seen: source === 'vatCertificate' || everHad(record, '부가가치세 과세표준증명') || !!customFactValue(record, '부가세 신고 매출'),
   }
 }
+const workOf = (r: ClientOpsRecord): string => [r.industry, r.businessCategory, r.businessItem].filter(Boolean).join(' ')
+/** 부가세를 안 내는 곳으로 보나 — 자취가 먼저, 없으면 업종 글로(1년 일정표와 같은 읽기). 이런 곳은 부가세 과세표준증명을 뗄 수 없다 */
+export function vatFreeOf(record: ClientOpsRecord): boolean {
+  const trace = vatTraceOf(record)
+  return !trace.seen && (trace.exempt || looksVatFree(workOf(record)))
+}
+
+/** 가장 최근에 신고를 마친 결산 — 결산월을 모르면 12월 결산으로 본다 */
+function lastClosing(record: ClientOpsRecord, today: string): { /** 결산한 해 */ year: number; month: number; /** 신고한 날 다음 날 */ readyOn: string } {
+  const month = settleMonthOf(record) ?? 12
+  const end = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+  let year = Number(today.slice(0, 4))
+  while (addDays(end(year, month + 3), 1) > today) year -= 1
+  return { year, month, readyOn: addDays(end(year, month + 3), 1) }
+}
 
 /** 지난해 것이 없는 서류 — 부탁해 두고 기다리는 것은 뺀다 */
 export function yearDocsOf(record: ClientOpsRecord, today: string): YearDoc[] {
@@ -92,10 +109,13 @@ export function yearDocsOf(record: ClientOpsRecord, today: string): YearDoc[] {
   if (!rosterFresh && ((count ?? 0) > 0 || everHad(record, '가입자 명부')))
     add({ id: 'roster', label: '4대보험 사업장 가입자 명부', of: md < '04-01' ? `${last}년 12월 말 기준` : '최근 것', where: '4대사회보험 정보연계센터(4insure.or.kr)에서 출력 · 회사 급여 담당자나 세무사 사무실에 말씀하셔도 됩니다' })
 
-  const exempt = vatTraceOf(record).exempt
+  const free = vatFreeOf(record)
   if (sales < last && (corp ? md < '04-01' : md < '07-01')) {
     const late = md < '02-15'
-    if (exempt && !corp) {
+    // 부가세를 안 내는 법인은 이 철에 뗄 매출 서류가 없다 — 결산서로 받는다
+    if (free && corp) {
+      // 아무것도 부탁하지 않는다
+    } else if (free) {
       if (!cameSince(record, '면세사업자 수입금액증명', `${y}-02-01`) && !cameSince(record, '사업장현황신고서', `${y}-01-02`))
         add({ id: 'exempt', label: '면세사업자 수입금액증명', of: `${last}년`, where: late ? '홈택스에서 발급 · 2월 10일 사업장현황신고를 마치신 뒤에 떼실 수 있어요' : '홈택스에서 발급' })
     } else if (!cameSince(record, '부가가치세 과세표준증명', `${y}-02-01`))
@@ -103,7 +123,11 @@ export function yearDocsOf(record: ClientOpsRecord, today: string): YearDoc[] {
   }
 
   // 매출은 부가세 증명으로 알아도 이익 · 자산은 결산서가 있어야 안다
-  if (corp && md >= '04-01' && profit < last && !cameSince(record, '재무제표', `${y}-03-01`)) add({ id: 'fs', label: '재무제표', of: `${last}년 결산`, where: `세무사 사무실에 '${last}년 결산 재무제표' 라고 하시면 됩니다` })
+  const closed = lastClosing(record, today)
+  const closing = `${closed.year}년 ${closed.month === 12 ? '' : `${closed.month}월 `}결산`
+  // 신고를 마친 지 일곱 달 안에만(그 뒤로는 다음 결산이 가깝다) · 그 결산 때 이미 있던 회사만
+  if (corp && today <= addDays(closed.readyOn, 213) && profit < closed.year && founded <= closed.year && !cameSince(record, '재무제표', addDays(closed.readyOn, -31)))
+    add({ id: 'fs', label: '재무제표', of: closing, where: `세무사 사무실에 '${closing} 재무제표' 라고 하시면 됩니다` })
   if (!corp && md >= '07-01' && profit < last && !cameSince(record, '소득금액증명', `${y}-07-01`))
     add({ id: 'income', label: '소득금액증명', of: `${last}년 귀속 · 종합소득세 신고자용`, where: '홈택스에서 발급' })
 
@@ -139,7 +163,7 @@ export function yearDocsText(record: ClientOpsRecord, docs: readonly YearDoc[], 
     '',
     ...docs.map((d, i) => `${i + 1}. ${d.label} — ${d.of}\n   - ${d.where}`),
     '',
-    '직원 수와 매출이 달라지면 올해 살펴볼 제도도 달라져서 부탁드립니다.',
+    `${docs.some((d) => d.id === 'roster') ? '직원 수와 매출이' : '회사 숫자가'} 달라지면 올해 살펴볼 제도도 달라져서 부탁드립니다.`,
     ...(extra.trim() ? [extra.trim()] : []),
     ...uploadHintLines(record, today, origin),
     '',

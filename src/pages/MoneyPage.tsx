@@ -69,9 +69,21 @@ const md = (d: string) => (d ? `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 
 /** D-1086 줄이 많은 달은 앞부분만 먼저 — 두 줄 남짓 때문에 접지는 않는다 */
 const ROWS = 8
 const folds = (n: number, open: boolean) => !open && n > ROWS + 2
-const firstRows = <T,>(lines: readonly T[], open: boolean): readonly T[] => (folds(lines.length, open) ? lines.slice(0, ROWS) : lines)
-/** 비용은 날짜순이라 끝쪽이 방금 적은 것 — 접을 때는 끝의 줄을 남긴다 */
-const lastRows = <T,>(lines: readonly T[], open: boolean): readonly T[] => (folds(lines.length, open) ? lines.slice(-ROWS) : lines)
+/** 매출은 아직 못 받은 돈(넷까지) → 방금 받은 돈부터 — 날짜순 그대로 앞을 자르면 미수금 · 방금 적은 돈이 접힌 쪽으로 들어간다 */
+function revenueRows<T extends { kind: string }>(lines: readonly T[], open: boolean): readonly T[] {
+  if (!folds(lines.length, open)) return lines
+  const wait = lines.filter((l) => l.kind !== 'received')
+  const got = lines.filter((l) => l.kind === 'received').reverse()
+  const head = wait.slice(0, Math.max(4, ROWS - got.length))
+  return [...head, ...got.slice(0, ROWS - head.length)]
+}
+/** 비용은 날짜순 — 접을 때는 오늘까지 나간 것의 끝쪽 여섯과 곧 나갈 것을 남긴다 */
+function costRows<T extends { date: string }>(lines: readonly T[], open: boolean, today: string): readonly T[] {
+  if (!folds(lines.length, open)) return lines
+  const past = lines.filter((l) => l.date <= today).length
+  const from = Math.max(0, Math.min(past - 6, lines.length - ROWS))
+  return lines.slice(from, from + ROWS)
+}
 const payText = (p: PayMethod) => (p ? PAY_METHOD_LABEL[p as Exclude<PayMethod, ''>] : '')
 
 /** D-692 '이 달 돈' 한 줄 — 왼쪽 이름(+ 작은 설명) · 오른쪽 숫자. 누르면 그 탭(예전 숫자 칸과 같은 일) */
@@ -410,7 +422,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                   <Blank title={!loaded ? '불러오는 중…' : isPast ? '이 달에 들어온 돈이 없어요.' : '이번 달 받을 돈이 아직 없어요. 업체 수금에 적으면 여기로 저절로 와요.'} />
                 ) : (
                   <ul className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="revenue-list">
-                    {firstRows(sum.revenue.lines, moreOpen === `rev:${ym}`).map((l) => {
+                    {revenueRows(sum.revenue.lines, moreOpen === `rev:${ym}`).map((l) => {
                       const inc = l.source === 'manual' ? incomes.find((x) => x.id === l.incomeId) : undefined
                       const badge = (
                         <span className={`t-meta rounded-full px-2 py-0.5 font-semibold ${l.refund ? 'bg-slate-100 text-slate-700' : l.kind === 'received' ? 'bg-success-50 text-success-700' : l.kind === 'overdue' ? 'bg-danger-50 text-danger-700' : 'bg-brand-50 text-brand-700'}`}>
@@ -552,14 +564,14 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
               >
                 {folds(sum.cost.lines.length, moreOpen === `cost:${ym}`) && (
                   <button type="button" onClick={() => setMoreOpen(`cost:${ym}`)} data-testid="money-more" className="tap t-sub min-h-11 self-center px-4 font-semibold text-brand-700 hover:underline">
-                    앞의 {sum.cost.lines.length - ROWS}건 더 보기
+                    {sum.cost.lines.length - ROWS}건 더 보기
                   </button>
                 )}
                 {sum.cost.lines.length === 0 ? (
                   <Blank title="이 달에 적은 비용이 없어요. 위 [적기]로 넣어요." />
                 ) : (
                   <ul className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="cost-list">
-                    {lastRows(sum.cost.lines, moreOpen === `cost:${ym}`).map((l) => {
+                    {costRows(sum.cost.lines, moreOpen === `cost:${ym}`, today).map((l) => {
                       const exp = l.source === 'expense' ? expenses.find((e) => `exp:${e.id}` === l.id) : undefined
                       const sub = l.source === 'subscription' ? subs.find((s) => `sub:${s.id}` === l.id) : undefined
                       const open = exp ? () => setSheet({ kind: 'expense', item: exp }) : sub ? () => setSheet({ kind: 'sub', item: sub }) : undefined

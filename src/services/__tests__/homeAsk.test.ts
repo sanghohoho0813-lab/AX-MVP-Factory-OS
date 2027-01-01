@@ -7122,7 +7122,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const mem = (id: string, text: string, clientId: string) => ({ id, text, clientId, owner: 'u', kind: 'manual' as const, source: null, pinned: false, createdAt: '2026-12-10T01:00:00Z', updatedAt: '2026-12-10T01:00:00Z' })
   const mems = [mem('m1', '한솔테크 대표님 골프 핸디 90', ''), mem('m2', '다움에너지 대표님 등산', 'c5')]
   const r1 = recallResult(recallAsk('한솔테크 대표님 골프 좋아한다고 했었나', [{ id: 'c3', companyName: '한솔테크(주)' }, { id: 'c5', companyName: '다움에너지' }])!, recs, journal as never, mems as never, '2026-12-15')
-  if (!(r1.title === "한솔테크(주) 기록에 '골프'가 나온 곳 2개" && r1.rows[0].value.includes('핸디 90') && r1.rows[1].value.includes('라운딩') && r1.links[0].path.endsWith('?tab=journal'))) bad.push(`업체 하나 → ${r1.title} ${r1.rows.map((r) => r.value).join('/')}`)
+  if (!(r1.title === "한솔테크(주) 기록에 '골프'가 나온 곳 2개" && r1.rows[0].value.includes('핸디 90') && r1.rows[1].value.includes('라운딩') && r1.links[0].path.includes('?tab=journal&find='))) bad.push(`업체 하나 → ${r1.title} ${r1.rows.map((r) => r.value).join('/')}`)
   const r2 = recallResult({ kind: 'recall', clientId: null, words: ['골프'], heard: '' }, recs, journal as never, null, '2026-12-15')
   if (!(r2.title === "'골프'가 나온 기록 2개 · 업체 2곳" && r2.rows[0].label.startsWith('다움에너지') && r2.rows[1].label.startsWith('한솔테크(주)'))) bad.push(`모든 업체 → ${r2.title} ${r2.rows.map((r) => r.label).join('/')}`)
   const r3 = recallResult({ kind: 'recall', clientId: 'c3', words: ['세무사'], heard: '' }, recs, journal as never, null, '2026-12-15')
@@ -7369,6 +7369,15 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const late = Array.from({ length: 11 }, (_, i) => ap(at(-1 - i)))
   const list = [ap(T), ...late, ap(at(1)), ap(at(1))]
   const three = firstAppts(list, T, 3).map((e) => e.date)
+  {
+    const lots = Array.from({ length: 230 }, (_, i) => todo(`q${i}`, at(-40)))
+    const q = planned
+    const replyTodo = todo('rr', at(-40), 'pitch:follow')
+    const m = q?.kind === 'todo-edit' ? matchTodoEdit(q.cmd, [...lots, replyTodo], T, () => '') : null
+    check('D-1094 한꺼번에 — 30개에서 말없이 멈추지 않는다 · 못 바꾼 수 · 남긴 반응 확인 수를 말한다', m?.picked.length === 200 && m.more === 30 && m.reply === 1, m && { n: m.picked.length, more: m.more, reply: m.reply })
+    const only = q?.kind === 'todo-edit' ? matchTodoEdit(q.cmd, [replyTodo], T, () => '') : null
+    check('D-1094 반응 확인만 남았으면 고르기로도 내밀지 않는다(끝내면 반응 확인함이 된다)', only?.picked.length === 0 && only.choices.length === 0 && only.reply === 1, only)
+  }
   check('D-1086 처음 보이는 약속 — 오늘 것은 모두 · 남는 자리는 지난 것과 내일 것이 나눈다', three.join() === [T, at(-1), at(1)].join() && firstAppts(list, T, 8).filter((e) => e.date === at(1)).length === 2 && firstAppts([ap(T), ap(T), ap(T), ap(T), ap(at(1))], T, 3).length === 4 && firstAppts(list.slice(0, 2), T, 3).length === 2, three)
   const how = (q: string) => { const p = planCommand(q, { today: T, clients: [], basic: true } as never); return p?.kind === 'how' ? p.ask.key : p?.kind ?? 'AI' }
   check("D-1086 '밀린 할 일 어떻게 정리해' → 안내 · '밀린 일 정리해 줘' → 밀린 일 한 장(단추 [한 번에 정리])", how('밀린 할 일 어떻게 정리해') === 'fn-today-tidy' && how('밀린 일 정리해 줘') === 'schedule' && how('묵은 할 일 정리해 줘') === 'schedule', [how('밀린 할 일 어떻게 정리해'), how('밀린 일 정리해 줘')])

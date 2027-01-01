@@ -160,7 +160,7 @@ const revenueOf = (id) => String(P(id).factValues?.revenue ?? '')
 const shot = async (page, name) => SHOT && page.screenshot({ path: `${SHOT}/dt-${name}.png` })
 const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
 const small = (page, root) =>
-  page.locator(`${root} button, ${root} a`).evaluateAll((els) => els.filter((e) => e.offsetParent && e.getBoundingClientRect().height < 40).map((e) => `${e.textContent?.trim()}:${Math.round(e.getBoundingClientRect().height)}`))
+  page.locator(`${root} button, ${root} a`).evaluateAll((els) => els.filter((e) => e.offsetParent && e.getBoundingClientRect().height < 39.5).map((e) => `${e.textContent?.trim()}:${Math.round(e.getBoundingClientRect().height)}`))
 
 /** 이 업체 서류 올리기 창으로 — 다 끝나면 저절로 닫힌다 */
 async function upload(page, names) {

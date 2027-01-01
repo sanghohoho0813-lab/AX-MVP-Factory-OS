@@ -662,6 +662,14 @@ const allText = (p: ContentPack) => viewer(p).flatMap((x) => x.blocks.map((b) =>
   check('D561-W4 고친 답 — 점수가 오르면 그 자리에 넣을 글(틀은 원래 자리 T 그대로) · 내려가면 null(원래 글)', !!up && up.after >= 90 && (up.draft as { template: string }).template === 'T' && down === null, { up: up?.after })
   const again = bw(tp, DEFAULT_BRIEF, '2026-11-09', { ...(saved as object), th0: [td('E', good), up!.draft, td('X', good)] } as never)
   check('D561-W5 고친 뒤 다시 보면 고칠 글 0 · 화요일 점수 = 고친 글 점수', weekFixRequests(again, DEFAULT_BRIEF, '2026-11-09').length === 0 && again.threads.find((x) => x.slot.day === 2)!.lint.score === up!.after && lintWeekThread(up!.draft as never, 'T').score === up!.after)
+  // D-1092 해가 바뀌면 AI 는 올해 고시 · 공고를 모른다 — 1주일치 여섯 갈래에도 올해 확인한 숫자를 같이
+  const { newsForWriting } = await import('../yearNews')
+  const day = '2027-01-04'
+  const t27 = ws2([], ['정책자금', '고용지원금', '가업승계'].map((t) => ({ source: customSource(t)!, fresh: 0 })), day)
+  const r27 = weekRequests(t27, DEFAULT_BRIEF, day)
+  const sent27 = r27.map((r) => buildAssistPrompt(ASSISTS[r.assistId], r.context, '').user)
+  check('D-1092 1주일치 — 정책자금 짝의 글마다 올해 접수일 · 출처가 [참고] 로(롱폼 · 숏폼 · 스레드)', r27.every((r, i) => !newsForWriting(r.part === 'long' ? t27.pairs[0].label : String((r.context.sections[0]?.rows[0] as Record<string, unknown> | undefined)?.주제 ?? ''), day) || sent27[i].includes('확인한 사실')) && sent27[0].includes('올해 기준') && newsForWriting('정책자금', day).includes('1월'), sent27.map((s) => s.includes('확인한 사실')))
+  check('D-1092 올해 숫자가 든 글은 점수에서 깎지 않는다(사실을 같이 넣고 잼) · 올해 것과 상관없는 주제 · 2026년에는 아무것도 싣지 않음', lintWeekThread(td('E', '내년 최저임금 얼마로 계산하세요?\n\n2027년 최저임금은 시간당 10,700원이에요.') as never, 'E', newsForWriting('최저임금', day)).score >= lintWeekThread(td('E', '내년 최저임금 얼마로 계산하세요?\n\n2027년 최저임금은 시간당 10,700원이에요.') as never, 'E').score && newsForWriting('벤처기업확인', day) === '' && newsForWriting('정책자금', '2026-11-09') === '')
 }
 
 /* D-566 마케팅 처음 시작 길 — 다섯 걸음(실제 기록) → 다 하면 오늘의 한 가지(요일) · 쉬운 말만 */

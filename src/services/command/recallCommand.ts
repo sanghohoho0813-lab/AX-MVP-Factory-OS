@@ -187,7 +187,7 @@ export function recallResult(ask: RecallAsk, records: readonly ClientOpsRecord[]
   const shown = ask.words.map((w) => `'${w}'`).join(' · ')
   const last = ask.words[ask.words.length - 1] ?? ''
   const where = rec ? rec.companyName : '모든 업체'
-  const link = rec ? { label: '업무 일기 열기', path: `/ops/clients/${encodeURIComponent(rec.id)}?tab=journal` } : { label: '고객 관리 열기', path: '/ops/clients' }
+  const link = rec ? { label: '업무 일기 열기', path: `/ops/clients/${encodeURIComponent(rec.id)}?tab=journal&find=${encodeURIComponent(ask.words.slice(0, 2).join(' '))}` } : { label: '고객 관리 열기', path: '/ops/clients' }
   if (!hits.length) {
     return {
       kind: 'recall',

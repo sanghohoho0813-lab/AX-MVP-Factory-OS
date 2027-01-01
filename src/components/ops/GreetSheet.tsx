@@ -20,7 +20,8 @@ import type { ContactTouch } from '../../services/recontact'
 import { withUploadLine } from '../../services/uploadHint'
 import { yearDocsDue, yearDocsOf } from '../../services/yearDocs'
 import { markYearDocsAsked } from '../../services/yearDocsSave'
-import { TELL_ORDER, newsFor, newsNow, newsOf, type TellId } from '../../services/yearNews'
+import { newsForClient } from '../../services/fundNews'
+import { TELL_ORDER, newsNow, newsOf, type TellId } from '../../services/yearNews'
 import { copyText } from '../../lib/copyText'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Button } from '../ui/Button'
@@ -81,7 +82,7 @@ export function GreetSheet({
     if (!law) return []
     const live = new Set(newsNow(today).map((n) => n.id))
     const count = new Map<TellId, number>()
-    for (const c of clients) if (!c.archivedAt) for (const id of newsFor(c, today)) count.set(id, (count.get(id) ?? 0) + 1)
+    for (const c of clients) if (!c.archivedAt) for (const id of newsForClient(c, today)) count.set(id, (count.get(id) ?? 0) + 1)
     return TELL_ORDER.filter((id) => live.has(id) && count.has(id)).map((id) => ({ id, name: newsOf(id).name, count: count.get(id) ?? 0 }))
   }, [law, clients, today])
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows])

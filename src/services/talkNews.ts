@@ -12,7 +12,8 @@
 import type { ClientOpsRecord } from '../types/clientOps'
 import { fitContext } from './scenarioFit'
 import { scenarioAnswer } from './scenarioAnswers'
-import { newsFor, newsInYear, newsTopicSeason, tellLine, type NewsId } from './yearNews'
+import { newsForClient } from './fundNews'
+import { newsInYear, newsTopicSeason, tellLine, type NewsId } from './yearNews'
 
 export interface TalkNews {
   id: NewsId
@@ -36,19 +37,23 @@ export function talkNews(record: ClientOpsRecord, today: string): TalkNews[] {
 
   // 만나서만 하는 이야기 — 그 회사에 해당될 때만
   const heir = scenarioAnswer(record, 'succession')
-  if (corp && today <= TURN && age !== null && age >= 60 && years !== null && years >= 10 && heir !== 'no' && c.children !== 0) {
+  // 7월부터는 20년 이상 경영한 회사만 — 10 ~ 20년 회사에는 꺼내지 않는다
+  const turned = today > TURN
+  if (corp && age !== null && age >= 60 && years !== null && years >= (turned ? 20 : 10) && heir !== 'no' && c.children !== 0) {
     const lead = heir === 'yes' || (c.children ?? 0) > 0 ? '자녀분께 회사를 물려주실 때' : '혹시 자녀분께 회사를 물려주실 생각이 있으시면'
     out.push({
       id: 'succession',
       name: '가업승계',
       say:
-        years < 20
+        turned
+          ? `${lead} 7월 1일부터는 정부 심사로 기술 · 노하우를 인정받아야 증여세 특례를 쓸 수 있고, 지켜야 하는 기간도 10년으로 늘었어요. 준비할 것이 많아서 일찍 한 번 따져 보시는 게 좋아요.`
+          : years < 20
           ? `${lead} 올해 6월 30일이 갈림길이에요. 7월 1일부터는 20년 이상 경영하고 정부 심사로 기술 · 노하우를 인정받은 회사만 증여세 특례를 쓸 수 있어서, 그 전에 한 번 따져 보시는 게 좋아요.`
           : `${lead} 7월 1일 전후로 조건이 달라져요. 지켜야 하는 기간이 5년에서 10년으로 늘고, 기술 · 노하우 심사가 생기고, 한도 계산도 바뀌어서, 언제가 나은지 비교해 보고 정하시죠.`,
     })
   }
   const loan = scenarioAnswer(record, 'loan') === 'yes' || c.p.loanBalance > 0
-  if (corp && today <= TURN && loan)
+  if (corp && loan)
     out.push({
       id: 'treasury',
       name: '자기주식',
@@ -56,7 +61,7 @@ export function talkNews(record: ClientOpsRecord, today: string): TalkNews[] {
     })
   if (!newsTopicSeason(today)) return out.slice(0, TALK_NEWS_MAX)
 
-  const tell = new Set(newsFor(record, today))
+  const tell = new Set(newsForClient(record, today))
   // 보내는 글의 문장을 읽는 말로 — 사실 · 날짜는 그 글 그대로
   const spoken = (id: 'kosme' | 'semas' | 'aijob') =>
     tellLine(id, record, today)

@@ -6,7 +6,7 @@
  *  - 고객 반응을 확인하는 할 일은 한꺼번에 끝내지 않는다 — 끝내면 '반응 확인함' 으로 읽힌다(D-974 · 하나씩 [반응 남기기] 로).
  */
 import type { JournalEntry } from '../types/bridge'
-import { updateJournalEntry } from './journalService'
+import { listJournal, updateJournalEntry } from './journalService'
 import { isReplyTodo } from './pitchState'
 import { recordMove, todoDay } from './todoTrail'
 
@@ -17,9 +17,9 @@ export const OLD_TODO_FOLD = 3
 export const lateDaysOf = (e: Pick<JournalEntry, 'dueDate'>, today: string): number => Math.round((Date.parse(today) - Date.parse(e.dueDate)) / 86_400_000)
 
 /** 밀린 할 일을 '최근 것' 과 '한 달 넘은 것' 으로 — 한 달 넘은 것이 적으면 나누지 않는다 */
-export function splitLate(overdue: readonly JournalEntry[], today: string): { recent: JournalEntry[]; old: JournalEntry[] } {
+export function splitLate(overdue: readonly JournalEntry[], today: string, fold = OLD_TODO_FOLD): { recent: JournalEntry[]; old: JournalEntry[] } {
   const old = overdue.filter((e) => lateDaysOf(e, today) > OLD_TODO_DAYS)
-  if (old.length < OLD_TODO_FOLD) return { recent: [...overdue], old: [] }
+  if (old.length < fold) return { recent: [...overdue], old: [] }
   const keep = new Set(old)
   return { recent: overdue.filter((e) => !keep.has(e)), old }
 }
@@ -57,7 +57,19 @@ export async function tidyTodos(entries: readonly JournalEntry[], how: TidyHow, 
     },
     onStep,
   )
-  return { how, changed: ok, failed }
+  if (!failed.length) return { how, changed: ok, failed }
+  // 답을 못 받았을 뿐 저장은 된 줄이 있다 — 다시 읽어 보고 '못 했다' 에서 뺀다(되돌리기에도 들어가게)
+  const now = await listJournal(failed[0].workspaceId).catch(() => null)
+  const byId = new Map((now ?? []).map((e) => [e.id, e]))
+  const left: JournalEntry[] = []
+  for (const before of failed) {
+    const after = byId.get(before.id)
+    if (after && (how === 'done' ? after.completed : after.dueDate === today && before.dueDate !== today)) {
+      if (how === 'today') recordMove(before.id, todoDay(before), today)
+      ok.push({ before, after })
+    } else left.push(before)
+  }
+  return { how, changed: ok, failed: left }
 }
 
 /** 그 전으로 — 못 되돌린 줄 수를 돌려준다 */

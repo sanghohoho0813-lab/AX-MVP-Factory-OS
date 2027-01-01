@@ -347,12 +347,19 @@ export interface TodoEditMatch {
   picked: JournalEntry[]
   /** 여럿이 비슷해 고르게 할 것(최대 5) */
   choices: JournalEntry[]
+  /** '다' 라고 했는데 한 번에 못 바꾼 줄 수 */
+  more?: number
+  /** 한꺼번에 끝내지 않고 남긴 고객 반응 확인 할 일 수 */
+  reply?: number
 }
 
 const flat = (s: string) => normName(s).replace(/\s/g, '')
 
 /** 할 일이 지금 놓인 날(기한, 없으면 적은 날) */
 const dayOf = (e: JournalEntry): string => (/^\d{4}-\d{2}-\d{2}$/.test(e.dueDate) ? e.dueDate : e.entryDate)
+
+/** 한마디로 한꺼번에 바꾸는 줄 수 — 넘으면 몇 개가 남았는지 말한다 */
+const ALL_MAX = 200
 
 /**
  * 남은 할 일에서 찾기 — 낱말이 글(또는 업체 이름)에 들어 있는 비율로 줄 세운다.
@@ -407,7 +414,11 @@ function matchTodo(cmd: TodoEditCommand, entries: readonly JournalEntry[], today
     .sort((a, b) => b.s - a.s || (reopen ? String(b.e.completedAt ?? '').localeCompare(String(a.e.completedAt ?? '')) : near(a.e) - near(b.e)) || a.e.createdAt.localeCompare(b.e.createdAt))
   if (!scored.length) return { picked: [], choices: [] }
   // D-1086 한꺼번에 끝내는 말에서 고객 반응을 확인하는 할 일은 뺀다 — 끝내면 묻지도 않은 고객이 '반응 확인함' 이 된다(D-974)
-  if (cmd.all) return { picked: scored.filter((x) => !(cmd.action === 'done' && isReplyTodo(x.e))).slice(0, 30).map((x) => x.e), choices: [] }
+  if (cmd.all) {
+    const reply = cmd.action === 'done' ? scored.filter((x) => isReplyTodo(x.e)).length : 0
+    const list = scored.filter((x) => !(cmd.action === 'done' && isReplyTodo(x.e))).map((x) => x.e)
+    return { picked: list.slice(0, ALL_MAX), choices: [], ...(list.length > ALL_MAX ? { more: list.length - ALL_MAX } : {}), ...(reply ? { reply } : {}) }
+  }
   const top = scored[0]
   const ties = scored.filter((x) => x.s === top.s)
   // D-866 무엇인지 하나도 말하지 않은 끝내기('완료해 줘 · 끝내 줘 · 체크해 줘' — 낱말 · 업체 · 날 없음)는 남은 할 일이 하나뿐이어도 바로 끝내지 않는다 — 한 번 누르게

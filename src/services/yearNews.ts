@@ -175,8 +175,11 @@ const aiJobSize = (r: ClientOpsRecord): boolean => {
   return n !== null && n < 1000 && n >= (AI_MAKER.test(workOf(r)) ? 5 : 10)
 }
 
-/** 이 업체에 해당되는 것 — 모르는 것은 '있으시면' 으로 쓸 수 있을 때만 남긴다 */
-export function newsFor(r: ClientOpsRecord, today: string): TellId[] {
+/** 정책자금 판정(진단 화면 · 목록과 같은) — null 은 업종 · 설립일을 몰라 못 본 것 */
+export type FundTell = Readonly<Record<'kosme' | 'semas', boolean | null>>
+
+/** 이 업체에 해당되는 것 — 모르는 것은 '있으시면' 으로 쓸 수 있을 때만 남긴다. 고객에게 알릴 때는 `fundNews newsForClient` 로(정책자금을 판정대로) */
+export function newsFor(r: ClientOpsRecord, today: string, judged?: FundTell): TellId[] {
   const staff = !noStaff(r)
   const small = smallShop(r)
   const fund = r.clientType !== 'consultant' && !NO_FUND.test(`${workOf(r)} ${r.companyName ?? ''}`)
@@ -185,6 +188,7 @@ export function newsFor(r: ClientOpsRecord, today: string): TellId[] {
     if (id === 'minwage' || id === 'insure' || id === 'childcare') return staff
     // 규모를 모르면 두 자금을 모두 늘어놓지 않는다
     // 만드는 회사는 소상공인이어도 중진공에 낼 수 있다(공고 ⑨ 예외)
+    if ((id === 'kosme' || id === 'semas') && typeof judged?.[id] === 'boolean') return judged[id] === true
     if (id === 'kosme') return fund && (small === false || (small === true && /제조/.test(workOf(r))))
     if (id === 'semas') return fund && small === true
     if (id === 'aijob') return aiJobSize(r)
@@ -205,9 +209,9 @@ export function tellLine(id: TellId, r: ClientOpsRecord, today: string): string 
     case 'minwage':
       return `최저임금 — 시급 10,700원, 주 40시간이면 월 2,236,300원입니다.${known ? '' : ' 직원이 있으시면'} ${pay} 맞춰 주시면 됩니다.`
     case 'insure':
-      return `4대보험 — 국민연금 5.0%, 고용보험 1.0%(회사 · 직원 각각), 장기요양은 건강보험료의 13.90%로 올랐습니다. ${pay} 떼는 금액이 달라집니다.`
+      return `4대보험 — 국민연금 5.0%, 고용보험 1.0%(회사 · 직원 각각), 장기요양은 건강보험료의 13.90%로 올랐습니다.${known ? '' : ' 직원이 있으시면'} ${pay} 떼는 금액이 달라집니다.`
     case 'freelance':
-      return '프리랜서 비용 — 1월 1일부터 지급하시는 돈은 3.3%가 아니라 2.2%를 떼시면 됩니다(의료보건 · 보험 모집 · 방문판매 · 음료 배달은 3.3% 그대로입니다).'
+      return '프리랜서 비용 — 프리랜서에게 주시는 돈이 있으시면, 1월 1일 지급부터는 3.3%가 아니라 2.2%를 떼시면 됩니다(의료보건 · 보험 모집 · 방문판매 · 음료 배달은 3.3% 그대로입니다).'
     case 'kosme': {
       const at = r.businessAddress ?? ''
       const metro = METRO.test(at)
@@ -226,11 +230,19 @@ export function tellLine(id: TellId, r: ClientOpsRecord, today: string): string 
   }
 }
 
-/** 고객 글의 가운데 — 켠 것 가운데 이 업체에 해당되는 것만. 하나도 없으면 '' */
-export function tellBody(r: ClientOpsRecord, on: ReadonlySet<TellId>, today: string): string {
-  return newsFor(r, today)
-    .filter((id) => on.has(id))
-    .map((id) => `· ${tellLine(id, r, today)}`)
+/**
+ * 고객 글의 가운데 — 켠 것 가운데 이 분의 업체(둘일 수 있다)에 해당되는 것만. 하나도 없으면 ''.
+ * 한 분이 두 회사라 같은 이야기가 다르게 나오면(서울 · 경기의 신청 날) 어느 회사 말인지 모른다 — 넓게 쓴 한 줄로(D-1094).
+ */
+export function tellBody(records: readonly ClientOpsRecord[], on: ReadonlySet<TellId>, today: string, idsOf: (r: ClientOpsRecord) => readonly TellId[] = (r) => newsFor(r, today)): string {
+  const has = records.map((r) => ({ r, ids: idsOf(r) }))
+  return TELL_ORDER.filter((id) => on.has(id))
+    .flatMap((id) => {
+      const of = has.filter((x) => x.ids.includes(id)).map((x) => x.r)
+      if (!of.length) return []
+      const said = new Set(of.map((r) => tellLine(id, r, today)))
+      return [`· ${said.size === 1 ? [...said][0] : tellLine(id, { ...of[0], employeeCount: '', businessAddress: '' }, today)}`]
+    })
     .join('\n')
 }
 
@@ -274,6 +286,19 @@ export function newsOfTopic(topic: string, today: string): NewsFact | null {
 }
 /** 글 쓰는 자료의 사실 칸에 — 여기 있는 숫자만 쓰게 */
 export const newsFactText = (n: NewsFact): string => [`${n.head.replace(/요$/, '')} (확인한 사실 — ${n.source})`, ...n.lines].join('\n')
+
+/** 글 주제로는 넓게 부르는 말 — '정책자금'(중진공 · 소상공인 둘 다) · '고용지원금' */
+const WIDE: readonly (readonly [RegExp, readonly NewsId[]])[] = [
+  [/정책\s*자금/, ['kosme', 'semas']],
+  [/고용\s*(?:지원금|장려금)/, ['aijob', 'childcare']],
+]
+/** D-1092 여러 글을 한꺼번에 쓰는 자료(1주일치 · 콘텐츠 묶음)의 사실 칸에 — 주제에 그 낱말이 있으면 올해 숫자를(AI 는 올해 고시를 모른다). 없으면 '' */
+export function newsForWriting(topic: string, today: string): string {
+  if (!newsInYear(today)) return ''
+  const hit = newsAsked(topic, today)
+  const wide = WIDE.filter(([re]) => re.test(topic)).flatMap(([, ids]) => ids.map(newsOf).filter((n) => live(n, today)).map((n) => newsAt(n, today)))
+  return [...hit, ...wide.filter((n) => !hit.some((h) => h.id === n.id))].slice(0, 2).map(newsFactText).join('\n')
+}
 
 /** AI 에 같이 보낼 한 줄 — 서버가 줄마다 300자에서 자르므로 숫자를 앞에 */
 export const newsFactLines = (n: NewsFact): string => `${NEWS_YEAR}년 기준(공식 문서로 확인 — 이 숫자로 답한다): ${n.lines.join(' / ')} [${newsSource(n)}]`.slice(0, 300)

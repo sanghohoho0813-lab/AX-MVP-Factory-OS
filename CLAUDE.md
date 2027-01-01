@@ -96,6 +96,20 @@ MIRAE AI LAB OS × Customer Platform.
   **주간 돌아보기(D-1072)** — '이야기했는데 다음이 비어 있는 곳' 은 `services/journalReview.ts` 한 곳(화면 · 월요일 아침 한 장 · 말이 같은 함수 · [안 잡아도 돼요] 는 확인할 것과 같은 답 칸) · 업체를 들고 AI 비서로 넘기는 단추는 `assistant/handTo.ts`(누르면 한 번 더 확인) · 화면 안에 '준비 중' 만 말하는 단추를 만들지 않는다.
   **링크로 받은 서류(D-1073)** — 칸에 넣기 전에 `services/uploadClaim.ts` 로 먼저 맡는다(두 기기에서 같이 눌러도 한 번) · 올린 서류가 기다리는 동안은 서류 · 회신을 다시 부탁하지 않는다(`uploadWaiting.ts` — 서류를 부탁하는 글을 새로 만들면 이것도 본다) · 회사 이름이 다른 서류는 값을 바로 넣지 않고 묻는다(`foreignDoc otherNameOf`) · 재무제표 유효기간은 `clientOpsAlerts fsMonths`.
   **1주일치와 글 목록(D-1074)** — 1주일치 카드 · 복사는 `weekCollect withEditedPosts` 를 거친 글로(목록에서 고친 글이 먼저 · 주제가 같은 글만) · 다시 쓰기는 누르기 전 AI 글과 견줘 고친 글만 지킨다(`weekRun startWeekAi` `before`) · 올렸는지 · 이번 주를 만들었는지는 `todayPosts` · `weekRunFlag madeWeekOf`.
+  **해마다 바뀌는 기준(D-1075 ~ D-1078 · D-1089 ~ D-1091)** — 값은 날짜로 고른다(오늘이 아니라 **그 일이 일어나는 날** — 신청하는 날 · 몇 월분 급여 · 휴직 시작일 · 과세연도). 지난해 값은 지우지 않는다. 새해 공고 · 고시 · 시행령이 나오면 아래 표 하나만 고친다:
+  중진공 · 소상공인 공고는 `policyFunding/lib`(`judgeKosme` · `judgeSemas` 한 함수 — 카드 = 진단 = 목록 = 말) · **막힐 수 있는 사정(`holds`)이 하나라도 있으면 '맞아요' 라고 하지 않는다** · 업력 · 나이는 첫 신청일로(`applyDay factsOnApply`) ·
+  창업감면 네 권역 `zones.ts` · 벤처 확인 기한 `ventureDeadline`(법이 연장되면 `VENTURE_UNTIL`) · 신고일 `yearDates` 한 표 · 청년도약 비수도권 네 군 `youthRegionOf`(이 지원금만) · 취업애로 요건 `employment/lib/constants ELIG` · 2027년 채용분 기한은 지침 전(`YOUTH_RULE_KNOWN_UNTIL`) ·
+  육아휴직 나머지 절반은 스스로 그만둔 직원도(`restAfterLeaving`) · 급여 소득세는 간이세액표 그대로(`withholdingTable` — 표가 개정되면 이 파일만 · `taxCalc` 와 다른 것) · 저장된 예전 표의 글은 `oldNotes` 로 알아본다(대상 조건은 늘 지금 규칙표로). **원문을 못 본 것은 적지 않거나 ★.**
+  **올해 달라진 것(D-1079 · D-1087)** — 사실은 `services/yearNews.ts` 한 표(출처 · 해당되는 회사) → 고객마다 안내 한 통 · 글 주제 · '올해 최저임금 얼마야'. 승계 · 자기주식 같은 민감한 이야기는 보내는 글 · AI 에 넣지 않고 만나서 할 말(`talkNews`)에만. 마케팅 사실(`snsRules`)은 서버 `mkKnowledge.js` 와 글자까지 같게.
+  **정책자금 신청 준비(D-1080)** — 맞는 자금 → [신청 준비](`fundApply withFundApplication`) → 서류 부탁 → 신청하는 날(`fundDay`) → 냈는지 · 결과 · 입금까지 지원사업 신청 건과 한 길. 신청은 대표님이 직접 · 고객 글에 금액 · 가능성 0.
+  **기간을 말하면 그 기간만(D-1081)** — 해 · 달 · 주 읽기는 `namedSpan` 한 곳(주는 월요일부터) · 못 읽는 때 말이면 답하지 않는다.
+  **해마다 새 서류(D-1082) · 잘못 온 서류(D-1083)** — 지난해 서류 부탁은 `yearDocs` · 직원 수는 더 새 명부가 이긴다 · 이름이 다른 회사 서류(`docOwner notOurs`)의 값은 바로 넣지 않는다 · 다른 업체로 옮기기는 `docTransfer` 한 길(두 벌 · 잃어버림 0 · `docUploads.entered.was` 로 그 서류가 넣은 숫자도).
+  **고객에게 나가는 날짜 · 서류(D-1094)** — 결산월은 `fiscalMonth settleMonthOf`(법인세 · 중간예납 · 총회 · 새 재무제표가 그 회사 날짜로) · 면세 사업자는 `yearDates looksVatFree`(부가세 증명을 부탁하지 않는다) · 정책자금 접수일 안내는 `fundNews newsForClient`(그 회사 판정대로 — `newsFor` 를 바로 부르지 않는다) · 이미 부탁한 서류는 다시 늘어놓지 않는다(`grantApply askedLine`).
+  id 없는 예전 줄은 읽을 때마다 같은 id(`clientOpsService lineId` · D-1093) — 견줄 기준은 늘 따로 베낀 판이다(화면이 든 객체를 기준으로 쓰지 않는다).
+  **고객 종이 글은 `customerLine`(D-1084)** — 화면 말('눌러 보세요 · ★ · 모듈')이 고객 종이 · 카톡 글에 섞이지 않게.
+  **업체 · 업무 일기 전체를 읽는 길은 `listClients` · `listJournal`(D-1085 `rowShelf`)만** — 표를 바로 읽지 않는다 · 이 두 표를 고치는 서버 함수를 만들면 `updated_at` 이 바뀌어야 한다.
+  **오래 쓴 분의 '오늘'(D-1086)** — 한 달 넘게 밀린 것은 한 줄로(`tidyTodos splitLate`) · 여럿을 한꺼번에 끝내는 길은 고객 반응 확인 할 일(`isReplyTodo`)을 뺀다 · 긴 목록은 앞부분만 그린다.
+  **공개 화면 조각에 뒤돌아보기 정규식(`(?<=` · `(?<!`) 금지(D-1088)** — 오래된 아이폰에서 서류 올리기 화면이 통째로 안 열린다(`qa:public` 이 잰다).
   `sales.proposal.lines` 가 있는 제안만 새 길을 탄다 — 없는 제안(대표 · 팀장)의 계약 셈은 예전 그대로(`salesContract hasNewOffer` — 계약 중 + 새 제안서일 때만 같은 이름도 새 계약) · 구독 고객 화면에 단추를 더하면 닫힌 창(말하기 대본 · 크레탑 · 상품표)으로 보내지 않는지 구독 계정으로 걸어 본다.
 - 업무를 끝내면 걸어 둔 돈을 묻는다(D-985) — '잔금 · 프로젝트 완료 후' 처럼 업무의 끝을 조건으로 건 돈은 업무를 '완료' 로 바꿔도 '조건 대기' 로 남아 받을 돈 · 오늘 어디에도 안 보였다.
   고르는 것은 `services/feeStatus.ts doneClaimsOf` 한 곳(그 업무에 걸린 돈은 그 업무가 완료면 — 프로젝트 완료 · 직접 조건 / 계약 전체에 걸린 돈은 프로젝트 완료 조건만 · 완료한 업무가 있고 진행 중 · 회신 대기 · 보류가 하나도 없을 때 ·
@@ -467,6 +481,13 @@ npm run qa:phoneday -- http://localhost:4390      # 휴대폰 하루(D-1063 — 
 npm run qa:fundmoney -- http://localhost:4390     # 지원사업 · 정책자금의 돈(D-1064 ~ D-1066 — 금액 칸 '1.5억' · 실제 입금 → 성공보수 · 떨어진 건 · 나눠 들어온 돈 · 신청 서류 부탁 · 접수 → 할 일 끝 · 이미 나온 자금은 다시 권하지 않음 · 390/1440)
 npm run qa:weekback -- http://localhost:4390      # 주간 돌아보기(D-1072 · 연습 모드 — 이야기했는데 다음이 빈 곳 → [다음 잡기] · [안 잡아도 돼요] · 지난주/이번 주 · AI 정리는 누를 때만 · 월요일 아침 한 장 · 말 '다음 약속 안 잡은 업체 어디야' · 지원사업 [AI로 의견 쓰기] 빈 칸만 · 정책자금 · 상품·제안 → AI 비서 새 대화 · 390/1440)
 npm run qa:receipt -- http://localhost:4390       # 영수증으로 비용 적기(D-1071 · 연습 모드 · 그린 영수증 그림을 이 기기에서 읽음 · 인터넷 필요 — 한 장 · 여러 장 · 잘린 것 · 취소 · 달러 · 같은 것 두 장 · 이미 적은 돈 · 저장이 끊기면 한 벌 · 되돌리기 · 말 · 대화창에 붙인 사진 · 분류가 이름을 따라감 · 390/1440) — 진짜 DB 는 `CUSTWALK_ONLY=bank`
+npm run qa:kosme -- http://localhost:4390         # 중진공 · 소상공인 2027년 공고(D-1075 · D-1078 · D-1089 — 진단 화면 · 맞춤 추천 카드 · 목록 · 말이 같은 판정 · 막히는 것 · 먼저 확인할 것 · 관할 지부 · 접수일 · 390/1440)
+npm run qa:yearnews -- http://localhost:4390      # 올해 달라진 것(D-1079 · D-1087 — 고객마다 해당되는 안내 한 통 · [보냈어요] · 글 주제의 확인한 사실 · 미팅 준비 · 말하기 대본의 만나서 할 말 · 390/1440)
+npm run qa:fundapply -- http://localhost:4390     # 정책자금 신청 준비(D-1080 — [신청 준비] → 서류 부탁 → 신청하는 날 안내 → 냈는지 · 결과 · 입금 · 390/1440)
+npm run qa:yeardocs -- http://localhost:4390      # 지난해 서류 부탁(D-1082 — 계약 고객마다 명부 · 부가세 증명 · 재무제표 → 받으면 다시 판정 · 더 새 명부가 직원 수를 · 390/1440)
+npm run qa:doctransfer                           # 잘못 온 서류를 맞는 업체로(D-1083 · 클라우드 흉내 — 이름이 다른 서류 · 옮기기 · 끊겨도 두 벌 · 잃어버림 0 · 그 서류가 넣은 숫자 정리 · 되돌리기)
+npm run qa:reread                                # 업체 · 일기를 다시 다 받지 않는지(D-1085 · 클라우드 흉내 — 고친 줄만 · 다른 기기에서 지운 줄 · 작업공간 바꾸기 · 받은 바이트)
+npm run qa:tidy -- http://localhost:4390          # 오래 쓴 분의 '오늘'(D-1086 — 한 달 넘게 밀린 것 한 줄 → 골라서 끝내기 · 오늘로 · 되돌리기 · 반응 확인 할 일은 빼고 · 긴 목록 앞부분 · 390/1440)
 npm run qa:card · qa:partleft · qa:go · qa:greet · qa:taxpack · qa:postleads · qa:secondmonth · qa:refund · qa:fix · qa:steps · qa:gate · qa:progress · qa:review -- http://localhost:4390   # D-1037 명함 · D-1039 일부 받은 돈 · D-1043 약속 나서기 · D-1044 인사 · D-1046 세무사 자료 · D-1047 글마다 신청 주소 · D-1048 두 번째 달 · D-1050 돌려준 돈 · D-1051 바로잡기 · D-1052 업무 순서 · D-1053 처음 받는 양 · D-1054 진행 상황 · D-1058 후기(하나씩 돌린다)
 npm run qa:firstweek                             # 구독 고객 첫 주(D-1014 ~ D-1016 · 진짜 DB · qa:custwalk 의 한 묶음만 — 상담 신청에 남긴 말 → 오늘 '첫 인사' · 문구 · 업체 화면 · 미팅 준비 → 통화에서 잡은 방문 '1차 미팅 예정' 으로 · 말로 넣은 미팅 → 다음 약속 → 미팅 기록 [메모 정리하기] → 다음 약속 · 요청한 서류(언제까지) · 회사 숫자 한 번에 → 받은 안내 · 390) — 문장 읽기 표는 test:all 의 test:talkappt · test:firstcall · pg_ctlcluster 16 main start 먼저
 npm run qa:afterwork                             # 구독 고객 계약 뒤(D-1013 · 진짜 DB · qa:custwalk 의 한 묶음만 — 계약 완료 창: 종이의 '절반 · 절반' 대로 계약금 + 일마다 잔금 · 제안한 일이 시작할 업무로 켜짐 · 업무 항목을 못 만들면 계약 저장 0 · 두 번 눌러도 한 벌 → 업무 탭 '진행 중' → 완료 → 그 잔금만 받을 때인지 → 청구 문구 → 진행 상황 문구 · 성과 보고서에 이름 그대로 → 업체 화면 계약 끝 n일 → 재계약했어요 · 영업 보드에서 답을 못 받고 다시 눌러도 받을 돈 한 벌 · 고친 줄 지킴 · 390 넘침 0 · 40px) — pg_ctlcluster 16 main start 먼저

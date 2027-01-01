@@ -4,6 +4,7 @@
  * 새로 판정하지 않는다 — 이미 있는 것을 달력에 놓기만 한다(D-618 판정은 한 곳):
  *  1. 기한(buildClientSchedule 그대로) — 지원사업 · 정책자금 신청 마감 · 결과 발표 · 서류 만료 · 임원 중임 등기 · 도구 기한(고용지원금 회차 · 연구소 사후관리)
  *     고객 종이라 수수료(수금) · 내부 다음 약속 · 우리 업무 마감은 넣지 않는다(진단서 D-352 와 같은 기준).
+ *     D-1094 도구 기한도 고르고 다듬는다 — 우리 글 올리는 날 · 우리 상담 일정 · 예상 금액 · 직원 이름 · '서류 0/10' 은 대표님 종이에 나가지 않는다.
  *  2. 이 업체에 맞는 공고(matchesFor — 조건 맞음 · 확인 필요) 마감 — 이미 신청 건으로 잡힌 공고는 한 번만.
  *  2-1. D-641 작년에 떨어진 사업 — 다시 올라온 공고 마감 또는 작년 그 달의 '다시 도전 · 공고 확인'(짐작 · 까닭은 쓰지 않는다).
  *  3. 먼저 제안할 것(buildInsights 의 가능성 높음 · 검토해 볼 만함) — 이번 달에 시작할 일.
@@ -15,7 +16,7 @@
  *  글은 고객 말로(`customerLine`) — '직원 수만 넣으면 바로 판정돼요' 같은 우리 화면 말이 종이에 찍히지 않게.
  *  선정 · 승인을 약속하지 않는다. 짐작한 때(해마다 · 결산 기준)는 approx 로 표시해 '확인' 이라고 쓴다.
  */
-import type { ClientOpsRecord } from '../types/clientOps'
+import type { ClientOpsRecord, FundingApplication } from '../types/clientOps'
 import { companyWho, customerWho } from './customerWho'
 import type { Insight } from './clientInsights'
 import type { GrantMatch } from './grants/grantMatch'
@@ -26,6 +27,7 @@ import { customerAction, customerLine, customerText } from './customerLine'
 import { usableFactValue } from './customerFacts'
 import { filingDate, refundDeadline, yearDatesOf } from './yearDates'
 import { vatTraceOf } from './yearDocs'
+import { settleMonthOf } from './fiscalMonth'
 import { kosmeClients } from './kosmeClients'
 import { KOSME_FIRST_ROUNDS, KOSME_SOURCE, KOSME_YEAR } from '../tools/policyFunding/kosme/notice2027'
 import { kosmeInYear, kosmeOpensText, kosmeRoundOf } from '../tools/policyFunding/kosme/judge'
@@ -97,6 +99,34 @@ function customerEvent(e: ScheduleEvent): boolean {
   return true
 }
 
+/** 회사가 관공서 · 기관에 내거나 갱신하는 날을 세는 도구만 — 글 올리는 날(content) · 우리 메모는 대표님 일정이 아니다 */
+const OFFICE_TOOLS = new Set(['employment', 'situation-plan', 'labcare', 'cert-os', 'startup-tax', 'tax'])
+/** 도구 기한 한 줄을 고객 글로 — 넣지 않을 것이면 null */
+function toolLine(record: ClientOpsRecord, e: ScheduleEvent): { title: string; detail: string; approx: boolean } | null {
+  const [resultId, at] = e.id.slice(`${record.id}:tool:`.length).split(/:(?=\d+$)/)
+  const result = record.toolResults.find((r) => r.id === resultId)
+  const d = result?.deadlines[Number(at)]
+  if (!result || !d || !OFFICE_TOOLS.has(result.toolKey) || /상담/.test(d.title)) return null
+  const money = result.toolKey === 'employment' || result.toolKey === 'situation-plan'
+  // '… 신청(720만원)' · '… 지급 신청 — 홍길동' — 금액은 정해진 것이 아니고 이름은 적을 까닭이 없다
+  const title = d.title
+    .replace(/\s*\([^()]*\d\s*(?:억|만|천)?\s*원[^()]*\)/g, '')
+    .replace(money ? /\s+—\s+[^—]*$/ : /$^/, '')
+    .replace(/검토 · /, '')
+    .trim()
+  return { title: customerText(title), detail: money ? '' : customerLine(d.note ?? ''), approx: / 검토 · /.test(d.title) }
+}
+
+/** 정책자금 건(자금을 골라 준비 중) — 첫 신청이 지나도 매월 초에 다시 받는다. 여는 날은 마감이 아니다 */
+function fundAppLine(a: FundingApplication, today: string, start: string): { date: string; month: string; title: string; detail: string; approx?: boolean } | null {
+  const open = a.applyOpenDate ?? ''
+  const due = a.applyDueDate
+  if (a.fund?.org === 'semas') return open >= today ? { date: open, month: ymOf(open), title: `${a.programName} 접수 시작`, detail: '예산이 다 쓰이면 끝나요 · 서류를 미리' } : null
+  if (due >= today && due) return { date: open > today ? open : due, month: ymOf(due), title: `${a.programName} 첫 신청${open ? `(${md(open)} ~ ${md(due)})` : ''}`, detail: '누리집에서 대표님이 직접 · 그 뒤로는 매월 초' }
+  const month = addMonths(start, 1)
+  return Number(month.slice(0, 4)) === KOSME_YEAR ? { date: '', month, title: `${a.programName} 신청`, detail: '신청은 매월 초 · 날짜는 중진공 누리집에서 확인해요', approx: true } : null
+}
+
 export { refundDeadline }
 
 /**
@@ -160,9 +190,19 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
   // 1. 기한 — 지난 것은 30일 안 · 안 끝낸 것만 이번 달 맨 위로
   const events = buildClientSchedule(record, today).filter(customerEvent)
   const appTitles = new Set<string>()
+  for (const a of record.fundingApplications) {
+    if (!a.fund || !(a.status === 'watching' || a.status === 'preparing')) continue
+    const x = fundAppLine(a, today, start)
+    if (x && x.month < endYm) push({ id: `pf:app:${a.id}`, kind: 'deadline', path: `/ops/clients/${record.id}?tab=funding`, ...x })
+  }
   for (const e of events) {
     if (e.done) continue
+    const app = e.kind === 'funding' ? record.fundingApplications.find((a) => e.id.endsWith(`:${a.id}`)) : undefined
+    // 자금을 골라 준비 중인 정책자금 건은 위에서 한 줄로 적었다(결과 발표일은 아래에서)
+    if (app?.fund && !e.id.includes(':funding-result:')) continue
     if (e.kind === 'funding') appTitles.add(e.title.trim())
+    const tool = e.kind === 'tool' ? toolLine(record, e) : null
+    if (e.kind === 'tool' && !tool) continue
     const late = (e.daysLeft ?? 0) < 0
     if (late && (e.daysLeft ?? 0) < -30) continue
     if (!late && !inWindow(e.date)) continue
@@ -172,10 +212,11 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
       date: late ? '' : e.date,
       month: late ? start : ymOf(e.date),
       kind: 'deadline',
-      title: e.title,
-      detail: late ? `${e.date.slice(5).replace('-', '.')} 지났어요${e.detail ? ` · ${e.detail}` : ''}` : e.detail,
+      title: tool?.title ?? e.title,
+      detail: [late ? `${md(e.date)} 지났어요` : '', detailOf(e, tool, app)].filter(Boolean).join(' · '),
       hard,
       late,
+      approx: tool?.approx ?? false,
       path: `/ops/clients/${record.id}?tab=${e.kind === 'document' ? 'docs' : e.kind === 'funding' ? 'funding' : 'smart'}`,
     })
   }
@@ -194,7 +235,7 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
       date: n.applyEnd,
       kind: 'grant',
       title: `${clip(n.title, 46)} 마감`,
-      detail: [n.amountText, m.verdict === 'fit' ? '조건 맞음' : `확인할 조건 ${m.unknownCount}가지`].filter(Boolean).join(' · '),
+      detail: [n.amountText, m.verdict === 'fit' ? '' : '신청 조건을 함께 확인해요'].filter(Boolean).join(' · '),
       hard: true,
       path: `/grants?open=${encodeURIComponent(n.id)}`,
     })
@@ -267,7 +308,8 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
     }
     if (TAX_KEYS.has(p.key) && (p.key !== 'employment' || /세액공제/.test(`${p.action ?? ''} ${p.headline} ${p.detail}`))) taxBits.push(p.key === 'startup-tax' ? '창업감면' : p.key === 'labcare' ? '연구개발비 세액공제' : '통합고용세액공제')
   }
-  const filing = filingDate(type, today, usableFactValue(record, 'establishedAt'))
+  const settle = type === 'corporation' ? settleMonthOf(record) : null
+  const filing = filingDate(type, today, usableFactValue(record, 'establishedAt'), settle)
   if (inWindow(filing.date) && (taxBits.length || type)) {
     const bits = [...new Set(taxBits)]
     push({
@@ -275,8 +317,8 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
       date: filing.date,
       kind: 'tax',
       title: bits.length ? `${filing.name} — 반영 확인: ${bits.join(' · ')}` : filing.name,
-      detail: bits.length ? '신고서에 빠지지 않게 세무사와 미리' : type === 'individual' ? '성실신고확인 대상이면 6월 30일까지예요' : '작년 결산으로 신고해요 · 신고 전에 재무제표를 함께 봐요',
-      approx: bits.length > 0 || type !== 'individual',
+      detail: bits.length ? `신고서에 빠지지 않게 세무사와 미리${type === 'individual' ? ' · 성실신고확인 대상이면 6월 30일까지예요' : ''}` : type === 'individual' ? '성실신고확인 대상이면 6월 30일까지예요' : '지난 결산으로 신고해요 · 신고 전에 재무제표를 함께 봐요',
+      approx: bits.length > 0 || (type !== 'individual' && !settle),
       office: bits.length === 0,
     })
   }
@@ -294,6 +336,7 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
       establishedAt: usableFactValue(record, 'establishedAt'),
       vatSeen: trace.seen,
       vatFreeSeen: trace.exempt,
+      settle,
     },
     today,
     endYm,
@@ -302,10 +345,13 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
 
   // 달마다 — 늦음 → 날짜순 → 달 안 아무 때나
   const months: YearMonth[] = []
+  const said = new Set<string>()
   for (let i = 0; i < 12; i += 1) {
     const key = addMonths(start, i)
     const list = items
       .filter((x) => x.month === key)
+      // 같은 달에 같은 글이 두 번(도구 결과를 두 번 붙인 것)은 한 줄만
+      .filter((x) => !said.has(`${key}|${x.date}|${x.title}`) && !!said.add(`${key}|${x.date}|${x.title}`))
       .sort((a, b) => Number(b.late) - Number(a.late) || (a.date || '9999').localeCompare(b.date || '9999') || Number(b.hard) - Number(a.hard))
     months.push({ key, label: monthName(key, i === 0 || key.endsWith('-01')), items: list, hardCount: list.filter((x) => x.hard).length })
   }
@@ -315,13 +361,20 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
     who: record.companyName ? companyWho(record) : customerWho(record),
     range: `${monthName(start, true)} ~ ${monthName(last, true)}`,
     months,
-    total: items.length,
-    hardCount: items.filter((x) => x.hard).length,
+    total: months.reduce((n, m) => n + m.items.length, 0),
+    hardCount: months.reduce((n, m) => n + m.hardCount, 0),
     notes: [
       '날짜는 공고 · 서류 · 등기 · 세법에 적힌 날이에요. \'확인\' 이라고 쓴 때는 해마다 비슷한 때이거나 12월 결산으로 본 날이라 공고 · 세무사와 한 번 더 확인해요.',
       '선정 · 승인 · 환급을 약속하는 일정이 아니에요.',
     ],
   }
+}
+
+/** 기한 한 줄의 설명 — 신청 건은 기관과 시각만(우리가 모은 서류 수는 우리 진행 상황이다) */
+function detailOf(e: ScheduleEvent, tool: { detail: string } | null, app: FundingApplication | undefined): string {
+  if (tool) return tool.detail
+  if (app) return [app.institution || '', app.applyDueTime && e.title === app.programName ? `${app.applyDueTime} 마감` : ''].filter(Boolean).join(' · ')
+  return e.detail
 }
 
 const md = (d: string) => (d ? `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}` : '')

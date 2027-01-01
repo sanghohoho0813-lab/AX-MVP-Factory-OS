@@ -23,7 +23,7 @@ import { localDateOf, nowDate, todayLocalDate } from '../lib/appClock'
 import { minutesNow } from './apptDue'
 import { meetClock } from './notify/notifyPlan'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
-import { withoutLeft } from './leftClient'
+import { leftAs, withoutLeft } from './leftClient'
 import { openRequests, requestProgress, resendText, todoStillWaiting, withRequestClosed, withRequestResent } from './docRequests'
 import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
@@ -572,7 +572,8 @@ function fundDayNotices(record: ClientOpsRecord, today: string, sender: string):
     if (!w || record.notices?.[id]) continue
     const org = FUND_ORG[a.fund.org]
     const name = fundSayName(a)
-    const span = w.due && w.due !== w.open ? `${friendlyDate(w.open)} ~ ${friendlyDate(w.due)}` : w.due ? friendlyDate(w.open) : `${friendlyDate(w.open)}부터`
+    // 마지막 날에는 지난 첫날을 다시 말하지 않는다
+    const span = w.due === today && w.due !== w.open ? `오늘(${friendlyDate(w.due)})까지` : w.due && w.due !== w.open ? `${friendlyDate(w.open)} ~ ${friendlyDate(w.due)}` : w.due ? friendlyDate(w.open) : `${friendlyDate(w.open)}부터`
     const when = w.toOpen > 1 ? `${w.toOpen}일 뒤부터` : w.toOpen === 1 ? '내일부터' : w.due === today ? '오늘까지' : w.toOpen === 0 ? '오늘부터' : '받는 중'
     const lines = [
       `· 신청하는 날: ${span}${w.due ? '' : ' (예산이 다 쓰이면 일찍 닫힐 수 있습니다)'}`,
@@ -810,7 +811,8 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     }
     const docs = docsNotices(c, today, sender, gotReqs)
     out.push(...got, ...docs, ...feeNotices(c, today, sender, bank, start?.fees))
-    out.push(...fundDayNotices(c, today, sender))
+    // D-1094 떠난 고객 · 계약을 되돌린 곳에는 '준비하고 있는 … 신청일' 을 보내지 않는다
+    if (!leftAs(c)) out.push(...fundDayNotices(c, today, sender))
     const done = doneNotice(c, today, sender)
     if (done) out.push(done)
     // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다

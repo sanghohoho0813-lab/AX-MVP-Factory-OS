@@ -4,16 +4,20 @@
  * D-1079 1월에는 인사를 마친 뒤 같은 자리에 '올해 달라진 것 안내 n분' — 한 번에 칩 하나만.
  * 말로 연 것('/?greet=1')은 때가 아니어도 다음에 올 인사로 열린다. 대표가 팀장 화면을 볼 때는 그리지 않는다.
  */
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { FileText, PartyPopper } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { useViewingPilot } from '../../auth/osAccess'
-import { greetRows, greetSeasonNext, seasonsNow, type GreetSeason } from '../../services/greeting'
+import type { GreetSeason } from '../../services/greeting'
 import type { GreetKind } from '../../services/greetMark'
 import type { ContactTouch } from '../../services/recontact'
 import { useToast } from '../ui/toastContext'
 import { isPicked, readGreetPrefs, writeGreetPrefs, type GreetPrefs } from './greetPrefs'
+
+/** 누구에게 무엇을 알릴지는 정책자금 판정까지 본다 — 첫 화면과 함께 받지 않고 그린 뒤에(한 번 받으면 그대로) */
+type GreetLib = typeof import('../../services/greeting')
+let kept: GreetLib | null = null
 
 const GreetSheet = lazy(() => import('./GreetSheet').then((m) => ({ default: m.GreetSheet })))
 
@@ -39,19 +43,34 @@ export function TodayGreet({
   const viewing = useViewingPilot() !== null
   const { showToast } = useToast()
   const [shown, setShown] = useState<GreetSeason | null>(null)
+  const [lib, setLib] = useState<GreetLib | null>(kept)
+  useEffect(() => {
+    if (viewing || lib) return
+    let alive = true
+    void import('../../services/greeting').then(
+      (m) => {
+        kept = m
+        if (alive) setLib(m)
+      },
+      () => undefined,
+    )
+    return () => {
+      alive = false
+    }
+  }, [viewing, lib])
   const [store, setStore] = useState<{ key: string; prefs: GreetPrefs } | null>(null)
   // 지금 띄울 것 — 인사가 먼저, 다 보냈거나 넘겼으면 그다음. 창이 열려 있는 동안에도 같은 셈(다 보내면 칩이 다음 것으로)
   const { now, count } = useMemo(() => {
     const none = { now: null as GreetSeason | null, count: 0 }
-    if (viewing) return none
-    for (const s of seasonsNow(today)) {
+    if (viewing || !lib) return none
+    for (const s of lib.seasonsNow(today)) {
       const p = store?.key === `${workspaceId ?? ''}|${s.id}` ? store.prefs : readGreetPrefs(workspaceId, s.id)
       if (p.skip) continue
-      const left = greetRows(clients, s, today, '', touch, '', p.tell).filter((r) => !r.sentOn && isPicked(p, r)).length
+      const left = lib.greetRows(clients, s, today, '', touch, '', p.tell).filter((r) => !r.sentOn && isPicked(p, r)).length
       if (left > 0) return { now: s, count: left }
     }
     return none
-  }, [clients, today, touch, viewing, store, workspaceId])
+  }, [clients, today, touch, viewing, store, workspaceId, lib])
   const season = shown ?? now
   const key = season ? `${workspaceId ?? ''}|${season.id}` : ''
   const prefs = useMemo(() => (store && store.key === key ? store.prefs : readGreetPrefs(workspaceId, season?.id ?? '')), [store, key, workspaceId, season])
@@ -62,11 +81,14 @@ export function TodayGreet({
   }
   const n = signal?.n ?? 0
   const kind = signal?.kind ?? null
+  const asked = useRef(0)
   useEffect(() => {
-    if (n > 0) setShown(greetSeasonNext(today, kind))
+    if (!lib || n <= asked.current) return
+    asked.current = n
+    setShown(lib.greetSeasonNext(today, kind))
     // 열라는 신호가 바뀔 때만 — 날짜가 넘어가도 저절로 다시 열지 않는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [n])
+  }, [n, lib])
   if (viewing) return null
   const label = `${now?.word ?? ''} ${count}분`
   return (
@@ -110,7 +132,7 @@ export function TodayGreet({
               onPrefs={keep}
               onSaved={onSaved}
               onSkip={
-                seasonsNow(today).some((s) => s.id === shown.id)
+                lib?.seasonsNow(today).some((s) => s.id === shown.id)
                   ? () => {
                       keep({ ...prefs, skip: true })
                       setShown(null)

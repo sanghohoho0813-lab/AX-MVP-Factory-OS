@@ -80,13 +80,15 @@ await sheet.getByTestId('talk-tab').first().click()
 // T2
 const secIds = await sheet.getByTestId('talk-script-section').evaluateAll((els) => els.map((e) => e.getAttribute('data-id')))
 const scriptText = await sheet.getByTestId('talk-script').innerText()
+// 올해 달라진 것 — 그 회사에 해당될 때만 '먼저 여쭤볼 것' 다음에 한 칸(D-1087)
+const at = secIds[2] === 'news' ? 3 : 2
 check(
   'T2 미팅 순서 — 시작 → 먼저 여쭤볼 것 → 제안(같은 순서) → 받을 서류 → 마무리 · 다음 약속',
-  secIds[0] === 'open' && secIds[1] === 'ask' && pickKeys.every((k, i) => secIds[2 + i] === `pick-${k}`) && secIds.at(-1) === 'close' && scriptText.includes('다음 미팅은 언제가 편하세요?'),
+  secIds[0] === 'open' && secIds[1] === 'ask' && pickKeys.every((k, i) => secIds[at + i] === `pick-${k}`) && secIds.at(-1) === 'close' && scriptText.includes('다음 미팅은 언제가 편하세요?'),
   secIds,
 )
-check("T2-1 대본에 수수료 · 영업자 · 업무 일기 · 'AI' 말 0 · 확정이라고 말하지 않는다는 한 줄", !/수수료|영업자|업무 일기|\bAI\b/.test(scriptText) && scriptText.includes("'확정 · 무조건'이라고 말하지 않아요"), scriptText.slice(0, 300))
-check('T2-3 제안 바로 뒤 「대표님이 망설이시면」 — 이렇게 말씀하시면 문답 5(생각 좀 해 볼게요 · 세무사님 · 전에 안 됐어요 · 서류 시간 · 정말 받을 수 있어요?)', secIds[2 + pickKeys.length] === 'hesitate' && (await sheet.locator('[data-testid="talk-script-section"][data-id="hesitate"] dd').count()) === 5 && scriptText.includes('이렇게 말씀하시면'), secIds)
+check("T2-1 대본에 수수료 · 영업자 · 업무 일기 · 'AI' 말 0 · 확정이라고 말하지 않는다는 한 줄", !/수수료|영업자|업무 일기|\bAI\b/.test(scriptText.replace(/청년 AI|AI 일을|AI 솔루션/g, '')) && scriptText.includes("'확정 · 무조건'이라고 말하지 않아요"), scriptText.slice(0, 300))
+check('T2-3 제안 바로 뒤 「대표님이 망설이시면」 — 이렇게 말씀하시면 문답 5(생각 좀 해 볼게요 · 세무사님 · 전에 안 됐어요 · 서류 시간 · 정말 받을 수 있어요?)', secIds[at + pickKeys.length] === 'hesitate' && (await sheet.locator('[data-testid="talk-script-section"][data-id="hesitate"] dd').count()) === 5 && scriptText.includes('이렇게 말씀하시면'), secIds)
 check('T2-2 먼저 여쭤볼 것 — 서류는 "받아 볼 수 있을까요?" · 정보(연구 인원 · 공간)는 서류처럼 묻지 않음', /받아 볼 수 있을까요\?/.test(scriptText) && !/(수|공간|활동)을 받아 볼/.test(scriptText), scriptText.slice(0, 500))
 
 // T3

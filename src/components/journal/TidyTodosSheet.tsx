@@ -1,5 +1,5 @@
 /** D-1086 밀린 할 일 한 번에 정리 — 오래된 것부터 · 처음에는 아무것도 골라 두지 않는다. 규칙은 services/tidyTodos */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { JournalEntry } from '../../types/bridge'
 import { isReplyTodo } from '../../services/pitchState'
 import { lateDaysOf, OLD_TODO_DAYS, tidyTodos, undoTidy, type TidyHow } from '../../services/tidyTodos'
@@ -36,6 +36,13 @@ export function TidyTodosSheet({
   const [shown, setShown] = useState(PAGE)
   const [busy, setBusy] = useState<{ how: TidyHow; n: number } | null>(null)
   const [error, setError] = useState('')
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
   const rows = [...entries].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt.localeCompare(b.createdAt))
   const pickable = rows.filter((e) => !isReplyTodo(e))
   const old = pickable.filter((e) => lateDaysOf(e, today) > OLD_TODO_DAYS)
@@ -49,9 +56,13 @@ export function TidyTodosSheet({
     setBusy({ how, n: 0 })
     setError('')
     const res = await tidyTodos(on, how, today, (n) => setBusy({ how, n }))
-    await onChanged()
+    const fresh = await Promise.resolve(onChanged()).then(
+      () => true,
+      () => false,
+    )
     setBusy(null)
     setPicked([])
+    const missed = res.failed.length ? `${res.failed.length}개는 저장하지 못했어요` : ''
     if (res.changed.length) {
       const said = how === 'done' ? `할 일 ${res.changed.length}개를 끝낸 것으로 정리했어요` : `할 일 ${res.changed.length}개를 오늘로 옮겼어요`
       const back = async () => {
@@ -60,9 +71,11 @@ export function TidyTodosSheet({
         if (left) throw new Error(`${left}개는 되돌리지 못했어요 — 일정에서 봐 주세요`)
       }
       rememberUndo(said, back)
-      showToast(said, { label: '되돌리기', onClick: () => void back().then(() => showToast('되돌렸어요'), (e: Error) => showToast(e.message)) })
+      showToast([said, alive.current ? '' : missed, fresh ? '' : '목록은 새로 고치면 맞아요'].filter(Boolean).join(' · '), { label: '되돌리기', onClick: () => void back().then(() => showToast('되돌렸어요'), (e: Error) => showToast(e.message)) })
     }
-    if (res.failed.length) setError(`${res.failed.length}개는 저장하지 못했어요. 다시 골라 눌러 주세요.`)
+    // 저장하는 동안 창을 닫았으면 창 안의 글은 안 보인다 — 알림으로
+    if (missed && !alive.current && !res.changed.length) showToast(`할 일 ${missed} — 잠시 뒤 다시 해 주세요`)
+    if (missed) setError(`${missed}. 다시 골라 눌러 주세요.`)
     else if (res.changed.length >= rows.length) onClose()
   }
 

@@ -16,10 +16,12 @@ import { KOSME_FUNDS, KOSME_YEAR } from '../tools/policyFunding/kosme/notice2027
 import { kosmeInYear, kosmeRoundOf } from '../tools/policyFunding/kosme/judge'
 import { SEMAS_FUNDS, SEMAS_YEAR } from '../tools/policyFunding/semas/notice2027'
 import { semasInYear } from '../tools/policyFunding/semas/judge'
-import { clientFacts } from '../tools/shared/clientPrefill'
+import { businessTypeOf, clientFacts } from '../tools/shared/clientPrefill'
 import { withFunding, withNewFunding } from './clientOpsService'
 import { FUND_ORG } from './fundDay'
 import { policyInputOf } from './policyInputOf'
+import { readFact } from './customerFacts'
+import { vatFreeOf } from './yearDocs'
 
 export type FundOrg = 'kosme' | 'semas'
 
@@ -45,7 +47,16 @@ export function fundDocsOf(record: ClientOpsRecord, today: string): ApplyDoc[] {
   const { input } = policyInputOf(record, clientFacts(record, new Date(`${today}T00:00:00`)), today)
   const need = checkDocuments(buildProfile(input)).map((c) => c.label)
   const out: string[] = []
-  for (const [re, labels] of DOC_LABELS) if (need.some((l) => re.test(l))) out.push(...labels)
+  const free = vatFreeOf(record)
+  // 세운 지 얼마 안 된 회사에 '최근 3개년' 이라고 하지 않는다
+  const young = Number(/^\d{4}/.exec(readFact(record, 'establishedAt')?.value ?? '')?.[0] ?? 0) >= Number(today.slice(0, 4)) - 2
+  for (const [re, labels] of DOC_LABELS) {
+    if (!need.some((l) => re.test(l))) continue
+    // 부가세를 안 내는 곳은 과세표준증명을 뗄 수 없다 — 개인은 수입금액증명으로, 법인은 결산서로
+    if (labels[0] === '부가세과세표준증명원' && free) out.push(...(businessTypeOf(record) === 'corporation' ? [] : ['면세사업자 수입금액증명']))
+    else if (labels[0] === '최근 3개년 재무제표' && young) out.push('재무제표')
+    else out.push(...labels)
+  }
   return [...out, '신청서 · 사업계획서'].map((label) => ({ label, done: false }))
 }
 

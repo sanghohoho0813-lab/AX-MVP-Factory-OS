@@ -10,6 +10,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDown, ExternalLink } from 'lucide-react'
 import { Surface } from '../../components/ui/primitives'
 import { Button } from '../../components/ui/Button'
+import { copyText } from '../../lib/copyText'
 import { ToolResultAttach } from '../../tools/shared/ToolResultAttach'
 import { CERT_RULES, EVIDENCE_CLASS, evidenceClassOf } from '../rules/officialRules'
 import { explainFor } from '../core/explain'
@@ -92,9 +93,10 @@ export function CertWorkspace({
   const navigate = useNavigate()
   const requestDocs = async () => {
     const text = explain.docRequest
+    // 복사가 먼저 — 아이폰은 저장을 기다린 뒤의 복사를 막는다(누른 그 순간만 된다)
+    const copied = await copyText(text)
     const added = a.missingEvidence.length ? await onRequestDocs(a.missingEvidence).catch(() => -1) : 0
-    const copied = await navigator.clipboard.writeText(text).then(() => true).catch(() => false)
-    showToast(added < 0 ? '서류함에 칸을 만들지 못했습니다 — 문구는 아래에서 복사해 주세요' : `${copied ? '요청 문구를 복사했습니다' : '요청 문구는 아래에서 복사해 주세요'}${added > 0 ? ` · 서류함에 칸 ${added}개` : ''}`)
+    showToast(added < 0 ? `서류함에 칸을 만들지 못했습니다 — ${copied ? '문구는 복사했습니다' : '문구는 아래에서 복사해 주세요'}` : `${copied ? '요청 문구를 복사했습니다' : '요청 문구는 아래에서 복사해 주세요'}${added > 0 ? ` · 서류함에 칸 ${added}개` : ''}`)
   }
   const selfItems = a.key === 'innobiz' ? INNOBIZ_CHECK : a.key === 'mainbiz' ? MAINBIZ_CHECK : null
   const inspectQs = a.key === 'innobiz' ? INNOBIZ_INSPECTION : a.key === 'mainbiz' ? MAINBIZ_INSPECTION : null

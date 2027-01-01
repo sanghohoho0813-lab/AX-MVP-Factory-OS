@@ -85,7 +85,7 @@ export function GrantApplyChecklist({
   }
   const copy = async () => {
     const ok = await copyText(message)
-    showToast(ok ? (r.needFromClient.length ? `서류 요청 문구를 복사했습니다 — ${r.needFromClient.length}가지` : '다 받았다는 문구를 복사했습니다') : '복사하지 못했습니다')
+    showToast(ok ? (r.needFromClient.length ? `서류 요청 문구를 복사했습니다 — ${lines.names.length}가지` : '다 받았다는 문구를 복사했습니다') : '복사하지 못했습니다')
   }
   return (
     <div className="flex flex-col gap-2 rounded-(--radius-control) border border-slate-200 bg-white p-3" data-testid="apply-checklist" data-app={app.id}>
@@ -152,7 +152,7 @@ export function GrantApplyChecklist({
       </ul>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant={r.needFromClient.length ? 'primary' : 'secondary'} onClick={() => void copy()} data-testid="apply-copy">
-          <Copy aria-hidden="true" className="size-4" /> {r.needFromClient.length ? `서류 요청 카톡 문구 (${r.needFromClient.length}가지)` : '다 받았다는 카톡 문구'}
+          <Copy aria-hidden="true" className="size-4" /> {r.needFromClient.length ? `서류 요청 카톡 문구 (${lines.names.length}가지)` : '다 받았다는 카톡 문구'}
         </Button>
         <SmsButton look="sm" phone={record.contactPhone} text={message} name={record.companyName} testId="apply-sms" />
         {onAsked && lines.names.length > 0 && askedOn !== today && (

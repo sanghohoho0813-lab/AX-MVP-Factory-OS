@@ -20,6 +20,7 @@ import { useCustomerAudience } from '../../config/customerAudience'
 import { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
+import { copyText } from '../../lib/copyText'
 import { savedBook } from '../../lib/savedBook'
 import { NEXT_QUICK_DAYS, friendlyDate } from '../../services/clientOpsNextAction'
 import { useDraftState } from '../../lib/useSessionDraft'
@@ -294,14 +295,14 @@ function ShareTextButton({ text }: { text: string }) {
       try {
         await nav.share({ text })
         return
-      } catch {
-        /* 닫았으면 복사로 */
+      } catch (cause) {
+        // 보내기 판을 그냥 닫은 것이면 아무것도 하지 않는다 — 보내기가 안 되는 기기만 복사로
+        if (cause instanceof DOMException && cause.name === 'AbortError') return
       }
     }
-    try {
-      await navigator.clipboard.writeText(text)
+    if (await copyText(text)) {
       showToast('카톡 문구를 복사했습니다. 카카오톡에 붙여 넣으세요.')
-    } catch {
+    } else {
       showToast('복사하지 못했습니다. 글을 길게 눌러 복사해 주세요.')
     }
   }
