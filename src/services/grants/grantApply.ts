@@ -204,6 +204,14 @@ export function applyDocsFor(notice: Pick<GrantNotice, 'documents'>): ApplyDoc[]
 /** D-1092 접수가 열리기 전에 준비를 시작한 건 — 아직 진짜 공고에 이어지지 않았다 */
 export const isSeasonApp = (a: Pick<FundingApplication, 'noticeId' | 'status'>): boolean => !!a.noticeId?.startsWith('season:') && (a.status === 'watching' || a.status === 'preparing')
 
+/**
+ * 한 공고에 갈래가 둘이고 마감이 서로 다른 사업 — 진짜 공고에 이어도 갈래 이름 · 마감은 그대로 두고, 한 갈래를 준비해도 다른 갈래는 따로 준비한다.
+ * (중소벤처기업부 공고 제2026-699호 — 기술이전 · 구매연계 2월 1일 / 상생협력 2월 15일)
+ */
+export const isTwoTrack = (name: string): boolean => /^개방협력형\s*기술개발\s*\(/.test(name.trim())
+/** 같은 공고의 다른 갈래인가 */
+export const otherTrack = (a: string, b: string): boolean => isTwoTrack(a) && isTwoTrack(b) && !sameProgram(a, b)
+
 const sameProgram = (a: string, b: string) => a.replace(/[\s[\]()·]/g, '') === b.replace(/[\s[\]()·]/g, '')
 
 /**
@@ -214,7 +222,7 @@ export function applicationFor(record: Pick<ClientOpsRecord, 'fundingApplication
   const live = (a: FundingApplication) => a.status !== 'rejected' && a.status !== 'given_up'
   return (
     record.fundingApplications.find((a) => a.noticeId === notice.id && live(a)) ??
-    (notice.realId ? record.fundingApplications.find((a) => a.noticeId === notice.realId && live(a)) : undefined) ??
+    (notice.realId ? record.fundingApplications.find((a) => a.noticeId === notice.realId && live(a) && !otherTrack(a.programName, notice.title)) : undefined) ??
     record.fundingApplications.find((a) => !a.noticeId && (a.status === 'watching' || a.status === 'preparing') && sameProgram(a.programName, notice.title)) ??
     // D-1092 공고가 나오기 전에 미리 준비하던 건 — 진짜 공고가 올라오면 그 건에 잇는다(두 건이 되지 않게)
     (notice.id.startsWith('season:')
@@ -231,6 +239,8 @@ export function applicationFor(record: Pick<ClientOpsRecord, 'fundingApplication
 export function withGrantApplication(
   record: ClientOpsRecord,
   notice: GrantNotice,
+  /** 이을 신청 건을 사람이 골랐을 때 — 이름이 비슷한 다른 건에 붙지 않게 */
+  appId?: string,
 ): { record: ClientOpsRecord; app: FundingApplication; created: boolean } {
   const due = notice.deadlineKind !== 'always' ? notice.applyEnd : ''
   const extra: Partial<FundingApplication> = {
@@ -241,7 +251,8 @@ export function withGrantApplication(
     // D-1092 아직 접수 전이면 여는 날도 — 일정에 '신청 시작' 으로
     ...(notice.applyStart > todayLocalDate() ? { applyOpenDate: notice.applyStart } : {}),
   }
-  const existing = applicationFor(record, notice)
+  const existing = (appId ? record.fundingApplications.find((a) => a.id === appId) : undefined) ?? applicationFor(record, notice)
+  const track = existing !== null && isTwoTrack(existing.programName) && !notice.id.startsWith('season:')
   // D-641 작년에 떨어진 같은 사업이면 그 건에 잇는다(지난 까닭 · '이번엔 이것부터' 를 신청 건에서 보게)
   const twin = rejectedTwinOf(record, notice)
   if (existing) {
@@ -251,8 +262,9 @@ export function withGrantApplication(
       ...extra,
       ...(existing.docs ? {} : { docs: applyDocsFor(notice) }),
       // D-1092 미리 준비하던 건 — 진짜 공고의 이름으로 · 공고에 여는 날이 없으면 예전 계획의 여는 날을 지운다
-      ...(isSeasonApp(existing) && (notice.realId || !notice.id.startsWith('season:')) ? { programName: notice.title, ...(notice.applyStart > todayLocalDate() ? {} : { applyOpenDate: undefined }) } : {}),
-      ...(due ? { applyDueDate: due } : {}),
+      ...(isSeasonApp(existing) && (notice.realId || !notice.id.startsWith('season:')) ? { ...(track ? {} : { programName: notice.title }), ...(notice.applyStart > todayLocalDate() ? {} : { applyOpenDate: undefined }) } : {}),
+      // 갈래마다 마감이 다른 공고 — 그 갈래의 날짜를 이미 알면 그대로
+      ...(due && !(track && existing.applyDueDate) ? { applyDueDate: due } : {}),
       ...(existing.status === 'watching' ? { status: 'preparing' as const } : {}),
       ...(twin && !existing.retryOf && twin.id !== existing.id ? { retryOf: twin.id } : {}),
     }
@@ -374,7 +386,7 @@ export function grantDocRequestMessage(record: ClientOpsRecord, app: FundingAppl
   const past = r.daysLeft !== null && r.daysLeft < 0
   const head = [`안녕하세요, ${who}.`, `'${sayName(app.programName) || '지원사업'}' 신청을 준비하고 있습니다.${due && !past ? `\n마감: ${due}` : ''}`]
   if (r.needFromClient.length === 0) {
-    return [...head, '', '필요한 서류는 모두 받았습니다. 신청서 작성이 끝나면 다시 연락드리겠습니다.'].join('\n')
+    return [...head, '', '필요한 서류는 모두 받았습니다. 신청하시기 전에 한 번 더 살펴보고 안내드리겠습니다.'].join('\n')
   }
   const lines = ask.map((v, i) => {
     const where = GRANT_DOC_WHERE[docIdentity(v.label)]

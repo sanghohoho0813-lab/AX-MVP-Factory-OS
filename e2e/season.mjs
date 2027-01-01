@@ -133,7 +133,7 @@ const KEY = process.env.GRANT_KEY ?? 'axmvp.module.grants.notices'
   const first = card.getByTestId('season-item').first()
   check('G3 업체 화면 — 세 줄 · 작년에 떨어진 사업이 맨 앞', (await card.getByTestId('season-item').count()) === 3 && /창업도약패키지/.test(await text(first)) && /작년에 도전했던 사업/.test(await text(first)), await text(card))
   await first.getByTestId('season-item-open').click()
-  check('G3 펼치면 까닭 · 준비할 것 · 금액이 아직이면 빈 줄 0', !/지원 ·\s/.test(await text(first.getByTestId('season-item-body'))) && /업력/.test(await text(first.getByTestId('season-item-body'))) && /미리 준비할 것 · 사업계획서 초안/.test(await text(first.getByTestId('season-item-body'))), await text(first))
+  check('G3 펼치면 까닭 · 준비할 것 · 금액이 아직이면 빈 줄 0', !/지원 ·\s/.test(await text(first.getByTestId('season-item-body'))) && /업력/.test(await text(first.getByTestId('season-item-body'))) && /미리 준비할 것 · 사업계획서\(대표님이 직접\)/.test(await text(first.getByTestId('season-item-body'))), await text(first))
   await shot(page, 'G3-client-1440')
   await first.getByTestId('season-copy').click()
   await page.waitForTimeout(600)

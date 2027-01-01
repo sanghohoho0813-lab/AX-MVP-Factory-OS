@@ -16,7 +16,7 @@ export async function readPlan(workspaceId: string | null, appId: string): Promi
 }
 
 export async function savePlan(workspaceId: string | null, a: { appId: string; clientId: string; plan: PlanRecord; before: PlanRecord | null }): Promise<PlanRecord> {
-  const pack = (p: PlanRecord): Record<string, unknown> => ({ appId: a.appId, answers: p.answers, draft: p.draft, sent: p.sent, sentOn: p.sentOn })
+  const pack = (p: PlanRecord): Record<string, unknown> => ({ appId: a.appId, answers: p.answers, draft: p.draft, sent: p.sent, sentOn: p.sentOn, own: p.own })
   const row = await saveRowChecked(workspaceId, MODULE, BUCKET, { id: rowId(a.appId), clientId: a.clientId, data: pack(a.plan), ...(a.before ? { before: pack(a.before) } : {}) })
   return normalizePlan(row.data)
 }

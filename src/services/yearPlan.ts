@@ -409,18 +409,24 @@ const md = (d: string) => (d ? `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10)
 
 /** 한 줄 글 — 화면 · 종이 · 카톡이 같은 글 */
 export function yearItemText(x: YearItem): string {
-  const when = x.late ? '늦음 ' : x.date ? `${md(x.date)} ` : ''
+  const when = x.late ? '지난 기한 · ' : x.date ? `${md(x.date)} ` : ''
   const tail = x.hard ? ' (놓치면 끝)' : x.approx ? ' (확인)' : ''
   return `${when}${x.title}${tail}`
 }
+
+/**
+ * 고객 종이 · 카톡에 실을 줄 — 신청 마감이 지난 신청 건은 뺀다(냈는지 아직 안 적은 우리 쪽 확인거리다 — 확인함이 '신청서를 냈나요?' 로 묻는다).
+ */
+export const paperItems = (items: readonly YearItem[]): YearItem[] => items.filter((x) => !(x.late && /^ev:.*:funding:/.test(x.id)))
 
 /** 카톡 요약 — 일이 있는 달만 */
 export function yearPlanKakao(p: YearPlan, sender = ''): string {
   const lines = [`${p.who || `${p.companyName} 대표님`}, 앞으로 1년 자금 일정을 정리했어요(${p.range}).`]
   for (const m of p.months) {
-    if (!m.items.length) continue
+    const items = paperItems(m.items)
+    if (!items.length) continue
     lines.push('', `[${m.label}]`)
-    for (const x of m.items) lines.push(`· ${yearItemText(x)}`)
+    for (const x of items) lines.push(`· ${yearItemText(x)}`)
   }
   if (p.total === 0) lines.push('', '지금은 정해진 기한이 없어요 — 공고가 나오면 바로 알려 드릴게요.')
   lines.push('', ...p.notes.map((n) => `※ ${n}`))

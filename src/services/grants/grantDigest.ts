@@ -9,7 +9,7 @@
 import { localDateOf } from '../../lib/appClock'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { companyWho } from '../customerWho'
-import { deadlineRank, verdictRank, type GrantMatch, type GrantNotice } from './grantMatch'
+import { deadlineRank, profileLacks, verdictRank, type GrantMatch, type GrantNotice } from './grantMatch'
 import type { SentChannel, SentRecord } from './grantStore'
 import { applyDocViews, applyDocsFor } from './grantApply'
 
@@ -157,7 +157,7 @@ export function digestMessage(o: { companyName: string; sender: string; items: r
   items.forEach((it, i) => {
     const n = it.match.notice
     const ok = it.match.reasons.filter((r) => r.state === 'ok' && r.key !== 'region').map((r) => r.text.split(' — ')[0])
-    const unknown = it.match.reasons.filter((r) => r.state === 'unknown').map((r) => r.label)
+    const unknown = it.match.reasons.filter((r) => r.state === 'unknown').map((r) => (r.key === 'profile' ? profileLacks(r.text) : r.label))
     const comment = oneLine(it.comment, DIGEST_COMMENT_MAX)
     lines.push(
       '',

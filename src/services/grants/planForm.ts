@@ -533,6 +533,7 @@ export function planFormOf(app: Pick<FundingApplication, 'programName' | 'fund'>
 /** 연구개발은 개별 공고마다 표가 조금씩 다르다 — 개방협력형 말고는 '같은 부처의 올해 기준' 이라고 밝힌다 */
 export function formDocLine(form: PlanForm, app: Pick<FundingApplication, 'programName'>): string {
   if (form.usual) return form.doc
+  if (form.key === 'own') return `${form.doc}이에요`
   if (form.key === 'rnd' && !/개방협력형/.test(app.programName)) return `${form.doc}이에요 — 이 사업의 공고가 나오면 그 표를 먼저 봐 주세요`
   return form.lastYear ? `${josa(form.doc, '이에요/예요')} — 올해 공고가 나오면 그 표를 먼저 봐 주세요` : `${form.doc}에서 확인했어요`
 }

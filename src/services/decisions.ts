@@ -33,7 +33,7 @@ import { documentsWithExpiry } from './clientOpsAlerts'
 import { buildDocumentRequestMessage } from './clientOpsMessages'
 import { deadlineOf, matchesFor, type GrantNotice } from './grants/grantMatch'
 import { profileOfRecord } from './grants/grantProfile'
-import { applicationFor, isSeasonApp, withApplyExecuted, withGrantApplication, withGrantChallenge } from './grants/grantApply'
+import { applicationFor, isSeasonApp, otherTrack, withApplyExecuted, withGrantApplication, withGrantChallenge } from './grants/grantApply'
 import { grantBriefOf, type GrantBrief } from './grants/grantBrief'
 import { conditionText, doneClaimsOf, feeStateOf, fundingClaimText, fundingFactsOf, newFundingClaims, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
 import { withFee, withService } from './clientOpsService'
@@ -251,9 +251,12 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
 
   // 3-00) D-1092 미리 준비하던 사업의 진짜 공고가 올라왔다 — 그 건에 이을까요?(이름이 비슷할 뿐일 수 있어 저절로 잇지 않는다)
   if (usable('grants') && notices.length) {
-    for (const a of record.fundingApplications.filter(isSeasonApp).slice(0, 3)) {
-      const n = notices.find((x) => x.source !== 'example' && deadlineOf(x, today).state !== 'closed' && !record.fundingApplications.some((y) => y.noticeId === x.id) && applicationFor({ fundingApplications: [a] }, x))
+    let joins = 0
+    for (const a of record.fundingApplications.filter(isSeasonApp)) {
+      if (joins >= 3) break
+      const n = notices.find((x) => x.source !== 'example' && deadlineOf(x, today).state !== 'closed' && !record.fundingApplications.some((y) => y.noticeId === x.id && !otherTrack(y.programName, a.programName)) && applicationFor({ fundingApplications: [a] }, x))
       if (!n) continue
+      joins += 1
       const d = deadlineOf(n, today)
       push({
         id: `join:${a.id}:${n.id}`,
@@ -827,7 +830,7 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
     const notice = notices.find((n) => n.id === noticeId)
     // 누른 그 순간 다시 본다 — 그 사이 지웠거나 접수한 건이면 그대로
     const app = next.fundingApplications.find((a) => a.id === appId)
-    if (notice && app && isSeasonApp(app)) next = withGrantApplication(next, notice).record
+    if (notice && app && isSeasonApp(app)) next = withGrantApplication(next, notice, app.id).record
   } else if (d.effect.type === 'next' && answer === 'yes') {
     next = withNextAction(next, d.effect.text, d.effect.date, { at: now })
   } else if (d.effect.type === 'due' && answer === 'yes') {

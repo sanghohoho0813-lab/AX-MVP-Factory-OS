@@ -374,6 +374,14 @@ try {
   await dlg.getByRole('button', { name: '기록하기' }).last().click()
   await page.waitForTimeout(1500)
 
+  // 1차 미팅 준비 — 지원사업은 닫힌 기능이라 업종 · 설립일 · 주소가 다 있어도 '이야기할 지원사업' 이 없다(D-1097 — 받아 온 공고가 비어도 표의 사업이 새어 나왔다)
+  sql(`insert into public.operations_clients (workspace_id, id, company_name, status, next_action, next_action_due_date, payload) values ('${CWS}', 'cw-season', '가람정공(주)', 'waiting', '1차 미팅 · 오후 2시', current_date + 1, '{"representativeName":"오가람","industry":"금속가공 제조업","businessItem":"정밀 부품","establishedAt":"2022-05-10","businessAddress":"경기도 화성시 동탄대로 1","employeeCount":"18명","sales":{"stage":"m1sched","source":"소개","referrer":"","interests":[],"concern":"","expectedFee":null,"history":[]}}'::jsonb)`)
+  await go('/sales/meeting?client=cw-season')
+  await page.waitForTimeout(800)
+  await shot('o0-first-meeting', true)
+  check("제안0 1차 미팅 준비 — '이야기할 지원사업' · '미리 준비할 사업' 0", /가람정공/.test(await mainText(page)) && (await T('meeting-grants').count()) === 0 && !/이야기할 지원사업|미리 준비할 사업/.test(await mainText(page)), (await mainText(page)).slice(0, 900))
+  sql("delete from public.operations_clients where id='cw-season'")
+
   // 2. 미팅 준비 — 제안서로
   await go('/sales/meeting?client=cw-offer')
   await shot('o1-meeting', true)

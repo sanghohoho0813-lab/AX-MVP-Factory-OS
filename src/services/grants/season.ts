@@ -12,11 +12,11 @@
  * 규칙 계산(AI 아님) · 순수 함수. 전문 모듈이라 구독 고객 계정에는 부르는 쪽이 주지 않는다.
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { NO_RULES, daysBetween, deadlineOf, industryClasses, matchGrant, verdictRank, type CompanyProfile, type GrantCategory, type GrantMatch, type GrantNotice, type GrantRules } from './grantMatch'
+import { NO_RULES, daysBetween, deadlineOf, industryClasses, matchGrant, profileLacks, verdictRank, type CompanyProfile, type GrantCategory, type GrantMatch, type GrantNotice, type GrantRules } from './grantMatch'
 import { profileOfRecord } from './grantProfile'
 import type { GrantClient } from './grantView'
 import { rejectedTwinOf } from './grantRetry'
-import { applicationFor } from './grantApply'
+import { applicationFor, isTwoTrack } from './grantApply'
 import { josa } from '../../lib/josa'
 
 export const SEASON_ID = 'season:'
@@ -71,7 +71,14 @@ interface SeasonProgram {
 const NOT_CAPITAL = ['부산', '대구', '광주', '대전', '울산', '세종', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주']
 const has = (w: Who, ...c: string[]): boolean => c.some((x) => w.cls.includes(x))
 const makes = (w: Who): boolean => has(w, '제조')
-const exports_ = (w: Who): boolean => /수출|해외\s*(?:판매|진출|바이어|인증)|아마존/.test(w.said) && !/수출\s*(?:은\s*)?(?:안|없|계획\s*없)/.test(w.said)
+/** 적힌 글을 마디로 — 한 마디 안에서만 뜻을 본다 */
+const bits = (w: Who): string[] => w.said.split(/[.!?;\n]|\s·\s/)
+/** 안 한다 · 접었다 · 관심 없다는 마디(하고 싶다 · 준비한다가 같이 있으면 아니다) */
+const OFF = /안\s*(?:해|함|한|하)|않|아님|아니|관심\s*(?:이\s*)?없|없(?:음|다|대|어|습|는|고)|접(?:음|었|은|고)|그만|중단|포기|끊/
+const WANT = /싶|관심\s*(?:이\s*)?있|생각\s*(?:이\s*)?있|계획\s*(?:이\s*)?있|준비|하려|할\s*예정|검토/
+const exports_ = (w: Who): boolean => bits(w).some((b) => /수출|해외\s*(?:판매|진출|바이어|인증)|아마존/.test(b) && (!OFF.test(b) || WANT.test(b)))
+/** 대표님 본인의 폐업 이야기 — 거래처 · 아는 분의 폐업은 아니다 */
+const shut = (w: Who): boolean => bits(w).some((b) => /폐업|재창업|다시\s*창업|재도전/.test(b) && !/거래처|고객사|납품처|매입처|협력사|경쟁|원청|하청|지인|친구|아는\s*(?:분|사람|형|동생)|옆|이웃|남편|아내|배우자|아버|어머|(?:업체|회사|가게|공장)(?:가|이)\s/.test(b) && !/폐업\s*(?:은\s*)?(?:안|아니|아님|없|한\s*적\s*없)/.test(b))
 /** 연구개발 과제를 꺼낼 만한 회사 — 연구소 · 벤처 · 이노비즈 가운데 하나가 기록에 있다(기계 가공 · 사무소에 연구과제를 권하지 않게) */
 const develops = (w: Who): boolean => w.p.certs.includes('lab') || w.p.certs.includes('venture') || w.p.certs.includes('innobiz')
 /** 직원이 n명 넘는 회사만 — 모르면 들인다 */
@@ -189,8 +196,9 @@ export const SEASON_PROGRAMS: readonly SeasonProgram[] = [
     toTime: '18:00',
     amount: '뽑은 청년 1명에 월 최대 235만원(지원금 225만 + 멘토수당 10만)',
     target: '인공지능을 들이고 있거나 들일 예정인 10인 이상 기업(인공지능 공급기업은 5인 이상)이 관련 교육을 마친 미취업 청년을 뽑을 때',
-    rules: { minEmployees: 5, maxEmployees: 999 },
-    who: (w) => w.p.employees !== null && (atLeast(w, 10) || (has(w, '정보통신') && atLeast(w, 5))) && (makes(w) || has(w, '정보통신', '지식서비스', '도소매', '콘텐츠')),
+    // 사람 수는 글(target)에 — '10명 이상, 인공지능 공급기업은 5명 이상' 을 한 칸에 넣으면 고객 글에 '5명 이상' 으로 나간다
+    rules: {},
+    who: (w) => w.p.employees !== null && w.p.employees.lo < 1000 && (atLeast(w, 10) || (has(w, '정보통신') && atLeast(w, 5))) && (makes(w) || has(w, '정보통신', '지식서비스', '도소매', '콘텐츠')),
     ask: () => ['인공지능을 업무에 들이고 있거나 들일 계획이 있는지', '인공지능 교육을 마친 청년을 새로 뽑을 생각이 있는지(월급 225만원 이상)'],
     docs: ['사업자등록증', '국세 납세증명서', '지방세 납세증명서', '4대보험 완납증명서'],
     prep: ['기업신용평가서(없으면 최저 등급으로 평가돼요)', '채용 · 멘토링 계획'],
@@ -589,7 +597,7 @@ export const SEASON_PROGRAMS: readonly SeasonProgram[] = [
     amount: LATER_AMOUNT,
     target: '폐업한 뒤 다시 창업한 지 7년 안의 대표님',
     rules: { withinYears: 7, sizes: ['small', 'micro'] },
-    who: (w) => /재창업|다시\s*창업|폐업\s*(?:뒤|후|했)|재도전/.test(w.said),
+    who: (w) => shut(w) && bits(w).some((b) => /재창업|다시\s*창업|폐업\s*(?:뒤|후|했|한)|재도전/.test(b)),
     ask: () => ['예전에 폐업한 기록이 있는지'],
     prep: ['사업계획서(대표님이 직접)'],
     blocks: [],
@@ -660,7 +668,7 @@ export const SEASON_PROGRAMS: readonly SeasonProgram[] = [
     amount: '최대 2천만원 · 경영진단 · 교육',
     target: '경영이 어려워졌거나 폐업(예정)한 소상공인',
     rules: { sizes: ['micro'] },
-    who: (w) => /폐업|경영\s*위기|재기|정리하고\s*싶/.test(w.said),
+    who: (w) => shut(w) || bits(w).some((b) => /경영\s*위기|재기|정리하고\s*싶/.test(b)),
     ask: () => ['경영위기 기준(사업 공고에서)에 드는지'],
     blocks: [],
     find: /희망리턴패키지.*(?:재기\s*사업화|경영\s*개선|재창업)|재기\s*사업화/,
@@ -867,9 +875,13 @@ const OURS = /중소벤처기업부|창업진흥원|중소벤처기업진흥공�
 /** 고객이 신청하는 공고가 아니라 사업을 맡을 기관 · 사람을 뽑는 공고 — 이름이 같아도 잇지 않는다('스마트서비스 지원 사업 주관기관 모집') */
 const NOT_COMPANY = /(?:주관|운영|수행|전담|협력)\s*(?:기관|사)(?!업)|운영사|평가\s*위원|멘토\s*모집|서포터즈/
 
+/** 둘 다 몇 차인지 적혀 있으면 같은 차수만 — 2차 모집 공고의 날짜가 1차에 붙지 않게 */
+const roundOf = (title: string): string => /(\d)\s*차/.exec(title)?.[1] ?? ''
+const sameRound = (a: string, b: string): boolean => !roundOf(a) || !roundOf(b) || roundOf(a) === roundOf(b)
+
 /** 진짜 공고가 이 사업인가 — 이름이 같고 그 기관이 낸 올해 것(올린 날 · 제목의 해) */
 const isReal = (x: SeasonProgram, n: GrantNotice): boolean =>
-  n.source !== 'example' && x.find.test(n.title) && !NOT_COMPANY.test(n.title) && (x.by ?? OURS).test(`${n.agency} ${n.operator}`) && ((n.postedAt ?? '') >= '2026-12-01' || /2027/.test(n.title) || n.applyEnd >= '2027-01-01')
+  n.source !== 'example' && x.find.test(n.title) && sameRound(x.title, n.title) && !NOT_COMPANY.test(n.title) && (x.by ?? OURS).test(`${n.agency} ${n.operator}`) && ((n.postedAt ?? '') >= '2026-12-01' || /2027/.test(n.title) || n.applyEnd >= '2027-01-01')
 
 const cache = new WeakMap<readonly GrantNotice[], { today: string; list: GrantNotice[] }>()
 
@@ -888,11 +900,11 @@ export function seasonNotices(real: readonly GrantNotice[], today: string): Gran
     for (const h of hits) used.add(h.id)
     const now = hits.find((n) => deadlineOf(n, today).open) ?? hits.find((n) => deadlineOf(n, today).state === 'upcoming')
     if (hits.length && !now) continue
-    // 표에 날짜가 이미 있는 사업은 표의 이름 · 날짜 그대로(한 공고에 갈래가 둘인 것 — 마감이 서로 다르다)
+    // 표에 날짜가 있는 사업은 표의 이름으로, 날짜는 진짜 공고의 것으로(당겨지거나 늘어난 마감) — 한 공고에 갈래가 둘이라 마감이 서로 다른 것만 표의 날짜 그대로
     const n: GrantNotice = !now
       ? base
       : x.from
-        ? { ...base, realId: now.id, url: now.url || base.url }
+        ? { ...base, realId: now.id, url: now.url || base.url, ...(!isTwoTrack(x.title) && now.applyEnd ? { applyStart: now.applyStart || base.applyStart, applyEnd: now.applyEnd, applyEndTime: now.applyEndTime ?? (now.applyEnd === base.applyEnd ? base.applyEndTime : undefined), deadlineKind: now.deadlineKind } : {}) }
         : { ...base, realId: now.id, title: now.title, applyStart: now.applyStart, applyEnd: now.applyEnd, ...(now.applyEndTime ? { applyEndTime: now.applyEndTime } : {}), deadlineKind: now.deadlineKind, opensMonth: undefined, opensUntil: undefined, opensLate: undefined, url: now.url || base.url, sourceDoc: '' }
     if (deadlineOf(n, today).state !== 'closed') out.push(n)
   }
@@ -1032,6 +1044,7 @@ export function seasonSay(record: ClientOpsRecord, notices: readonly GrantNotice
       if (again) return `${head} 지난해에 도전하셨던 사업이라, 이번에는 일찍 준비해 보시면 좋겠어요.`
       const ask = m.reasons.find((r) => r.state === 'unknown')
       if (!ask) return `${head} 회사 조건은 맞아 보이는데, 관심 있으시면 ${josa(n.prepare?.[0]?.replace(/\s*\(.*$/, '') ?? '서류', '을/를')} 먼저 준비해 두시면 좋아요.`
+      if (ask.key === 'profile') return `${head} ${profileLacks(ask.text)}만 알려 주시면 준비를 시작할 수 있어요.`
       return ask.key.startsWith('ask') ? `${head} ${ask.text.replace(/\s*—.*$/, '')}만 알려 주시면 준비를 시작할 수 있어요.` : `${head} ${ask.label}만 알려 주시면 준비를 시작할 수 있어요.`
     })
 }

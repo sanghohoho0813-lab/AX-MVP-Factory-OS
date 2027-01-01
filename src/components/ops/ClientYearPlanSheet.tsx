@@ -13,7 +13,7 @@ import type { GrantNotice } from '../../services/grants/grantMatch'
 import { matchesFor } from '../../services/grants/grantMatch'
 import { profileOfRecord } from '../../services/grants/grantProfile'
 import { seasonNotices, seasonRows } from '../../services/grants/season'
-import { buildYearPlan, yearItemText, yearPlanKakao, yearTodoChoices, type YearItem, type YearPlan } from '../../services/yearPlan'
+import { buildYearPlan, paperItems, yearItemText, yearPlanKakao, yearTodoChoices, type YearItem, type YearPlan } from '../../services/yearPlan'
 import { createJournalEntry, listJournal } from '../../services/journalService'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Modal } from '../ui/Modal'
@@ -65,11 +65,11 @@ function YearPlanDocument({ p, sender }: { p: YearPlan; sender: string }) {
             <tr key={m.key} className="avoid-break border-b border-slate-200 align-top">
               <th className="w-24 py-1.5 pr-3 text-left font-bold whitespace-nowrap text-slate-800">{m.label}</th>
               <td className="py-1.5">
-                {m.items.length === 0 ? (
+                {paperItems(m.items).length === 0 ? (
                   <span className="text-slate-400">—</span>
                 ) : (
                   <ul className="flex flex-col gap-0.5">
-                    {m.items.map((x) => (
+                    {paperItems(m.items).map((x) => (
                       <li key={x.id} className="break-keep text-slate-800">
                         {yearItemText(x)}
                         {x.detail && <span className="text-[0.8125rem] text-slate-500"> — {x.detail}</span>}

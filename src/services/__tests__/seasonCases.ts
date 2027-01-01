@@ -71,6 +71,39 @@ export function runSeason(check: Check): void {
   check('SE22 진짜 공고로 먼저 준비한 건은 이 목록에서도 그 건으로', applicationFor(withGrantApplication(maker, open).record, by('startup-jump', merged) as GrantNotice)?.noticeId === 'B1' && withGrantApplication(maker, by('startup-jump', merged) as GrantNotice).app.noticeId === 'B1')
   const two = withGrantApplication(maker, by('rnd-open-transfer') as GrantNotice).record
   check('SE23 한 공고의 다른 갈래는 다른 건으로', applicationFor(two, by('rnd-open-together') as GrantNotice) === null && applicationFor(two, by('rnd-open-transfer') as GrantNotice) !== null)
+  {
+  // 독립 검토에서 나온 것 — 갈래가 둘인 공고 · 바뀐 마감 · 네 번째 건 · 기록에 적힌 말의 뜻
+  const openRnd = real('B5', '2027년 중소기업 개방협력형 기술개발사업 시행계획 공고', { applyStart: '2026-12-28', applyEnd: '2027-02-15' })
+  const both = withGrantApplication(two, by('rnd-open-together') as GrantNotice).record
+  const first = buildDecisions(both, T, [openRnd]).filter((d) => d.effect.type === 'grant-join')
+  const target = both.fundingApplications.find((x) => x.programName.includes('기술이전'))!
+  const pick = first.find((d) => d.effect.type === 'grant-join' && d.effect.appId === target.id)
+  const linked = pick ? withDecisionAnswer(both, pick, 'yes', [openRnd], `${T}T03:00:00.000Z`) : both
+  const got = linked.fundingApplications.find((x) => x.id === target.id)!
+  const rest = linked.fundingApplications.find((x) => x.id !== target.id)!
+  check('SE23b [이 공고 맞아요] 는 물은 그 건에만 · 갈래 이름 · 갈래 마감은 그대로', got.noticeId === 'B5' && got.programName === target.programName && got.applyDueDate === '2027-02-01' && rest.noticeId === 'season:rnd-open-together' && rest.applyDueDate === '2027-02-15', [got, rest].map((x) => [x.programName, x.noticeId, x.applyDueDate]))
+  check('SE23c 한 갈래를 이어도 다른 갈래는 계속 묻는다', buildDecisions(linked, T, [openRnd]).some((d) => d.effect.type === 'grant-join' && d.effect.appId === rest.id))
+  const withReal = seasonNotices([openRnd], T)
+  check('SE23d 진짜 공고가 있어도 두 갈래를 따로 준비한다', withGrantApplication(withGrantApplication(maker, by('rnd-open-transfer', withReal) as GrantNotice).record, by('rnd-open-together', withReal) as GrantNotice).record.fundingApplications.length === 2)
+  const many = (['startup-jump', 'export-growth-1', 'automation', 'robot'] as const).reduce((r, k) => withGrantApplication(r, by(k) as GrantNotice).record, maker)
+  check('SE19b 준비 중인 건이 넷이어도 공고가 나온 건을 묻는다', buildDecisions(many, T, [open]).some((d) => d.effect.type === 'grant-join'))
+  const grow = (o: Partial<GrantNotice>, title = '2027년 수출성장패키지 1차 참여기업 모집 공고') => [real('B6', title, { applyStart: '2026-12-30', applyEnd: '2027-01-15', ...o })]
+  const at = (list: GrantNotice[], t: string) => by('export-growth-1', seasonNotices(list, t))
+  check('SE15b 진짜 공고의 마감이 당겨지거나 늘어나면 그 날짜로', at(grow({ applyEnd: '2027-01-12' }), '2027-01-08')?.applyEnd === '2027-01-12' && at(grow({ applyEnd: '2027-01-22' }), '2027-01-16')?.applyEnd === '2027-01-22' && at(grow({ applyEnd: '2027-01-12' }), '2027-01-13') === undefined)
+  check('SE15c 2차 모집 공고의 날짜를 1차에 붙이지 않는다', at(grow({ applyStart: '2027-05-01', applyEnd: '2027-05-20' }, '2027년 수출성장패키지 2차 참여기업 모집 공고'), '2027-01-08')?.applyEnd === '2027-01-15')
+  const said = (notes: string, re: RegExp) => titles({ ...again, industry: '기계 부품 제조', notes }).some((t) => re.test(t))
+  check('SE9b 거래처 · 아는 분의 폐업으로 재도전 사업을 꺼내지 않는다', !said('주요 거래처가 폐업했다고 하심', /재도전|희망리턴/) && !said('친구분이 폐업 후 다시 창업하셨다고', /재도전|희망리턴/) && said('2019년에 첫 회사를 폐업했고 다시 창업하심', /재도전/))
+  const exp = (notes: string) => seasonFor({ ...again, industry: '소프트웨어 개발 · 정보통신업', notes }, ns, T).some((m) => /온라인시장|수출기반|글로벌/.test(m.notice.title))
+  check('SE9c 수출을 안 하신다는 말로 수출 사업을 꺼내지 않는다', !exp('해외 진출은 관심 없다고 함') && !exp('수출기업 아님') && !exp('예전에 수출하다 접음') && !exp('수출은 안 한대요') && exp('베트남 수출을 준비하신다고') && exp('수출 실적은 없지만 해외 판매를 하고 싶어 하심'))
+  const blankSay = seasonSay(mk({ companyName: '주소없음', industry: '기계 부품 제조', establishedAt: '2022-05-10', employeeCount: '12' }), ns, T)
+  check('SE36b 주소를 모르면 무엇을 여쭐지 말한다 — 업체 정보라고 하지 않는다', blankSay.every((x) => !/업체 정보/.test(x)), blankSay)
+  const jump = seasonFor(mk({ companyName: '주소없음', industry: '기계 부품 제조', establishedAt: '2022-05-10', employeeCount: '12' }), ns, T).find((m) => m.notice.id === 'season:startup-jump')
+  const jumpText = jump ? noticeMessage({ companyName: '주소없음', match: jump, sender: '홍길동' }) : ''
+  check('SE26b 고객 문구도', !!jump && !/업체 정보/.test(jumpText), jumpText)
+  const ai = seasonFor(mk({ companyName: '열두명', industry: '기계 부품 제조', businessAddress: '경기도 화성시', establishedAt: '2018-05-10', employeeCount: '12' }), ns, T).find((m) => m.notice.id === 'season:youth-ai-job')
+  check('SE26c 대상이 10인 이상인 사업에 5명 이상이라고 쓰지 않는다', !!ai && !/5명 이상|999/.test(noticeMessage({ companyName: '열두명', match: ai, sender: '홍길동' })))
+  }
+
   check('SE24 여는 날이 정해진 사업은 일정에 신청 시작으로', early.app.applyOpenDate === undefined && withGrantApplication(maker, { ...(by('region-engine') as GrantNotice), applyStart: '2099-01-11', applyEnd: '2099-01-22' }).app.applyOpenDate === '2099-01-11')
 
   // 문구

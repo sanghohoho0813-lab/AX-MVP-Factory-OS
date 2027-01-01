@@ -8,6 +8,9 @@
  *   P5 저장하지 않고 닫아도 적던 것 남음 · 답이 다 모이면 '답 받기' 할 일 끝 · 접수하면 끝
  *   P6 정책자금 신청 건 — 심사표가 없다고 밝힘 · 지난번 떨어진 건의 답 가져오기
  *   P8 ?plan=1(말로) → 그 창이 바로
+ *   P9 D-1097 공고의 심사 항목 붙여 넣기 → 읽은 줄 고치기 → 그 항목대로 여쭙기 · 앞서 받은 답 0 잃음 · 정해 둔 항목으로 되돌리기
+ *   P10 발표 준비 — 흔히 나오는 질문 · 먼저 맞출 숫자 · [연습 질문 복사] · 접수한 건의 [발표 · 현장 확인 준비] · ?plan=talk
+ *   P11 다른 기기에서 저장한 답 · 글을 이 탭의 옛 글이 되돌리지 않는다 · [보냈어요] 되돌리기 · 번호는 그대로
  *   P7 390 · 360 넘침 0 · 단추 40px · 화면 오류 0
  */
 import { chromium } from 'playwright'
@@ -120,6 +123,10 @@ const small = (page) => inSheet(page).locator('button, a').evaluateAll((els) => 
   await page.waitForTimeout(300)
   const notes = await clip(page)
   check('P3c 모은 것 — 항목 차례 · 대표님 말씀 그대로 · 아직인 것 표시 · 직접 내신다', /■ 문제인식/.test(notes) && /→ 거래처 사장님/.test(notes) && /\(아직\)/.test(notes) && /직접 쓰시고 직접 내셔야/.test(notes), notes)
+  await page.getByTestId('plan-copy').click()
+  await page.waitForTimeout(400)
+  const left = await clip(page)
+  check('P11c 남은 것만 다시 여쭤도 번호 그대로(4번부터 · 6번 없음)', /^4\. /m.test(left) && !/^[1236]\. /m.test(left) && /번호는 앞서 보내 드린 그대로/.test(left), left)
   await openPlan(page, 'm1', 'a1')
   check('P3d 닫았다 열어도 그대로', /답 4\/9/.test(await text(inSheet(page))), await text(inSheet(page)))
 
@@ -196,6 +203,118 @@ for (const [w, tag] of [[390, '390'], [360, '360']]) {
   await page.getByTestId('plan-save').click()
   await page.waitForTimeout(500)
   check('P6d 가져와 저장 · 작년 기록은 그대로', (await planOf(page, 'a2')).answers['why-start'] === '작년에 하신 말씀' && (await planOf(page, 'a0')).answers['why-start'] === '작년에 하신 말씀')
+  await ctx.close()
+}
+
+const TABLE = '평가항목\t평가내용\t배점\n사업의 필요성\t지금 겪는 문제와 지원의 필요성\t30\n기술의 우수성\t기술의 차별성 · 완성도\t40\n시장 진입 전략\t목표 시장 · 판로\t30\n합계\t\t100'
+for (const [w, tag] of [[1440, '1440'], [390, '390']]) {
+  const { ctx, page } = await open({ width: w, height: w > 900 ? 1000 : 780 }, w < 900)
+  await openPlan(page, 'm1', 'a1')
+  await item(page, 'why').getByRole('button').first().click()
+  await page.getByTestId('plan-answer-why-start').fill('거래처 불량 때문에')
+  await page.getByTestId('plan-own-open').click()
+  await page.getByTestId('plan-own-text').fill(TABLE)
+  await page.getByTestId('plan-own-read').click()
+  await page.waitForTimeout(200)
+  const rows = page.getByTestId('plan-own-row')
+  check(`P9 ${tag} 붙인 평가표 → 항목 셋 · 배점을 더하면 100점`, (await rows.count()) === 3 && /100점이에요/.test(await text(page.getByTestId('plan-own-doubt'))), await text(page.getByTestId('plan-own')))
+  check(`P9b ${tag} 넘침 0 · 40px`, (await wide(page)) <= 1 && (await small(page)).length === 0, { w: await wide(page), s: await small(page) })
+  await shot(page, `P9-own-${tag}`)
+  await rows.nth(2).locator('input').first().fill('시장 진입 계획')
+  await page.getByTestId('plan-own-use').click()
+  await page.waitForTimeout(200)
+  const names = await page.getByTestId('plan-item').evaluateAll((l) => l.map((e) => e.innerText.split('\n')[0]))
+  check(`P9c ${tag} 그 항목대로 · 고친 이름으로 · 앞서 적은 답은 남는다`, names.join('|') === '사업의 필요성|기술의 우수성|시장 진입 계획' && /1가지는 지금 항목에 없어/.test(await text(page.getByTestId('plan-rest'))), names)
+  await page.getByTestId('plan-save').click()
+  await page.waitForTimeout(500)
+  const d = await planOf(page, 'a1')
+  check(`P9d ${tag} 저장 — 항목 셋 · 답 그대로`, d.own?.length === 3 && d.own[1].points === 40 && d.answers['why-start'] === '거래처 불량 때문에', d)
+  await page.getByTestId('plan-copy').click()
+  await page.waitForTimeout(300)
+  check(`P9e ${tag} 여쭐 문구도 그 항목의 물음`, /정한솔 대표님/.test(await clip(page)) && !/선정되|받을 수 있/.test(await clip(page)), await clip(page))
+  await openPlan(page, 'm1', 'a1')
+  check(`P9f ${tag} 다시 열어도 그 항목`, /시장 진입 계획/.test(await text(inSheet(page))))
+  await shot(page, `P9-items-${tag}`)
+  await page.getByTestId('plan-own-off').click()
+  await page.waitForTimeout(200)
+  check(`P9g ${tag} 정해 둔 항목으로 돌리면 앞서 적은 답이 제자리`, (await page.getByTestId('plan-item').count()) === 4 && /답 1\/9/.test(await text(inSheet(page))), await text(inSheet(page)))
+
+  await page.getByTestId('plan-tab-check').click()
+  await page.getByTestId('plan-draft').fill(`저희는 정밀 부품을 만듭니다. ${PEER} 매출은 2024년 41억원, 2025년 80억원입니다. 직원 18명이 일합니다. 사업기간 안에 시제품을 완성하고 9월에 출시할 계획입니다.`)
+  await page.getByTestId('plan-tab-talk').click()
+  const talk = await text(page.getByTestId('plan-talk'))
+  check(`P10 ${tag} 발표 준비 — 항목마다 흔히 나오는 질문 · 공고에 적힌 것이 아니라고 · 먼저 맞출 숫자`, (await page.getByTestId('plan-talk-row').count()) >= 3 && /공고에 적힌 것은 아니에요/.test(talk) && /글에는 80억원\(2025년\), 우리 기록에는 52억원/.test(talk) && /기억해 두실 숫자/.test(talk), talk)
+  check(`P10b ${tag} 넘침 0 · 40px`, (await wide(page)) <= 1 && (await small(page)).length === 0, { w: await wide(page), s: await small(page) })
+  await shot(page, `P10-talk-${tag}`)
+  await page.getByTestId('plan-talk-copy').click()
+  await page.waitForTimeout(300)
+  const say = await clip(page)
+  check(`P10c ${tag} 연습 질문 글 — 부르는 말 · 실제 질문은 다를 수 있다 · 장담 0`, /정한솔 대표님/.test(say) && /실제 질문은 다를 수 있습니다/.test(say) && !/선정되|합격|우리 기록/.test(say), say)
+  await ctx.close()
+}
+
+{
+  const { ctx, page } = await open({ width: 390, height: 780 }, true)
+  await go(page, '/')
+  await page.evaluate(() => {
+    const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients'))
+    const m = cs.find((c) => c.id === 'm1')
+    m.fundingApplications = [{ ...m.fundingApplications[0], status: 'submitted', submittedAt: '2027-01-03' }]
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(cs))
+  })
+  await go(page, '/ops/clients/m1?tab=funding')
+  await page.getByTestId('apply-talk').click()
+  await page.getByTestId('plan-talk').waitFor()
+  check('P10d 접수한 건 — [발표 · 현장 확인 준비] → 발표 준비 탭부터', (await page.getByTestId('plan-tab-talk').getAttribute('aria-selected')) === 'true')
+  await go(page, '/ops/clients/m1?tab=funding&plan=talk')
+  await page.getByTestId('plan-talk').waitFor({ timeout: 8000 }).catch(() => undefined)
+  check('P10e ?plan=talk 로도 바로 · 주소 값은 지움', (await page.getByTestId('plan-talk').count()) === 1 && !/plan=/.test(page.url()), page.url())
+  await ctx.close()
+}
+
+{
+  const { ctx, page } = await open({ width: 1440, height: 1000 })
+  await openPlan(page, 'm1', 'a1')
+  await item(page, 'why').getByRole('button').first().click()
+  await page.getByTestId('plan-answer-why-start').fill('옛 답')
+  await page.getByTestId('plan-save').click()
+  await page.waitForTimeout(500)
+  await page.getByTestId('plan-answer-why-now').fill('여기서 적다 만 답')
+  // 다른 기기에서 그 사이 다른 답 · 쓰신 글을 저장했다
+  await page.evaluate(() => {
+    const rows = JSON.parse(localStorage.getItem('axmvp.module.grants.plans'))
+    const r = rows.find((x) => x.id === 'plan_a1')
+    r.data = { ...r.data, answers: { ...r.data.answers, 'why-start': '휴대폰에서 고친 새 답' }, draft: '휴대폰에서 붙인 글' }
+    localStorage.setItem('axmvp.module.grants.plans', JSON.stringify(rows))
+  })
+  await openPlan(page, 'm1', 'a1')
+  await item(page, 'why').getByRole('button').first().click()
+  check('P11 다른 기기에서 고친 답은 그대로 · 여기서 적다 만 답은 남는다', (await page.getByTestId('plan-answer-why-start').inputValue()) === '휴대폰에서 고친 새 답' && (await page.getByTestId('plan-answer-why-now').inputValue()) === '여기서 적다 만 답' && (await page.getByTestId('plan-mine').count()) === 0)
+  await page.getByTestId('plan-save').click()
+  await page.waitForTimeout(500)
+  const d = await planOf(page, 'a1')
+  check('P11b 저장해도 다른 기기의 글이 사라지지 않는다', d.answers['why-start'] === '휴대폰에서 고친 새 답' && d.answers['why-now'] === '여기서 적다 만 답' && d.draft === '휴대폰에서 붙인 글', d)
+  await page.getByTestId('plan-answer-why-now').fill('이 화면의 답')
+  await page.evaluate(() => {
+    const rows = JSON.parse(localStorage.getItem('axmvp.module.grants.plans'))
+    const r = rows.find((x) => x.id === 'plan_a1')
+    r.data = { ...r.data, answers: { ...r.data.answers, 'why-now': '저 기기의 답' } }
+    localStorage.setItem('axmvp.module.grants.plans', JSON.stringify(rows))
+  })
+  await openPlan(page, 'm1', 'a1')
+  check('P11d 같은 칸을 둘 다 고쳤으면 저장된 것을 보이고 묻는다', (await page.getByTestId('plan-mine').count()) === 1)
+  await page.getByTestId('plan-mine-use').click()
+  await item(page, 'why').getByRole('button').first().click()
+  check('P11e [적다 만 것으로 바꾸기]', (await page.getByTestId('plan-answer-why-now').inputValue()) === '이 화면의 답')
+  await page.getByTestId('plan-save').click()
+  await page.waitForTimeout(400)
+
+  await page.getByTestId('plan-asked').click()
+  await page.waitForTimeout(700)
+  check('P11f [보냈어요] → 할 일 한 줄', (await todos(page)).length === 1)
+  await page.getByRole('button', { name: '되돌리기' }).click()
+  await page.waitForTimeout(900)
+  check('P11g 되돌리기 → 할 일 · 여쭌 날이 사라지고 단추가 다시', (await todos(page)).length === 0 && (await planOf(page, 'a1')).sentOn === '' && (await page.getByTestId('plan-asked').count()) === 1, await todos(page))
   await ctx.close()
 }
 

@@ -391,6 +391,10 @@ export interface GrantMatch {
   deadline: Deadline
 }
 
+/** '지역(주소) · 업종을 적어야 …' → 고객에게 여쭐 이름 '회사 주소 · 하시는 일' — 화면의 이름표('업체 정보')가 고객 글에 그대로 나가지 않게 */
+export const profileLacks = (text: string): string =>
+  text.replace(/[을를] 적어야.*$/, '').replace('지역(주소)', '회사 주소').replace('업력(설립일)', '설립일').replace('업종', '하시는 일')
+
 /** 범위 vs 조건(lo 이상 · hi 이하). 범위가 조건 안에 다 들면 ok, 전혀 안 겹치면 no, 걸치면 unknown */
 function rangeCheck(r: Range | null, min: number | null, max: number | null): ReasonState {
   if (min === null && max === null) return 'ok'

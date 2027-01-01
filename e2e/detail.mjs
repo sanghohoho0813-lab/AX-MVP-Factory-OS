@@ -1619,7 +1619,7 @@ for (const vp of [{ tag: '1440', w: 1440, h: 900 }, { tag: '390', w: 390, h: 844
   await dlg.locator('textarea').first().waitFor({ timeout: 4000 })
   const title = ((await dlg.innerText().catch(() => '')) ?? '').split('\n')[0]
   const text = await dlg.locator('textarea').first().inputValue()
-  check(`D-313 ${vp.tag} 창 제목 '정책자금 신청 서류 요청 문구' · 문구에 추천 기관 · 사업계획서는 저희가`, (await dlg.innerText()).includes('정책자금 신청 서류 요청 문구') && /한솔테크\(주\) 정책자금\(.+\) 신청을 준비하려고 합니다/.test(text) && text.includes('※ 사업계획서는 저희가'), `${title} | ${text.slice(0, 300)}`)
+  check(`D-313 ${vp.tag} 창 제목 '정책자금 신청 서류 요청 문구' · 문구에 추천 기관 · 사업계획서는 대표님이 직접(들어갈 내용은 저희가 여쭙니다)`, (await dlg.innerText()).includes('정책자금 신청 서류 요청 문구') && /한솔테크\(주\) 정책자금\(.+\) 신청을 준비하려고 합니다/.test(text) && /※ 사업계획서[^\n]*는 대표님께서 직접 쓰시는 글이라/.test(text) && !text.includes('사업계획서는 저희가'), `${title} | ${text.slice(0, 300)}`)
   check(`D-313 ${vp.tag} 서류함에 있는 사업자등록증 · 신분증은 문구에 없음 · 재무제표는 있음`, !text.includes('사업자등록증 사본') && !text.includes('대표자 신분증 사본') && text.includes('표준재무제표증명'), text.slice(0, 500))
   if (vp.tag === '390') await dlg.screenshot({ path: '/tmp/claude-0/shot313-dialog-390.png' }).catch(() => {})
   await page.keyboard.press('Escape')

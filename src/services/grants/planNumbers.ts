@@ -1,0 +1,162 @@
+/**
+ * D-1097 대표님이 쓰신 글의 회사 숫자 읽기 — 우리 기록과 견줄 것만(매출 · 직원 수 · 설립한 해).
+ *
+ * 해마다 적은 매출("2024년 41억, 2025년 52억" · "41억원(2024년), 52억원(2025년)" · "매출액(백만원): 2024년 4,100 2025년 5,200")은
+ * 모두 (해, 금액) 짝으로 읽어 **기록에 있는 그 해의 것만** 견준다 — 지난해 것과 올해 것을 맞대지 않는다.
+ * 고객사 · 경쟁사 · 제품 하나 · 월 · 수출의 금액은 우리 회사 매출이 아니다. 헷갈리면 짚지 않는다(틀리게 짚으면 그 글이 대표님께 간다).
+ */
+import type { ClientOpsRecord } from '../../types/clientOps'
+import { josa } from '../../lib/josa'
+import { formatKrwCompact } from '../../lib/format'
+import { readFact, usableFactValue } from '../customerFacts'
+
+export interface NumberFinding {
+  kind: 'number'
+  text: string
+  say: string
+}
+
+const UNIT: Record<string, number> = { 억: 1e8, 천만: 1e7, 백만: 1e6, 만: 1e4, 천: 1e3 }
+const num = (v: string): number => Number(v.replace(/,/g, ''))
+
+/** 글 안의 금액 — 자리와 원 단위 값. '원' 도 단위도 없는 숫자는 금액이 아니다 */
+function moniesIn(s: string): { at: number; end: number; won: number }[] {
+  const out: { at: number; end: number; won: number }[] = []
+  const re = /(\d[\d,]*(?:\.\d+)?)\s*(?:(억|천만|백만|만)(?:\s*(\d[\d,]*(?:\.\d+)?)\s*(천만|백만|만|천)?(?=\s*원|\s|[,.)]|$))?\s*원?|(천)\s*원|원)/g
+  for (const m of s.matchAll(re)) {
+    const big = m[2] ?? m[5]
+    let won = num(m[1]) * (big ? UNIT[big] : 1)
+    // '52억 3천만원' · '52억 3,000만원' · '52억 3천'
+    if (m[2] === '억' && m[3]) won += num(m[3]) * (m[4] ? UNIT[m[4] === '천' ? '천만' : m[4]] : 0)
+    if (!Number.isFinite(won) || won < 1e6) continue
+    out.push({ at: m.index, end: m.index + m[0].length, won })
+  }
+  return out
+}
+
+/** '매출액(백만원): 2023년 3,100' — 머리에 적힌 단위로 읽는 표 줄 */
+const HEAD_UNIT = /\(\s*(?:단위\s*[:：]?\s*)?(억|백만|천|만)\s*원?\s*\)/
+function tableIn(s: string, unit: number): { at: number; end: number; won: number }[] {
+  return [...s.matchAll(/(?:^|[^\d,.])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\d,]*\s*(?:년|%|명|개|월|일))/g)]
+    .map((m) => ({ at: m.index + m[0].length - m[1].length, end: m.index + m[0].length, won: num(m[1]) * unit }))
+    .filter((x) => x.won > 0 && !/^20\d{2}$/.test(s.slice(x.at, x.end)))
+}
+
+/** 우리 회사 이야기가 아닌 문장 — 다른 회사가 임자인 말만('경쟁 제품보다 3배 빠르고' 는 우리 이야기다) */
+const OTHERS = /(?:고객사|거래처|납품처|매입처|협력사|경쟁(?:사|업체|\s*회사)|타사|[A-Z]\s?사|상사|대기업|업계|모기업|원청|동종\s*업체|선도\s*(?:기업|업체)|글로벌\s*기업)(?:들)?(?:인\s+\S+)?(?:의|는|은|이|가)(?:\s|$)|시장\s*규모|(?:이전|전|다니던)\s*(?:직장|회사)|첫\s*(?:회사|사업|창업)|폐업/
+/** 회사 전체의 한 해 매출이 아닌 것 */
+const PART = /제품|서비스|품목|모델|온라인|오프라인|수출|해외|내수|지점|매장|점포|월\s*(?:평균|매출)?|분기|반기|누적|건당|인당|(?:^|\s)(?:목표|예상|추정|신규|추가)/
+const LATER = /^\s*(?:을|를|이|가|은|는|으로|로|까지|이상|의)?\s*(?:목표|예상|전망|계획|예정|달성\s*(?:할|하겠|목표|예정|계획|하고자)|추가|증가|감소|늘|줄|상승|성장|돌파\s*(?:할|목표|예정))/
+const OURS = /^(?:당사|저희|우리|회사|자사|본사|총|연|전체)$/
+
+const YEAR = /(20\d{2})\s*(?:년(?:도)?|\)|\s|$|[:：])/g
+
+/** 문장 하나에서 (해, 금액) — 우리 회사의 한 해 매출만 */
+function salesIn(s: string): { year: string; won: number }[] {
+  const out: { year: string; won: number }[] = []
+  const heads = [...s.matchAll(/매출(?:액)?/g)]
+  heads.forEach((h, i) => {
+    // 바로 앞 마디부터만 — '경쟁 제품보다 3배 빠르고 2025년 매출은' 의 '제품' 은 매출 이야기가 아니다
+    const before = s.slice(0, h.index)
+    const joints = [...before.matchAll(/,|(?:고|며|지만|는데|면서)\s/g)]
+    const last = joints.at(-1)
+    const cut = Math.max(last ? last.index + last[0].length - 1 : -1, i ? heads[i - 1].index + heads[i - 1][0].length - 1 : -1)
+    const lead = s.slice(cut + 1, h.index)
+    const owner = /([가-힣A-Za-z0-9]+)의\s*(?:20\d{2}\s*년(?:도)?\s*)?(?:총\s*|연\s*|전체\s*)?$/.exec(lead)?.[1] ?? ''
+    if (PART.test(lead) || (owner && !OURS.test(owner))) return
+    const seg = s.slice(h.index + h[0].length, heads[i + 1]?.index ?? s.length)
+    const unit = HEAD_UNIT.exec(seg.slice(0, 20))
+    const body = unit ? seg.slice(0, unit.index) + ' '.repeat(unit[0].length) + seg.slice(unit.index + unit[0].length) : seg
+    const money = unit ? tableIn(body, UNIT[unit[1]]) : moniesIn(body)
+    if (!money.length) return
+    const years = [...body.matchAll(YEAR)].map((m) => ({ at: m.index, year: m[1] }))
+    // '41억원(2024년), 52억원(2025년)' — 해가 금액 뒤 괄호에
+    const after = /^\s*\(\s*(20\d{2})/
+    const back = money.some((m) => after.test(body.slice(m.end)))
+    let year = /(20\d{2})\s*년(?:도)?(?:에는|에|의|도|은|는)?\s*(?:기준\s*)?(?:당사|저희|우리|회사)?(?:의|는|은)?\s*(?:총|연|전체)?\s*$/.exec(lead)?.[1] ?? ''
+    let from = 0
+    let first = true
+    for (const m of money) {
+      const between = body.slice(from, m.at)
+      if (back) year = after.exec(body.slice(m.end))?.[1] ?? ''
+      else {
+        const near = years.filter((y) => y.at >= from && y.at < m.at).pop()
+        if (near) year = near.year
+        else if (!first) year = ''
+      }
+      const skip = PART.test(between) || LATER.test(body.slice(m.end)) || /대비|보다/.test(between) || (!first && !year)
+      if (!skip) out.push({ year, won: m.won })
+      from = m.end
+      first = false
+      if (!back) year = ''
+    }
+  })
+  return out
+}
+
+/** 줄 · 문장으로 — 표의 단위가 윗줄에만 있으면 아랫줄 머리로 내려 준다 */
+function linesOf(text: string): string[] {
+  let unit = ''
+  const out: string[] = []
+  for (const raw of text.split(/\n+/)) {
+    const s = raw.replace(/\s+/g, ' ').trim()
+    if (!s) continue
+    const u = /^\(?\s*단위\s*[:：]?\s*(억|백만|천|만)\s*원\s*\)?$/.exec(s)
+    if (u) {
+      unit = u[1]
+      continue
+    }
+    out.push(...(unit && /^매출(?:액)?\s/.test(s) && !HEAD_UNIT.test(s) ? [s.replace(/^매출(?:액)?/, (w) => `${w}(${unit}원)`)] : s.replace(/([다요음임])\.\s*/g, '$1\n').split(/\n|[!?]\s+/)))
+  }
+  return out.filter((s) => s.trim())
+}
+
+/** 글의 회사 숫자가 기록과 다른가 — 같은 해(또는 해를 안 적은) 숫자만 · 5% 안은 같은 것으로 */
+export function numberFindings(text: string, record: ClientOpsRecord): NumberFinding[] {
+  const out: NumberFinding[] = []
+  const push = (label: string, said: string, ours: string) => {
+    const t = `${josa(label, '이/가')} 글에는 ${said}, %에는 ${ours}`
+    if (out.some((x) => x.text.startsWith(t.replace('%', '우리 기록')))) return
+    out.push({ kind: 'number', text: `${t.replace('%', '우리 기록')}이에요 — 어느 쪽이 맞는지 봐 주세요`, say: `${t.replace('%', '저희가 받은 자료')}으로 되어 있습니다. 어느 쪽이 맞는지 확인 부탁드립니다.` })
+  }
+  const lines = linesOf(text).filter((s) => !OTHERS.test(s))
+  const held = (key: 'revenue' | 'employeeCount'): { n: number; asOf: string } | null => {
+    const f = readFact(record, key)
+    if (!f || f.status === 'missing' || f.status === 'estimated') return null
+    const n = Number(f.value.replace(/[^\d.-]/g, '')) || 0
+    return n ? { n, asOf: (record.factMeta?.[key]?.asOf ?? '').slice(0, 4) } : null
+  }
+
+  const rev = held('revenue')
+  if (rev) {
+    const said = lines.flatMap(salesIn)
+    const same = said.filter((x) => (rev.asOf ? x.year === rev.asOf || !x.year : said.length === 1))
+    for (const x of same.filter((y) => Math.abs(y.won - rev.n) > rev.n * 0.05)) push('매출', `${formatKrwCompact(x.won)}${x.year ? `(${x.year}년)` : ''}`, `${formatKrwCompact(rev.n)}${rev.asOf ? `(${rev.asOf}년)` : ''}`)
+  }
+  const staff = held('employeeCount')
+  for (const s of staff ? lines : []) {
+    const m = /(임직원|상시\s*근로자|근로자|직원|종업원)(?:\s*수)?(?:는|은|이|가)?\s*(?:현재|총|약|모두|대표(?:자|님)?\s*(?:포함|제외))?\s*(\d{1,4})\s*명/.exec(s) ?? /()(\d{1,4})\s*명의\s*(?:임직원|상시\s*근로자|근로자|직원|종업원)/.exec(s)
+    if (!m || !staff) continue
+    const a = Number(m[2])
+    const near = s.slice(Math.max(0, m.index - 14), m.index)
+    const tail = s.slice(m.index + m[0].length, m.index + m[0].length + 14)
+    // 새로 뽑을 사람 · 뽑겠다는 목표는 지금 직원 수가 아니다
+    if (!a || /신규|추가|새로|더\s|목표|외국인|청년|연구/.test(near) || /추가|신규|더\s|채용|충원|고용\s*(?:할|예정|계획|창출)|뽑|늘|목표|까지|확대|증원/.test(tail)) continue
+    const year = /(20\d{2})\s*년/.exec(near)?.[1] ?? ''
+    // '임직원' 은 대표님까지 센 수일 수 있다 — 한 명 차이는 짚지 않는다
+    if (a === staff.n || (a === staff.n + 1 && /임직원|포함/.test(s)) || (year && staff.asOf && year !== staff.asOf)) continue
+    push('직원 수', `${a}명`, `${staff.n}명${staff.asOf ? `(${staff.asOf}년)` : ''}`)
+  }
+
+  const est = usableFactValue(record, 'establishedAt')
+  if (est) {
+    for (const s of lines) {
+      const m = /(20\d{2}|19\d{2})\s*년(?:\s*\d{1,2}\s*월)?(?:\s*\d{1,2}\s*일)?\s*(?:에\s*)?(?:법인(?:을|으로)?\s*)?(?:설립|창업|개업|창립)/.exec(s)
+      // '2012년에 설립한 미래상사에서' — 다른 회사 이야기
+      if (!m || /^\s*(?:한|된)\s+(?!이후|뒤|후|지\s|회사|당사|저희|우리|이래|기업)/.test(s.slice(m.index + m[0].length)) || /일했|근무|재직|다니/.test(s)) continue
+      if (m[1] !== est.slice(0, 4)) out.push({ kind: 'number', text: `설립한 해가 글에는 ${m[1]}년, 우리 기록에는 ${est.slice(0, 4)}년이에요 — 등기부 · 사업자등록증으로 확인해 주세요`, say: `설립한 해가 글에는 ${m[1]}년, 저희가 받은 자료에는 ${est.slice(0, 4)}년으로 되어 있습니다. 확인 부탁드립니다.` })
+      break
+    }
+  }
+  return out
+}

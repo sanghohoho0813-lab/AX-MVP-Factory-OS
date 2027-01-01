@@ -26,6 +26,7 @@ import { leftAs } from './leftClient'
 import { uploadHintLines } from './uploadHint'
 import { settleMonthOf } from './fiscalMonth'
 import { looksVatFree } from './yearDates'
+import { closed } from './taxInvoice'
 
 export interface YearDoc {
   id: 'roster' | 'vat' | 'exempt' | 'fs' | 'income' | 'sme'
@@ -141,11 +142,18 @@ export function yearDocsOf(record: ClientOpsRecord, today: string): YearDoc[] {
   return out.filter((d) => !waiting.has(d.label))
 }
 
-/** 언제까지 — 2월에야 떼는 서류가 있으면 2월 15일, 아니면 일주일 뒤 */
+/** 쉬는 날이면 그다음 일하는 날 */
+const openDay = (day: string): string => {
+  let d = day
+  while (closed(d)) d = addDays(d, 1)
+  return d
+}
+
+/** 언제까지 — 2월에야 떼는 서류가 있으면 2월 15일, 아니면 일주일 뒤(주말 · 공휴일이면 그다음 일하는 날 — '1월 3일(일)까지' 라고 부탁하지 않게) */
 export function yearDocsDue(docs: readonly YearDoc[], today: string): string {
   const week = addDays(today, 7)
   const feb = `${today.slice(0, 4)}-02-15`
-  return docs.some((d) => d.id === 'vat' || d.id === 'exempt') && week < feb ? feb : week
+  return openDay(docs.some((d) => d.id === 'vat' || d.id === 'exempt') && week < feb ? feb : week)
 }
 
 /** 이 철에 부탁한 요청 */

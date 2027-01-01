@@ -1033,7 +1033,7 @@ https://www.bizinfo.go.kr/web/view.do?pblancId=PBLN_${days}`
     check('D-645 390: 처음엔 종이 접힘(공고 줄 · 단추만)', (await mp.getByTestId('digest-sheet-paper').count()) === 0)
     await mp.getByTestId('digest-sheet-paper-toggle').click()
     const paper = await mp.getByTestId('digest-sheet-paper').innerText()
-    check('D-645 390: 종이 — 업체 대표님께 · 건수 · 한마디 · 의견 · 신청 방법 · 선정 약속 0', /한솔테크\(주\) 대표님께/.test(paper) && paper.includes('맞는 지원사업 공고 3건') && paper.includes('지난주 미팅에서 말씀드린 건입니다.') && paper.includes('긴 의견도 한 줄로 들어가는지 봅니다') && paper.includes('신청 방법') && paper.includes('신청서 · 사업계획서는 저희가 같이 씁니다.') && paper.includes('선정 여부는 심사에서 정해집니다') && !/수수료/.test(paper) && !/AI(?!랩)/.test(paper), paper.slice(-400))
+    check('D-645 390: 종이 — 업체 대표님께 · 건수 · 한마디 · 의견 · 신청 방법 · 선정 약속 0', /한솔테크\(주\) 대표님께/.test(paper) && paper.includes('맞는 지원사업 공고 3건') && paper.includes('지난주 미팅에서 말씀드린 건입니다.') && paper.includes('긴 의견도 한 줄로 들어가는지 봅니다') && paper.includes('신청 방법') && paper.includes('신청서 · 사업계획서는 대표님께서 직접 쓰십니다.') && !paper.includes('저희가 같이 씁니다') && paper.includes('선정 여부는 심사에서 정해집니다') && !/수수료/.test(paper) && !/AI(?!랩)/.test(paper), paper.slice(-400))
     check('D-645 390: 종이 펼쳐도 가로 넘침 0', (await overflowX(mp)) <= 0, await overflowX(mp))
     if (SHOTS) await mp.screenshot({ path: `${SHOTS}/d645-sheet-390.png`, fullPage: true }).catch(() => {})
     // 인쇄 — 종이만 보이고(머리줄 · 단추 0) 공고 3건

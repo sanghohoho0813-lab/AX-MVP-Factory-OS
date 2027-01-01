@@ -24,6 +24,7 @@ import {
   type GrantNotice,
   type GrantRules,
   type Range,
+  profileLacks,
 } from './grantMatch'
 
 /* ------------------------------------------------------------------ */
@@ -520,7 +521,7 @@ export function noticeMessage(o: { companyName: string; match: GrantMatch; sende
   const who = o.who || (o.companyName.trim() ? `${o.companyName.trim()} 대표님` : '대표님')
   const okReasons = o.match.reasons.filter((r) => r.state === 'ok' && r.key !== 'region').map((r) => r.text.split(' — ')[0])
   const asks = o.match.reasons.filter((r) => r.state === 'unknown' && r.key.startsWith('ask')).map((r) => r.text.split(' — ')[0])
-  const unknown = o.match.reasons.filter((r) => r.state === 'unknown' && !r.key.startsWith('ask')).map((r) => r.label)
+  const unknown = o.match.reasons.filter((r) => r.state === 'unknown' && !r.key.startsWith('ask')).map((r) => (r.key === 'profile' ? profileLacks(r.text) : r.label))
   const soon = o.match.deadline.state === 'upcoming'
   return [
     `${who}, 안녕하세요. ${o.sender}입니다.`,

@@ -202,8 +202,10 @@ export function applyPrepSettled(content: string, before: readonly { id: string;
   const prep = (s: string) => s === 'watching' || s === 'preparing'
   // 할 일에는 잘린 이름만 남는다 — 앞이 같은 공고('… 1차 · 2차')를 둘 준비 중이면 어느 것인지 몰라 끝내지 않는다
   const mine = before.filter((a) => prep(a.status) && cutTitle(a.programName) === name)
-  const now = mine.length === 1 ? after.find((a) => a.id === mine[0].id) : undefined
-  return !!now && !prep(now.status)
+  if (mine.length !== 1) return false
+  // 신청 건을 지웠어도 더 준비할 것이 없다
+  const now = after.find((a) => a.id === mine[0].id)
+  return !now || !prep(now.status)
 }
 
 /** D-1096 여쭙고 나서 남기는 할 일 — 신청 건마다 한 줄 */

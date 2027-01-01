@@ -268,6 +268,8 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
   { re: /진단서/, path: (id) => `/ops/clients/${id}?tab=smart&diag=1`, label: '맞춤 진단서', pro: true },
   // D-1096 신청서 준비(?plan=1 — 준비 중인 신청 건) — 심사 항목대로 여쭙기 · 쓰신 글 점검. '신청서 써 줘' 는 받지 않는다(대표님이 직접 쓰신다)
   { re: /(?:신청서|사업\s*계획서)(?:에|를)?\s*(?:질문|문항|점검|심사\s*항목|여쭤\S*|여쭐|(?:쓸|들어갈|적을)\s*(?:것|거|내용))/, path: (id) => `/ops/clients/${id}?tab=funding&plan=1`, label: '신청서에 쓸 것 여쭙기 · 점검', pro: true },
+  // D-1097 신청한 뒤 — 발표 · 현장 확인에서 흔히 나오는 질문(?plan=talk). '발표 자료 만들어 줘 · 결과 발표' 는 아니다
+  { re: /(?:발표\s*(?:평가|심사)?|현장\s*(?:확인|실사|평가)|대면\s*평가|(?:정책\s*자금|기관)\s*(?:상담|실사))\s*(?:예상\s*)?(?:질문|연습|준비)(?!\s*(?:했|됐|끝|다\s*했|자료))/, path: (id) => `/ops/clients/${id}?tab=funding&plan=talk`, label: '발표 · 현장 확인 준비', pro: true },
   // D-812 1년 자금 일정표(?year=1 — 맞춤 추천 화면이 원래 받는 주소 값)
   { re: /(?:1\s*년|일\s*년|연간)\s*(?:자금\s*)?(?:일정표|일정|계획표?)|자금\s*일정표?/, path: (id) => `/ops/clients/${id}?tab=smart&year=1`, label: '1년 자금 일정표', pro: true },
   { re: /연간\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=annual`, label: '연간 보고 만들기', pro: true },

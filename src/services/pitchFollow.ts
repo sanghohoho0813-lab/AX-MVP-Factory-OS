@@ -7,7 +7,7 @@
  *  - 사람이 '확인했어요' 를 누르면 그 줄을 끝낸다. 줄이 없으면(이 기능 전에 뽑은 진단서) 확인한 기록으로 끝낸 줄을 하나 남긴다 —
  *    '확인함' 은 언제나 사람이 누른 기록에서만 읽힌다.
  */
-import { createJournalEntry, listJournalFor, updateJournalEntry } from './journalService'
+import { createJournalEntry, deleteJournalEntry, listJournalFor, updateJournalEntry } from './journalService'
 import { applyPrepSettled, CLOCK_SLACK_MS, OFFER_FOLLOW_KEY, PITCH_NEXT_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, isPitchFollow, offerFollowNames, offerFollowText, offerSent, offerSettleOf, planAskKey, openPitchFollows, pitchChecked, pitchFollowPlan, type PitchReply } from './pitchState'
 import { defaultService, withService } from './clientOpsService'
 import { salesStageOf } from './salesPipeline'
@@ -219,13 +219,15 @@ const settledPrep = new Map<string, JournalEntry[]>()
 export async function settleApplyPrep(workspaceId: string | null, before: ClientOpsRecord | null | undefined, after: ClientOpsRecord): Promise<boolean> {
   if (!before || before.fundingApplications === after.fundingApplications) return false
   const prep = (s: string) => s === 'watching' || s === 'preparing'
-  const moved = (from: ClientOpsRecord, to: ClientOpsRecord) => from.fundingApplications.some((a) => prep(a.status) && to.fundingApplications.some((b) => b.id === a.id && !prep(b.status)))
+  // 접수 · 그만둠 · 지움 — 준비 중이던 건이 더는 준비 중이 아니면
+  const over = (to: ClientOpsRecord, id: string) => !to.fundingApplications.some((b) => b.id === id && prep(b.status))
+  const moved = (from: ClientOpsRecord, to: ClientOpsRecord) => from.fundingApplications.some((a) => prep(a.status) && over(to, a.id))
   const done = moved(before, after)
   const back = moved(after, before)
   if (!done && !back) return false
   const slot = slotOf(workspaceId, after.id, PITCH_NEXT_KEY)
   // D-1096 '신청서에 쓸 답 받기' 도 — 접수했거나 그만둔 그 신청 건의 것만(열쇠에 신청 건 번호가 있다)
-  const ids = (from: ClientOpsRecord, to: ClientOpsRecord) => from.fundingApplications.filter((a) => prep(a.status) && to.fundingApplications.some((b) => b.id === a.id && !prep(b.status))).map((a) => planAskKey(a.id))
+  const ids = (from: ClientOpsRecord, to: ClientOpsRecord) => from.fundingApplications.filter((a) => prep(a.status) && over(to, a.id)).map((a) => planAskKey(a.id))
   return inLane(slot, async () => {
     let touched = false
     if (back) {
@@ -257,6 +259,14 @@ export async function settlePlanAsk(workspaceId: string | null, clientId: string
     for (const e of open) await updateJournalEntry(e, { completed: true })
     return open.length > 0
   }).catch(() => false)
+}
+
+/** D-1097 [보냈어요] 되돌리기 — 방금 새로 넣은 '답 받기' 할 일을 거둔다 */
+export async function dropPlanAsk(workspaceId: string | null, clientId: string, appId: string): Promise<void> {
+  const key = planAskKey(appId)
+  await inLane(slotOf(workspaceId, clientId, key), async () => {
+    for (const e of openPitchFollows(await listJournalFor(workspaceId, clientId, key), clientId, key)) await deleteJournalEntry(e)
+  }).catch(() => undefined)
 }
 
 /** 알림 띠에 붙일 한 마디 — 넣음 · 옮김 · 못 넣음(이미 있어 그대로 · 넣지 않음이면 '') */

@@ -15,6 +15,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { ClientGrantPanel } from './GrantSheets'
 import { SeasonForClient } from './SeasonGrants'
 import { seasonBeside } from '../../services/grants/season'
+import { useCustomerAudience } from '../../config/customerAudience'
 import { useGrantActions, useGrantData } from './useGrants'
 
 export function MeetingGrantTalk({ workspaceId, record, today }: { workspaceId: string | null; record: ClientOpsRecord; today: string }) {
@@ -26,7 +27,9 @@ export function MeetingGrantTalk({ workspaceId, record, today }: { workspaceId: 
   const targeted = useMemo(() => (client ? matchesFor(notices, client.profile, today).filter((m) => m.verdict !== 'general') : []), [client, notices, today])
   // D-1095 아직 접수 전인 사업도 이야깃거리다 — 받아 온 공고에 맞는 것이 없어도
   const soon = useMemo(() => (client ? seasonBeside(record, notices, targeted, today).length : 0), [client, record, notices, targeted, today])
-  if (!client || (targeted.length === 0 && soon === 0)) return null
+  // 지원사업은 구독 고객에게 닫힌 기능이다 — 받아 온 공고가 비어도 표의 사업이 새어 나오지 않게
+  const closed = useCustomerAudience()
+  if (closed || !client || (targeted.length === 0 && soon === 0)) return null
   const fit = targeted.filter((m) => m.verdict === 'fit').length
   return (
     <div data-testid="meeting-grants">

@@ -70,7 +70,8 @@ older.services[K] = { ...older.services[K], startedAt: '2025-01-01T00:00:00Z', c
 const last = lastSteps([older, one, other], K, 'c2')
 check('W7 다음 고객 — 가장 최근에 이 업무를 한 고객의 순서 · 글만(끝낸 날 0)', last?.name === '한솔테크(주)' && last.steps.join('|') === '서류 받기|신청서 쓰기|신청하기', last)
 check('W7b 이 고객 자신 것은 세지 않는다 · 없으면 없음', lastSteps([one], K, 'c1') === null && lastSteps([other], K, 'c1') === null)
-check('W7c 처음엔 업무 이름에 맞는 보통 순서(고쳐 쓰라고)', starterSteps('벤처기업확인')[0] === '서류 받기' && starterSteps('세무 특강')[0] === '날짜 정하기' && starterSteps('월 자문')[0] === '자료 받기' && starterSteps('홈페이지 제작')[1] === '초안 만들기' && starterSteps('정책자금').includes('신청하기'))
+check('W7c 처음엔 업무 이름에 맞는 보통 순서(고쳐 쓰라고)', starterSteps('벤처기업확인')[0] === '서류 받기' && starterSteps('세무 특강')[0] === '날짜 정하기' && starterSteps('월 자문')[0] === '자료 받기' && starterSteps('홈페이지 제작')[1] === '초안 만들기' && starterSteps('정책자금').includes('신청하시는 날 챙기기'))
+check('W7d 신청 · 출원은 우리가 하는 일로 적지 않는다(노무사 · 변리사 · 대표님)', starterSteps('고용지원금').includes('대표님이 신청하시는 날 챙기기') && starterSteps('특허').includes('변리사에게 전달하기') && starterSteps('경정청구').includes('세무사와 확인하기') && ['고용지원금', '특허', '경정청구', '정책자금', '벤처기업확인', '연구소'].every((x) => !starterSteps(x).some((s) => /^(?:신청하기|신청서 쓰기|출원하기|신고하기)$/.test(s))))
 
 /* 언제까지 */
 const due = withStepDue(one, K, s0[1].id, '2027-01-18')

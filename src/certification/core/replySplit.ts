@@ -31,14 +31,17 @@ const KAKAO_HEAD = [
   /^\s*(?:오전|오후)\s*\d{1,2}:\d{2}\s*/,
 ]
 /** 답이 아닌 줄 — 인사 · 맺음 · 날짜 줄 */
-const NOISE = /^(?:-+\s*\d{4}년.*-+|안녕하세요[.!~ ]*|네[,.!~ ]*대표님[.!~ ]*|감사합니다[.!~ ]*|고맙습니다[.!~ ]*|수고하세요[.!~ ]*|확인했습니다[.!~ ]*|답변\s*드립니다[.!~ :]*|아래와\s*같습니다[.!~ :]*)$/
+const NOISE = /^(?:-+\s*\d{4}년.*-+|안녕하세요[.!~, ]*(?:.{0,20}(?:입니다|이에요|예요|대표))?[.!~ ]*|네[,.!~ ]*대표님[.!~ ]*|감사합니다[.!~ ]*|고맙습니다[.!~ ]*|수고하세요[.!~ ]*|확인했습니다[.!~ ]*|답변\s*드립니다[.!~ :]*|아래와\s*같습니다[.!~ :]*)$/
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
 /** 줄 앞 번호: "1." "1)" "1번" "Q1:" "□ 1." "(1)" "①" — "1.5억" · "10:30" 같은 숫자는 번호로 보지 않는다 */
-const NUM_HEAD = /^\s*(?:[□■☐▶▷·\-*]\s*)?(?:Q\s*)?(?:\(\s*)?(\d{1,2})\s*(?:\)|\.(?!\d)|번\.?|:(?!\d)|：|\]|\s-)\s*/i
+const NUM_HEAD = /^\s*(?:[□■☐▶▷·\-*]\s*)?(?:Q\s*)?(?:\(\s*)?(\d{1,2})\s*(?:\)|\.(?!\d)|,(?=\s)|번\.?|:(?!\d)|：|\]|\s-)\s*/i
+/** "6. 30까지 · 3. 2.(화) · 6. 30 시험" — 번호가 아니라 날짜 */
+const DATE_HEAD = /^\s*(?:[1-9]|1[0-2])\.\s*(?:[1-9]|[12]\d|3[01])(?:\s*(?:\.|까지|부터|~|\()|\s+(?!명|개|건|년|억|만|천|원|%|곳|살|세|월|일|시간|번|회|대|호|평|톤|퍼센트|정도|이상|이하|쯤))/
 
 function cleanLine(raw: string): string {
-  let s = raw.replace(/ /g, ' ')
+  // 전각 숫자 · 네모 숫자(1️⃣)도 번호다
+  let s = raw.replace(/\u00a0/g, ' ').replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xff10)).replace(/([0-9])\ufe0f?\u20e3/g, '$1. ')
   for (const re of KAKAO_HEAD) s = s.replace(re, '')
   return s.trim()
 }
@@ -53,36 +56,72 @@ function dropEcho(answer: string, question: string): string {
   return a.replace(/^(?:→|->|=>|:|：|—)\s*/, '').trim()
 }
 
-function numberOf(line: string): { n: number; rest: string } | null {
+type Mark = 'circ' | 'paren' | 'dot'
+function numberOf(line: string): { n: number; rest: string; mark: Mark; raw: string } | null {
   const c = CIRCLED.indexOf(line.trim().charAt(0))
-  if (c >= 0) return { n: c + 1, rest: line.trim().slice(1).replace(/^[\s.)]*/, '') }
+  if (c >= 0) return { n: c + 1, rest: line.trim().slice(1).replace(/^[\s.)]*/, ''), mark: 'circ', raw: line.trim() }
+  if (DATE_HEAD.test(line)) return null
   const m = NUM_HEAD.exec(line)
   if (!m) return null
-  return { n: Number(m[1]), rest: line.slice(m[0].length) }
+  return { n: Number(m[1]), rest: line.slice(m[0].length), mark: /\)/.test(m[0]) ? 'paren' : 'dot', raw: line.trim() }
+}
+
+/** "1. 불량 때문에 2. 손으로 검사 3. 시제품" — 한 줄에 이어 쓴 번호를 줄로(다음 번호가 차례대로 올 때만) */
+function unroll(line: string): string[] {
+  const out: string[] = []
+  let rest = line
+  for (let h = numberOf(rest); h && h.mark !== 'circ'; h = numberOf(rest)) {
+    const next = new RegExp(`\\s(${h.n + 1}${h.mark === 'paren' ? '\\)' : '\\.'}\\s)`).exec(h.rest)
+    if (!next || next.index === 0 || DATE_HEAD.test(h.rest.slice(next.index + 1))) break
+    const at = rest.length - h.rest.length + next.index
+    out.push(rest.slice(0, at).trim())
+    rest = rest.slice(at + 1)
+  }
+  return [...out, rest]
 }
 
 /**
  * 답장 → 질문마다. 같은 번호가 두 번이면 이어 붙인다. 번호 줄 뒤에 번호 없는 줄은 앞 번호의 답으로 잇는다.
- * leftover = 어느 질문에도 들어가지 않은 줄(번호 앞 인사 등은 버린다).
+ * 답 안의 작은 목록("4. 계획 / 1) 시제품 / 2) 시험")은 그 답에 잇는다 — 다른 질문의 칸으로 보내지 않는다.
+ * leftover = 어느 질문에도 들어가지 않은 줄(번호 앞 인사 등은 버린다). unsure = 번호가 답의 목록인지 질문의 번호인지 헷갈림 · 번호 없이 차례로 나눔 → 칸마다 봐야 한다.
  */
-export function splitReply(reply: string, asks: readonly ReplyAsk[]): { picks: ReplyPick[]; how: ReplyHow | null; leftover: string } {
-  const lines = (reply ?? '').split(/\r?\n/).map(cleanLine).filter((l) => l && !NOISE.test(l))
-  if (!lines.length || !asks.length) return { picks: [], how: null, leftover: '' }
+export function splitReply(reply: string, asks: readonly ReplyAsk[]): { picks: ReplyPick[]; how: ReplyHow | null; leftover: string; unsure: boolean } {
+  const lines = (reply ?? '').split(/\r?\n/).map(cleanLine).flatMap(unroll).filter((l) => l && !NOISE.test(l))
+  if (!lines.length || !asks.length) return { picks: [], how: null, leftover: '', unsure: false }
 
   // ① 번호
   const byNum = new Map<number, string[]>()
   const loose: string[] = []
+  const heads = lines.map(numberOf)
   let cur: number | null = null
-  for (const l of lines) {
-    const h = numberOf(l)
+  let main: Mark | null = null
+  /** 답 안의 목록을 읽는 중 — 그 꼴과 다음에 올 번호 */
+  let sub: { mark: Mark; next: number } | null = null
+  let unsure = false
+  lines.forEach((l, i) => {
+    const h = heads[i]
+    if (h && cur != null) {
+      const into: string[] = byNum.get(cur) ?? []
+      const follow = heads.slice(i + 1).find((x) => x)
+      const starts = h.n === 1 && cur >= 1 && (h.mark !== main || (cur > 1 && follow?.n === 2 && follow.mark === h.mark))
+      if (starts || (sub && sub.mark === h.mark && sub.next === h.n)) {
+        // 질문의 번호와 같은 꼴의 목록은 헷갈린다 — 한 답에 모아 두고 봐 달라고 한다
+        if (h.mark === main) unsure = true
+        sub = { mark: h.mark, next: h.n + 1 }
+        byNum.set(cur, [...into, h.raw])
+        return
+      }
+    }
     if (h && h.n >= 1 && h.n <= asks.length) {
+      sub = null
+      main ??= h.mark
       cur = h.n
       const prev = byNum.get(cur) ?? []
       byNum.set(cur, h.rest ? [...prev, h.rest] : prev)
     } else if (cur != null) {
       byNum.set(cur, [...(byNum.get(cur) ?? []), l])
     } else loose.push(l)
-  }
+  })
   if (byNum.size > 0) {
     const picks: ReplyPick[] = []
     for (const [n, parts] of [...byNum.entries()].sort((a, b) => a[0] - b[0])) {
@@ -90,15 +129,15 @@ export function splitReply(reply: string, asks: readonly ReplyAsk[]): { picks: R
       const answer = dropEcho(parts.join(' ').replace(/\s+/g, ' '), ask.text)
       if (answer) picks.push({ key: ask.key, question: ask.text, answer, how: 'number' })
     }
-    return { picks, how: 'number', leftover: loose.join('\n') }
+    return { picks, how: 'number', leftover: loose.join('\n'), unsure }
   }
 
   // ② 순서 — 답 줄 수 = 질문 수일 때만(하나라도 다르면 어긋날 수 있어 나누지 않는다)
   if (lines.length === asks.length) {
     const picks = asks.map((a, i) => ({ key: a.key, question: a.text, answer: dropEcho(lines[i], a.text), how: 'order' as const })).filter((p) => p.answer)
-    return { picks, how: 'order', leftover: '' }
+    return { picks, how: 'order', leftover: '', unsure: true }
   }
-  return { picks: [], how: null, leftover: lines.join('\n') }
+  return { picks: [], how: null, leftover: lines.join('\n'), unsure: false }
 }
 
 /** AI 답(cert.reply) → 질문마다. title 또는 ref = q번호, body(없으면 detail) = 답. 없는 번호 · 빈 답은 버린다 */

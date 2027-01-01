@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
-import { Landmark, Plus } from 'lucide-react'
+import { Landmark, MessageCircleQuestion, Plus } from 'lucide-react'
 import { InlineConfirm } from '../ui/InlineConfirm'
 import type { ClientOpsRecord, FundingApplication, FundingStatus } from '../../types/clientOps'
 import { FUNDING_STATUS_LABEL } from '../../content/clientOpsCatalog'
@@ -19,6 +19,7 @@ import { GrantApplyChecklist } from '../grants/GrantApplyChecklist'
 import { ApplyStageBar } from '../grants/ApplyStageBar'
 import { RejectRetryRow, RetryOfLine } from '../grants/RejectRetryRow'
 import type { GrantNotice } from '../../services/grants/grantMatch'
+import type { PlanTab } from '../grants/PlanPrepSheet'
 import { matchesFor } from '../../services/grants/grantMatch'
 import { profileOfRecord } from '../../services/grants/grantProfile'
 import { isRetryable, retryHits } from '../../services/grants/grantRetry'
@@ -197,11 +198,11 @@ export function FundingSection({
   portal,
   workspaceId = null,
   onAsked,
-  planNow = false,
+  planNow = '',
   onPlanNow,
 }: {
-  /** D-1096 ?plan=1 로 들어왔다 — 준비 중인 신청 건의 '신청서 준비' 창을 바로 연다(한 번만) */
-  planNow?: boolean
+  /** D-1096 ?plan=1 로 들어왔다 — 준비 중인 신청 건의 '신청서 준비' 창을 바로 연다(한 번만) · D-1097 ?plan=talk 이면 접수한 건의 발표 준비부터 */
+  planNow?: string
   onPlanNow?: (found: boolean) => void
   /** D-1065 신청 서류를 부탁했다 — 서류함 '요청한 서류' · 확인할 할 일로(업체 화면의 [보냈어요] 와 한 길) */
   onAsked?: (title: string, text: string, due: string) => Promise<string | false>
@@ -235,15 +236,18 @@ export function FundingSection({
   const notices: readonly GrantNotice[] = featureUsable(ent, 'grants') ? allNotices : NO_NOTICES
   // D-1096 신청서에 쓸 것 여쭙기 · 쓰신 글 점검 — 지원사업을 쓸 수 있는 계정만
   const canPlan = featureUsable(ent, 'grants')
-  const [planFor, setPlanFor] = useState('')
-  const nextPlan = canPlan ? apps.find((a) => a.docs && (a.status === 'watching' || a.status === 'preparing'))?.id ?? '' : ''
+  const [planFor, setPlanFor] = useState<{ id: string; start: PlanTab } | null>(null)
   useEffect(() => {
     if (!planNow) return
-    if (nextPlan) setPlanFor(nextPlan)
-    onPlanNow?.(!!nextPlan)
+    const prep = canPlan ? apps.find((a) => a.docs && (a.status === 'watching' || a.status === 'preparing')) : undefined
+    const sent = canPlan ? apps.find((a) => a.status === 'submitted') : undefined
+    const talk = planNow === 'talk'
+    const to = talk ? (sent ?? prep) : (prep ?? sent)
+    if (to) setPlanFor({ id: to.id, start: talk || to === sent ? 'talk' : 'ask' })
+    onPlanNow?.(!!to)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [planNow])
-  const planApp = planFor ? record.fundingApplications.find((a) => a.id === planFor) : undefined
+  const planApp = planFor ? record.fundingApplications.find((a) => a.id === planFor.id) : undefined
   const hasRejected = record.fundingApplications.some(isRetryable)
   const hits = useMemo(
     () => (hasRejected && notices.length ? retryHits(record, matchesFor(notices, profileOfRecord(record, today), today, { includeUpcoming: true })) : []),
@@ -277,7 +281,7 @@ export function FundingSection({
     <section aria-labelledby="funding" className="flex flex-col gap-3">
       {planApp && (
         <Suspense fallback={null}>
-          <PlanPrepSheet key={planApp.id} record={record} app={planApp} workspaceId={workspaceId} today={today} onClose={() => setPlanFor('')} />
+          <PlanPrepSheet key={planApp.id} record={record} app={planApp} workspaceId={workspaceId} today={today} start={planFor?.start} onClose={() => setPlanFor(null)} />
         </Suspense>
       )}
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -410,7 +414,14 @@ export function FundingSection({
                   {onUpdate && openStage && <NoticeDueRow app={a} notice={notices.find((n) => n.id === a.noticeId) ?? null} onUpdate={onUpdate} />}
 
                   {a.docs && openStage && onToggleDoc && (
-                    <GrantApplyChecklist record={record} app={a} today={today} onToggle={(label, done) => onToggleDoc(a.id, label, done)} docsHref={docsHref} portal={portal} onAsked={onAsked} onPlan={canPlan ? () => setPlanFor(a.id) : undefined} />
+                    <GrantApplyChecklist record={record} app={a} today={today} onToggle={(label, done) => onToggleDoc(a.id, label, done)} docsHref={docsHref} portal={portal} onAsked={onAsked} onPlan={canPlan ? () => setPlanFor({ id: a.id, start: 'ask' }) : undefined} />
+                  )}
+
+                  {/* D-1097 접수한 뒤 — 서류 평가 다음은 발표 · 현장 확인(정책자금은 상담 · 현장 실사) */}
+                  {canPlan && a.status === 'submitted' && (
+                    <button type="button" onClick={() => setPlanFor({ id: a.id, start: 'talk' })} className="tap t-body inline-flex min-h-11 items-center gap-1.5 self-start px-1 font-semibold text-brand-700 hover:underline" data-testid="apply-talk">
+                      <MessageCircleQuestion aria-hidden="true" className="size-4" /> {a.fund ? '상담 · 현장 실사' : '발표 · 현장 확인'} 준비 ›
+                    </button>
                   )}
 
                   {/* D-1032 손으로 적은 정책자금 건도 접수 → 결과 → 입금까지 같은 줄로(성공보수 걸기는 공고로 만든 건만 — ApplyStageBar 안에서 가른다 · D-211) */}

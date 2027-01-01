@@ -80,6 +80,8 @@ import { isGrantBookmark } from '../../types/clientOps'
 import { DOC_FIELDS, docReadLine, readNoticeDoc } from '../grants/grantDoc'
 import { runYearDates } from './yearDatesCases'
 import { runPlan } from './planCases'
+import { runPlanPaste } from './planPasteCases'
+import { runPlanTalk } from './planTalkCases'
 import { runSeason } from './seasonCases'
 import { buildYearPlan, refundDeadline, yearItemText, yearPlanKakao, yearTodoChoices, yearTodoOf, type YearItem } from '../yearPlan'
 import { expectedRetryMonth, programKey, rejectReasonText, rejectedTwinOf, retryHits, retrySourceOf, retryTips, sameProgramAcrossYears, withRejectInfo } from '../grants/grantRetry'
@@ -1431,7 +1433,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   check('YP21 카톡: 회사 · 기간 · 일 있는 달만 · 놓치면 끝 · 확인 · 안내 · 서명', k.startsWith('한빛정밀 대표님, 앞으로 1년 자금 일정을 정리했어요(2026년 11월 ~ 2027년 10월).') && k.includes('[12월]') && k.includes('· 12.10 스마트공장 구축 지원 (놓치면 끝)') && k.includes('새해 정책자금 첫 신청 (확인)') && !k.includes('[2027년 10월]') && k.includes('※ 선정 · 승인 · 환급을 약속하는 일정이 아니에요.') && k.trim().endsWith('담당 김대리'), k)
   check('YP22 카톡: 수수료 · AI 말 없음', !/착수금|수수료|AI/.test(k))
   check('YP23 빈 업체 카톡: 지금은 정해진 기한 없음', yearPlanKakao(blank).includes('지금은 정해진 기한이 없어요'))
-  check('YP24 한 줄 글: 늦음 · 날짜 · 달 안', yearItemText(late).startsWith('늦음 늦은 신청') && yearItemText(month('2026-12').items[0]).startsWith('12.'), [yearItemText(late), yearItemText(month('2026-12').items[0])])
+  check('YP24 한 줄 글: 지난 기한(고객 종이에 늦음이라고 하지 않는다) · 날짜 · 달 안', yearItemText(late).startsWith('지난 기한 · 늦은 신청') && !k.includes('늦은 신청') && yearItemText(month('2026-12').items[0]).startsWith('12.'), [yearItemText(late), yearItemText(month('2026-12').items[0])])
   // 할 일 문장이 없는 제안(검토해 볼 만함) — 제목은 짧게, 긴 판정 문장은 아래 한 줄
   const pn = buildYearPlan(rec, [ins('labcare', 'maybe', null, '연구소 설립 — 기업 규모(소기업 · 중기업) · 연구전담요원 후보(학위 · 전공 · 경력)만 확인하면 돼요', { amount: '연 1,200만원' })], [], T2)
   const lab = pn.months[0].items.find((x) => x.kind === 'propose')
@@ -1851,6 +1853,8 @@ runYearDates(check)
 
 // D-1092 미리 준비할 사업
   runPlan(check)
+  runPlanPaste(check)
+  runPlanTalk(check)
   runSeason(check)
 
 // D-1080 정책자금 신청 준비
