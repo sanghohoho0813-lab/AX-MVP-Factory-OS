@@ -3,13 +3,13 @@ import type { ExemptionKey, FormData } from '../../types'
 import {
   BUSINESS_TYPES,
   CHECK_ITEMS,
-  INDUSTRIES,
   OVERCONCENTRATIONS,
   REGIONS,
   STARTUP_FORMS,
   YES_NO_UNKNOWN,
 } from '../../lib/options'
 import { REVISED_RULE_FROM } from '../../lib/rules'
+import { INDUSTRIES, firstIndustries } from '../../lib/industries'
 import { ZONE27_FROM } from '../../lib/zones'
 import { Accordion, ChoiceGroup, FieldLabel, HintText, Section } from './ui'
 import DateSelect from './DateSelect'
@@ -86,6 +86,7 @@ export default function InputForm({ form, onChange, onSubmit, onReset, currentYe
   // D-358 이 화면에서 고른 질문 · [바꾸기] 로 연 질문은 펼친 채
   const touched = useRef(new Set<string>())
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
+  const [moreIndustry, setMoreIndustry] = useState(false)
   const update = <K extends keyof FormData>(key: K, value: FormData[K]) => {
     touched.current.add(key as string)
     onChange({ ...form, [key]: value })
@@ -294,10 +295,18 @@ export default function InputForm({ form, onChange, onSubmit, onReset, currentYe
       <Section>
         <FieldLabel step={6}>업종</FieldLabel>
         <ChoiceGroup
-          options={INDUSTRIES}
+          options={moreIndustry ? INDUSTRIES : firstIndustries(form.industry)}
           value={form.industry}
-          onSelect={(v) => update('industry', v)}
+          onSelect={(v) => {
+            touched.current.add('industry')
+            onChange({ ...form, industry: v, industryPicked: true })
+          }}
         />
+        {!moreIndustry && (
+          <button type="button" onClick={() => setMoreIndustry(true)} className="mt-2.5 w-full rounded-2xl border border-gray-200 bg-white px-4 py-3 text-base font-bold text-gray-700 hover:bg-gray-50" data-testid="startup-more-industry">
+            다른 업종 보기
+          </button>
+        )}
       </Section>
       )}
 

@@ -10,6 +10,7 @@
  *    그래서 '창업 7년 이내' 와 '3~7년' 처럼 걸치면 '확인 필요' 가 된다(지어내지 않는다).
  */
 
+import { tenLimitOf } from '../bizKind'
 import { dayLabelFrom } from '../../tools/shared/dayLabel'
 import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { josa } from '../../lib/josa'
@@ -455,9 +456,10 @@ function industryHit(text: string, words: string[]): boolean {
   })
 }
 
-/** 소상공인 — 상시 근로자 5명 미만(제조 · 건설 · 운수 · 광업은 10명 미만) */
-function microLimit(industry: string): number {
-  return /제조|건설|운수|광업/.test(industry) ? 9 : 4
+/** 소상공인 — 상시 근로자 5명 미만(제조 · 건설 · 운수 · 광업은 10명 미만). 업종을 모르거나 섞였으면 둘 사이(5 ~ 9명)는 '확인 필요' (D-1100) */
+function microLimit(industry: string): { sure: number; most: number } {
+  const ten = tenLimitOf(industry)
+  return ten === null ? { sure: 4, most: 9 } : ten ? { sure: 9, most: 9 } : { sure: 4, most: 4 }
 }
 
 /** 업체를 가려 받는 조건이 있나 — 없으면 누구나(전국 공통) */
@@ -547,8 +549,8 @@ export function matchGrant(notice: GrantNotice, p: CompanyProfile, today: string
       add('size', '규모', st, st === 'ok' ? `${want} — 중소기업` : `${want} — 규모 확인 필요`)
     } else {
       const lim = microLimit(p.industry)
-      const st = !p.employees ? 'unknown' : p.employees.hi <= lim ? 'ok' : p.employees.lo > lim ? 'no' : 'unknown'
-      add('size', '규모', st, `${want}(상시 ${lim + 1}명 미만) — ${p.employees ? rangeText(p.employees, '명') : '직원 수를 적으면 확인돼요'}`)
+      const st = !p.employees ? 'unknown' : p.employees.hi <= lim.sure ? 'ok' : p.employees.lo > lim.most ? 'no' : 'unknown'
+      add('size', '규모', st, `${want}(상시 ${lim.sure === lim.most ? `${lim.most + 1}명` : '5명 · 제조 · 건설 · 운수는 10명'} 미만) — ${p.employees ? rangeText(p.employees, '명') : '직원 수를 적으면 확인돼요'}`)
     }
   }
 

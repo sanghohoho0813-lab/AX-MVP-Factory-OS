@@ -13,6 +13,7 @@
 // 깎는 점수·위 끝은 기관 규정이 아니라 이 도구의 내부 기준이다(보수적으로 잡았다).
 // 중진공은 그해 공고대로 따로 본다(kosme/judge). 다른 기관의 세부 요건이 확실하지 않은 것은 숫자를 만들지 않고 "★ 확인"을 붙인다.
 
+import { tenLimitOf } from "../../../services/bizKind";
 import type { Profile } from "./knowledgeEngine";
 import type { DiagnosisInput, HeadlineAssessment } from "../types";
 import { likelihoodOf } from "../types";
@@ -83,7 +84,11 @@ const TEN_LIMIT_WORDS = /건설업|종합건설|전문건설|시공|토목|전�
 /** 업종별 상시근로자 기준: 10(제조·건설·운수·광업) · 5(그 밖) · null(업종을 몰라 정할 수 없음) */
 export function smallBizLimitOf(p: Profile): 5 | 10 | null {
   const text = String(p.input.industry ?? "").replace(/\s+/g, "");
-  if (p.industryCategory === "제조" || p.hasManufacturing || TEN_LIMIT_WORDS.test(text)) return 10;
+  // 상담에서 고른 '실제 하는 일' 이 먼저 · 그다음 업태 · 종목 글(D-1100 services/bizKind — '의원' · '농업' 도 5명 기준으로)
+  if (p.hasManufacturing || p.input.actualBusiness === "제조" || p.input.actualBusiness === "건설·인테리어") return 10;
+  const ten = tenLimitOf(p.input.industry);
+  if (ten !== null) return ten ? 10 : 5;
+  if (p.industryCategory === "제조" || TEN_LIMIT_WORDS.test(text)) return 10;
   if (p.industryCategory === "건설/기타") return null; // 건설인지 아닌지 글자로 확정 못 함
   return 5;
 }

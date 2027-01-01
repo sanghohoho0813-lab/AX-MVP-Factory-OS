@@ -14,7 +14,7 @@ import { credentialsOf } from './grantProfile'
 import { CERT_LABEL } from './grantMatch'
 import { ALL_PLAN_FORMS, formDocLine, planFormOf, selfRuleOf, type PlanAsk, type PlanFactKey, type PlanForm, type PlanItem } from './planForm'
 import { numberFindings } from './planNumbers'
-import { normalizeOwn, ownForm, OWN_FORM, TOPIC_ASKS, type OwnItem } from './planPaste'
+import { normalizeOwn, ownForm, withAskIds, OWN_FORM, TOPIC_ASKS, type OwnItem } from './planPaste'
 
 export interface PlanRecord {
   /** 여쭌 것의 답 — PlanAsk.id → 대표님 말씀 */
@@ -163,7 +163,7 @@ export const planFormFor = (app: PlanApp, plan: Pick<PlanRecord, 'own'>): PlanFo
 /** 심사표를 바꾼다 — 묻는 말이 글자까지 같은 물음의 답은 새 표로 이어 준다(다른 말로 물은 답을 끼워 넣지 않는다) */
 export function withOwnItems(app: PlanApp, plan: PlanRecord, own: readonly OwnItem[]): PlanRecord {
   const before = planFormFor(app, plan)
-  const next: PlanRecord = { ...plan, own: normalizeOwn(own), answers: { ...plan.answers } }
+  const next: PlanRecord = { ...plan, own: withAskIds(normalizeOwn(own)), answers: { ...plan.answers } }
   const said = new Map(before.items.flatMap((i) => i.asks.map((a) => [a.q, plan.answers[a.id]?.trim() ? plan.answers[a.id] : ''] as const)).filter(([, v]) => v))
   for (const a of planFormFor(app, next).items.flatMap((i) => i.asks)) if (!next.answers[a.id]?.trim() && said.has(a.q)) next.answers[a.id] = said.get(a.q)!
   // 보낸 차례는 옛 물음의 번호다 — 답장이 오면 그 물음으로 담기게 그대로 둔다

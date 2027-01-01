@@ -637,7 +637,7 @@ function afterNotices(record: ClientOpsRecord, today: string, sender: string): O
     const day = friendlyDate(near.on)
     const left = daysBetween(today, near.on)
     const say: Record<AfterKey, { title: string; lines: string[] }> = {
-      agree: { title: '협약 마감', lines: [`${name} 협약은 ${day}까지입니다.`, '협약에 필요한 서류와 회사가 내는 돈이 준비되셨는지 함께 확인하고 싶습니다. 막히는 곳이 있으면 바로 연락 주세요.'] },
+      agree: { title: '협약 마감', lines: [`${name} 협약은 ${day}까지입니다.`, `협약에 필요한 서류${a.after?.ownNone || a.after?.ownOn ? '가' : '와 회사가 내는 돈이'} 준비되셨는지 함께 확인하고 싶습니다. 막히는 곳이 있으면 바로 연락 주세요.`] },
       own: { title: '회사 부담금', lines: [`${name}에서 회사가 내는 돈은 ${day}까지 넣으시면 됩니다.`, '넣으신 뒤 이체 확인증을 남겨 두세요.'] },
       end: { title: '사업기간 끝', lines: [`${name} 사업기간이 ${day}에 끝납니다.`, '남은 사업비가 있는지, 쓰신 것마다 증빙(계약서 · 세금계산서 · 이체 확인증 · 사진)이 모여 있는지 지금 한 번 보시면 좋습니다.'] },
       report: { title: '결과보고 · 정산', lines: [`${name} 결과보고와 정산은 ${day}까지입니다.`, '대표님이 내실 자료가 빠지지 않았는지 같이 살펴보겠습니다. 편하신 때를 알려 주세요.'] },

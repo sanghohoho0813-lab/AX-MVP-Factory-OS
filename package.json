@@ -245,6 +245,7 @@
     "qa:again": "node e2e/again.mjs",
     "qa:weekback": "node e2e/weekback.mjs",
     "qa:kosme": "node e2e/kosme.mjs",
+    "qa:bizkind": "node e2e/bizkind.mjs",
     "qa:award": "node e2e/award.mjs",
     "qa:planprep": "node e2e/planprep.mjs",
     "qa:fundapply": "node e2e/fundapply.mjs",

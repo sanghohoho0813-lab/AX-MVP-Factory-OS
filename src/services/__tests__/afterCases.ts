@@ -8,6 +8,7 @@ import { applyAsks } from '../grants/applyFollow'
 import { afterOpen } from '../grants/afterShape'
 import { afterDates, graceEnd, graceYears, isLoanApp, nextAfter, withAfter } from '../grants/afterAward'
 import { mergeClientEdits } from '../clientMerge'
+import { inLetterOrder } from '../outboundBundle'
 import { rateCut } from '../grants/rateCut'
 import { buildYearPlan, yearPlanKakao } from '../yearPlan'
 import { buildMonthNews } from '../monthNews'
@@ -77,6 +78,20 @@ export function runAfter(check: (name: string, ok: boolean, got?: unknown) => vo
   const r24 = ob(big)
   check('AW25 1년이 된 날부터 한 통 — 해당된다고 하지 않고 같이 확인 · 석 달 뒤엔 조용 · 하루 전엔 없음', r24.length === 1 && /융자를 받으신 지 1년/.test(r24[0].text) && /해당되시는지 같이 확인/.test(r24[0].text) && !/%p|만원|억/.test(r24[0].text) && ob(big, '2027-06-10').length === 0 && ob(big, '2027-03-01').length === 0, r24)
   check('AW26 [보냈어요] 뒤에는 조용 · 일정에도 그날', ob({ ...big, notices: { [r24[0].key.split('|')[1]]: T } } as ClientOpsRecord).length === 0 && ev(big).join() === '2027-03-02 이자 낮추기 신청해 볼 때 — 중진공 창업기업지원융자', ev(big))
+
+  // 독립 검토에서 나온 것
+  const past = ev(rec(app({ after: { agreedOn: '2026-03-05', ownNone: true, endOn: '2027-02-20', reportBy: '2027-04-15' } }), loan), T)
+  const ended = buildClientSchedule(rec(app({ after: { agreedOn: '2026-03-05', ownNone: true, endOn: '2027-02-20', reportBy: '2027-02-25' } })), T).filter((e) => e.id.includes('funding-after'))
+  check('AW29 지난 사업기간 끝은 끝난 줄 · 지난 결과보고는 아직 할 일', past.length === 3 && ended.map((e) => `${e.id.split(':')[2]}=${e.done}`).join() === 'end=true,report=false', ended.map((e) => [e.id, e.done]))
+  const own0 = (f: FundingAfter) => ob(after({ agreeBy: '2027-03-08', ...f }))[0]?.text ?? ''
+  check('AW30 낼 돈이 없거나 이미 넣었으면 협약 안내에 그 돈을 묻지 않는다', /서류와 회사가 내는 돈이/.test(own0({})) && /협약에 필요한 서류가 준비/.test(own0({ ownNone: true })) && /협약에 필요한 서류가 준비/.test(own0({ ownOn: '2027-03-01' })), [own0({}), own0({ ownNone: true })])
+  check('AW31 공고로 만든 지원금 이름에 자금이 들어도 대출이라 하지 않는다 · 손으로 적은 것은 묻는다', isLoanApp(app({ programName: '창업기업 사업화자금 지원사업' })) === false && kind({ programName: '마케팅 자금' }) === null && kind({ programName: '소상공인 정책자금' }) === true && kind({ programName: '중진공 창업기반지원자금' }) === true && isLoanApp(app({ programName: '경기도 중소기업 운전자금 융자' })) === true)
+  const late = yearPlanKakao(buildYearPlan(rec(app({ after: { agreedOn: '2026-03-05', ownNone: true, endOn: '2027-02-20', reportBy: '2027-04-15' } })), [], [], T))
+  check('AW32 고객 일정표에 지난 사업기간 끝을 지난 기한이라고 싣지 않는다', !/지난 기한/.test(late) && /결과보고/.test(late), late)
+  const soon = yearPlanKakao(buildYearPlan(fund({ executedAt: '2026-08-02' }), [], [], T)).split('\n').filter((l) => /이자 낮추기/.test(l))
+  check('AW33 이자 낮추기는 확인할 때로 · 갚지 않는 돈으로 고른 건은 없다', soon.length === 1 && /\(확인\)$/.test(soon[0]) && cut(fund({ after: { loan: false } })) === null, soon)
+  const mix = ob({ ...rec(app({ after: { agreeBy: '2027-03-08' } })), fees: [{ id: 'f1', label: '잔금', amount: 1_000_000, dueDate: T, receivedAt: null, serviceKey: null }] } as unknown as ClientOpsRecord)
+  check('AW34 한 통으로 묶으면 돈 이야기가 맨 뒤', mix.length === 1 && inLetterOrder([{ piece: { head: '입금', lines: [] } }, { piece: { head: '협약 마감', lines: [] } }] as never)[0].piece?.head === '협약 마감', mix.map((n) => n.piece))
 
   // 두 기기
   const pc = withAfter(r1, 'a1', { agreedOn: '2027-03-05' })

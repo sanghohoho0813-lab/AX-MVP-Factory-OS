@@ -20,6 +20,31 @@ export type Industry =
   | 'restaurant'
   | 'real_estate'
   | 'finance_insurance'
+  // D-1100 법의 열여덟 가지대로 — 예전에는 모두 '기타' 였다
+  | 'construction'
+  | 'logistics'
+  | 'online_sales'
+  | 'consulting'
+  | 'licensed_pro'
+  | 'beauty'
+  | 'facility'
+  | 'sports_arts'
+  | 'welfare'
+  | 'repair'
+  | 'waste'
+  | 'mining'
+  | 'voc_school'
+  | 'tour_lodging'
+  | 'cafe_bar'
+  | 'medical'
+  | 'hagwon'
+  | 'lodging'
+  | 'rental'
+  | 'personal'
+  | 'game_room'
+  | 'passenger'
+  | 'farming'
+  | 'energy'
   | 'etc'
 
 // 창업 형태
@@ -73,6 +98,8 @@ export interface FormData {
   /** D-325 벤처기업 확인일(YYYY-MM-DD · 없으면 '') — 창업 3년 안이면 창업벤처중소기업 감면 50%(조특법 §6② · 권역 무관) */
   ventureDate?: string
   industry: Industry | ''
+  /** D-1100 늘어난 업종 목록에서 사람이 고른 것 — 업체 기록으로 바꿔 보지 않는다 */
+  industryPicked?: boolean
   startupForm: StartupForm | ''
   checkItems: Record<ExemptionKey, boolean>
   advanced: AdvancedInput

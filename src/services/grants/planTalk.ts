@@ -5,6 +5,7 @@
  * 질문은 **공고에 적힌 것이 아니라 흔히 나오는 것**이다 — 화면 · 문구에 그렇게 적는다. 답을 대신 지어 주지 않고, 선정 가능성도 말하지 않는다.
  */
 import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
+import { josa } from '../../lib/josa'
 import { customerWho } from '../customerWho'
 import { topicOf, topicsOf, toughOf } from './planPaste'
 import { planFacts, type PlanFact, type PlanKit, type PlanRecord } from './planKit'
@@ -80,7 +81,7 @@ export function planTalkMessage(record: ClientOpsRecord, app: Pick<FundingApplic
   const lines = [
     `안녕하세요, ${customerWho(record)}.`,
     '',
-    `'${app.programName.trim() || '이번 신청'}' ${talk.name}을 앞두고 흔히 나오는 질문을 모았습니다. 짧게 소리 내어 한 번씩 답해 보시면 도움이 됩니다.`,
+    `'${app.programName.trim() || '이번 신청'}' ${josa(talk.name, '을/를')} 앞두고 흔히 나오는 질문을 모았습니다. 짧게 소리 내어 한 번씩 답해 보시면 도움이 됩니다.`,
     '',
     ...talk.groups.flatMap((g) => [`■ ${g.title}`, ...g.asks.map((q) => `- ${q}`), '']),
   ]

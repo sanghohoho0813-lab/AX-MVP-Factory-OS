@@ -24,10 +24,10 @@ import { calcAge, formatDate, parseLocalDate } from '../lib/date'
 import { calendarYearsBetween, formatAge, formatTaxRemaining } from '../lib/lineage'
 import { EMPTY_FORM, PLACEHOLDER_BIRTH, PLACEHOLDER_STARTUP, openSavedForm, withoutPlaceholders } from '../lib/formDefaults'
 import { REVISED_RULE_ALERT } from '../lib/rules'
+import { INDUSTRIES, industryClassOf, startupIndustryOf } from '../lib/industries'
 import { ZONE27_ALERT, zone27Listed, zone27Of } from '../lib/zones'
 import {
   BUSINESS_TYPES,
-  INDUSTRIES,
   OVERCONCENTRATIONS,
   REGIONS,
   STARTUP_FORMS,
@@ -125,7 +125,8 @@ function ageAt(birth: string, on: string): number {
   return a
 }
 const INHERITED = ['conversion', 'acquisition', 'succession']
-const ELIGIBLE_INDUSTRIES = ['manufacturing', 'ict', 'restaurant']
+/** D-1100 조특법 §6③ 에 그대로 적힌 업종 — 화면 표와 따로 적어 둔다(표가 바뀌면 여기서 걸린다) */
+const ELIGIBLE_INDUSTRIES = ['mining', 'manufacturing', 'waste', 'construction', 'online_sales', 'logistics', 'restaurant', 'ict', 'consulting', 'facility', 'welfare', 'sports_arts', 'repair', 'beauty']
 function validDate(s: string): boolean {
   return parseLocalDate(s) !== null
 }
@@ -207,10 +208,12 @@ function checkStructure(f: FormData, r: JudgementResult, base: Date = BASE) {
 
   // 종합판정 = min(핵심 항목, 조특법 기준) — D-136: 조특법 블록보다 좋게 나오지 않는다
   const taxLaw = r.frameworks[0]
-  const coreMin = r.coreItems.length > 0 ? Math.min(...r.coreItems.map((i) => RANK[i.verdict])) : RANK.conditional
+  // D-1100 소득세 · 법인세 감면이 들어 있으면 그것을 따른다(취득세 · 재산세는 부동산을 살 때만) · 부동산 쪽만 골랐으면 그 가운데 낮은 것 · 감면율이 0% 로 정해졌으면 불가
+  const inc = r.coreItems.find((i) => i.key === 'incomeTax')
+  const coreMin = inc ? RANK[inc.verdict] : r.coreItems.length > 0 ? Math.min(...r.coreItems.map((i) => RANK[i.verdict])) : RANK.conditional
   check(
-    RANK[r.overall] === Math.min(coreMin, RANK[taxLaw.verdict]),
-    '종합=min(핵심항목, 조특법)',
+    RANK[r.overall] === (r.taxRate.applied === 0 ? RANK.bad : Math.min(coreMin, RANK[taxLaw.verdict])),
+    '종합=min(소득세 감면, 조특법)',
     `overall=${r.overall} coreMin=${coreMin} tax=${taxLaw.verdict}`,
     f,
   )
@@ -264,7 +267,7 @@ function checkDomain(f: FormData, r: JudgementResult, base: Date = BASE) {
   if (f.industry === 'finance_insurance') {
     check(tax.verdict !== 'good', '금융보험 조특법 good아님', tax.verdict, f)
   }
-  // D-136: 대상 업종 목록(제조·정보통신·음식점) 밖이면 조특법·종합 good 금지
+  // D-136 · D-1100: 대상 업종 목록 밖이면 조특법·종합 good 금지
   if (!ELIGIBLE_INDUSTRIES.includes(f.industry)) {
     check(tax.verdict !== 'good', '목록 밖 업종 조특법 good아님', tax.verdict, f)
     check(r.overall !== 'good', '목록 밖 업종 종합 good아님', r.overall, f)
@@ -508,15 +511,47 @@ for (const bt of BUSINESS_TYPES) {
 
 // (D) D-136 업종 — 모든 업종 값(모르는 값 포함)에서 목록 밖이면 good 이 나오지 않는다
 let industryChecked = 0
-for (const ind of [...INDUSTRIES.map((i) => i.value as string), '', 'construction', 'unknown', '도소매']) {
+for (const ind of [...INDUSTRIES.map((i) => i.value as string), '', '건설업', 'unknown', '도소매']) {
   const f = mkForm({ industry: ind as FormData['industry'], birthDate: '1995-06-01' })
   const r = judge(f, BASE)
   industryChecked++
   if (ELIGIBLE_INDUSTRIES.includes(ind)) {
-    check(r.overall === 'good', '대상 업종(제조·정보통신·음식점) 깨끗한 입력 → good', r.overall, f)
+    check(r.overall === 'good', '대상 업종(§6③) 깨끗한 입력 → good', r.overall, f)
   } else {
     check(r.overall !== 'good' && r.frameworks[0].verdict !== 'good', '목록 밖·모르는 업종 good 금지', `${r.overall}/${r.frameworks[0].verdict}`, f)
   }
+}
+
+// (D2) D-1100 사업자등록증의 업태 · 종목 글 → 대상 여부 — 글로 읽는 표(고치면 여기에 그 줄을 먼저 적는다)
+//   Y 대상 · P 더 확인 · N 아님 · ? 섞였거나 모름(사람이 고른다)
+const CARD_TEXTS: [string, string, 'Y' | 'P' | 'N' | '?'][] = [
+  ['제조업', '자동차부품', 'Y'], ['제조업, 도매 및 소매업', '커피원두 로스팅, 원두 판매', 'Y'], ['제조업', '게임기', 'Y'], ['제조업', '태양광 구조물', 'Y'],
+  ['건설업', '실내건축공사업', 'Y'], ['전문건설업', '철근콘크리트', 'Y'], ['건설업', '태양광발전 설비공사', 'Y'],
+  ['도매 및 소매업', '철물', 'P'], ['소매업', '해외직구 구매대행', 'Y'], ['도소매', '전자상거래업', 'Y'], ['도매업', '소프트웨어', 'P'],
+  ['운수업', '개별화물', 'Y'], ['운수업', '국제물류주선업', 'Y'], ['운수업', '전세버스', 'P'],
+  ['음식점업', '한식', 'Y'], ['숙박 및 음식점업', '커피전문점', 'N'], ['음식업', '일반음식점(호프)', 'N'], ['숙박및음식점업', '제과점업', 'Y'], ['음식숙박업', '펜션', 'N'], ['숙박업', '관광호텔', 'P'],
+  ['정보통신업', '응용소프트웨어 개발 및 공급업', 'Y'], ['서비스업', '유튜브 크리에이터', 'Y'], ['정보통신업', '블록체인 기반 암호화자산 매매 및 중개업', 'N'],
+  ['전문, 과학 및 기술서비스업', '경영컨설팅업', 'Y'], ['전문, 과학 및 기술서비스업', '건축설계 및 관련 서비스업', 'N'], ['전문, 과학 및 기술서비스업', '세무사업', 'N'], ['서비스업', '온라인 광고 대행', 'Y'],
+  ['사업시설 관리, 사업 지원 및 임대 서비스업', '건축물 일반 청소업', 'Y'], ['서비스업', '인력공급업', 'Y'], ['서비스업', '정수기 렌탈', 'N'],
+  ['보건업 및 사회복지 서비스업', '방문요양서비스', 'Y'], ['보건업', '한의원', 'N'], ['사회복지서비스업', '가정어린이집', 'Y'],
+  ['교육 서비스업', '입시학원', 'N'], ['교육서비스업', '코딩학원', 'P'],
+  ['예술, 스포츠 및 여가관련 서비스업', '공연기획', 'Y'], ['서비스업', 'PC방', 'N'], ['서비스업', '키즈카페', '?'],
+  ['서비스업', '피부미용업', 'Y'], ['협회 및 단체, 수리 및 기타 개인 서비스업', '셀프세탁소', 'N'], ['수리 및 기타 개인서비스업', '자동차 종합 수리업', 'Y'], ['협회및단체,수리및기타개인서비스업', '컴퓨터 수리', 'Y'],
+  ['부동산업', '공인중개사', 'N'], ['금융업', '대부업', 'N'], ['농업, 임업 및 어업', '스마트팜 토마토 재배', 'N'], ['전기, 가스, 증기 및 공기 조절 공급업', '태양력 발전업', 'N'], ['광업', '석회석 채굴', 'Y'],
+  // 공식 분류표(11차)와 조문을 맞춰 본 것 — 2027-01-01
+  ['서비스업', '당구장', 'Y'], ['서비스업', '볼링장', 'Y'], ['서비스업', '골프연습장', 'Y'], ['서비스업', '독서실', 'Y'], ['서비스업', '자동차정비', 'Y'], ['서비스', '카센터', 'Y'],
+  ['서비스업', '태권도장', 'N'], ['예술, 스포츠 및 여가관련 서비스업', '태권도 체육관', 'N'], ['서비스업', '필라테스', '?'], ['서비스업', '요가', '?'], ['서비스업', '스터디카페', '?'],
+  ['서비스업', '애견미용', '?'], ['서비스업', '애견호텔', 'N'], ['도소매업', '애견용품', 'P'], ['음식점업', '치킨, 호프', '?'], ['음식점업', '커피, 제과점', '?'], ['음식점업', '커피', 'N'], ['휴게음식점', '커피, 음료', 'N'], ['음식점업', '분식', 'Y'],
+  ['운수업', '택배', 'Y'], ['서비스업', '퀵서비스', 'Y'], ['서비스업', '배달대행', 'Y'], ['서비스업', '창고임대', 'Y'], ['부동산업', '창고임대', 'N'],
+  ['서비스업', '국내외여행업, 여행사', 'Y'], ['서비스업', '경비용역', 'Y'], ['서비스업', '콜센터', 'Y'], ['건설업', '주택신축판매', '?'], ['', '주택신축판매', '?'], ['서비스업', '산업용 기계 수리', 'Y'],
+  ['제조업, 부동산업', '금속부품, 임대', '?'], ['서비스업', '', '?'], ['', '우주선 조종', '?'], ['', '', '?'],
+]
+let cardBad = 0
+for (const [category, item, want] of CARD_TEXTS) {
+  const v = startupIndustryOf(category, item)
+  const got = v ? ({ eligible: 'Y', partial: 'P', excluded: 'N', unknown: '?' } as const)[industryClassOf(v)] : '?'
+  if (got !== want) { cardBad++; console.log(`  업종 글 어긋남: ${category} | ${item} → ${v || '모름'}(${got}) · 기대 ${want}`) }
+  check(got === want, `업종 글 ${category} | ${item}`, `${v}/${got} ≠ ${want}`, mkForm({}))
 }
 
 // ---------------------------------------------------------------------------
@@ -534,6 +569,42 @@ const hasAlert = (r: JudgementResult, s: string) => r.alerts.some((a) => a.inclu
 
 const rate = (r: JudgementResult) => r.taxRate.applied
 const CASES: Expect[] = [
+  // ---- D-1100 종합은 소득세 · 법인세 감면을 따른다 ----
+  {
+    name: '[D-1100] 서울 · 청년 · 제조 2024 → 50% · 종합은 불가가 아님(취득세 · 재산세만 어려움)',
+    form: mkForm({ startupDate: '2024-05-01', birthDate: '1995-03-01', region: 'seoul', overconcentration: 'yes' }),
+    expect: (r) => [r.overall === 'caution' && rate(r) === 50 && item(r, 'acquisitionTax') === 'bad' && item(r, 'propertyTax') === 'bad', `overall=${r.overall} rate=${rate(r)}`],
+  },
+  {
+    name: '[D-1100] 경기 과밀 밖 · 2027 청년 → 75% · 종합 good(취득세는 따로 어려움)',
+    form: mkForm({ startupDate: '2027-01-01', birthDate: '1995-03-01', region: 'gyeonggi_incheon', overconcentration: 'no', popDecline: 'no', zone27: '1' }),
+    base: new Date('2027-01-02T00:00:00'),
+    expect: (r) => [r.overall === 'good' && rate(r) === 75 && item(r, 'acquisitionTax') === 'bad', `overall=${r.overall} rate=${rate(r)}`],
+  },
+  {
+    name: '[D-1100] 서울 · 청년 아님 → 0% · 종합 불가(벤처 · 작은 매출은 ★ 확인 줄에)',
+    form: mkForm({ startupDate: '2024-05-01', birthDate: '1975-03-01', region: 'seoul', overconcentration: 'yes' }),
+    expect: (r) => [r.overall === 'bad' && rate(r) === 0 && hasAlert(r, '벤처기업이면'), `overall=${r.overall} rate=${rate(r)}`],
+  },
+  {
+    name: '[D-1100] 음식점 · 미용실 · 온라인 판매 — 소득세는 되고 취득세 · 재산세는 목록에 없음',
+    form: mkForm({ startupDate: '2024-05-01', birthDate: '1995-03-01', industry: 'restaurant' }),
+    expect: (r) => [
+      (['restaurant', 'beauty', 'online_sales', 'repair', 'welfare'] as const).every((x) => {
+        const y = judge(mkForm({ startupDate: '2024-05-01', birthDate: '1995-03-01', industry: x }), BASE)
+        return y.overall === 'good' && item(y, 'incomeTax') === 'good' && item(y, 'acquisitionTax') === 'bad' && item(y, 'propertyTax') === 'bad' && hasAlert(y, '취득세 · 재산세 창업감면 업종 목록')
+      }) && !r.frameworks[0].risks.some((x) => x.includes('지특법')),
+      `overall=${r.overall} acq=${item(r, 'acquisitionTax')}`,
+    ],
+  },
+  {
+    name: '[D-1100] 제조 · 건설 · 정보통신 · 물류 · 폐기물 · 광업은 지방세 목록에도 있다',
+    form: mkForm({ startupDate: '2024-05-01', birthDate: '1995-03-01' }),
+    expect: () => [
+      (['manufacturing', 'construction', 'ict', 'logistics', 'waste', 'mining'] as const).every((x) => item(judge(mkForm({ startupDate: '2024-05-01', birthDate: '1995-03-01', industry: x }), BASE), 'acquisitionTax') === 'good'),
+      '지방세 업종',
+    ],
+  },
   // ---- D-326 감면 기간 끝 해 — 창업한 해 + 4년 · 창업벤처는 확인한 해 + 4년 ----
   {
     name: '[D-326] 2024 창업 → 감면 기간 ~2028년 · 기준 해 2026',
@@ -937,10 +1008,15 @@ const CASES: Expect[] = [
   },
 
   // ---- 6. 업종 (대상 업종 목록) ----
-  ...(['manufacturing', 'ict', 'restaurant'] as const).map((ind) => ({
+  ...(['manufacturing', 'ict', 'restaurant', 'construction', 'beauty', 'logistics', 'facility', 'welfare', 'sports_arts', 'consulting', 'online_sales'] as const).map((ind) => ({
     name: `[6] ${ind} → 대상 업종, good`,
     form: mkForm({ industry: ind, birthDate: '1995-06-01' }),
     expect: (r: JudgementResult): [boolean, string] => [r.overall === 'good' && item(r, 'incomeTax') === 'good', `overall=${r.overall}`],
+  })),
+  ...(['cafe_bar', 'medical', 'hagwon', 'lodging', 'personal', 'game_room', 'licensed_pro', 'farming'] as const).map((ind) => ({
+    name: `[6] ${ind} → 목록에 없는 업종, 감면 불가`,
+    form: mkForm({ industry: ind, birthDate: '1995-06-01' }),
+    expect: (r: JudgementResult): [boolean, string] => [r.overall === 'bad' && tax(r) === 'bad' && item(r, 'incomeTax') === 'bad', `overall=${r.overall} tax=${tax(r)}`],
   })),
   {
     name: '[6] 도소매 → 주의 + 통신판매업만 ★확인',
@@ -963,8 +1039,8 @@ const CASES: Expect[] = [
     expect: (r) => [r.overall === 'caution' && hasAlert(r, '업종 확인 필요'), `overall=${r.overall}`],
   },
   {
-    name: '[6] 모르는 업종 값(construction) → 죽지 않고 good 아님',
-    form: mkForm({ industry: 'construction' as FormData['industry'], birthDate: '1995-06-01' }),
+    name: '[6] 모르는 업종 값(건설업) → 죽지 않고 good 아님',
+    form: mkForm({ industry: '건설업' as FormData['industry'], birthDate: '1995-06-01' }),
     expect: (r) => [r.overall === 'caution' && hasAlert(r, '업종 확인 필요') && r.frameworks[0].checkPoints.some((c) => c.includes('업종 확인 필요')), `overall=${r.overall}`],
   },
   {
@@ -1107,7 +1183,7 @@ const CASES: Expect[] = [
   {
     name: '[D-225] 2015년 창업 · 비과밀 · 제조 → 취득세 good 아님 · 재산세 bad(4년 + 감면 기간 지남)',
     form: mkForm({ startupDate: '2015-03-01', birthDate: '1980-06-01' }),
-    expect: (r) => [item(r, 'acquisitionTax') !== 'good' && item(r, 'propertyTax') === 'bad' && r.coreItems.some((i) => i.reasons.some((x) => x.includes('창업 후 4년 안'))), `acq=${item(r, 'acquisitionTax')} prop=${item(r, 'propertyTax')}`],
+    expect: (r) => [item(r, 'acquisitionTax') !== 'good' && item(r, 'propertyTax') === 'bad' && r.coreItems.some((i) => i.reasons.some((x) => x.includes('창업 후 5년 안'))), `acq=${item(r, 'acquisitionTax')} prop=${item(r, 'propertyTax')}`],
   },
   {
     name: '[D-225] 2021년 창업(5년 남짓) → 취득세 · 재산세 모두 good 아님(주의) · 까닭에 산 날 확인',

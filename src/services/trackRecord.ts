@@ -67,7 +67,8 @@ const live = (records: readonly ClientOpsRecord[], except?: string) => records.f
 const listWork = (d: Done): string[] => [...(d.grants ? ['정부 지원사업 선정'] : []), ...(d.loan ? ['정책자금 · 보증'] : []), ...d.works]
 
 /** 고를 수 있는 것 — 큰 것부터. for 를 넘기면 그 업체와 비슷한 회사도(맡길 일 · 업종) */
-export function trackItems(records: readonly ClientOpsRecord[], o: { for?: Pick<ClientOpsRecord, 'id' | 'industry' | 'businessCategory' | 'businessItem' | 'businessAddress'>; works?: readonly string[] } = {}): TrackItem[] {
+export function trackItems(records: readonly ClientOpsRecord[], o: { for?: Pick<ClientOpsRecord, 'id' | 'industry' | 'businessCategory' | 'businessItem' | 'businessAddress'>; works?: readonly string[]; /** 이미 고른 것 — 다른 회사가 늘어 차례가 밀려도 목록에 둔다(말없이 종이에서 빠지지 않게) */ keep?: readonly string[] } = {}): TrackItem[] {
+  const keep = new Set(o.keep ?? [])
   const rows = live(records, o.for?.id).map((r) => ({ r, d: doneOf(r) }))
   const out: TrackItem[] = []
   const grant = rows.filter((x) => x.d.grants > 0)
@@ -86,7 +87,7 @@ export function trackItems(records: readonly ClientOpsRecord[], o: { for?: Pick<
   for (const x of rows) for (const w of x.d.works) names.set(w, (names.get(w) ?? 0) + 1)
   const want = (o.works ?? []).map(squash).filter(Boolean)
   const fits = (w: string) => want.some((x) => x.includes(squash(w)) || squash(w).includes(x))
-  for (const [name, n] of [...names].sort((a, b) => Number(fits(b[0])) - Number(fits(a[0])) || b[1] - a[1] || a[0].localeCompare(b[0], 'ko')).slice(0, 6)) out.push({ key: `work:${name}`, text: `${name} — 함께한 회사 ${n}곳` })
+  for (const [name, n] of [...names].sort((a, b) => Number(fits(b[0])) - Number(fits(a[0])) || b[1] - a[1] || a[0].localeCompare(b[0], 'ko')).filter(([name], i) => i < 6 || keep.has(`work:${name}`))) out.push({ key: `work:${name}`, text: `${name} — 함께한 회사 ${n}곳` })
 
   if (o.for) {
     const mine = squash(industryOf(o.for))
@@ -97,9 +98,9 @@ export function trackItems(records: readonly ClientOpsRecord[], o: { for?: Pick<
         const work = listWork(d).some(fits)
         return { r, d, ind: industryOf(r), score: (same ? 2 : 0) + (work ? 2 : 0) + (regionOf(r.businessAddress) && regionOf(r.businessAddress) === regionOf(o.for?.businessAddress ?? '') ? 1 : 0) }
       })
-      .filter((x) => x.score >= 2 && x.ind && listWork(x.d).length > 0)
+      .filter((x) => (x.score >= 2 || keep.has(`case:${x.r.id}`)) && x.ind && listWork(x.d).length > 0)
       .sort((a, b) => b.score - a.score || listWork(b.d).length - listWork(a.d).length)
-      .slice(0, CASES_MAX)
+      .filter((x, i) => i < CASES_MAX || keep.has(`case:${x.r.id}`))
     for (const { r, d, ind } of near) {
       const size = sizeBand(r.employeeCount)
       out.push({ key: `case:${r.id}`, text: `${[regionOf(r.businessAddress), ind].filter(Boolean).join(' ')} 회사${size ? `(${size})` : ''} — ${listWork(d).slice(0, 3).join(' · ')}`, only: r.companyName || '이름 없는 업체' })

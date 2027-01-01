@@ -49,6 +49,12 @@ export function runTrack(check: (name: string, ok: boolean, detail?: unknown) =>
   check('TR14 그 사이 되돌렸으면 다시 센 숫자로 · 없어진 회사는 빠진다', pickTrack(trackItems([...undone, lead], { for: lead, works: ['벤처기업 인증'] }), keys).map((x) => x.text).join('|') === '정부 지원사업 선정 — 함께한 회사 1곳', keys)
   check('TR15 다섯 줄까지', pickTrack(Array.from({ length: 9 }, (_, i) => ({ key: `k${i}`, text: '' })), Array.from({ length: 9 }, (_, i) => `k${i}`)).length === RESULTS_MAX)
 
+  // 다른 회사가 늘어 차례가 밀려도 고른 것은 남는다
+  const four = [1, 2, 3, 4].map((i) => c(`k${i}`, `회사${i}상사`, { fundingApplications: [app(`a${i}`, {})] }))
+  const more = c('k5', '새로산업', { fundingApplications: [app('a5', {})], ...done('venture') })
+  const crowd = trackItems([...four, more, lead], { for: lead, keep: ['case:k4', 'grant'] })
+  check('TR18 고른 회사가 차례에서 밀려도 종이에서 빠지지 않는다', pickTrack(crowd, ['case:k4', 'grant']).length === 2 && !trackItems([...four, more, lead], { for: lead }).some((x) => x.key === 'case:k4'), crowd.map((x) => x.key))
+
   const fact = trackFactLine(all, '2027-01-01')
   check('TR16 확인된 사실 한 줄 — 오늘 기준 · 이름 · 돈 0', /^2027년 1월까지 기록 기준 — 정부 지원사업 선정 2곳 · 3건, 정책자금 · 보증 2곳, 벤처.* 2곳$/.test(fact), fact)
   const twice = withTrackFact(withTrackFact('경력 7년', fact), fact.replace('1월', '3월'))

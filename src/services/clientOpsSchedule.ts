@@ -217,7 +217,8 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
         title: `${d.word} — ${app.programName || '지원사업'}`,
         detail: app.institution || '',
         serviceKey: 'policyFund',
-        done: false,
+        // 사업기간 끝 · 원금 갚기 시작 · 이자 낮추기는 그날이 오는 것이지 우리가 끝낼 일이 아니다 — 지나면 '지남' 으로 남기지 않는다
+        done: d.on < today && (d.key === 'end' || d.key === 'repay' || d.key === 'rate'),
         daysLeft: daysLeftFrom(today, d.on),
         ...(d.hard ? { hard: true as const } : {}),
       })

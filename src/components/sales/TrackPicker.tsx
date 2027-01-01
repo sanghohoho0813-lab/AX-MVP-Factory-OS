@@ -6,16 +6,18 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 
 export function TrackPicker({ records, client, works, picked, onPicked }: { records: readonly ClientOpsRecord[]; /** 제안을 받는 업체(이 업체 것은 세지 않는다) */ client: ClientOpsRecord; works: readonly string[]; picked: readonly string[]; onPicked: (keys: string[]) => void }) {
   const names = works.join('|')
-  const items = useMemo(() => trackItems(records, { for: client, works: names.split('|').filter(Boolean) }), [records, client, names])
+  const keep = picked.join('|')
+  const items = useMemo(() => trackItems(records, { for: client, works: names.split('|').filter(Boolean), keep: keep.split('|').filter(Boolean) }), [records, client, names, keep])
   const chosen = useMemo(() => pickTrack(items, picked), [items, picked])
   const [open, setOpen] = useState(false)
   const [full, setFull] = useState(false)
   if (!items.length) return null
   const toggle = (key: string) => {
     setFull(false)
-    const now = chosen.map((x) => x.key)
-    if (now.includes(key)) return onPicked(now.filter((k) => k !== key))
-    if (now.length >= RESULTS_MAX) return setFull(true)
+    if (picked.includes(key)) return onPicked(picked.filter((k) => k !== key))
+    if (chosen.length >= RESULTS_MAX) return setFull(true)
+    // 지금은 기록에서 안 보이는 것(되돌린 일)은 자리가 모자랄 때만 놓는다
+    const now = picked.length >= RESULTS_MAX ? chosen.map((x) => x.key) : picked
     onPicked([...now, key])
   }
   return (

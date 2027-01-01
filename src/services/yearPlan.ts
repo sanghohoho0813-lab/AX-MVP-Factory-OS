@@ -219,7 +219,8 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
       detail: [late ? `${md(e.date)} 지났어요` : '', detailOf(e, tool, app)].filter(Boolean).join(' · '),
       hard,
       late,
-      approx: tool?.approx ?? false,
+      // 이자 낮추기는 '해당되는지 같이 확인' 까지다 — 정해진 기한처럼 적지 않는다
+      approx: tool?.approx ?? e.id.includes(':funding-after:rate:'),
       path: `/ops/clients/${record.id}?tab=${e.kind === 'document' ? 'docs' : e.kind === 'funding' ? 'funding' : 'smart'}`,
     })
   }
@@ -418,7 +419,7 @@ export function yearItemText(x: YearItem): string {
 /**
  * 고객 종이 · 카톡에 실을 줄 — 신청 마감이 지난 신청 건은 뺀다(냈는지 아직 안 적은 우리 쪽 확인거리다 — 확인함이 '신청서를 냈나요?' 로 묻는다).
  */
-export const paperItems = (items: readonly YearItem[]): YearItem[] => items.filter((x) => !(x.late && /^ev:.*:funding:/.test(x.id)))
+export const paperItems = (items: readonly YearItem[]): YearItem[] => items.filter((x) => !(x.late && /^ev:.*:funding(?:-after)?:/.test(x.id)))
 
 /** 카톡 요약 — 일이 있는 달만 */
 export function yearPlanKakao(p: YearPlan, sender = ''): string {

@@ -27,7 +27,8 @@ export interface RateCut {
 
 export function rateCut(record: ClientOpsRecord, a: FundingApplication): RateCut | null {
   const out = String(a.executedAt ?? '').slice(0, 10)
-  if (!a.fund || a.status !== 'selected' || !a.executedAmount || !DAY.test(out) || Number(out.slice(0, 4)) < FROM_YEAR) return null
+  // 사람이 '갚지 않는 지원금' 으로 고른 건은 낮출 이자가 없다
+  if (!a.fund || a.after?.loan === false || a.status !== 'selected' || !a.executedAmount || !DAY.test(out) || Number(out.slice(0, 4)) < FROM_YEAR) return null
   const on = `${Number(out.slice(0, 4)) + 1}-${out.endsWith('02-29') ? '02-28' : out.slice(5)}`
   if (a.fund.org === 'semas') {
     if (a.fund.key !== 'weak') return null

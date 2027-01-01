@@ -8,6 +8,7 @@ import type {
 } from '../types'
 import { LABEL } from './options'
 import { industryClassOf } from './rules'
+import { industryRow } from './industries'
 
 // 결과 기반으로 상담 활용 콘텐츠를 생성한다.
 // - reasons: 판정 사유 (간단 불릿, 종합카드/카톡 공용)
@@ -128,7 +129,7 @@ export function buildReasons(form: FormData, isYouth: boolean | null, age: numbe
   else if (form.overconcentration === 'yes') out.push('수도권 과밀억제권역')
 
   // 업종
-  if (isExcludedIndustry(form)) out.push('부동산·금융업 (감면 제외 가능성)')
+  if (isExcludedIndustry(form)) out.push(`${industryRow(form.industry)?.label ?? '업종'} (감면 대상 업종 아님)`)
   else if (industryClassOf(form.industry) === 'eligible') out.push('감면 대상 업종 가능성')
   else if (industryClassOf(form.industry) === 'partial') out.push('세부 업종 확인 필요 (일부 제외)')
   else out.push('업종 확인 필요')
@@ -261,7 +262,7 @@ export function buildSavingsPoints(
   if (recognition === 'bad' || overall === 'bad') {
     points.push({
       tone: 'bad',
-      text: '창업 제외 가능성이 높아 세제혜택 적용이 어려울 수 있습니다.',
+      text: recognition === 'bad' ? '창업 제외 가능성이 높아 세제혜택 적용이 어려울 수 있습니다.' : '지금 조건으로는 소득세 · 법인세 감면을 받기 어렵습니다.',
     })
   }
 

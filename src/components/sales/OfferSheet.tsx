@@ -376,7 +376,7 @@ export function OfferSheet({
   const chosen = useMemo(() => pickVoices(records, d.voices, record.id), [records, d.voices, record.id])
   // D-1099 함께한 결과 — 숫자는 저장하지 않고 지금 기록에서
   const workNames = d.lines.map((l) => l.name).join('|')
-  const results = useMemo(() => (d.results?.length ? pickTrack(trackItems(records, { for: record, works: workNames.split('|').filter(Boolean) }), d.results).map((x) => x.text) : []), [records, record, workNames, d.results])
+  const results = useMemo(() => (d.results?.length ? pickTrack(trackItems(records, { for: record, works: workNames.split('|').filter(Boolean), keep: d.results }), d.results).map((x) => x.text) : []), [records, record, workNames, d.results])
   const doc = buildOfferDoc(record, inputOf(d), today, sender, chosen, results)
   const sum = sumText(doc)
   const memo = record.sales?.meetings?.find((m) => m.text.trim())?.text.trim() ?? ''

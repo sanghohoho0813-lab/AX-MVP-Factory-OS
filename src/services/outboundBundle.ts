@@ -8,7 +8,7 @@
 import type { NoticePiece, OutboundNotice } from './outbound'
 
 /** 묶은 글 안의 차례 — 약속 먼저 · 돈은 맨 뒤 */
-const HEAD_ORDER = ['일정', '신청하는 날', '서류', '여쭤본 것', '마무리한 일', '입금']
+const HEAD_ORDER = ['일정', '신청하는 날', '서류', '여쭤본 것', '마무리한 일', '협약 마감', '회사 부담금', '사업기간 끝', '결과보고 · 정산', '이자 낮추기', '원금 갚기 시작', '입금']
 const orderOf = (p: NoticePiece): number => {
   const i = HEAD_ORDER.indexOf(p.head)
   return i < 0 ? HEAD_ORDER.length : i

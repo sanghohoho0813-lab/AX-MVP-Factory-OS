@@ -14,7 +14,7 @@ import { errorText } from '../../lib/errorText'
 import { forgetDraft, keepDraft, keptDraft, useDraftState } from '../../lib/useSessionDraft'
 import { splitReply } from '../../certification/core/replySplit'
 import { askOf, normalizePlan, planCheck, planFixMessage, planFormFor, planAskMessage, planKit, planNotes, planOnto, planOrder, planReviewAsk, withOwnItems, EMPTY_PLAN, PLAN_ANSWER_MAX, PLAN_DRAFT_MAX, type PlanFinding, type PlanKit, type PlanKitItem, type PlanRecord } from '../../services/grants/planKit'
-import { ownDoubt, readCriteria, OWN_LOOKS_MAX, OWN_MAX, OWN_PASTE_MAX, OWN_TITLE_MAX, type OwnItem } from '../../services/grants/planPaste'
+import { ownDoubt, readCriteria, OWN_LOOKS_MAX, OWN_MAX, OWN_PASTE_MAX, OWN_TITLE_MAX, withAskIds, type OwnItem } from '../../services/grants/planPaste'
 import { planTalk, planTalkMessage } from '../../services/grants/planTalk'
 import { readPlan, readPlanPeers, savePlan } from '../../services/grants/planStore'
 import { dropPlanAsk, ensureFollowTodo, followNote, settlePlanAsk } from '../../services/pitchFollow'
@@ -496,7 +496,7 @@ function OwnLine({ app, kit, own, onOpen, onOff }: { app: FundingApplication; ki
 /** D-1097 공고의 평가표 붙여 넣기 → 읽은 것을 보고 고친 뒤 쓴다 */
 function OwnEditor({ own, onOwn, onClose }: { own: readonly OwnItem[]; onOwn: (own: OwnItem[]) => void; onClose: () => void }) {
   const [text, setText] = useState('')
-  const [rows, setRows] = useState<OwnItem[] | null>(() => (own.length ? own.map((x) => ({ ...x })) : null))
+  const [rows, setRows] = useState<OwnItem[] | null>(() => (own.length ? withAskIds(own) : null))
   const [none, setNone] = useState(false)
   const put = (i: number, patch: Partial<OwnItem>) => setRows((v) => (v ?? []).map((x, j) => (j === i ? { ...x, ...patch } : x)))
   const ready = (rows ?? []).filter((x) => x.title.trim().length >= 2)

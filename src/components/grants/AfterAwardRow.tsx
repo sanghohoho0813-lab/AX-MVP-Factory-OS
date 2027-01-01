@@ -2,6 +2,7 @@
  * D-1098 신청 건 › 선정된 뒤 — 평소에는 한 줄(지금 챙길 것 하나), 누르면 날짜 칸.
  * 날짜는 협약서 · 대출 약정서를 보고 사람이 적는다. 규칙은 services/grants/afterAward 한 곳.
  */
+import { DayInput } from '../ui/DayInput'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, Undo2 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -22,16 +23,7 @@ function Day({ label, name, value, onDay }: { label: string; name: string; value
   return (
     <label className="t-sub font-medium text-slate-600">
       {label}
-      <input
-        type="date"
-        aria-label={name}
-        value={value ?? ''}
-        max="2099-12-31"
-        onChange={(e) => {
-          if (e.target.value === '' || /^20\d{2}-\d{2}-\d{2}$/.test(e.target.value)) onDay(e.target.value)
-        }}
-        className={`mt-1 block ${inputCls}`}
-      />
+      <DayInput aria-label={name} value={value} onDay={onDay} clearable className={`mt-1 block ${inputCls}`} />
     </label>
   )
 }

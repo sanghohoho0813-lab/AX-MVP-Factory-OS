@@ -11,6 +11,8 @@ import { diagnoseExclusion } from './exclusion'
 import { buildYouthStatus } from './youth'
 import { buildFrameworks } from './frameworks'
 import { buildLineage } from './lineage'
+import { josa } from '../../../lib/josa'
+import { industryRow, localClassOf } from './industries'
 import {
   checkRegion,
   industryAlertOf,
@@ -191,11 +193,7 @@ function judgeIncomeTax(form: FormData, recognition: Verdict, facts: Facts): Ite
 
   if (industry === 'excluded') {
     verdict = 'bad'
-    reasons.push(
-      form.industry === 'real_estate'
-        ? '부동산업은 창업중소기업 세액감면 대상 업종에서 제외되는 경우가 많습니다.'
-        : '금융·보험업은 창업중소기업 세액감면 대상 업종에 해당하지 않을 가능성이 높습니다.',
-    )
+    reasons.push(industryRow(form.industry)?.note ?? '창업중소기업 세액감면 대상 업종에 해당하지 않을 가능성이 높습니다.')
     reasons.push('대상 업종 여부를 업종 코드로 다시 확인할 필요가 있습니다.')
     consultScript =
       '대표님 업종은 창업감면 대상 업종에서 제외될 수 있어, 정확한 업종 코드 확인이 먼저 필요합니다.'
@@ -314,7 +312,9 @@ function judgeIncomeTax(form: FormData, recognition: Verdict, facts: Facts): Ite
     reasons.push(
       form.industry === 'wholesale_retail'
         ? '도소매업은 통신판매업만 감면 대상이라 세부 업종 확인이 필요합니다.'
-        : '전문서비스업은 변호사·세무사·회계사 등 전문직이 감면 대상에서 빠져 세부 업종 확인이 필요합니다.',
+        : form.industry === 'professional'
+          ? '전문서비스업은 변호사·세무사·회계사 등 전문직이 감면 대상에서 빠져 세부 업종 확인이 필요합니다.'
+          : (industryRow(form.industry)?.note ?? '세부 업종 확인이 필요합니다.'),
     )
   } else if (industry === 'unknown') {
     verdict = worstOf(verdict, 'caution')
@@ -349,38 +349,44 @@ function judgeIncomeTax(form: FormData, recognition: Verdict, facts: Facts): Ite
   return { key: 'incomeTax', title: '법인세 / 소득세 감면', verdict, reasons, checkPoints, consultScript }
 }
 
-// 지방세(취득세·재산세) 공용 — 지특법 §58의3 도 조특법 §6③ 업종 목록을 따른다
+// 지방세(취득세·재산세) 공용 — D-1100 업종 목록이 조특법 §6③ 과 다르다(지특법 §58의3 ④): 음식점 · 통신판매 · 미용 · 수리 · 복지 · 운동시설은 없다
 function applyLocalIndustry(verdict: Verdict, reasons: string[], form: FormData): Verdict {
-  const industry = industryClassOf(form.industry)
-  if (industry === 'excluded') {
-    reasons.push('감면 대상 업종이 아니면 지방세 창업감면도 받기 어렵습니다.')
-    return 'bad'
+  const label = industryRow(form.industry)?.label ?? '이 업종'
+  switch (localClassOf(form.industry)) {
+    case 'yes':
+      return verdict
+    case 'no':
+      reasons.push(`${josa(label, '은/는')} 지방세 창업감면 업종 목록(지특법 §58의3 ④)에 없습니다${industryClassOf(form.industry) === 'eligible' ? ' — 소득세 · 법인세 감면 대상인 것과 다릅니다' : ''}.`)
+      return 'bad'
+    case 'some':
+      reasons.push(`${josa(label, '은/는')} 세부 업종에 따라 지방세 창업감면 목록(지특법 §58의3 ④)에 있기도 없기도 합니다 — 업종 코드 ★확인`)
+      return worstOf(verdict, 'caution')
+    default:
+      reasons.push('지방세 창업감면도 대상 업종이어야 하므로 업종 확인이 필요합니다.')
+      return worstOf(verdict, 'caution')
   }
-  if (industry !== 'eligible') {
-    reasons.push('지방세 창업감면도 대상 업종이어야 하므로 업종 확인이 필요합니다.')
-    return worstOf(verdict, 'caution')
-  }
-  return verdict
 }
 
 /**
- * D-225 지방세 창업감면(지특법 §58의3)은 창업일부터 4년 안에 취득한 사업용 재산만 본다 — 업력을 보지 않아
+ * D-225 지방세 창업감면(지특법 §58의3)은 창업일부터 4년(청년창업기업은 5년) 안에 취득한 사업용 재산만 본다 — 업력을 보지 않아
  *   2015년 창업 업체도 취득세 · 재산세가 '가능성 높음' 으로 나왔다. 업력이 4년을 넘으면 '가능성 높음' 을 내리고 까닭을 적는다.
- *   재산세는 감면이 취득 뒤 몇 해 이어지므로 4년 + 5년(9년)을 넘으면 '어려움'.
+ *   재산세는 감면이 취득 뒤 몇 해 이어지므로 그 기한 + 5년을 넘으면 '어려움'.
  */
 function applyLocalAge(verdict: Verdict, reasons: string[], facts: Facts, kind: 'acquisition' | 'property'): Verdict {
   const age = facts.lineage.businessAgeYears
-  if (age === null || age <= 4) return verdict
+  // 지특법 §58의3 ① — 청년창업기업은 5년 안. 청년인지 모르면(병역 확인 전) 5년 안까지는 막지 않는다
+  const span = facts.youthTax === false ? 4 : 5
+  if (age === null || age <= span) return verdict
   const years = Math.floor(age)
   if (kind === 'acquisition') {
-    reasons.push(`창업한 지 ${years}년이 지나 지금 사는 부동산은 취득세 창업감면(창업 후 4년 안 취득) 대상이 아닙니다 — 4년 안에 산 것은 그때 신고했는지 ★확인`)
+    reasons.push(`창업한 지 ${years}년이 지나 지금 사는 부동산은 취득세 창업감면(창업 후 ${span}년 안 취득) 대상이 아닙니다 — ${span}년 안에 산 것은 그때 신고했는지 ★확인`)
     return worstOf(verdict, 'caution')
   }
-  if (age > 9) {
-    reasons.push(`창업한 지 ${years}년이 지나 재산세 창업감면 기간(창업 후 4년 안 취득 · 그 뒤 감면 기간)이 끝났을 가능성이 높습니다.`)
+  if (age > span + 5) {
+    reasons.push(`창업한 지 ${years}년이 지나 재산세 창업감면 기간(창업 후 ${span}년 안 취득 · 그 뒤 감면 기간)이 끝났을 가능성이 높습니다.`)
     return worstOf(verdict, 'bad')
   }
-  reasons.push(`창업한 지 ${years}년이 지나 창업 후 4년 안에 산 사업용 부동산만 재산세 감면이 남아 있을 수 있습니다 — 산 날 ★확인`)
+  reasons.push(`창업한 지 ${years}년이 지나 창업 후 ${span}년 안에 산 사업용 부동산만 재산세 감면이 남아 있을 수 있습니다 — 산 날 ★확인`)
   return worstOf(verdict, 'caution')
 }
 
@@ -591,6 +597,10 @@ function buildAlerts(form: FormData, facts: Facts, age: number | null, regionAle
     out.push('2025년 이후 창업 — 같은 과세연도에 통합고용세액공제와 함께 받지 못할 수 있습니다(개정 조특법). 직원을 늘린 해에는 두 혜택 중 큰 쪽을 비교 — ★확인')
   }
 
+  // D-1100 소득세 감면은 되는데 취득세 · 재산세 목록에는 없는 업종(음식점 · 온라인 판매 · 미용실 …)
+  if (industry === 'eligible' && localClassOf(form.industry) === 'no' && form.overconcentration !== 'yes') {
+    out.push(`${josa(industryRow(form.industry)?.label ?? '이 업종', '은/는')} 소득세 · 법인세 감면 업종이지만 취득세 · 재산세 창업감면 업종 목록(지특법 §58의3)에는 없습니다 — 부동산을 살 계획이면 따로 ★확인`)
+  }
   if (form.overconcentration === 'yes' && industry !== 'excluded') {
     out.push('과밀억제권역 창업은 취득세·재산세 창업감면(지특법 §58의3) 대상이 아닌 것이 원칙입니다 — 예외 ★확인')
   }
@@ -623,16 +633,19 @@ function taxRateOf(facts: Facts, isYouth: boolean | null, form: FormData): Judge
   const applied = isYouth === true ? rates.youth : isYouth === false ? (ventureWins ? ventureRate : rates.general) : null
   const where = after2027 && zone === 'metro' ? '1권역(과밀억제권역 밖)' : zone === 'outside' && after2026 ? (form.region === 'gyeonggi_incheon' ? '수도권 인구감소지역' : '수도권 밖') : ZONE_LABEL[zone]
   const when = after2027 ? '2027년 이후 창업' : after2026 ? '2026년 이후 창업' : '2025년까지 창업'
-  const line =
+  // D-1100 대상 업종 목록에 없는 업종 — '감면율 청년 100%' 를 불가 판정 옆에 두지 않는다(숫자는 그대로 · 글과 남은 기간만)
+  const out = industryClassOf(form.industry) === 'excluded' ? industryRow(form.industry)?.note : undefined
+  const line = out ?? (
     ventureWins && applied !== null
       ? `감면율 ${applied}%${facts.ventureLoose ? ' 이상(권역 확인 전)' : ''} — 창업벤처중소기업(창업 3년 안 벤처 확인${(form.ventureDate ?? '') >= ZONE27_FROM ? ` · 2027년부터 확인은 권역마다` : ' · 권역 무관'})`
       : applied !== null
         ? `감면율 ${applied}% — ${when} · ${where}${isYouth ? ' · 청년' : ''}`
         : `감면율 ${rates.text} — ${when} · ${where}${ventureWins ? ` · 벤처 확인으로 최소 ${ventureRate}%` : ''}`
+  )
   // D-326 감면 기간 끝 해 — 창업한 해 + 4년(창업벤처는 확인한 해 + 4년까지). 승계형은 lineage 가 정한 해
   const ventureLast = ventureWins && form.ventureDate ? Number(form.ventureDate.slice(0, 4)) + 4 : null
   const L = facts.lineage.taxLastYear
-  const lastYear = L !== null && ventureLast !== null ? Math.max(L, ventureLast) : L
+  const lastYear = out ? null : L !== null && ventureLast !== null ? Math.max(L, ventureLast) : L
   return { zone, youth: rates.youth, general: rates.general, applied, line, venture: ventureWins, ventureLoose: ventureWins && facts.ventureLoose, lastYear, baseYear: facts.baseYear }
 }
 
@@ -713,18 +726,24 @@ export function judge(inputForm: FormData, baseDate: Date = new Date()): Judgeme
     [...(facts.zone === 'metro_unsure' && !facts.after2027 ? [REVISED_RULE_ALERT] : []), ...(zoneAlertOn(facts, form) ? [ZONE27_ALERT] : [])],
   )
 
-  // 종합판정: 핵심 항목(등록면허세 제외) 중 가장 보수적인 상태
+  // 종합판정 — D-1100 소득세 · 법인세 감면을 따라간다. 취득세 · 재산세는 사업용 부동산을 살 때만 있는 세금이라 따로 적는다.
+  //  예전에는 셋 중 가장 나쁜 것이 종합이어서, 법인세 50% 감면 대상인 서울 청년 창업이 '어려워 보입니다'(취득세가 안 돼서)로 나왔다.
+  //  부동산 쪽만 골라 본 때에는 그 항목들 가운데 가장 보수적인 것.
   // D-136: 조특법 기준(세액감면) 판정보다 좋게 나오지 않는다 — 머리 판정이 법 기준 블록과 어긋나지 않게
   let overall: Verdict = 'good'
   if (coreItems.length === 0) {
     overall = 'conditional'
   } else {
-    for (const item of coreItems) {
+    const income = coreItems.find((item) => item.key === 'incomeTax')
+    for (const item of income ? [income] : coreItems) {
       if (VERDICT_RANK[item.verdict] < VERDICT_RANK[overall]) overall = item.verdict
     }
   }
   const taxLaw = frameworks.find((f) => f.key === 'taxLaw')
   if (taxLaw) overall = worstOf(overall, taxLaw.verdict)
+  // 감면율이 0% 로 정해진 경우(과밀억제권역 · 청년 아님 · 벤처 확인 없음)는 '가능성은 있으나' 라고 하지 않는다 — 예외는 ★ 확인 줄에
+  const taxRate = taxRateOf(facts, isYouth, form)
+  if (taxRate.applied === 0) overall = 'bad'
 
   const notice = facts.datesMissing
     ? dateOrderWrong
@@ -753,7 +772,7 @@ export function judge(inputForm: FormData, baseDate: Date = new Date()): Judgeme
     age,
     youth,
     frameworks,
-    taxRate: taxRateOf(facts, isYouth, form),
+    taxRate,
     lineage,
     startupRecognition: recognition.verdict,
     startupRecognitionNote: recognition.note,

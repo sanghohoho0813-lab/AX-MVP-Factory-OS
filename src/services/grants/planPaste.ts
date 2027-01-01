@@ -15,6 +15,8 @@ export interface OwnItem {
   looks: string
   /** 배점(점) — 안 적혀 있으면 0 */
   points: number
+  /** 처음 만든 물음의 열쇠 — 이름을 조금 고쳐도 받은 답이 떨어지지 않게 */
+  askId?: string
 }
 
 /** 붙여 넣은 심사표의 이름 */
@@ -242,6 +244,19 @@ interface Draft extends OwnItem {
 
 const BONUS = /^가\s*산?\s*점/
 
+/** 점수를 주는 구간의 이름 */
+const GRADE = /^(?:(?:매우|아주)\s*)?(?:우수|탁월|양호|보통|미흡|부족|불량)$|^[A-E]\+?$|^(?:상|중|하)$/
+/** 차례만 적은 칸 — '연번 · 1 · 2 · 3' 이 맨 앞에 있는 표는 그 칸을 떼고 읽는다 */
+function numbered(lines: readonly string[]): string[] {
+  const first = (l: string) => l.split('\t')[0].trim()
+  const no = (v: string) => (/^\d{1,2}$/.test(v) ? Number(v) : '①②③④⑤⑥⑦⑧⑨⑩⑪⑫'.indexOf(v) + 1 || 0)
+  const rows = lines.filter((l) => l.includes('\t') && l.split('\t').length >= 3)
+  const ns = rows.map((l) => no(first(l))).filter((n) => n > 0)
+  const serial = ns.length >= 2 && ns.every((n, i) => n === i + 1)
+  const named = rows.some((l) => /^(?:연\s*번|순\s*번|번\s*호|No\.?)$/i.test(first(l)))
+  return serial || (named && ns.length >= 2) ? lines.map((l) => (l.includes('\t') ? l.slice(l.indexOf('\t') + 1) : l)) : [...lines]
+}
+
 /** 붙여 넣은 심사표 → 항목. 두 개도 못 찾으면 빈 배열(사람이 직접 적는다). 표가 둘이면 첫 표만 */
 export function readCriteria(text: string): OwnItem[] {
   const lines = text
@@ -273,13 +288,17 @@ export function readCriteria(text: string): OwnItem[] {
   const head = () => {
     if (out.length < 2 || !out.some((x) => x.own || x.sub)) out.length = 0
   }
-  for (const line of lines) {
+  /** 머리 줄의 '배점' 칸 자리 — '배점 · 매우우수 · 우수 · 보통' 표는 맨 뒤 숫자가 배점이 아니다 */
+  let pointAt: { at: number; of: number } | null = null
+  for (const line of numbered(lines)) {
     const t = line.trim()
     const skip = skipNext
     skipNext = false
     if (line.includes('\t')) {
       const cells = line.split('\t').map((c) => c.trim())
-      if (cells.every((c) => !c || isHead(c))) {
+      const p = cells.findIndex((c) => /^배\s*점$/.test(c))
+      if (p >= 0 && cells.every((c) => !c || isHead(c) || GRADE.test(c))) pointAt = { at: p, of: cells.length }
+      if (cells.every((c) => !c || isHead(c) || (p >= 0 && GRADE.test(c)))) {
         head()
         continue
       }
@@ -288,7 +307,8 @@ export function readCriteria(text: string): OwnItem[] {
         continue
       }
       const nums = cells.filter((c) => ONLY_POINT.test(c)).map((c) => Number(ONLY_POINT.exec(c)?.[1]))
-      const points = nums[nums.length - 1] ?? 0
+      const fixed = pointAt && cells.length === pointAt.of ? ONLY_POINT.exec(cells[pointAt.at] ?? '') : null
+      const points = fixed ? Number(fixed[1]) : (nums[nums.length - 1] ?? 0)
       const words = cells.filter((c) => c && !ONLY_POINT.test(c)).map(cellOf)
       if (!words.length) continue
       const looks = (from: number) => words.slice(from).map((w) => w.text).filter(Boolean).join(' · ')
@@ -388,6 +408,7 @@ export function normalizeOwn(raw: unknown): OwnItem[] {
       title: typeof x.title === 'string' ? tidy(x.title).slice(0, OWN_TITLE_MAX) : '',
       looks: typeof x.looks === 'string' ? tidy(x.looks).slice(0, OWN_LOOKS_MAX) : '',
       points: typeof x.points === 'number' && Number.isFinite(x.points) && x.points > 0 ? Math.min(100, Math.round(x.points)) : 0,
+      ...(typeof x.askId === 'string' && /^own-[a-z]{4,12}$/.test(x.askId) ? { askId: x.askId } : {}),
     }))
     .filter((x) => x.title.length >= 2)
     .slice(0, OWN_MAX)
@@ -409,14 +430,26 @@ export function ownAskId(title: string): string {
   return `own-${s}`
 }
 
+/** 항목마다 물음 열쇠를 정해 둔다 — 이름이 같은 항목이 둘이면 둘째부터 다른 열쇠로 */
+export function withAskIds(items: readonly OwnItem[]): OwnItem[] {
+  const used = new Set(items.map((x) => x.askId).filter(Boolean))
+  return items.map((x) => {
+    if (x.askId) return { ...x }
+    let askId = ownAskId(x.title)
+    for (let n = 2; used.has(askId); n++) askId = ownAskId(`${x.title}#${n}`)
+    used.add(askId)
+    return { ...x, askId }
+  })
+}
+
 /** 붙여 넣은 항목 → 심사표. 같은 물음은 한 번만 — 갈래가 겹친 항목은 그 항목 이름으로 여쭙는다 */
 export function ownForm(items: readonly OwnItem[]): PlanForm | null {
   if (items.length < 1) return null
   const used = new Set<string>()
-  const list: PlanItem[] = items.map((x, i) => {
+  const list: PlanItem[] = withAskIds(items).map((x, i) => {
     const rule = TOPIC_BY.get(topicOf(x.title, x.looks) ?? ('' as PlanTopic))
     let asks = (rule?.asks ?? []).filter((a) => !used.has(a.id))
-    if (!asks.length) asks = [{ id: ownAskId(x.title), q: `'${x.title}'에 대해 꼭 말씀하시고 싶은 것을 적어 주세요.${x.looks ? `(공고가 보는 것: ${x.looks.slice(0, 70)}${x.looks.length > 70 ? '…' : ''})` : ''}` }]
+    if (!asks.length) asks = [{ id: x.askId ?? ownAskId(x.title), q: `'${x.title}'에 대해 꼭 말씀하시고 싶은 것을 적어 주세요.${x.looks ? `(공고가 보는 것: ${x.looks.slice(0, 70)}${x.looks.length > 70 ? '…' : ''})` : ''}` }]
     for (const a of asks) used.add(a.id)
     return {
       id: `own-${i}`,

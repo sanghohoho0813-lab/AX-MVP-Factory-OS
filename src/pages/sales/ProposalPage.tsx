@@ -311,7 +311,7 @@ function ProposalWork({
   // D-1066 허락받은 다른 고객의 후기 — 볼 때마다 지금 기록에서(그 사이 허락을 거두었으면 빠진다)
   const voices = pickVoices(records, d.voices ?? [], record.id)
   // D-1099 함께한 결과 — 숫자는 볼 때마다 지금 기록에서
-  const results = d.results?.length ? pickTrack(trackItems(records, { for: record, works: picked.map((p) => p.name) }), d.results) : []
+  const results = d.results?.length ? pickTrack(trackItems(records, { for: record, works: picked.map((p) => p.name), keep: d.results }), d.results) : []
   const resultLines = results.map((x) => x.text)
   const docText = (() => {
     if (picked.length === 0 && doc !== 'kakao' && doc !== 'docs' && doc !== 'visit') return ''
@@ -343,7 +343,7 @@ function ProposalWork({
         status: d.status,
         monthly: premium > 0 ? { premium, months, rate, netIncome: net } : null,
         ...(voices.length ? { voices: voices.map((v) => v.key) } : {}),
-        ...(results.length ? { results: results.map((x) => x.key) } : {}),
+        ...(d.results?.length ? { results: d.results } : {}),
       }),
       '제안을 저장했습니다. 예상 수임료도 합계로 맞췄습니다.',
     )

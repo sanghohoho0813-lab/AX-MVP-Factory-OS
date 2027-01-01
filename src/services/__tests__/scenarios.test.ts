@@ -618,7 +618,7 @@ check('G12 상황 예시 전이 빈 칸이면 빈 칸으로(짐작해서 채우�
   check(
     "Q10 업종 — 업태 '제조업' · 종목 '정밀기계 부품'(아는 말 없음)이면 업태로(예전: 종목 글이 있으면 업태를 안 봐서 '모름')",
     clientFacts(full, new Date(`${today}T00:00:00`)).industry === 'manufacturing' && at(sh, 'startup').needs.find((n) => n.label === '업종')?.ok === true &&
-      clientFacts(normalizeClientOps({ ...full, id: 'ict', businessItem: '소프트웨어 개발' } as unknown as Partial<ClientOpsRecord>), new Date(`${today}T00:00:00`)).industry === 'ict',
+      clientFacts(normalizeClientOps({ ...full, id: 'ict', businessCategory: '정보통신업', businessItem: '소프트웨어 개발' } as unknown as Partial<ClientOpsRecord>), new Date(`${today}T00:00:00`)).industry === 'ict',
   )
   const txt = planSummary(sh, full.companyName)
   check('Q11 요약 · 붙이기 — 창업감면 줄 · 결과 제목', txt.includes('■ 창업감면 — ') && planResultInput(sh, full.companyName, ['tax']).title === '상황별 설계서 · 창업 5년 안 청년 1명 채용' && !/undefined|NaN/.test(txt))

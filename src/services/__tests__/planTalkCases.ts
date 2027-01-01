@@ -22,13 +22,16 @@ export function runPlanTalk(check: Check): void {
     ['첫 답 안의 1) 2) 3)', '1. 세 가지예요\n1) 불량\n2) 시간\n3) 비용\n2. 손으로 해요', '1=세 가지예요 1) 불량 2) 시간 3) 비용 | 2=손으로 해요', false],
     ['답 안의 목록이 질문 번호와 같은 꼴 — 한 칸에 모으고 봐 달라고', '4. 일정\n1. 3월 시제품\n2. 6월 시험\n3. 9월 출시\n5. 두 곳이요', '4=일정 1. 3월 시제품 2. 6월 시험 3. 9월 출시 | 5=두 곳이요', true],
     ['날짜 6. 30 은 번호가 아니다', '4. 계획\n6. 30 시험', '4=계획 6. 30 시험', false],
-    ['날짜 5. 30까지', '4. 계획\n5. 30까지 시험', '4=계획 5. 30까지 시험', false],
+    ['날짜 5. 30까지 — 마침 다음 번호라 봐 달라고', '4. 계획\n5. 30까지 시험', '4=계획 5. 30까지 시험', true],
     ['숫자만 적은 답은 번호로', '5. 30\n6. 12명', '5=30 | 6=12명', false],
     ['한 줄에 이어 쓴 번호', '1. 불량 때문에 2. 손으로 검사 3. 시제품', '1=불량 때문에 | 2=손으로 검사 | 3=시제품', false],
     ['한 줄 안의 날짜는 끊지 않는다', '1. 2027. 2. 28까지 해요', '1=2027. 2. 28까지 해요', false],
     ['네모 숫자 · 전각 숫자 · 1,', '1️⃣ 불량\n２. 손으로\n3, 시제품', '1=불량 | 2=손으로 | 3=시제품', false],
     ['꼴을 섞어 쓴 답장은 그대로 차례로', '1. 네\n2) 없어요\n③ 있어요', '1=네 | 2=없어요 | 3=있어요', false],
     ['뒤 번호부터 답한 답장', '3. 셋째 답\n1. 첫째 답', '1=첫째 답 | 3=셋째 답', false],
+    ['날짜로 시작한 답 — 3번 답이 2번에 붙지 않는다', '1. 불량 때문에요\n2. 손으로 해요\n3. 6. 30까지 시제품을 끝내요\n4. 두 곳이요', '1=불량 때문에요 | 2=손으로 해요 | 3=6. 30까지 시제품을 끝내요 | 4=두 곳이요', false],
+    ['첫 답이 날짜로 시작', '1. 12. 31까지요\n2. 없음', '1=12. 31까지요 | 2=없음', false],
+    ['한 줄에 이어 쓴 번호 뒤 날짜', '1. 네 2. 없어요 3. 6. 30까지요', '1=네 | 2=없어요 | 3=6. 30까지요', false],
     ['같은 번호를 또 적으면 잇는다', '1. 하나\n2. 둘\n1. 하나 더', '1=하나 하나 더 | 2=둘', false],
   ]
   for (const [name, text, want, unsure] of reply) {
@@ -97,6 +100,22 @@ export function runPlanTalk(check: Check): void {
   check('PT6b 설립한 해 · 직원 수는 그대로 짚는다', nums('당사는 2019년 3월에 설립했습니다. 직원 35명이 일합니다.').length === 2, nums('당사는 2019년 3월에 설립했습니다. 직원 35명이 일합니다.'))
   const long = '저희는 정밀 부품을 만드는 회사로 2022년에 시작해 지금까지 18명이 함께 일하고 있습니다. 우리 제품을 바로 고객에게 전하는 것이 목표입니다.'
   check('PT6c 바로 고객에게 — 회사 이름 바로고가 아니다', planCheck(long, rec, k0.form, [], [{ id: 'b', companyName: '바로고' }]).every((f) => f.kind !== 'name') && planCheck(`${long} 바로고와 함께합니다.`, rec, k0.form, [], [{ id: 'b', companyName: '바로고' }]).some((f) => f.kind === 'name'))
+
+  for (const s of ['수도권 매출은 20억원입니다.', '매출원가는 30억원입니다.', '매출채권은 12억원입니다.', '매출총이익은 9억원입니다.', '매출 중 15억원은 부품에서 나옵니다.', '연매출 3억원 이하 소상공인을 대상으로 합니다.', '직원 2명이 하루 3시간씩 손으로 검사합니다.', '생산직 직원 12명이 일합니다.', '개발팀 직원 3명이 맡습니다.', '여성 직원이 7명입니다.', '부산 공장에는 직원 9명이 있습니다.'])
+    check(`PT6d 회사 전체 숫자가 아닌 말은 짚지 않는다 — ${s}`, nums(s).length === 0, nums(s))
+  for (const s of ['연매출은 80억원입니다.', '직원 수는 30명입니다.', '현재 직원은 총 30명입니다.', '저희는 총 30명의 직원이 일합니다.', '상시근로자 30명 규모입니다.', '당사에는 직원 30명이 있습니다.'])
+    check(`PT6e 회사 전체를 말한 것은 짚는다 — ${s}`, nums(s).length === 1, nums(s))
+
+  // 항목 이름을 조금 고쳐도 받은 답이 떨어지지 않는다
+  const my = { programName: '경기도 사업' } as Pick<FundingApplication, 'programName' | 'fund'>
+  const two = [{ title: '지역 파급력', looks: '', points: 50 }, { title: '발표 태도', looks: '', points: 50 }]
+  let p0 = withOwnItems(my, EMPTY_PLAN, two)
+  p0 = { ...p0, answers: Object.fromEntries(planKit(rec, my, p0, T).open.map((x, i) => [x.id, `답${i + 1}`])) }
+  const renamed = withOwnItems(my, p0, p0.own.map((x) => (x.title === '발표 태도' ? { ...x, title: '발표 태도와 전달력' } : x)))
+  const kr = planKit(rec, my, renamed, T)
+  check('PT9 이름을 고친 항목의 답이 그대로 · 표 밖으로 밀리지 않는다', kr.done === kr.asked && kr.rest.length === 0 && normalizePlan(JSON.parse(JSON.stringify(renamed))).own[1].askId === renamed.own[1].askId, [kr.done, kr.asked, kr.rest])
+  const dup = ownForm([{ title: '지역 파급력', looks: '가', points: 50 }, { title: '지역 파급력', looks: '나', points: 50 }])
+  check('PT9b 이름이 같은 항목이 둘이어도 물음은 따로', new Set(dup?.items.flatMap((i) => i.asks.map((x) => x.id))).size === 2, dup?.items.map((i) => i.asks))
 
   // 두 기기 — 고친 칸만 얹는다
   const P = (answers: Record<string, string>, draft = '') => normalizePlan({ answers, draft })

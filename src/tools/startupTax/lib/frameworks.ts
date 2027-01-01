@@ -8,6 +8,7 @@ import type {
   YouthStatus,
 } from '../types'
 import { formatAge, formatTaxRemaining } from './lineage'
+import { industryRow } from './industries'
 
 // ---------------------------------------------------------------------------
 // 유틸
@@ -43,19 +44,6 @@ function verdictToTone(v: Verdict): SavingsPoint['tone'] {
 // ---------------------------------------------------------------------------
 // 조특법 제6조 대상/제외 업종 안내
 // ---------------------------------------------------------------------------
-const INDUSTRY_TAXLAW_NOTE: Record<string, string> = {
-  manufacturing: '제조업은 조특법 제6조 감면 대상 업종에 해당할 가능성이 높습니다.',
-  ict: '정보통신업은 세부 업종(SW개발·정보서비스 등)에 따라 대상 여부가 달라져 업종코드 확인이 필요합니다.',
-  professional:
-    '전문서비스업은 세부 업종에 따라 대상/제외가 나뉩니다. 변호사·변리사·법무사·회계사·세무사·수의사·행정사·건축설계 등은 제외되므로 업종코드 확인이 필요합니다.',
-  wholesale_retail:
-    '도소매업은 통신판매업만 감면 대상입니다. 일반 도매·소매는 대상이 아니어서 세부 업종 확인이 필요합니다.',
-  restaurant: '음식점업은 대상 업종에 해당할 수 있으나 세부 요건 확인이 필요합니다.',
-  real_estate: '부동산업은 조특법 제6조 감면 대상에서 제외될 가능성이 높습니다.',
-  finance_insurance:
-    '금융·보험업은 세부 업종 확인이 필요하며 감면 대상에서 제외될 가능성이 있습니다.',
-  etc: '업종코드에 따라 대상 여부가 달라지므로 주업종 코드 확인이 필요합니다.',
-}
 const INDUSTRY_UNKNOWN_NOTE = '업종 확인 필요 — 주업종 코드가 조특법 제6조 대상 업종인지 확인이 필요합니다.'
 
 // ===========================================================================
@@ -163,7 +151,7 @@ function buildTaxLaw(
 
   // 업종 안내
   // D-136: 이 판정기가 모르는 업종 값도 '확인 필요' 로 안내한다
-  const industryNote = form.industry ? (INDUSTRY_TAXLAW_NOTE[form.industry] ?? INDUSTRY_UNKNOWN_NOTE) : INDUSTRY_UNKNOWN_NOTE
+  const industryNote = industryRow(form.industry)?.note ?? INDUSTRY_UNKNOWN_NOTE
   checkPoints.unshift(industryNote)
 
   // 항목 포인트

@@ -13,50 +13,8 @@ export function worstOf(a: Verdict, b: Verdict): Verdict {
   return LADDER.indexOf(a) <= LADDER.indexOf(b) ? a : b
 }
 
-// ---------------------------------------------------------------------------
-// 업종 — 조특법 §6③ 은 "감면 대상 업종을 적어 둔 목록" 이다.
-// 목록에 없거나 모르는 업종은 절대 '가능성 높음' 으로 보지 않는다.
-//  eligible : 제조 · 정보통신 · 음식점 (세부 제외는 업종코드로 확인)
-//  partial  : 도소매(통신판매업만 대상) · 전문서비스(변호사·세무사 등 전문직 제외)
-//  excluded : 부동산 · 금융보험
-//  unknown  : 기타 · 빈칸 · 이 판정기가 모르는 값
-// ---------------------------------------------------------------------------
-export type IndustryClass = 'eligible' | 'partial' | 'excluded' | 'unknown'
-
-export function industryClassOf(industry: string): IndustryClass {
-  switch (industry) {
-    case 'manufacturing':
-    case 'ict':
-    case 'restaurant':
-      return 'eligible'
-    case 'wholesale_retail':
-    case 'professional':
-      return 'partial'
-    case 'real_estate':
-    case 'finance_insurance':
-      return 'excluded'
-    default:
-      return 'unknown'
-  }
-}
-
-/** 업종 때문에 단정하지 못하는 이유 (★ 세무사 확인) — 없으면 null */
-export function industryAlertOf(industry: string): string | null {
-  switch (industryClassOf(industry)) {
-    case 'eligible':
-      return null
-    case 'partial':
-      return industry === 'wholesale_retail'
-        ? '도소매업은 통신판매업(온라인 판매)만 감면 대상입니다. 일반 도매·소매는 대상이 아닙니다 — ★확인'
-        : '전문서비스업 중 변호사·변리사·법무사·회계사·세무사·수의사·행정사·건축설계 등은 감면 대상이 아닙니다 — ★확인'
-    case 'excluded':
-      return industry === 'finance_insurance'
-        ? '금융·보험업은 감면 대상이 아닌 것이 원칙입니다. 정보통신을 활용한 금융서비스 일부만 예외라 ★확인'
-        : null
-    default:
-      return '업종 확인 필요 — 주업종 코드가 감면 대상 업종(조특법 §6③)에 있는지 ★확인'
-  }
-}
+// 업종 — 조특법 §6③ 목록은 industries.ts 한 곳(D-1100)
+export { industryAlertOf, industryClassOf, type IndustryClass } from './industries'
 
 // ---------------------------------------------------------------------------
 // 지역 ↔ 과밀억제권역 답 맞춰 보기

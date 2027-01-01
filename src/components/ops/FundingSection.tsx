@@ -1,3 +1,4 @@
+import { DayInput } from '../ui/DayInput'
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { Landmark, MessageCircleQuestion, Plus } from 'lucide-react'
 import { InlineConfirm } from '../ui/InlineConfirm'
@@ -69,17 +70,7 @@ function DayField({ label, name, value, max = '2099-12-31', onDay, testId }: { l
   return (
     <label className="text-[0.875rem] font-medium text-slate-600">
       {label}
-      <input
-        type="date"
-        aria-label={name}
-        value={value ?? ''}
-        max={max}
-        onChange={(e) => {
-          if (/^20\d{2}-\d{2}-\d{2}$/.test(e.target.value) && e.target.value <= max) onDay(e.target.value)
-        }}
-        data-testid={testId}
-        className={`mt-1 block w-full ${inputCls}`}
-      />
+      <DayInput aria-label={name} value={value} max={max} onDay={onDay} data-testid={testId} className={`mt-1 block w-full ${inputCls}`} />
     </label>
   )
 }
@@ -241,7 +232,7 @@ export function FundingSection({
   useEffect(() => {
     if (!planNow) return
     const prep = canPlan ? apps.find((a) => a.docs && (a.status === 'watching' || a.status === 'preparing')) : undefined
-    const sent = canPlan ? apps.find((a) => a.status === 'submitted') : undefined
+    const sent = canPlan ? apps.find((a) => a.status === 'submitted' || a.status === 'reviewing') : undefined
     const talk = planNow === 'talk'
     const to = talk ? (sent ?? prep) : (prep ?? sent)
     if (to) setPlanFor({ id: to.id, start: talk || to === sent ? 'talk' : 'ask' })
@@ -419,7 +410,7 @@ export function FundingSection({
                   )}
 
                   {/* D-1097 접수한 뒤 — 서류 평가 다음은 발표 · 현장 확인(정책자금은 상담 · 현장 실사) */}
-                  {canPlan && a.status === 'submitted' && (
+                  {canPlan && (a.status === 'submitted' || a.status === 'reviewing') && (
                     <button type="button" onClick={() => setPlanFor({ id: a.id, start: 'talk' })} className="tap t-body inline-flex min-h-11 items-center gap-1.5 self-start px-1 font-semibold text-brand-700 hover:underline" data-testid="apply-talk">
                       <MessageCircleQuestion aria-hidden="true" className="size-4" /> {a.fund ? '상담 · 현장 실사' : '발표 · 현장 확인'} 준비 ›
                     </button>

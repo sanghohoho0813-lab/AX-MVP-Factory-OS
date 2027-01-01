@@ -2,12 +2,13 @@ import type {
   BusinessType,
   ExemptionKey,
   IndustryRelation,
-  Industry,
   Overconcentration,
   Region,
   StartupForm,
   YesNoUnknown,
 } from '../types'
+
+import { INDUSTRY_ROWS } from './industries'
 
 // 화면 선택지 + 라벨을 한 곳에서 관리 (폼 / 요약문 / PDF 공용)
 export interface Option<T extends string> {
@@ -31,17 +32,6 @@ export const OVERCONCENTRATIONS: Option<Overconcentration>[] = [
   { value: 'yes', label: '예' },
   { value: 'no', label: '아니오' },
   { value: 'unknown', label: '잘 모르겠음' },
-]
-
-export const INDUSTRIES: Option<Industry>[] = [
-  { value: 'manufacturing', label: '제조업' },
-  { value: 'ict', label: '정보통신업' },
-  { value: 'professional', label: '전문서비스업' },
-  { value: 'wholesale_retail', label: '도소매업' },
-  { value: 'restaurant', label: '음식점업' },
-  { value: 'real_estate', label: '부동산업' },
-  { value: 'finance_insurance', label: '금융/보험업' },
-  { value: 'etc', label: '기타' },
 ]
 
 export const STARTUP_FORMS: Option<StartupForm>[] = [
@@ -83,7 +73,7 @@ export const LABEL = {
   businessType: toMap(BUSINESS_TYPES),
   region: toMap(REGIONS),
   overconcentration: toMap(OVERCONCENTRATIONS),
-  industry: toMap(INDUSTRIES),
+  industry: toMap(INDUSTRY_ROWS.map(({ value, label }) => ({ value, label }))),
   startupForm: toMap(STARTUP_FORMS),
   checkItem: toMap(CHECK_ITEMS),
 }

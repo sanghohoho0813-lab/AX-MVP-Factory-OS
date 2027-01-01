@@ -9,6 +9,7 @@
  * - 정책금융 기관 후보: **명시적인 공식 제외조건만** INELIGIBLE. 경험칙으로 탈락 확정 금지 · 1인 제조업을 직원 수만으로 제외 금지.
  *   후보 = 신청 · 승인 보장이 아니다. 고객 화면에 그대로 보내지 않는다(모두 담당자 승인함 — REVIEW_REQUIRED).
  */
+import { tenLimitOf } from '../bizKind'
 
 export type Tri = 'YES' | 'NO' | 'UNKNOWN'
 /** 주된 업종 묶음 — 광업 · 제조업 · 건설업 · 운수업(10명 미만 기준) / 그 밖(5명 미만) / 모름 */
@@ -51,13 +52,8 @@ export interface SizeResult {
 
 /** 업태 · 종목 글 → 주된 업종 묶음(둘 다 걸리거나 모르면 null — 짐작하지 않는다) */
 export function industryClassOf(text: string): IndustryClass {
-  const t = (text || '').replace(/\s+/g, '')
-  if (!t) return null
-  const mfg = /제조|광업|건설|운수|운송|화물/.test(t)
-  const other = /도매|소매|도소매|서비스|음식|숙박|정보통신|소프트웨어|교육|부동산|금융|보건|예술|컨설팅|광고|출판/.test(t)
-  if (mfg && !other) return 'mfg_like'
-  if (other && !mfg) return 'other'
-  return null
+  const ten = tenLimitOf(text)
+  return ten === null ? null : ten ? 'mfg_like' : 'other'
 }
 
 /** 상시근로자 기준선 — 업종을 모르면 null */

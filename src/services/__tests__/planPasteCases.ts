@@ -68,6 +68,16 @@ export function runPlanPaste(check: Check): void {
   check('PP3 보는 것 — 작은 줄을 모은다', items[0].looks === '기술의 차별성 · 기술개발 계획의 구체성' && items[1].looks === '시장성 · 사업화 전략', items)
   check('PP4 배점을 더해 본다 — 100이 아니면 알린다', ownTotal(items) === 100 && /더하면 100점/.test(ownDoubt(items)) && /더하면 70점이에요 — 빠지거나/.test(ownDoubt(items.slice(0, 2))) && /적혀 있지 않았어요/.test(ownDoubt(readCriteria(CASES[8][1]))))
 
+  const told = (t: string) => readCriteria(t).map((x) => `${x.title}:${x.points}:${x.looks}`).join('|')
+  const serial: [string, string, string][] = [
+    ['연번 칸이 있는 표', '연번\t평가항목\t배점\n1\t사업 필요성\t30\n2\t실현 가능성\t40\n3\t기대효과\t30', '사업 필요성:30:|실현 가능성:40:|기대효과:30:'],
+    ['연번 · 평가내용 · 합계', '연번\t평가항목\t평가내용\t배점\n1\t기술성\t기술의 차별성\t40\n2\t사업성\t시장성\t30\n3\t기대효과\t고용 창출\t30\n합계\t\t\t100', '기술성:40:기술의 차별성|사업성:30:시장성|기대효과:30:고용 창출'],
+    ['점수 구간이 붙은 표는 배점 칸을', '평가지표\t평가내용\t배점\t매우우수\t우수\t보통\n기술성\t기술 수준\t30\t30\t25\t20\n사업성\t시장성\t40\t40\t35\t30\n성장성\t매출 전망\t30\t30\t25\t20', '기술성:30:기술 수준|사업성:40:시장성|성장성:30:매출 전망'],
+    ['배점이 앞 칸', '구분\t배점\t평가항목\n기술성\t40\t기술의 혁신성\n사업성\t60\t시장성', '기술성:40:기술의 혁신성|사업성:60:시장성'],
+    ['순번 · 셀 병합', '순번\t평가항목\t세부항목\t배점\n1\t기술성\t혁신성\t20\n\t\t완성도\t20\n2\t사업성\t시장성\t60', '기술성:40:혁신성 · 완성도|사업성:60:시장성'],
+  ]
+  for (const [name, t, want] of serial) check(`PP4b ${name}`, told(t) === want, told(t))
+
   const form = ownForm(items)!
   const ids = form.items.flatMap((i) => i.asks.map((a) => a.id))
   check('PP5 심사표 — 물음 열쇠가 겹치지 않고 · 저장할 수 있는 꼴 · 배점 · 이름은 공고 글 그대로', new Set(ids).size === ids.length && ids.every((x) => /^[a-z-]{2,40}$/.test(x)) && form.items.map((i) => `${i.title} ${i.points}`).join() === '기술성 40점,사업성 30점,역량 30점' && !form.usual && !form.lastYear, form)

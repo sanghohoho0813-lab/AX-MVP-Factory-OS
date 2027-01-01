@@ -57,10 +57,14 @@ function dropEcho(answer: string, question: string): string {
 }
 
 type Mark = 'circ' | 'paren' | 'dot'
-function numberOf(line: string): { n: number; rest: string; mark: Mark; raw: string } | null {
+/** '3. 6. 30까지 시제품' — 다음 차례 번호 뒤에 날짜가 온 것(숫자 세 토막) */
+const numberThenDate = (line: string, n: number): boolean => new RegExp(`^\\s*${n}\\.\\s*(?:[1-9]|1[0-2])\\.\\s*(?:[1-9]|[12]\\d|3[01])(?!\\d)`).test(line)
+
+/** next = 이 차례에 올 번호(알 때만) — 날짜처럼 보여도 그 번호면 번호로 */
+function numberOf(line: string, next = 0): { n: number; rest: string; mark: Mark; raw: string } | null {
   const c = CIRCLED.indexOf(line.trim().charAt(0))
   if (c >= 0) return { n: c + 1, rest: line.trim().slice(1).replace(/^[\s.)]*/, ''), mark: 'circ', raw: line.trim() }
-  if (DATE_HEAD.test(line)) return null
+  if (DATE_HEAD.test(line) && !(next && numberThenDate(line, next))) return null
   const m = NUM_HEAD.exec(line)
   if (!m) return null
   return { n: Number(m[1]), rest: line.slice(m[0].length), mark: /\)/.test(m[0]) ? 'paren' : 'dot', raw: line.trim() }
@@ -70,9 +74,11 @@ function numberOf(line: string): { n: number; rest: string; mark: Mark; raw: str
 function unroll(line: string): string[] {
   const out: string[] = []
   let rest = line
-  for (let h = numberOf(rest); h && h.mark !== 'circ'; h = numberOf(rest)) {
+  let want = 0
+  for (let h = numberOf(rest); h && h.mark !== 'circ'; h = numberOf(rest, want)) {
+    want = h.n + 1
     const next = new RegExp(`\\s(${h.n + 1}${h.mark === 'paren' ? '\\)' : '\\.'}\\s)`).exec(h.rest)
-    if (!next || next.index === 0 || DATE_HEAD.test(h.rest.slice(next.index + 1))) break
+    if (!next || next.index === 0 || (DATE_HEAD.test(h.rest.slice(next.index + 1)) && !numberThenDate(h.rest.slice(next.index + 1), h.n + 1))) break
     const at = rest.length - h.rest.length + next.index
     out.push(rest.slice(0, at).trim())
     rest = rest.slice(at + 1)
@@ -92,7 +98,12 @@ export function splitReply(reply: string, asks: readonly ReplyAsk[]): { picks: R
   // ① 번호
   const byNum = new Map<number, string[]>()
   const loose: string[] = []
-  const heads = lines.map(numberOf)
+  let due = 1
+  const heads = lines.map((l) => {
+    const h = numberOf(l, due)
+    if (h?.mark === 'dot') due = h.n + 1
+    return h
+  })
   let cur: number | null = null
   let main: Mark | null = null
   /** 답 안의 목록을 읽는 중 — 그 꼴과 다음에 올 번호 */
@@ -119,6 +130,9 @@ export function splitReply(reply: string, asks: readonly ReplyAsk[]): { picks: R
       const prev = byNum.get(cur) ?? []
       byNum.set(cur, h.rest ? [...prev, h.rest] : prev)
     } else if (cur != null) {
+      // '6. 30까지' — 날짜로 읽었지만 마침 다음 번호이고 그 번호가 뒤에도 없으면 헷갈린다
+      const m = /^\s*(\d{1,2})\.\s*\d/.exec(l)
+      if (m && Number(m[1]) === cur + 1 && cur + 1 <= asks.length && !heads.slice(i + 1).some((x) => x?.n === (cur ?? 0) + 1)) unsure = true
       byNum.set(cur, [...(byNum.get(cur) ?? []), l])
     } else loose.push(l)
   })

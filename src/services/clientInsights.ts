@@ -34,6 +34,7 @@ import { policyApplyAsk, policyApplyMessage } from './policyApply'
 import { judge } from '../tools/startupTax/lib/judgement'
 import { EMPTY_FORM, openSavedForm } from '../tools/startupTax/lib/formDefaults'
 import { isStartupTaxJudged, loadStartupTaxForm, normalizeStartupTaxForm, startupTaxEditedAt, startupTaxJudgedAt } from '../tools/startupTax/lib/formStore'
+import { finerIndustry } from '../tools/startupTax/lib/industries'
 import { METRO_POP_DECLINE, startupCreditOverlap } from '../tools/startupTax/lib/rules'
 import { zone27Of, type Zone27 } from '../tools/startupTax/lib/zones'
 import type { FormData as StartupForm, Region } from '../tools/startupTax/types'
@@ -322,8 +323,10 @@ export function prefillStartupForm(form: StartupForm, facts: ClientFacts): { nex
     next.startupDate = facts.establishedAt
     filled.push('창업일')
   }
-  if (!next.industry && facts.industry) {
-    next.industry = facts.industry as StartupForm['industry']
+  // D-1100 예전 화면에 없던 이름(카페 · 통신판매 · 건설 …)은 사람이 새 목록에서 고른 적이 없을 때만 업체 기록대로
+  const finer = next.industryPicked ? null : finerIndustry(next.industry, facts.industry)
+  if ((!next.industry && facts.industry) || finer) {
+    next.industry = finer ?? (facts.industry as StartupForm['industry'])
     filled.push('업종')
   }
   // D-325 서류함의 벤처기업확인서 '확인일' → 창업벤처중소기업 감면(§6②)

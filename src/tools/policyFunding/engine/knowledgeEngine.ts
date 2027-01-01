@@ -10,6 +10,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { josa } from "../../../lib/josa";
+import { bizKindsOf } from "../../../services/bizKind";
 import type {
   DiagnosisInput,
   DiagnosisResult,
@@ -277,6 +278,8 @@ export function inferIndustryCategory(text: string | null | undefined): Industry
   // 4) 파는 일 (부품 도소매 · 기계 판매 도매 → 도소매)
   if (has("도소매", "도매", "소매", "판매", "유통", "쇼핑몰", "무역", "상사") || /(^|[^스])마트/.test(s)) // "스마트"는 마트가 아니다
     return "도소매";
+  // '전자출판 · 영상물 제작 · 시스템 통합' — '전자' 때문에 제조로 세거나 모르는 업종으로 두지 않는다
+  if (bizKindsOf(text)[0] === "ict") return "IT/지식서비스";
   // 5) 제조 쪽 낱말 (파는 말이 없을 때만)
   if (has("부품", "금속", "기계", "섬유", "화학", "전자"))
     return "제조";

@@ -17,32 +17,13 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { josa } from '../../lib/josa'
 import { customFactEntries, readFact, usableFactValue, wonOf } from '../../services/customerFacts'
 import { entityKindOf } from '../../services/clientOrder'
+import { startupIndustryOf } from '../startupTax/lib/industries'
 
 /**
- * 업체가 적어 둔 업종 말 → 창업감면·정책자금이 쓰는 업종 값.
- * D-136: **감면 · 지원에서 빠지는 업종(부동산 · 금융)을 먼저 본다** — 예전에는 '부동산개발업' 이 '개발' 로
- * 정보통신이 되고 '부동산 컨설팅' 이 전문서비스가 되어, 안 되는 업종이 된다고 나왔다.
- * '임대' 는 부동산 임대일 때만 부동산(장비 · 차량 임대는 다른 업종 — 모르면 비워 둔다).
+ * 업체가 적어 둔 업종 말 → 창업감면 판정기가 쓰는 업종 값(못 읽거나 대상인 것 · 아닌 것이 섞였으면 빈 글자).
+ * D-1100 읽는 곳은 `services/bizKind` 하나 · 값과 대상 여부는 `startupTax/lib/industries` 하나(조특법 §6③ 목록).
  */
-const INDUSTRY_WORDS: { value: string; words: string[] }[] = [
-  { value: 'real_estate', words: ['부동산', '건물임대', '주택임대', '상가임대', '토지임대', '분양'] },
-  { value: 'finance_insurance', words: ['금융', '보험', '대부', '투자자문', '신탁'] },
-  { value: 'manufacturing', words: ['제조', '생산', '가공', '공장'] },
-  { value: 'ict', words: ['정보통신', 'IT', '소프트웨어', 'SW', '플랫폼', '앱', '시스템', '개발'] },
-  { value: 'professional', words: ['전문', '컨설팅', '엔지니어링', '설계', '연구'] },
-  { value: 'wholesale_retail', words: ['도소매', '도매', '소매', '유통', '판매', '무역'] },
-  { value: 'restaurant', words: ['음식', '식당', '외식', '카페'] },
-]
-
-/** 업체의 업종 글에서 도구가 아는 값 찾기 (못 찾으면 빈 글자) */
-export function industryValueOf(text: string): string {
-  const t = (text ?? '').replace(/\s/g, '')
-  if (!t) return ''
-  for (const row of INDUSTRY_WORDS) {
-    if (row.words.some((w) => t.includes(w))) return row.value
-  }
-  return ''
-}
+export const industryValueOf = (text: string): string => startupIndustryOf(text)
 
 /**
  * 법인인지 개인인지 (D-209 — 상황 예시 판정 fitContext 와 같은 규칙).
@@ -192,7 +173,8 @@ export function clientFacts(record: ClientOpsRecord, today: Date): ClientFacts {
     representativeBirth: birth,
     establishedAt: established,
     // D-244: 앞 칸 글이 있어도 아는 업종이 아니면 다음 칸으로 — 업태 '제조업' · 종목 '정밀기계 부품' 이 예전엔 '모름' 이었다
-    industry: industryValueOf(record.industry) || industryValueOf(record.businessItem) || industryValueOf(record.businessCategory),
+    // D-1100 업태 · 종목 · 직접 적은 업종을 한 번에 — 한 칸씩 보면 '음식점업 · 커피전문점' 의 한쪽만 본다
+    industry: industryValueOf([record.businessCategory, record.businessItem, record.industry].map((v) => (v ?? '').trim()).filter(Boolean).join(' · ')),
     // D-165: 업종 칸이 비면 사업자등록증의 업태 · 종목으로 — 업체 상세 판정 카드와 도구가 같은 업종을 쓴다
     industryText: (record.industry ?? '').trim() || [record.businessCategory, record.businessItem].map((v) => (v ?? '').trim()).filter(Boolean).join(' '),
     employeeCount: employeeCountOf(usableFactValue(record, 'employeeCount')),
