@@ -205,6 +205,8 @@ import { journalTouch } from '../services/recontact'
 import { gotNoticeCount, useClientNow, useLeadJournal, type NowKind } from '../components/ops/clientNow'
 import { twinsOf } from '../services/clientTwin'
 import { saveUploadLink } from '../services/uploadLink'
+import { askedIn, docSeason, withYearDocsAsked, yearDocsOf, yearDocsText } from '../services/yearDocs'
+import type { GreetSeason } from '../services/greeting'
 import { DocRequestPanel } from '../components/ops/DocRequestPanel'
 import { requestFollowUpText } from '../services/recoFollowUp'
 import { addDaysLocal } from '../services/clientOpsNextAction'
@@ -345,7 +347,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const [notFound, setNotFound] = useState(false)
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [openCards, setOpenCards] = useState<Record<string, boolean>>({})
-  const [message, setMessage] = useState<{ title: string; description: string; text: string; /** D-512 '아직 안 온 것 다시 요청' 문구 — 새 요청이 아니라 그 요청에 '다시 보냄' */ resendId?: string } | null>(null)
+  const [message, setMessage] = useState<{ title: string; description: string; text: string; /** D-1082 지난해 서류 부탁 — 오늘 창과 같은 한 철에 한 번 */ yearDocs?: GreetSeason; /** D-512 '아직 안 온 것 다시 요청' 문구 — 새 요청이 아니라 그 요청에 '다시 보냄' */ resendId?: string } | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   // D-479 서류 읽기 창 · 서류 분석은 첫 화면에서 빼고, 화면이 뜬 뒤 조용히 받아 둔다(누를 때 기다리지 않게)
   useEffect(() => {
@@ -1328,6 +1330,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       createTodo: (content, due) => createJournalEntry(workspaceId, userId, { entryType: 'follow_up', entryDate: today, content, clientId: record.id, dueDate: due }),
     })
 
+  const oldDocs = contractStageOf(record.status) === 'signed' && !record.archivedAt && !askedIn(record, docSeason(today)) ? yearDocsOf(record, today) : []
   /** 새 요청 문구인가(다시 요청 문구는 resendText 가 주소를 이미 붙인다) */
   const isRequestMessage = Boolean(message && /요청/.test(message.title) && !message.resendId)
   /** 열린 올리기 링크가 있으면 요청 문구 끝에 주소 한 줄 */
@@ -2284,6 +2287,26 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               }}
             />
           </Suspense>
+        )}
+
+        {/* D-1082 지난해 것이 없는 서류 — 계약 중인 고객만 · 이 철에 부탁했으면 사라진다 */}
+        {oldDocs.length > 0 && (
+          <button
+            type="button"
+            onClick={() =>
+              setMessage({
+                title: '지난해 서류 요청',
+                description: '지난해 것이 없는 서류만 골랐습니다. 보낸 뒤 [보냈어요] 를 누르면 서류가 들어올 때마다 줄어들어요.',
+                text: yearDocsText({ ...record, uploadHint: undefined }, oldDocs, today),
+                yearDocs: docSeason(today),
+              })
+            }
+            className="tap t-sub inline-flex min-h-10 items-center gap-1.5 self-start text-left font-semibold break-keep text-brand-700 hover:underline"
+            data-testid="year-docs-ask"
+            data-guide="fn-year-docs"
+          >
+            <Send aria-hidden="true" className="size-4 shrink-0" /> 지난해 서류 {oldDocs.length}가지 부탁하기
+          </button>
         )}
 
         {/* D-512 보낸 요청 문구가 남아 — 며칠째 · n/m 받음 · 남은 것만 다시 요청 · 다 받으면 할 일까지 끝내기 */}
@@ -3615,6 +3638,17 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                   const base = latestRef.current ?? record
                   const ok = await commit(withRequestResentLogged(base, resendId, today))
                   return ok ? '서류함 ‘요청한 서류’ 에 다시 보낸 날로 적었어요' : false
+                },
+              }
+            }
+            const season = message.yearDocs
+            if (season) {
+              return {
+                label: '보냈어요',
+                doneLabel: '요청함으로 적음',
+                run: async () => {
+                  const next = withYearDocsAsked(latestRef.current ?? record, messageText, season, today, nowIso())
+                  return !next || (await commit(next)) ? '서류함에 ‘요청함’ 으로 적었어요 — 말씀드린 날이 지나도 안 오면 오늘 ‘보낼 안내’ 에 떠요' : false
                 },
               }
             }

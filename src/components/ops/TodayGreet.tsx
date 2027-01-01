@@ -1,11 +1,12 @@
 /**
  * D-1044 오늘 — 새해 · 설 · 추석 앞에만 보이는 '새해 인사 12분' 칩(보낼 안내와 나란히). 다 보냈거나 [이번엔 안 보내기] 면 사라진다.
+ * D-1082 그다음은 '지난해 서류 부탁 n분'(1월 · 4월 · 7월).
  * D-1079 1월에는 인사를 마친 뒤 같은 자리에 '올해 달라진 것 안내 n분' — 한 번에 칩 하나만.
  * 말로 연 것('/?greet=1')은 때가 아니어도 다음에 올 인사로 열린다. 대표가 팀장 화면을 볼 때는 그리지 않는다.
  */
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { PartyPopper } from 'lucide-react'
+import { FileText, PartyPopper } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { useViewingPilot } from '../../auth/osAccess'
 import { greetRows, greetSeasonNext, seasonsNow, type GreetSeason } from '../../services/greeting'
@@ -77,14 +78,14 @@ export function TodayGreet({
           aria-label={`${label} — 한 분씩 넘기며 보내요`}
           data-testid="today-greet"
           data-count={count}
-          data-guide={now.kind === 'law' ? 'fn-year-news' : 'fn-greet'}
+          data-guide={now.kind === 'law' ? 'fn-year-news' : now.kind === 'docs' ? 'fn-year-docs' : 'fn-greet'}
           className={
             chip
               ? 'tap inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-left hover:border-slate-300 hover:bg-slate-50'
               : 'tap t-sub inline-flex shrink-0 items-center gap-1.5 font-semibold text-brand-700 hover:underline'
           }
         >
-          <PartyPopper aria-hidden="true" className={`size-4 shrink-0 ${chip ? 'text-slate-500' : ''}`} />
+          {now.kind === 'docs' ? <FileText aria-hidden="true" className={`size-4 shrink-0 ${chip ? 'text-slate-500' : ''}`} /> : <PartyPopper aria-hidden="true" className={`size-4 shrink-0 ${chip ? 'text-slate-500' : ''}`} />}
           {chip ? (
             <>
               <span className="t-sub break-keep whitespace-nowrap text-slate-600">{now.word}</span>
@@ -113,7 +114,7 @@ export function TodayGreet({
                   ? () => {
                       keep({ ...prefs, skip: true })
                       setShown(null)
-                      showToast(shown.kind === 'law' ? '올해는 보내지 않기로 했어요' : `이번 ${shown.word}는 넘겼어요`, { label: '되돌리기', onClick: () => keep({ ...prefs, skip: false }) })
+                      showToast(shown.kind === 'law' ? '올해는 보내지 않기로 했어요' : shown.kind === 'docs' ? '이번에는 부탁하지 않기로 했어요' : `이번 ${shown.word}는 넘겼어요`, { label: '되돌리기', onClick: () => keep({ ...prefs, skip: false }) })
                     }
                   : undefined
               }

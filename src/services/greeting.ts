@@ -22,6 +22,7 @@ import { leftAs } from './leftClient'
 import type { OutboundNotice } from './outbound'
 import { lastContact, talkedOn, type ContactTouch } from './recontact'
 import { salesStageOf } from './salesPipeline'
+import { docSeason, yearDocRows } from './yearDocs'
 import { NEWS_YEAR, TELL_OFF, TELL_ORDER, newsInYear, tellBody, type TellId } from './yearNews'
 
 const DAY = /^\d{4}-\d{2}-\d{2}/
@@ -88,6 +89,7 @@ export function greetSeasonNow(today: string): GreetSeason | null {
 /** 지금 · 아니면 다음에 올 때(말로 '설 인사 보낼래' 라고 했을 때) */
 export function greetSeasonNext(today: string, kind?: GreetKind | 'holiday' | null): GreetSeason | null {
   if (kind === 'law') return newsSeason(today)
+  if (kind === 'docs') return docSeason(today)
   return greetSeasons(today).find((s) => today <= s.until && (!kind || s.kind === kind || (kind === 'holiday' && s.kind !== 'year'))) ?? null
 }
 /**
@@ -97,10 +99,9 @@ export function greetSeasonNext(today: string, kind?: GreetKind | 'holiday' | nu
 export function newsSeason(today: string): GreetSeason | null {
   return newsInYear(today) ? { kind: 'law', id: `${GREET_PREFIX}${NEWS_YEAR}-law`, word: GREET_WORD.law, from: `${NEWS_YEAR}-01-04`, until: `${NEWS_YEAR}-01-29`, day: `${NEWS_YEAR}-01-01`, back: '' } : null
 }
-/** 지금 오늘 화면에 띄울 차례 — 인사가 먼저, 다 보냈으면 제도 안내 */
+/** 지금 오늘 화면에 띄울 차례 — 인사가 먼저, 다 보냈으면 제도 안내, 그다음 지난해 서류 부탁 */
 export function seasonsNow(today: string): GreetSeason[] {
-  const news = newsSeason(today)
-  return [greetSeasonNow(today), news && news.from <= today && today <= news.until ? news : null].filter((s): s is GreetSeason => s !== null)
+  return [greetSeasonNow(today), newsSeason(today), docSeason(today)].filter((s): s is GreetSeason => s !== null && s.from <= today && today <= s.until)
 }
 /** 제도 안내에 처음 켜 두는 것 */
 export const TELL_DEFAULT: readonly TellId[] = TELL_ORDER.filter((id) => !TELL_OFF.has(id))
@@ -146,6 +147,7 @@ const ORDER: Readonly<Record<GreetGroup, number>> = { client: 0, talk: 1, other:
 
 /** 인사 드릴 분들 — 계약 고객 → 이야기 나눈 분 → 그 밖에(보관한 업체는 뺀다) */
 export function greetRows(records: readonly ClientOpsRecord[], season: GreetSeason, today: string, sender = '', touch?: ReadonlyMap<string, ContactTouch> | null, extra = '', tell: readonly TellId[] = TELL_DEFAULT): GreetRow[] {
+  if (season.kind === 'docs') return yearDocRows(records, season, today, sender, extra)
   const on = new Set(tell)
   const people = new Map<string, { r: ClientOpsRecord; group: GreetGroup; why: string; who: string }[]>()
   for (const r of records) {

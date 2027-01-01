@@ -832,7 +832,8 @@ RegExp(`— (?:${Object.values({
 	year: "새해 인사",
 	seol: "설 인사",
 	chuseok: "추석 인사",
-	law: "올해 달라진 것 안내"
+	law: "올해 달라진 것 안내",
+	docs: "지난해 서류 부탁"
 }).join("|")})$`);
 //#endregion
 //#region src/services/fundDay.ts

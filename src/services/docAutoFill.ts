@@ -13,6 +13,7 @@
  *
  * 규칙 계산이다 — 외부 호출 없음. 저장은 부르는 쪽.
  */
+import { readVatCert } from './vatDoc'
 import type { ClientOpsRecord, DocumentKey } from '../types/clientOps'
 import { factCandidatesFromDocText } from './docFacts'
 import { CUSTOM_FACT_PREFIX, NOTE_OTHER_NAME, addressAgreeKey, customFactValue, formatWon, pendingFacts, readFact, withFactCandidates, withFactDecisions, parseWonInput, type PendingFact } from './customerFacts'
@@ -230,6 +231,13 @@ function docKindOf(record: ClientOpsRecord): (key: DocumentKey) => string {
  * D-311 부가세 과세표준증명 매출은 재무제표 · 크레탑 · 직접 적은 매출에 밀린다 — 같은 해이거나 더 최근 해 값이 이미 있으면(연도를 모르는 값도) 묻지 않는다.
  * 부가세 서류끼리면(다시 받은 증명) 다르면 묻는다.
  */
+/** 부가세 증명의 그해 합계(1 ~ 12월 · 겹침 없음)가 적어 둔 매출과 거의 같은가 */
+function vatAgrees(text: string, year: number, written: string): boolean {
+  const y = readVatCert(text)?.years.find((v) => v.year === year)
+  const won = Number(written.replace(/[^\d]/g, ''))
+  return !!y && y.full && !y.overlap && won > 0 && Math.abs(y.total - won) <= won * 0.01
+}
+
 function vatYields(record: ClientOpsRecord, year: string, source = 'vatCertificate'): boolean {
   const f = readFact(record, 'revenue')
   if (!f || f.status === 'missing') return false
@@ -426,6 +434,8 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
     // D-391 더 최근 달 원천세 신고서 — 앞 달 값을 바로 바꾼다(묻지 않음)
     const newerMonth = (p: PendingFact) => {
       const m = rec.factMeta?.[p.key]
+      // D-1082 결산 매출 뒤에 온 부가세 증명 — 겹치는 해의 합계가 결산 매출과 1% 안이면(면세 매출이 없는 회사) 더 새 해 매출로 바꾼다. 다르면 예전처럼 묻는다
+      if (p.key === 'revenue' && p.source === 'vatCertificate' && m && ['financialStatements', 'taxReturn', 'incomeCertificate'].includes(m.source) && yearOf(p.asOf) > yearOf(m.asOf)) return vatAgrees(doc.text, Number(yearOf(m.asOf)), readFact(rec, 'revenue')?.value ?? '')
       // D-408 매출 추이 — 서류끼리면 더 최근 해(같은 해면 재무제표가 사업장현황신고서를)가 바로 바꾼다
       if (isYearlyLine(p.key) && TREND_DOCS.has(p.source) && m && TREND_DOCS.has(m.source)) return trendBeats(p, m)
       if (!p.asOf || p.asOf <= (m?.asOf ?? '')) return false

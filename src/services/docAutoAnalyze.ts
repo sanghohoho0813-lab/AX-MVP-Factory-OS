@@ -24,14 +24,15 @@
 import { companyNoAnchor, foreignDocNote, foreignDocOf, otherNameOf } from './foreignDoc'
 import type { ClientOpsRecord } from '../types/clientOps'
 import { withToolResult } from './clientOpsService'
-import { formatWon, pendingFacts, readFact, usableFactValue, withFactDecisions, withFactValue } from './customerFacts'
+import { formatWon, pendingFacts, readFact, usableFactValue, withFactCandidates, withFactDecisions, withFactValue } from './customerFacts'
 import { placeOf } from './grants/grantMatch'
-import { autoFillFromDocs, latestFsYear, type FilledFact, type ReadDoc } from './docAutoFill'
+import { NOTE_CONFLICT, autoFillFromDocs, latestFsYear, type FilledFact, type ReadDoc } from './docAutoFill'
 import { holdersLine, looksLikeShareholderRegister, readShareholderDoc, type RegisterRead } from './shareholderDoc'
 import { readRegistryTax, readRetireMultiple } from './registryTax'
 import { ASSUMPTIONS, wonOf } from './taxPlan'
 import { detectDocSource } from './koreanDocParser'
 import { fixOcrHeads } from './docClassify'
+import { employeeCountOf } from '../tools/shared/clientPrefill'
 import { parseFinancialStatement } from './finStatementParser'
 import { latestFullYear, looksLikeVatCert, readVatCert, vatSummary } from './vatDoc'
 import { ceoWageReceipt, looksLikePayrollLedger, looksLikeWageReceipt, monthlyPayOf, readLedgerCeoPay, readWageReceipts } from './wageReceipt'
@@ -174,10 +175,24 @@ export async function analyzeUploadedDocs(
           createdAt: now,
         })
         // 재직 인원 — 비어 있으면 넣는다(명부에서 센 숫자). D-391 원천세 신고서로 먼저 들어간 인원(그달 급여 받은 사람)은 명부 재직 인원으로 바꾼다
+        // D-1082 더 뒤에 발급한 명부면 지난 명부 · 크레탑의 인원을 바꾼다(예전에는 비어 있을 때만 — 새 명부를 올려도 지난해 직원 수로 판정했다).
+        //        사람이 적은 인원은 덮지 않고 묻는다 — 명부 발급일보다 먼저 적은 것일 때만(어제 들은 숫자를 지난주 명부로 묻지 않게)
         const empNow = readFact(rec, 'employeeCount')
-        if ((empNow?.value ?? '') === '' || (empNow?.source === 'withholding' && empNow.value !== String(analysis.counts.activeCount))) {
-          rec = withFactValue(rec, 'employeeCount', String(analysis.counts.activeCount), { source: 'payrollRoster', status: 'entered', asOf: parsed.meta?.issueDate ?? '', now })
-          entered.push({ key: 'employeeCount', label: '직원 수', display: `${analysis.counts.activeCount}명`, fileName: rDoc.fileName })
+        const active = analysis.counts.activeCount
+        const issued = parsed.meta?.issueDate ?? ''
+        const was = empNow?.value ? employeeCountOf(empNow.value) : null
+        const empty = (empNow?.value ?? '') === ''
+        const byHand = !empty && (empNow?.source === 'manual' || empNow?.source === 'meeting')
+        const wrote = (rec.factMeta?.employeeCount?.updatedAt ?? '').slice(0, 10)
+        const newer = !empty && !!issued && was !== active && (byHand ? !!wrote && wrote < issued : issued > (empNow?.asOf ?? '').slice(0, 10))
+        // 명부에 적힌 사업장 이름이 이 업체와 다르면 바꾸지 않고 묻는다
+        const ours = sameCompany(rec, parsed.meta?.workplace ?? '', parsed.meta?.bizNo ?? '')
+        if (empty || (empNow?.source === 'withholding' && empNow.value !== String(active)) || (newer && !byHand && ours)) {
+          rec = withFactValue(rec, 'employeeCount', String(active), { source: 'payrollRoster', status: 'entered', asOf: issued, now })
+          entered.push({ key: 'employeeCount', label: '직원 수', display: `${active}명${newer && was !== null ? `(전에는 ${was}명)` : ''}`, fileName: rDoc.fileName })
+        } else if (newer) {
+          rec = withFactCandidates(rec, [{ key: 'employeeCount', value: String(active), source: 'payrollRoster', asOf: issued, ref: `roster:${issued}:${active}`, note: NOTE_CONFLICT }], now, makeId)
+          flagged.push({ key: 'employeeCount', label: '직원 수', display: `${active}명`, fileName: rDoc.fileName, note: NOTE_CONFLICT })
         }
         roster = { fileName: rDoc.fileName, employees: analysis.counts.totalEmp, active: analysis.counts.activeCount, candidates: basic ? 0 : analysis.candidateSubsidyCount, youthDeadlines: basic ? 0 : youth.length }
       }

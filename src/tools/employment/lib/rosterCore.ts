@@ -206,7 +206,7 @@ function extractMeta(grid: Grid, headerIdx: number): RosterMeta {
     for (let j = 0; j < row.length; j++) {
       const cell = String(row[j] == null ? '' : row[j])
       if (!bizNo) {
-        const bm = cell.match(/\d{3}-\d{2}-\d{5}/)
+        const bm = cell.match(/(?<![\d-])\d{3}-\d{2}-\d{5}(?!\d)/)
         if (bm) bizNo = bm[0]
       }
       if (!workplace && /사업장|상호|회사명|기관명/.test(cell)) {
@@ -551,12 +551,18 @@ function extractIssueDate(t: string): string | null {
 function extractMetaFromText(t: string): RosterMeta {
   let workplace = ''
   let bizNo = ''
-  const bm = t.match(/\d{3}-\d{2}-\d{5}/)
+  const bm = t.match(/(?<![\d-])\d{3}-\d{2}-\d{5}(?!\d)/)
   if (bm) bizNo = bm[0]
-  const wm = t.match(/사업장\s*(?:명|명칭)?\s*[:：]?\s*([가-힣A-Za-z0-9()㈜]{2,30})/)
-  if (wm) {
-    const v = wm[1].split(/사업자|관리번호|등록번호/)[0].trim()
-    if (v && !/^명/.test(v)) workplace = v
+  // 제목 '사업장 가입자 명부' 를 사업장 이름으로 읽지 않는다 — '사업장명(칭)' 이 붙은 것이 먼저
+  for (const re of [/사업장\s*(?:명칭|명)\s*[:：]?\s*([가-힣A-Za-z0-9()㈜]{2,30}(?:\s?(?:주식회사|\(주\)))?)/g, /사업장\s*[:：]?\s*([가-힣A-Za-z0-9()㈜]{2,30})/g]) {
+    for (const wm of t.matchAll(re)) {
+      const v = wm[1].split(/사업자|사업장|관리번호|등록번호/)[0].trim()
+      if (v && !/^명|가입자|명부|관리|번호|소재지|주소/.test(v)) {
+        workplace = v
+        break
+      }
+    }
+    if (workplace) break
   }
   return { workplace: workplace, bizNo: bizNo, issueDate: extractIssueDate(t) }
 }

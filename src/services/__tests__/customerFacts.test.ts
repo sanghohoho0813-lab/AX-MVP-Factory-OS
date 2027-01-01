@@ -1,3 +1,4 @@
+import { parseRosterTable } from '../../tools/employment/lib/rosterCore'
 /**
  * 고객 사실 창고 시험 (D-128) — 자료는 한 번, 확인은 최소, 고객 정보는 하나, 모듈은 다시 쓴다.
  *  - 사실의 자리: 업체 칸이 있으면 그 칸, 없으면 factValues 한 곳(복제 없음)
@@ -3602,6 +3603,57 @@ await (async () => {
   const st = (issuedAt: string, now: string) => documentStatus('financialStatements', { received: true, issuedAt } as never, now)
   check('D-1073 새해 첫날 모든 재무제표가 만료되지 않는다(다음 결산서가 나올 때까지)', !st('2025-12-31', '2027-01-02').expired && st('2025-12-31', '2027-06-02').expired, JSON.stringify([st('2025-12-31', '2027-01-02'), st('2025-12-31', '2027-06-02')]))
   check('D-1073 발급일이 적힌 것은 예전 그대로 12개월', st('2025-06-10', '2026-06-20').expired, JSON.stringify(st('2025-06-10', '2026-06-20')))
+})()
+
+/* D-1082 해가 바뀐 뒤 새로 받은 명부 · 부가세 증명이 지난해 숫자를 바꾼다 */
+await (async () => {
+  const now = '2027-02-16T01:00:00.000Z'
+  let n = 0
+  const ctx = { now, today: '2027-02-16', makeId: () => `yd${(n += 1)}`, basic: true }
+  const roster = (issued: string, people: number, place = '한솔테크(주)') => ({
+    key: 'payrollRoster' as const,
+    fileName: '명부.xls',
+    method: 'text' as const,
+    docSure: true,
+    text: ['4대보험 사업장 가입자 명부', `사업장명: ${place}`, `발급일시 ${issued}`, ['성명', '주민등록번호', '자격취득일'].join('\t'), ...Array.from({ length: people }, (_, i) => [`직원${'가나다라마바사아자차카타파하'[i]}`, `8${i % 10}010${1 + (i % 9)}-1234567`, '2020-03-01'].join('\t'))].join('\n'),
+  })
+  const base = (meta: { source: string; asOf: string; updatedAt?: string } | null, count = '5') =>
+    normalizeClientOps({ id: 'yd', companyName: '한솔테크(주)', employeeCount: count, ...(meta ? { factMeta: { employeeCount: { status: 'confirmed', confirmedAt: '', updatedAt: '2026-04-02T01:00:00.000Z', ...meta } } } : {}), createdAt: now, updatedAt: now } as never)
+  const run = async (r: ReturnType<typeof base>, d: ReturnType<typeof roster>) => {
+    const { record, summary } = await analyzeUploadedDocs(r, [d as never], ctx)
+    return { count: readFact(record, 'employeeCount')?.value, asOf: readFact(record, 'employeeCount')?.asOf, ask: pendingFacts(record).filter((p) => p.key === 'employeeCount').map((p) => p.value), entered: summary.entered.filter((e) => e.key === 'employeeCount').map((e) => e.display) }
+  }
+  const a = await run(base({ source: 'payrollRoster', asOf: '2026-02-10' }), roster('2027.02.10', 8))
+  check('D-1082 더 뒤에 발급한 명부가 지난 명부의 직원 수를 바꾼다(전에는 5명)', a.count === '8' && a.asOf === '2027-02-10' && a.ask.length === 0 && a.entered[0] === '8명(전에는 5명)', JSON.stringify(a))
+  const b = await run(base({ source: 'payrollRoster', asOf: '2026-02-10' }), roster('2025.03.10', 8))
+  check('D-1082 더 앞서 발급한 명부는 그대로', b.count === '5' && b.ask.length === 0, JSON.stringify(b))
+  const c = await run(base({ source: 'manual', asOf: '' }), roster('2027.02.10', 8))
+  check('D-1082 사람이 먼저 적은 직원 수는 덮지 않고 묻는다', c.count === '5' && c.ask.join() === '8', JSON.stringify(c))
+  const d = await run(base({ source: 'manual', asOf: '', updatedAt: '2027-02-15T01:00:00.000Z' }), roster('2027.02.10', 8))
+  check('D-1082 명부 발급일 뒤에 적은 숫자 · 같은 수면 묻지 않는다', d.count === '5' && d.ask.length === 0 && (await run(base({ source: 'manual', asOf: '' }, '8명'), roster('2027.02.10', 8))).ask.length === 0, JSON.stringify(d))
+  const e = await run(base({ source: 'payrollRoster', asOf: '2026-02-10' }), roster('2027.02.10', 8, '다른회사(주)'))
+  check('D-1082 사업장 이름이 다른 명부는 바꾸지 않고 묻는다', e.count === '5' && e.ask.join() === '8', JSON.stringify(e))
+
+  // 명부 머리 읽기 — 제목 '사업장 가입자 명부' 는 사업장 이름이 아니고, 이어 붙은 날짜는 사업자등록번호가 아니다
+  const meta = (line: string) => parseRosterTable(['4대보험 사업장 가입자 명부', line, '발급일시 2027.02.10', '직원가 800101-1****** 2024-01-01 2024-01-01'].join('\n')).meta
+  check('D-1082 명부 머리 — 사업장 이름 · 사업자등록번호', meta('사업장명: 한솔테크(주)').workplace === '한솔테크(주)' && meta('사업장명: 한솔테크(주)').bizNo === '' && meta('사업장명칭 한솔테크 주식회사 사업장관리번호 123-81-67890-0').bizNo === '123-81-67890' && /^한솔테크/.test(meta('사업장명칭 한솔테크 주식회사 사업장관리번호 123-81-67890-0').workplace) && meta('').workplace === '', JSON.stringify([meta('사업장명: 한솔테크(주)'), meta('사업장명칭 한솔테크 주식회사 사업장관리번호 123-81-67890-0'), meta('')]))
+
+  const vat = (y25: [string, string]) => ({
+    key: 'custom_vat' as never,
+    fileName: 'scan.pdf',
+    method: 'text' as const,
+    docSure: true,
+    text: ['부가가치세 과세표준증명', '상호(법인명) 한솔테크(주)', '과세기간 2025년 01월 01일 ~ 2026년 12월 31일', '과세기간 신고구분 신고일 과세표준 납부할세액', `2025.01.01~2025.06.30 확정 2025.07.25 ${y25[0]} 1,000`, `2025.07.01~2025.12.31 확정 2026.01.25 ${y25[1]} 1,000`, '2026.01.01~2026.06.30 확정 2026.07.25 1,900,000,000 1,000', '2026.07.01~2026.12.31 확정 2027.01.25 2,200,000,000 1,000', '위와 같이 증명합니다.', '2027년 02월 12일'].join('\n'),
+  })
+  const fin = normalizeClientOps({ id: 'yv', companyName: '한솔테크(주)', factValues: { revenue: '3000000000' }, factMeta: { revenue: { source: 'financialStatements', status: 'confirmed', asOf: '2025', confirmedAt: '', updatedAt: '2026-04-02T01:00:00.000Z' } }, createdAt: now, updatedAt: now } as never)
+  const rev = async (y25: [string, string]) => {
+    const { record } = await analyzeUploadedDocs(fin, [vat(y25) as never], ctx)
+    return { won: readFact(record, 'revenue')?.value, asOf: readFact(record, 'revenue')?.asOf, ask: pendingFacts(record).filter((p) => p.key === 'revenue').length }
+  }
+  const same = await rev(['1,400,000,000', '1,600,000,000'])
+  check('D-1082 증명의 2025년 합계가 결산 매출과 같으면 2026년 매출로 바꾼다', same.won === '4100000000' && same.asOf === '2026' && same.ask === 0, JSON.stringify(same))
+  const part = await rev(['900,000,000', '1,000,000,000'])
+  check('D-1082 다르면(면세 매출이 빠졌을 수 있음) 예전처럼 묻는다', part.won === '3000000000' && part.ask === 1, JSON.stringify(part))
 })()
 
 console.log(`\ncustomer-facts: ${passed} passed, ${failed} failed`)

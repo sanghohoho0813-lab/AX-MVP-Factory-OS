@@ -18,4 +18,17 @@ export function greetAsk(text: string): GreetKind | 'holiday' | null {
   const m = RE.exec(t)
   return m ? KIND_OF(m[1]) : null
 }
+/**
+ * D-1082 '고객들한테 작년 서류 부탁하자 · 지난해 자료 요청 보내자 · 새해 서류 부탁할 곳 어디야' — 지난해 서류 부탁 창(오늘 ?greet=docs).
+ * 업체를 말한 것('한솔테크 작년 재무제표 부탁해 줘')은 그 업체 길이 받는다.
+ */
+const DOCS = new RegExp(`^${WHO}(?:지난\\s*해|작년|새해|20\\d{2}\\s*년)\\s*(?:것\\s*)?(?:새\\s*)?(?:서류|자료|결산\\s*(?:서류|자료))(?:를|을|도|좀)?\\s*${WHO}(?:새로\\s*)?(?:부탁|요청|달라고)`)
+const DOCS_ASK = /(?:하자|할래|할게|할까|해\s*줘|해\s*보자|보내\s*줘|보내자|보낼래|돌리자|돌려\s*줘|열어\s*줘|보여\s*줘|만들어\s*줘|써\s*줘|(?:업체|고객|곳|분)\s*(?:어디|누구|뭐|몇\s*(?:곳|분|명))?\s*(?:야|있어|이야|지)?)$/
+export function yearDocsAsk(text: string): boolean {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[.!~?]+$/, '')
+  if (t.length < 6 || t.length > 40) return false
+  if (DOCS.test(t) && DOCS_ASK.test(t)) return true
+  // '작년 서류 안 받은 업체 어디야 · 지난해 자료 새로 받을 곳'
+  return /^(?:지난\s*해|작년)\s*(?:것\s*)?(?:서류|자료)(?:를|을)?\s*(?:아직\s*)?(?:안\s*받은|못\s*받은|없는|새로\s*받을|받을|부탁할|요청할)\s*(?:업체|고객|곳|분)/.test(t)
+}
 export const greetPath = (kind: GreetKind | 'holiday'): string => `/?greet=${kind}`

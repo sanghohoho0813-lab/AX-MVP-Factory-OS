@@ -4,6 +4,7 @@
  *  - 글은 규칙이 만든다(services/greeting) · 한 분 것만 고칠 수 있고, 고친 글 · 켜고 끈 것은 닫아도 이 기기에 남는다.
  *  - 휴대폰은 [문자로 열기](받는 분 번호 · 글이 채워진 채) · PC 는 [복사]. 보내는 것은 사람이라 [보냈어요] 를 눌러야 적힌다.
  *  - 같은 분의 업체가 둘이면 한 통 — 두 기록에 모두 적힌다.
+ *  - D-1082 '지난해 서류 부탁' 도 이 창 — 분마다 없는 서류만 · [보냈어요] 는 그 업체 서류함 '요청한 서류' 로(services/yearDocs).
  *  - D-1079 '올해 달라진 것 안내' 도 이 창 — 무엇을 알릴지 켜고 끄면 분마다 해당되는 것만 글에 들어간다(services/yearNews).
  */
 import { useContext, useMemo, useState } from 'react'
@@ -16,6 +17,9 @@ import { useIsPhone } from '../../lib/useIsPhone'
 import { GREET_GROUP_WORD, TELL_DEFAULT, backLine, greetNotice, greetRows, soundsAd, type GreetRow, type GreetSeason } from '../../services/greeting'
 import { markEachSent } from '../../services/noticeSend'
 import type { ContactTouch } from '../../services/recontact'
+import { withUploadLine } from '../../services/uploadHint'
+import { yearDocsDue, yearDocsOf } from '../../services/yearDocs'
+import { markYearDocsAsked } from '../../services/yearDocsSave'
 import { TELL_ORDER, newsFor, newsNow, newsOf, type TellId } from '../../services/yearNews'
 import { copyText } from '../../lib/copyText'
 import { useSenderLine } from '../layout/useCurrentUser'
@@ -23,6 +27,7 @@ import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 import { useToast } from '../ui/toastContext'
 import { SmsButton } from './SmsButton'
+import { YearDocLink } from './YearDocLink'
 import { isPicked, type GreetPrefs } from './greetPrefs'
 
 const SHOW = 6
@@ -68,6 +73,7 @@ export function GreetSheet({
   const sender = useSenderLine()
   const isPhone = useIsPhone()
   const law = season.kind === 'law'
+  const docs = season.kind === 'docs'
   const tell = prefs.tell ?? TELL_DEFAULT
   const rows = useMemo(() => greetRows(clients, season, today, sender, touch, prefs.extra, tell), [clients, season, today, sender, touch, prefs.extra, tell])
   /** 켤 수 있는 것 — 지금 철이 맞고, 해당되는 고객이 있는 것(곳 수) */
@@ -96,6 +102,7 @@ export function GreetSheet({
       /* 저장 공간이 없어도 창은 돈다 */
     }
   }
+  const clientOf = (id: string) => clients.find((c) => c.id === id)
   const textOf = (r: GreetRow) => texts[r.id] ?? r.text
 
   /** 보내기 차례 — 시작할 때 정한다(보낼 때마다 번호가 바뀌지 않게) */
@@ -134,9 +141,9 @@ export function GreetSheet({
     setBusy(true)
     try {
       const text = textOf(r)
-      const res = await markEachSent(r.ids.map((id) => greetNotice(r, season, text, id)), { workspaceId, logOwner: me, today, known: clients })
+      const res = docs ? await markYearDocsAsked(r, season, text, { workspaceId, logOwner: me, today }) : await markEachSent(r.ids.map((id) => greetNotice(r, season, text, id)), { workspaceId, logOwner: me, today, known: clients })
       for (const s of res.saved) onSaved(s)
-      showToast(`${r.who} — 보낸 것으로 적었어요`, {
+      showToast(docs ? `${r.who} — 서류함에 ‘요청함’ 으로 적었어요` : `${r.who} — 보낸 것으로 적었어요`, {
         label: '되돌리기',
         onClick: () => {
           res.undo().then(
@@ -253,7 +260,7 @@ export function GreetSheet({
       <div className="flex flex-col gap-4" data-testid="greet-sheet" data-season={season.id} data-step={!queue ? 'list' : over ? 'done' : 'one'}>
         {!queue && (
           <>
-            <p className="t-sub break-keep text-slate-600">{law ? '법령 · 고시 · 공고로 확인한 것만 — 분마다 해당되는 것만 글에 들어가요' : '분마다 부르는 말과 글이 달라요 — 글은 한 분씩 넘기며 고칠 수 있어요'}</p>
+            <p className="t-sub break-keep text-slate-600">{docs ? '업체마다 지난해 것이 없는 서류만 골랐어요 — 보낸 뒤 들어온 서류는 저절로 빠져요' : law ? '법령 · 고시 · 공고로 확인한 것만 — 분마다 해당되는 것만 글에 들어가요' : '분마다 부르는 말과 글이 달라요 — 글은 한 분씩 넘기며 고칠 수 있어요'}</p>
             {law && (
               <fieldset className="flex flex-col gap-1.5" data-testid="greet-tell">
                 <legend className="t-sub mb-1.5 font-semibold text-slate-800">무엇을 알려 드릴까요?</legend>
@@ -277,6 +284,7 @@ export function GreetSheet({
                 </div>
               </fieldset>
             )}
+            {!docs && (
             <div className="flex flex-col gap-1.5">
               <label htmlFor="greet-extra" className="t-sub font-semibold text-slate-800">
                 모두에게 넣을 한마디(선택)
@@ -300,13 +308,14 @@ export function GreetSheet({
                 </p>
               )}
             </div>
-            {rows.length === 0 && <p className="t-body break-keep text-slate-700">{law && clients.length ? '보낼 내용이 없어요 — 위에서 하나 이상 골라 주세요.' : '아직 등록한 고객이 없어요.'}</p>}
+            )}
+            {rows.length === 0 && <p className="t-body break-keep text-slate-700">{docs ? '지금 새로 부탁할 서류가 없어요 — 계약 고객마다 지난해 서류가 있거나 이미 부탁해 두었어요.' : law && clients.length ? '보낼 내용이 없어요 — 위에서 하나 이상 골라 주세요.' : '아직 등록한 고객이 없어요.'}</p>}
             {(['client', 'talk', 'other'] as const).map(list)}
           </>
         )}
         {queue && over && (
           <p className="t-body break-keep text-slate-800" data-testid="greet-over">
-            {left.length ? `끝까지 넘겼어요 — 아직 안 보낸 분이 ${left.length}분 있어요.` : `${season.word}를 다 보냈어요 — 모두 ${sentCount}분이에요.`}
+            {left.length ? `끝까지 넘겼어요 — 아직 안 보낸 분이 ${left.length}분 있어요.` : docs ? `모두 부탁했어요 — ${sentCount}분이에요. 아직 안 온 것은 때가 되면 오늘 ‘보낼 안내’ 에서 알려 드려요.` : `${season.word}를 다 보냈어요 — 모두 ${sentCount}분이에요.`}
           </p>
         )}
         {queue && row && (
@@ -327,7 +336,7 @@ export function GreetSheet({
             </div>
             {row.sentOn ? (
               <p className="t-body break-keep text-slate-700" data-testid="greet-already">
-                {md(row.sentOn)}에 보낸 것으로 적혀 있어요.
+                {md(row.sentOn)}에 보낸 것으로 적혀 있어요{docs && row.why ? ` · ${row.why}` : ''}.
               </p>
             ) : (
               <>
@@ -335,11 +344,24 @@ export function GreetSheet({
                   key={row.id}
                   value={textOf(row)}
                   onChange={(e) => keepText(row.id, e.target.value === row.text ? null : e.target.value)}
-                  rows={isPhone ? 10 : 7}
+                  rows={docs ? (isPhone ? 14 : 12) : isPhone ? 10 : 7}
                   aria-label={`${row.who}께 보낼 글`}
                   className="t-body w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 leading-relaxed break-keep text-slate-800 focus:border-brand-500 focus:outline-none"
                   data-testid="greet-text"
                 />
+                {docs && clientOf(row.id) && (
+                  <YearDocLink
+                    client={clientOf(row.id)!}
+                    text={textOf(row)}
+                    until={yearDocsDue(yearDocsOf(clientOf(row.id)!, today), today)}
+                    today={today}
+                    workspaceId={workspaceId}
+                    onLinked={(c) => {
+                      if (texts[row.id] !== undefined) keepText(row.id, withUploadLine(texts[row.id], c, today))
+                      onSaved(c)
+                    }}
+                  />
+                )}
                 {texts[row.id] !== undefined && (
                   <button type="button" onClick={() => keepText(row.id, null)} className="tap t-sub min-h-10 self-start font-semibold text-slate-600 hover:underline" data-testid="greet-reset">
                     처음 글로

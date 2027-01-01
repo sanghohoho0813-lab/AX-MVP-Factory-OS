@@ -200,5 +200,8 @@ check('한 곳만 말한 것은 인사 창으로 가로채지 않는다', !one?.
 /* D-1079 올해 달라진 것 */
 ;(await import('./yearNewsCases')).yearNewsCases(check, rec)
 
+// D-1082 해마다 새 서류 받기
+;(await import('./yearDocsCases')).runYearDocs(check)
+
 console.log(`greeting: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)
