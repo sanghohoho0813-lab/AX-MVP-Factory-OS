@@ -1400,6 +1400,16 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     next: '평가 의견을 사업계획서 고칠 곳과 바로 잇는 길을 붙여요.',
     basicHidden: true,
   },
+  // D-1098 선정 · 실행된 뒤
+  'fn-grant-after': {
+    label: '선정된 뒤 챙기기',
+    menu: 'client-ops',
+    what: '선정된 지원사업의 협약 · 회사가 내는 돈 · 사업기간 · 결과보고 날과, 대출의 원금 갚기 시작하는 날을 적어 두는 칸이에요.',
+    why: '선정되고 나면 잊기 쉬운데, 협약을 놓치면 선정이 취소되고 결과보고를 늦게 내면 돈을 돌려낼 수 있어요.',
+    effect: '적어 두면 일정 · 오늘 보낼 안내 · 확인할 것에 그날이 떠요. 고객에게는 미리 알려 드리는 글 한 통이 준비돼요.',
+    next: '마치면 [이어서 낼 사업 보기] 로 다음 사업을 이어서 봐요.',
+    basicHidden: true,
+  },
   // D-639 공고 원문 파일 읽기(규칙 — AI 아님)
   'fn-grant-doc-file': {
     label: '공고 파일 올리기',

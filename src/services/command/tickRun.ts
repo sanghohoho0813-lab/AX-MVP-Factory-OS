@@ -30,7 +30,7 @@ export function sentChoices(cmd: Pick<SentTick, 'kinds'>, notices: readonly Outb
   return notices.filter((n) => n.kind === 'start' && ((cmd.kinds.includes('fee') && n.text.includes('■ 비용')) || (cmd.kinds.includes('docs') && n.text.includes('■ 보내 주실 서류'))))
 }
 
-const noticeRow = (n: OutboundNotice, strong = false): CommandRow => ({ label: NOTICE_KIND_WORD[n.kind] ?? '안내', value: n.title, ...(strong ? { strong: true } : {}) })
+const noticeRow = (n: OutboundNotice, strong = false): CommandRow => ({ label: n.kindWord ?? NOTICE_KIND_WORD[n.kind] ?? '안내', value: n.title, ...(strong ? { strong: true } : {}) })
 export const sentActionId = (n: Pick<OutboundNotice, 'key'>) => `sent:${n.key}`
 
 /** 한 번 묻기 — 보낼 안내 한 줄 + [보냈어요] */
@@ -38,7 +38,7 @@ export function sentAskResult(cmd: SentTick, record: ClientOpsRecord, n: Outboun
   return {
     kind: 'tick',
     ok: true,
-    title: `${record.companyName} ${NOTICE_KIND_WORD[n.kind] ?? '안내'} — 아직 안 보낸 안내로 남아 있어요`,
+    title: `${record.companyName} ${n.kindWord ?? NOTICE_KIND_WORD[n.kind] ?? '안내'} — 아직 안 보낸 안내로 남아 있어요`,
     heard: [cmd.heard],
     rows: [noticeRow(n, true)],
     notes: ['보내셨으면 아래 단추를 누르세요 — 업체 기록에 남고 보낼 안내에서 빠져요'],
@@ -58,7 +58,7 @@ export function sentPickResult(cmd: SentTick, record: ClientOpsRecord, choices: 
     heard: [cmd.heard],
     rows: shown.map((n) => noticeRow(n)),
     notes: ['누르면 보낸 것으로 적어요'],
-    actions: shown.map((n): CommandAction => ({ id: sentActionId(n), label: `${NOTICE_KIND_WORD[n.kind] ?? '안내'} 보냈어요` })),
+    actions: shown.map((n): CommandAction => ({ id: sentActionId(n), label: `${n.kindWord ?? NOTICE_KIND_WORD[n.kind] ?? '안내'} 보냈어요` })),
     links: [NOTICES_LINK],
     aiText: '',
   }
@@ -69,7 +69,7 @@ export function sentDoneResult(record: ClientOpsRecord, n: OutboundNotice, heard
   return {
     kind: 'tick',
     ok: true,
-    title: `${record.companyName} ${NOTICE_KIND_WORD[n.kind] ?? '안내'} — 보낸 것으로 적었어요${o.closedRequest ? ` · 서류 요청을 끝냈어요${o.todoDone ? '(할 일도 완료)' : ''}` : ''}`,
+    title: `${record.companyName} ${n.kindWord ?? NOTICE_KIND_WORD[n.kind] ?? '안내'} — 보낸 것으로 적었어요${o.closedRequest ? ` · 서류 요청을 끝냈어요${o.todoDone ? '(할 일도 완료)' : ''}` : ''}`,
     heard: [heard],
     rows: [noticeRow(n, true), { label: '이 업체에 남은 안내', value: o.left > 0 ? `${o.left}건` : '없어요' }],
     links: [NOTICES_LINK],

@@ -347,8 +347,37 @@ export interface FundingApplication {
   fund?: { org: 'kosme' | 'semas'; key: string; year: number }
   /** D-1080 신청을 받기 시작하는 날(YYYY-MM-DD) */
   applyOpenDate?: string
+  /** D-1098 선정 · 실행된 뒤 — 협약서 · 약정서를 보고 사람이 적은 날(읽기는 grants/afterAward 한 곳) */
+  after?: FundingAfter
   createdAt: string
   updatedAt: string
+}
+
+/**
+ * D-1098 선정된 뒤의 날짜 — 협약서(지원사업) · 대출 약정서(융자)에 적힌 날을 사람이 적는다. 프로그램이 지어내지 않는다.
+ * 모두 없어도 된다(예전 기록에는 칸이 없다).
+ */
+export interface FundingAfter {
+  /** 협약을 언제까지 맺나 */
+  agreeBy?: string
+  /** 협약을 맺은 날 */
+  agreedOn?: string
+  /** 회사가 내는 돈을 언제까지 넣나 */
+  ownBy?: string
+  /** 회사가 내는 돈을 넣은 날 */
+  ownOn?: string
+  /** 회사가 내는 돈이 없는 사업 */
+  ownNone?: true
+  /** 사업(협약) 기간이 끝나는 날 */
+  endOn?: string
+  /** 결과보고 · 정산을 언제까지 내나 */
+  reportBy?: string
+  /** 결과보고 · 정산까지 끝난 날 */
+  closedOn?: string
+  /** 융자 — 원금을 갚기 시작하는 날 */
+  repayFrom?: string
+  /** 갚는 돈인지 사람이 고른 것(손으로 적은 건은 이름만으로 모를 수 있다) */
+  loan?: boolean
 }
 
 export interface ApplyDoc {

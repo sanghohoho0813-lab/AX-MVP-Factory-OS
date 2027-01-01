@@ -11,6 +11,7 @@
  *   - 계약 첫 안내 계약 완료 창에서 저장했으면(이레 안 · D-1028 startNotice) → '맡겨 주신 일 · 비용과 내는 때 · 입금 계좌 · 보내 주실 서류'
  *   - 완료 안내   맡은 업무를 끝냈으면(14일 안 · D-994) → '맡겨 주신 ○○ 일을 마무리했습니다 · 결과와 앞으로 챙길 것을 말씀드릴 때'
  *   - 회신 부탁   업무를 '회신 대기' 로 둔 지 7일이 넘었으면(D-997) → '○○ 진행을 위해 여쭤본 내용을 아직 받지 못해 다시 연락드립니다'
+ *   - 선정된 뒤   협약 마감 · 사업기간 끝 · 결과보고 마감이 가까우면 · 융자는 원금 갚기가 시작되기 두 달 전부터(D-1098 — 협약서 · 약정서를 보고 적어 둔 날만)
  *   - 다시 연락   상담 · 제안 뒤 조용해진 잠재고객(D-1026 recontact — 하루 세 곳까지 · 업무 일기를 같이 볼 때만) → '지난번에 말씀드린 ○○ 제안은 살펴보셨는지'
  * 보내는 것은 사람이다 — 앱은 문구만 만든다(외부 발송 · 비용 0). [보냈어요] 를 누르면 업체 기록에 남고 목록에서 빠진다.
  *   약속 · 받을 돈은 `notices`(무엇을 · 언제 보냈나) · 서류는 그 요청의 '다시 부탁한 날'(withRequestResent — 서류함과 같은 기록).
@@ -29,7 +30,7 @@ import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
 import { customerWho } from './customerWho'
-import { apptSayName, isOthersMeet, publicName, sayTerms } from './sayName'
+import { apptSayName, isOthersMeet, publicName, sayName, sayTerms } from './sayName'
 import { HELLO_NEXT_ACTION, leftWords, type LeftWords } from './leftWords'
 import { metLines, readCardTodo } from './cardMet'
 import { twinOf } from './clientTwin'
@@ -43,6 +44,9 @@ import { lateFeeAsk, wonShortText } from './feeAsk'
 import { startBody, startParts } from './startNotice'
 import { waitingUploads } from './uploadWaiting'
 import { FUND_ORG, fundDayWindow, fundSayName } from './fundDay'
+import { afterDates, type AfterKey } from './grants/afterShape'
+import { rateCut } from './grants/rateCut'
+import { josa } from '../lib/josa'
 
 export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply'
 
@@ -597,6 +601,66 @@ function fundDayNotices(record: ClientOpsRecord, today: string, sender: string):
   return out
 }
 
+/** D-1098 선정된 뒤 — 며칠 전부터 알릴까(그날까지) */
+const AFTER_AHEAD: Readonly<Record<AfterKey, number>> = { agree: 10, own: 7, end: 30, report: 21, repay: 60 }
+
+/**
+ * D-1098 선정 · 실행된 뒤 — 협약서 · 약정서를 보고 적어 둔 날이 가까우면 한 줄(신청 건마다 가장 가까운 하나).
+ * 글은 날짜와 무엇을 챙기면 되는지까지 — 금액 · 불이익을 단정하지 않는다. 열쇠 'apply:<그날>@<무엇>.<신청 건>' 이라 날짜를 고치면 다시.
+ */
+function afterNotices(record: ClientOpsRecord, today: string, sender: string): OutboundNotice[] {
+  const out: OutboundNotice[] = []
+  for (const a of record.fundingApplications ?? []) {
+    const cut = rateCut(record, a)
+    const cutId = cut ? `apply:${cut.on}@rate.${a.id}` : ''
+    if (cut && cut.on <= today && daysBetween(cut.on, today) <= 90 && !record.notices?.[cutId]) {
+      const name = fundSayName(a)
+      const lines = [`${josa(name, '을/를')} 받으신 지 1년이 되었습니다.`, cut.ask, '해당되시는지 같이 확인해 보고 싶습니다. 편하신 때를 알려 주세요.']
+      out.push({
+        key: `${record.id}|${cutId}`,
+        kind: 'apply',
+        kindWord: '대출 안내',
+        clientId: record.id,
+        companyName: record.companyName || '(이름 없음)',
+        title: `${name} 이자 낮추기 · 확인해 볼 때`,
+        text: [greet(record, sender), ...lines, '', '감사합니다.'].join('\n'),
+        piece: { head: '이자 낮추기', lines },
+        phone: record.contactPhone ?? '',
+        mark: { type: 'notice', id: cutId },
+        rank: 3.7,
+      })
+    }
+    const near = afterDates(a).find((d) => d.on >= today && daysBetween(today, d.on) <= AFTER_AHEAD[d.key] && !record.notices?.[`apply:${d.on}@${d.key}.${a.id}`])
+    if (!near) continue
+    const id = `apply:${near.on}@${near.key}.${a.id}`
+    const name = sayName(a.programName) || (near.key === 'repay' ? '정책자금' : '지원사업')
+    const day = friendlyDate(near.on)
+    const left = daysBetween(today, near.on)
+    const say: Record<AfterKey, { title: string; lines: string[] }> = {
+      agree: { title: '협약 마감', lines: [`${name} 협약은 ${day}까지입니다.`, '협약에 필요한 서류와 회사가 내는 돈이 준비되셨는지 함께 확인하고 싶습니다. 막히는 곳이 있으면 바로 연락 주세요.'] },
+      own: { title: '회사 부담금', lines: [`${name}에서 회사가 내는 돈은 ${day}까지 넣으시면 됩니다.`, '넣으신 뒤 이체 확인증을 남겨 두세요.'] },
+      end: { title: '사업기간 끝', lines: [`${name} 사업기간이 ${day}에 끝납니다.`, '남은 사업비가 있는지, 쓰신 것마다 증빙(계약서 · 세금계산서 · 이체 확인증 · 사진)이 모여 있는지 지금 한 번 보시면 좋습니다.'] },
+      report: { title: '결과보고 · 정산', lines: [`${name} 결과보고와 정산은 ${day}까지입니다.`, '대표님이 내실 자료가 빠지지 않았는지 같이 살펴보겠습니다. 편하신 때를 알려 주세요.'] },
+      repay: { title: '원금 갚기 시작', lines: [`${name} 원금은 ${day}부터 갚기 시작하십니다.`, '그달부터 나가는 돈이 늘어나니, 앞으로의 자금 계획을 미리 같이 보면 좋겠습니다. 편하신 때를 알려 주세요.'] },
+    }
+    const s = say[near.key]
+    out.push({
+      key: `${record.id}|${id}`,
+      kind: 'apply',
+      clientId: record.id,
+      companyName: record.companyName || '(이름 없음)',
+      kindWord: near.key === 'repay' ? '대출 안내' : '선정된 뒤 안내',
+      title: `${name} ${s.title} · ${left === 0 ? '오늘' : left === 1 ? '내일' : `${left}일 뒤`}`,
+      text: [greet(record, sender), ...s.lines, '', '감사합니다.'].join('\n'),
+      piece: { head: s.title, lines: s.lines },
+      phone: record.contactPhone ?? '',
+      mark: { type: 'notice', id },
+      rank: near.hard && left <= 3 ? 1.5 : 3.6,
+    })
+  }
+  return out
+}
+
 /** D-997 고객 회신을 이만큼 넘게 기다린 업무는 여기 말고 확인함에서만(오래된 줄이 매일 쌓이지 않게) */
 export const REPLY_STALE_DAYS = 60
 
@@ -812,7 +876,7 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     const docs = docsNotices(c, today, sender, gotReqs)
     out.push(...got, ...docs, ...feeNotices(c, today, sender, bank, start?.fees))
     // D-1094 떠난 고객 · 계약을 되돌린 곳에는 '준비하고 있는 … 신청일' 을 보내지 않는다
-    if (!leftAs(c)) out.push(...fundDayNotices(c, today, sender))
+    if (!leftAs(c)) out.push(...fundDayNotices(c, today, sender), ...afterNotices(c, today, sender))
     const done = doneNotice(c, today, sender)
     if (done) out.push(done)
     // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다

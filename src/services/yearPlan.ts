@@ -201,14 +201,15 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
     if (e.done) continue
     const app = e.kind === 'funding' ? record.fundingApplications.find((a) => e.id.endsWith(`:${a.id}`)) : undefined
     // 자금을 골라 준비 중인 정책자금 건은 위에서 한 줄로 적었다(결과 발표일은 아래에서)
-    if (app?.fund && !e.id.includes(':funding-result:')) continue
+    const after = e.id.includes(':funding-after:')
+    if (app?.fund && !after && !e.id.includes(':funding-result:')) continue
     if (e.kind === 'funding') appTitles.add(e.title.trim())
     const tool = e.kind === 'tool' ? toolLine(record, e) : null
     if (e.kind === 'tool' && !tool) continue
     const late = (e.daysLeft ?? 0) < 0
     if (late && (e.daysLeft ?? 0) < -30) continue
     if (!late && !inWindow(e.date)) continue
-    const hard = e.kind === 'funding' ? !e.title.startsWith('결과 발표') : e.hard === true || e.id.includes(':officer:')
+    const hard = after ? e.hard === true : e.kind === 'funding' ? !e.title.startsWith('결과 발표') : e.hard === true || e.id.includes(':officer:')
     push({
       id: `ev:${e.id}`,
       date: late ? '' : e.date,

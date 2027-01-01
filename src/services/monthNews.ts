@@ -11,6 +11,7 @@
  * D-1054 '지금 어디까지 됐어요?' — 달을 기다리지 않는 한 통(ym = 'now')도 같은 줄 · 같은 창 · 같은 [보냈어요](notices `news:now:<보낸 날>`).
  * 규칙으로 만든 글이다(AI 아님).
  */
+import { afterDates } from './grants/afterShape'
 import { feeFamily, feeSayName } from './feeParts'
 import type { ClientOpsRecord, FeeItem, ServiceKey } from '../types/clientOps'
 import { contractStageOf, isGrantBookmark } from '../types/clientOps'
@@ -330,7 +331,12 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
       const late = DAY.test(a.applyDueDate) && a.applyDueDate < today
       add(id, 'doing', `${name} 신청 준비${DAY.test(a.applyDueDate) && !late ? ` (마감 ${md(a.applyDueDate)})` : ''}`, late ? { on: false, why: `마감일(${md(a.applyDueDate)})이 지났어요 — 아직 준비 중이면 켜세요` } : {})
     }
-    else if (a.status === 'watching' && ahead(a.applyDueDate)) add(id, 'next', `${name} 신청 여부 정하기 (마감 ${md(a.applyDueDate)})`, { on: false, why: '고객과 이야기한 공고면 켜세요' })
+    // D-1098 선정된 뒤 — 사업하는 중이라는 것과 다가오는 날(협약 · 결과보고 · 원금 갚기 시작)
+    const afters = afterDates(a)
+    if (a.status === 'selected' && !inMonth(result) && !paid.length && a.after?.agreedOn && a.after.endOn && a.after.endOn > today) add(`${id}:run`, 'doing', `${name} 진행 중 (${md(a.after.endOn)}까지)`)
+    for (const d of afters) if (ahead(d.on)) add(`${id}:${d.key}`, 'next', `${name} ${d.word} (${md(d.on)})`)
+    if (a.after?.closedOn && inMonth(a.after.closedOn)) add(`${id}:closed`, 'did', `${name} 결과보고 · 정산 마무리 (${md(a.after.closedOn)})`)
+    if (a.status === 'watching' && ahead(a.applyDueDate)) add(id, 'next', `${name} 신청 여부 정하기 (마감 ${md(a.applyDueDate)})`, { on: false, why: '고객과 이야기한 공고면 켜세요' })
   }
   for (const s of subsidyLines(subsidy, paidNames, inMonth).lines) add(`sub:${s.name}`, 'did', `${s.name} 입금 확인 — ${wonShortText(s.amount)} (${subsidyNote(s)})`)
 

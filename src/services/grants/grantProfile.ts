@@ -69,7 +69,7 @@ export function certLatestUntil(record: ClientOpsRecord): Partial<Record<CertKey
 }
 
 /** '12명' · '12' · '약 12명(대표 포함)' → 12 */
-function countOf(text: string): number | null {
+export function countOf(text: string): number | null {
   const m = /(\d[\d,]*)/.exec(text ?? '')
   if (!m) return null
   const n = Number(m[1].replace(/,/g, ''))

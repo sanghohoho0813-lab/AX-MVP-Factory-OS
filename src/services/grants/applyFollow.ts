@@ -8,6 +8,9 @@
  *   round   D-1080 중진공은 매월 초에 다시 받는다 — 준비 중인데 신청하는 날이 비어 있으면 새 달 첫 열흘에 이번 달에 낼지
  *   result  결과 발표일이 됐거나(모르면 접수한 지 30일) — 선정 · 탈락 · 아직
  *   paid    선정 뒤 2주가 지났는데 들어온 돈을 안 적음 — 들어왔는지
+ *   agree   D-1098 협약 마감이 됐는데 맺었다고 안 적음 — 맺었는지
+ *   dates   D-1098 지원사업에 선정됐는데 사업기간이 언제 끝나는지 안 적음 — 적어야 결과보고 · 정산을 챙긴다
+ *   closed  D-1098 결과보고 · 정산 마감이 됐는데 끝났다고 안 적음 — 끝났는지
  *
  * 묻기만 한다 — 저절로 바꾸지 않는다. 답은 확인함(decisions)이 받아 여기 함수로 적는다. 손으로 적은 정책자금 건도 같이 본다.
  */
@@ -17,8 +20,9 @@ import { isGrantApp, isGrantBookmark } from '../../types/clientOps'
 import { localDateOf } from '../../lib/appClock'
 import { withFunding } from '../clientOpsService'
 import { withApplyExecuted, withApplyResult } from './grantApply'
+import { isLoanApp } from './afterShape'
 
-export type ApplyAskKind = 'submit' | 'round' | 'result' | 'paid'
+export type ApplyAskKind = 'submit' | 'round' | 'result' | 'paid' | 'agree' | 'dates' | 'closed'
 export interface ApplyAsk {
   kind: ApplyAskKind
   app: FundingApplication
@@ -92,10 +96,33 @@ function askOf(record: Pick<ClientOpsRecord, 'fees'>, a: FundingApplication, tod
   return null
 }
 
+/** 선정된 뒤 이만큼 지나도록 사업기간을 안 적었으면 묻는다 · 오래전 것은 들추지 않는다 */
+export const DATES_ASK_DAYS = 10
+const DATES_ASK_MAX = 150
+/** 결과보고 · 정산 마감이 이보다 오래 지난 것은 묻지 않는다 */
+const CLOSED_ASK_MAX = 200
+
+/** D-1098 선정된 뒤 — 협약 · 사업기간 · 결과보고(융자는 묻지 않는다 · 갚는 돈인지 모르는 건도) */
+function afterAskOf(a: FundingApplication, today: string): ApplyAsk | null {
+  if (a.status !== 'selected' || a.after?.closedOn || isLoanApp(a) !== false) return null
+  const f = a.after ?? {}
+  if (isYmd(f.reportBy) && f.reportBy <= today) {
+    const days = daysBetween(f.reportBy, today)
+    return days <= CLOSED_ASK_MAX ? { kind: 'closed', app: a, on: f.reportBy, days } : null
+  }
+  if (isYmd(f.agreeBy) && !f.agreedOn && f.agreeBy <= today) return { kind: 'agree', app: a, on: f.agreeBy, days: daysBetween(f.agreeBy, today) }
+  if (isYmd(f.endOn) && (isYmd(f.reportBy) || f.endOn > today)) return null
+  // 사업이 끝났는데 결과보고 마감을 모르거나 · 선정된 지 한참인데 언제 끝나는지 모른다
+  const on = isYmd(f.endOn) ? f.endOn : dayOf(a.resultAt)
+  if (!on) return null
+  const days = daysBetween(on, today)
+  return days >= (isYmd(f.endOn) ? 0 : DATES_ASK_DAYS) && days <= DATES_ASK_MAX ? { kind: 'dates', app: a, on, days } : null
+}
+
 /** 이 업체에 지금 물을 것 — 오래 기다린 것부터(확인함이 이 함수로 묻는다) */
 export function applyAsks(record: Pick<ClientOpsRecord, 'fundingApplications' | 'fees'>, today: string): ApplyAsk[] {
   return record.fundingApplications
-    .map((a) => askOf(record, a, today))
+    .flatMap((a) => [askOf(record, a, today), afterAskOf(a, today)])
     .filter((v): v is ApplyAsk => v !== null)
     .sort((a, b) => b.days - a.days)
 }
@@ -116,7 +143,9 @@ export interface ApplyAnswer {
 export function withApplyAnswer(record: ClientOpsRecord, v: ApplyAnswer, answer: 'yes' | 'no', today: string): ClientOpsRecord {
   const ask = applyAsks(record, today).find((x) => x.app.id === v.appId && x.kind === v.ask)
   if (!ask) return record
-  if (v.ask === 'round') return record
+  if (v.ask === 'round' || v.ask === 'dates') return record
+  if (v.ask === 'agree') return answer === 'yes' ? withFunding(record, v.appId, { after: { ...ask.app.after, agreedOn: ask.on } }) : record
+  if (v.ask === 'closed') return answer === 'yes' ? withFunding(record, v.appId, { after: { ...ask.app.after, closedOn: today } }) : record
   if (v.ask === 'submit') {
     if (answer === 'yes') return withFunding(record, v.appId, { status: 'submitted', submittedAt: ask.app.submittedAt ?? ask.on })
     if (!ask.app.fund) return withFunding(record, v.appId, { status: 'given_up' })

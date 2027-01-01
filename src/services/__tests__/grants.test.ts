@@ -82,6 +82,7 @@ import { runYearDates } from './yearDatesCases'
 import { runPlan } from './planCases'
 import { runPlanPaste } from './planPasteCases'
 import { runPlanTalk } from './planTalkCases'
+import { runAfter } from './afterCases'
 import { runSeason } from './seasonCases'
 import { buildYearPlan, refundDeadline, yearItemText, yearPlanKakao, yearTodoChoices, yearTodoOf, type YearItem } from '../yearPlan'
 import { expectedRetryMonth, programKey, rejectReasonText, rejectedTwinOf, retryHits, retrySourceOf, retryTips, sameProgramAcrossYears, withRejectInfo } from '../grants/grantRetry'
@@ -1855,6 +1856,7 @@ runYearDates(check)
   runPlan(check)
   runPlanPaste(check)
   runPlanTalk(check)
+  runAfter(check)
   runSeason(check)
 
 // D-1080 정책자금 신청 준비

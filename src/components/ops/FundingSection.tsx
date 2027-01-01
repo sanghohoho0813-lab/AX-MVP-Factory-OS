@@ -17,6 +17,7 @@ import { Panel } from '../ui/Panel'
 import { fundDayShort } from '../../services/fundDay'
 import { GrantApplyChecklist } from '../grants/GrantApplyChecklist'
 import { ApplyStageBar } from '../grants/ApplyStageBar'
+import { AfterAwardRow } from '../grants/AfterAwardRow'
 import { RejectRetryRow, RetryOfLine } from '../grants/RejectRetryRow'
 import type { GrantNotice } from '../../services/grants/grantMatch'
 import type { PlanTab } from '../grants/PlanPrepSheet'
@@ -426,6 +427,9 @@ export function FundingSection({
 
                   {/* D-1032 손으로 적은 정책자금 건도 접수 → 결과 → 입금까지 같은 줄로(성공보수 걸기는 공고로 만든 건만 — ApplyStageBar 안에서 가른다 · D-211) */}
                   {onUpdate && <ApplyStageBar record={record} app={a} today={today} onUpdate={onUpdate} feesHref={feesHref ?? '?tab=fees'} publish={portal?.publish ?? null} />}
+
+                  {/* D-1098 선정된 뒤 — 협약 · 회사 부담금 · 결과보고 · 정산(융자는 원금 갚기 시작하는 날) */}
+                  {onUpdate && a.status === 'selected' && <AfterAwardRow record={record} app={a} today={today} onUpdate={onUpdate} nextHref={canPlan ? `/grants?view=clients&client=${record.id}` : undefined} />}
 
                   {/* D-641 떨어진 건 — 까닭 남기기 · 다시 올라온 공고 [신청 준비] */}
                   {onUpdate && a.status === 'rejected' && <RejectRetryRow app={a} today={today} hit={hits.find((h) => h.app.id === a.id) ?? null} onUpdate={onUpdate} />}

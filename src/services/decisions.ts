@@ -501,6 +501,50 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
           doneText: '결과를 적었어요 — 신청 건에서 금액 · 고객에게 알리는 글까지 이어서 할 수 있어요',
           noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
         })
+      } else if (q.kind === 'agree') {
+        shown = push({
+          id: `apply:agree:${a.id}@${q.on}`,
+          kind: 'apply',
+          title: `'${name}' 협약을 맺었나요?`,
+          why: q.days > 0 ? `협약 마감(${md(q.on)})이 ${q.days}일 지났어요 — 늦으면 선정이 취소되는 사업이 많아요` : '오늘이 협약 마감이에요 — 늦으면 선정이 취소되는 사업이 많아요',
+          yesLabel: '맺었어요',
+          noLabel: '아직이에요',
+          effect: { type: 'apply', ask: 'agree', appId: a.id },
+          openPath: path,
+          rank: 13,
+          doneText: '협약을 맺은 것으로 적었어요 — 사업기간 · 결과보고 날짜를 이어서 챙겨요',
+          noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
+        })
+      } else if (q.kind === 'closed') {
+        shown = push({
+          id: `apply:closed:${a.id}@${q.on}`,
+          kind: 'apply',
+          title: `'${name}' 결과보고 · 정산까지 끝났나요?`,
+          why: q.days > 0 ? `내는 날(${md(q.on)})이 ${q.days}일 지났어요` : '오늘까지 내는 날이에요',
+          yesLabel: '끝났어요',
+          noLabel: '아직이에요',
+          effect: { type: 'apply', ask: 'closed', appId: a.id },
+          openPath: path,
+          rank: 13,
+          doneText: '이 사업은 마친 것으로 적었어요 — 다음에 이어서 낼 사업을 같이 볼 때예요',
+          noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
+        })
+      } else if (q.kind === 'dates') {
+        const ended = !!a.after?.endOn
+        shown = push({
+          id: `apply:dates:${a.id}@${q.on}`,
+          kind: 'apply',
+          title: ended ? `'${name}' 결과보고는 언제까지인가요?` : `'${name}' 사업기간이 언제 끝나나요?`,
+          why: ended ? `사업기간이 ${md(q.on)}에 끝났어요 — 협약서에서 결과보고 · 정산 날짜를 적어 두세요` : `선정된 지 ${q.days}일 됐어요 — 협약서를 보고 적어 두면 결과보고 · 정산을 제때 챙겨 드려요`,
+          yesLabel: '날짜 적기',
+          noLabel: '나중에',
+          effect: { type: 'apply', ask: 'dates', appId: a.id },
+          yesPath: `${path}&after=${a.id}`,
+          openPath: `${path}&after=${a.id}`,
+          rank: 20,
+          doneText: '신청 건의 [선정된 뒤] 에 날짜를 적어 주세요',
+          noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
+        })
       } else {
         const amount = typeof a.approvedAmount === 'number' && a.approvedAmount > 0 ? a.approvedAmount : null
         const after = amount ? withApplyExecuted(record, a.id, amount, today) : null

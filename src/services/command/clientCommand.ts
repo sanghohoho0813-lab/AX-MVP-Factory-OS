@@ -515,7 +515,7 @@ export function clientTextResult(ask: Extract<ClientAsk, { kind: 'text' }>, reco
   const hit = own.filter((n) => ask.kinds.length === 0 || ask.kinds.includes(n.kind))
   // D-1028 계약금 안내를 달라고 했는데 그 돈이 계약 첫 안내에 들어 있으면 그 글을 준다
   const mine = hit.length || !ask.kinds.includes('fee') ? hit : own.filter((n) => n.kind === 'start')
-  const texts = mine.slice(0, 4).map((n) => ({ title: n.title, body: n.text, tag: kindWord[n.kind] ?? '안내' }))
+  const texts = mine.slice(0, 4).map((n) => ({ title: n.title, body: n.text, tag: n.kindWord ?? kindWord[n.kind] ?? '안내' }))
   if (!texts.length && ask.kinds.includes('docs')) {
     const labels = pendingDocs(record, today).labels
     const body = docRequestText(name, labels)

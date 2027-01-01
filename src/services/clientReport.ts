@@ -9,6 +9,7 @@
  * 기간은 올해 · 최근 12개월 · 계약 뒤 전체 중 고른다. 규칙 계산이다 — 외부 호출 · LLM 0.
  */
 
+import { afterDates } from './grants/afterShape'
 import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
 import { isCustomDocumentKey, isGrantApp, isGrantBookmark } from '../types/clientOps'
 import { openDoc } from './openDoc'
@@ -224,6 +225,8 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
     // 아직 살펴보는 중인 것을 '신청 마감' 이라고 적으면 고객은 신청하는 줄 안다
     if ((a.status === 'watching' || a.status === 'preparing') && a.applyDueDate && !isGrantBookmark(a)) push(a.applyDueDate, `${sayName(a.programName) || '지원사업'} ${a.status === 'watching' ? '신청할지 정하기(마감)' : '신청 마감'}`)
     if ((a.status === 'submitted' || a.status === 'reviewing') && a.resultDueDate) push(a.resultDueDate, `${sayName(a.programName) || '지원사업'} 결과 발표`)
+    // D-1098 선정된 뒤 — 협약 · 결과보고 · 원금 갚기 시작
+    for (const d of afterDates(a)) push(d.on, `${sayName(a.programName) || '지원사업'} ${d.word}`)
   }
   for (const s of inProgress) if (s.dueDate) push(s.dueDate, `${s.label}${s.nextStep ? ` — ${s.nextStep}` : ''}`)
   for (const { meta, view } of documentsWithExpiry(record, today)) 

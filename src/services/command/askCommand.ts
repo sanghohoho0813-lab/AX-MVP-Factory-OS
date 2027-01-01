@@ -527,7 +527,7 @@ export function noticeResult(notices: readonly OutboundNotice[], kindWord: Reado
   if (!notices.length) {
     return { kind: 'notices', ok: true, title: '오늘 고객에게 보낼 안내가 없어요', heard: ['오늘 보낼 안내'], rows: [], links: [{ label: '오늘 열기', path: '/' }], aiText: '' }
   }
-  const rows: CommandRow[] = notices.slice(0, 5).map((n, i) => ({ label: `${n.companyName} · ${kindWord[n.kind] ?? '안내'}`, value: n.title, strong: i === 0 }))
+  const rows: CommandRow[] = notices.slice(0, 5).map((n, i) => ({ label: `${n.companyName} · ${n.kindWord ?? kindWord[n.kind] ?? '안내'}`, value: n.title, strong: i === 0 }))
   return {
     kind: 'notices',
     ok: true,

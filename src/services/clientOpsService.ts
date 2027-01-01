@@ -76,6 +76,7 @@ import { applyMine, bothAdded, conflictRows, editsOnto, mergeClientEdits, type M
 import { sentMemory } from './sentMark'
 import { nextStepText, normalizeSteps } from './workStepsCore'
 import { normalizeDeposits } from './grants/deposits'
+import { normalizeAfter } from './grants/afterShape'
 
 /* ------------------------------------------------------------------ */
 /* 기본값 · 정규화 (예전 형식 자동 승격 포함)                            */
@@ -628,6 +629,8 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
           // D-1080 정책자금 공고에서 만든 건 — 없던 기록은 그대로 없다
           ...(a.fund && (a.fund.org === 'kosme' || a.fund.org === 'semas') && typeof a.fund.key === 'string' && Number.isInteger(a.fund.year) ? { fund: { org: a.fund.org, key: a.fund.key.slice(0, 40), year: a.fund.year } } : {}),
           ...(typeof a.applyOpenDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.applyOpenDate) ? { applyOpenDate: a.applyOpenDate } : {}),
+          // D-1098 선정된 뒤의 날짜 — 없던 기록은 그대로 없다
+          ...normalizeAfter(a.after),
           ...(typeof a.applyDueTime === 'string' && /^\d{2}:\d{2}$/.test(a.applyDueTime) ? { applyDueTime: a.applyDueTime } : {}),
           ...(typeof a.resultDueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.resultDueDate) ? { resultDueDate: a.resultDueDate } : {}),
           ...(typeof a.successFeeId === 'string' && a.successFeeId ? { successFeeId: a.successFeeId } : {}),

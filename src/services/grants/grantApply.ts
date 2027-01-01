@@ -682,7 +682,7 @@ export function applyNews(record: Pick<ClientOpsRecord, 'representativeName' | '
     body = '아쉽게도 이번에는 승인되지 않았습니다. 까닭을 확인해 보완하고, 다음 방법을 함께 준비하겠습니다.'
   } else if (kind === 'selected') {
     title = `'${name}'에 선정되었습니다`
-    body = `${app.approvedAmount ? `선정 금액은 ${app.approvedAmount.toLocaleString('ko-KR')}원입니다. ` : ''}협약 · 지원금 수령 절차를 이어서 안내드리겠습니다. 축하드립니다.`
+    body = `${app.approvedAmount ? `선정 금액은 ${app.approvedAmount.toLocaleString('ko-KR')}원입니다. ` : ''}협약 · 지원금 수령 절차를 이어서 안내드리겠습니다. 축하드립니다.\n사업이 끝날 때까지 대표자 · 주소 · 사업 계획이 바뀔 것 같으면, 바꾸시기 전에 먼저 알려 주세요.`
   } else {
     title = `'${name}' 결과 안내`
     body = '아쉽게도 이번에는 선정되지 않았습니다. 평가 의견을 확인해 보완하고, 맞는 다음 공고를 함께 준비하겠습니다.'

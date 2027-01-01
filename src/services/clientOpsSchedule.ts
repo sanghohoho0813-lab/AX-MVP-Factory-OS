@@ -15,6 +15,8 @@ import {
 import { documentsWithExpiry, daysLeftFrom } from './clientOpsAlerts'
 import { todayLocalDate } from '../lib/appClock'
 import { applyDocViews } from './grants/grantApply'
+import { afterDates } from './grants/afterShape'
+import { rateCut } from './grants/rateCut'
 import { customFactValue } from './customerFacts'
 import { officerEndsWith, officerTermsOf } from './registryTax'
 
@@ -200,6 +202,26 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
       done: false,
       daysLeft: daysLeftFrom(today, app.resultDueDate),
     })
+  }
+
+  // D-1098 선정된 뒤 — 협약 · 회사 부담금 · 사업기간 끝 · 결과보고 · 정산 / 융자는 원금 갚기 시작하는 날
+  for (const app of record.fundingApplications) {
+    const cut = rateCut(record, app)
+    for (const d of [...afterDates(app), ...(cut ? [{ key: 'rate', on: cut.on, word: '이자 낮추기 신청해 볼 때', hard: false }] : [])]) {
+      out.push({
+        id: `${record.id}:funding-after:${d.key}:${app.id}`,
+        date: d.on,
+        kind: 'funding',
+        clientId: record.id,
+        clientName: name,
+        title: `${d.word} — ${app.programName || '지원사업'}`,
+        detail: app.institution || '',
+        serviceKey: 'policyFund',
+        done: false,
+        daysLeft: daysLeftFrom(today, d.on),
+        ...(d.hard ? { hard: true as const } : {}),
+      })
+    }
   }
 
   // 수금 예정

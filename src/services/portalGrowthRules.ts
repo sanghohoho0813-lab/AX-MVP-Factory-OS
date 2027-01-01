@@ -15,6 +15,7 @@
  *     같은 일은 같은 열쇠(key) — 새 보고서 · 새 연결 · 새 안내가 생기면 새 열쇠(새 주기).
  * 날짜는 한국 날짜(YYYY-MM-DD) 글자로 견준다.
  */
+import { afterDates } from './grants/afterShape'
 import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
 import { isGrantBookmark } from '../types/clientOps'
 import { SERVICE_STATUS_LABEL, serviceFullName } from '../content/clientOpsCatalog'
@@ -285,6 +286,7 @@ export function buildReportDraft(input: {
   for (const a of record.fundingApplications) {
     if ((a.status === 'watching' || a.status === 'preparing') && a.applyDueDate && !isGrantBookmark(a)) pushNext(a.applyDueDate, `${sayName(a.programName) || '지원사업'} 신청 마감`, { type: 'funding', id: a.id })
     if ((a.status === 'submitted' || a.status === 'reviewing') && a.resultDueDate) pushNext(a.resultDueDate, `${sayName(a.programName) || '지원사업'} 결과 발표 예정`, { type: 'funding', id: a.id })
+    for (const d of afterDates(a)) pushNext(d.on, `${sayName(a.programName) || '지원사업'} ${d.word}`, { type: 'funding', id: `${a.id}:${d.key}` })
   }
   for (const [key, st] of Object.entries(record.services) as [ServiceKey, ClientOpsRecord['services'][ServiceKey]][]) {
     if (st && (st.status === 'in_progress' || st.status === 'waiting_client') && st.dueDate) pushNext(dayOf(st.dueDate), `${serviceLabel(key)} 목표일`, { type: 'service', id: String(key) })

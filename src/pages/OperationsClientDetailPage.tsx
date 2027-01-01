@@ -2947,7 +2947,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           onRemove={(id) => void commit(withoutFundingMoney(current() ?? record, id))}
           onToggleDoc={(id, label, done) => void commit(withApplyDocDone(current() ?? record, id, label, done))}
           docsHref={`/ops/clients/${record.id}?tab=docs`}
-          onUpdate={(change, message) => void commit(change(current() ?? record)).then((ok) => ok && showToast(message))}
+          onUpdate={(change, message) => void commit(change(current() ?? record)).then((ok) => ok && message && showToast(message))}
           feesHref={`/ops/clients/${record.id}?tab=fees`}
           portal={portalReq}
           workspaceId={workspaceId}
