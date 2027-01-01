@@ -93,10 +93,19 @@ const STEPS: readonly (StaffStep & { /** 이 업종에만 */ only?: 'safety' })[
   },
 ]
 
-/** 회사 정보에 적힌 직원 수 — '4명 · 약 12명' */
+/**
+ * 회사 정보에 적힌 직원 수 — '4명 · 약 12명 · 2027년 1월 기준 12명 · 정규직 3명, 계약직 4명(더한다)'.
+ * 대표님은 직원 수에 들지 않는다('5명(대표 포함)' 은 4명) · '5명 미만' 은 4명까지.
+ */
 export function staffCount(text: string | null | undefined): number | null {
-  const n = Number(/(\d{1,4})/.exec(String(text ?? '').replace(/,/g, ''))?.[1])
-  return Number.isFinite(n) && n > 0 && /\d/.test(text ?? '') ? n : null
+  const t = String(text ?? '').replace(/,(?=\d{3})/g, '').replace(/(?:19|20)\d{2}\s*(?:년(?:도)?|[.\-/])(?:\s*\d{1,2}\s*(?:월|[.\-/]\s*\d{1,2}))?/g, ' ').replace(/\d{1,2}\s*월(?:\s*\d{1,2}\s*일)?/g, ' ')
+  const people = [...t.matchAll(/(\d{1,4})\s*(?:명|인(?![가-힣])|분|사람)/g)].map((m) => Number(m[1]))
+  const whole = /(?:총|합계|전체|모두)\s*(?:직원|인원)?\s*(\d{1,4})/.exec(t)
+  const parts = people.length > 1 && !whole && (t.match(/정규|계약|기간제|파트|알바|아르바이트|단시간|일용|생산|사무|현장|정직원/g) ?? []).length > 1
+  const n = whole ? Number(whole[1]) : parts ? people.reduce((a, b) => a + b, 0) : (people[0] ?? Number(/(\d{1,4})/.exec(t)?.[1]))
+  if (!Number.isFinite(n) || n <= 0) return null
+  const out = n - (/대표(?:님|자)?\s*(?:도\s*)?포함/.test(t) ? 1 : 0) - (/(?:명|인)\s*(?:미만|이 안)/.test(t) ? 1 : 0)
+  return out > 0 ? out : null
 }
 
 /** 안전보건관리담당자 — 제조업인 것이 등록증 글로 또렷할 때만(모르면 말하지 않는다) */
@@ -164,7 +173,7 @@ export function staffLetter(r: ClientOpsRecord, today: string): { ids: string[];
       `${x.hired ? '새로 오신 분까지 ' : ''}직원이 ${x.to}명이신 것으로 알고 있습니다. ${many ? '직원 수에 따라' : `직원이 ${x.steps[0].at}명 이상이면`} 새로 챙기실 것이 있어 적어 드립니다.`,
       ...x.steps.flatMap((s) => ['', ...(many ? [`[${s.at}명 이상]`] : []), ...s.duties.map((d) => `· ${d.text}`)]),
       '',
-      '직원 수는 최근 한 달 동안 하루 평균 일한 사람 수로 셉니다. 아르바이트도 넣고, 파견 직원은 뺍니다.',
+      '직원 수는 최근 한 달 동안 하루 평균 일한 사람 수로 셉니다. 아르바이트도 넣고, 대표님과 파견 직원은 뺍니다.',
       '이미 챙기고 계시면 그대로 두시면 되고, 회사마다 적용되는 때와 방법이 다를 수 있으니 공인노무사와 확인해 주세요.',
     ],
   }

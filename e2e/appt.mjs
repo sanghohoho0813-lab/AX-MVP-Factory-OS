@@ -565,7 +565,7 @@ async function heardFlow() {
   await page.getByTestId('top-picks-talk').click()
   await settle(300)
   const talk = flat(await page.getByRole('dialog').first().innerText().catch(() => ''))
-  check('S6 말하기 대본 — 지난번 말씀에서 시작하고, 이미 들은 것을 다시 묻지 않는다', /지난번에 말씀해 주신 청년 채용/.test(talk) && /몇 분을 뽑으실 생각/.test(talk) && !/뽑으실 계획이 있으세요/.test(talk) && /지난번에 부탁드린 [^?]*재무제표[^?]*언제쯤 받을 수 있을까요/.test(talk) && !/재무제표를 받아 볼 수 있을까요/.test(talk), talk.slice(0, 700))
+  check('S6 말하기 대본 — 지난번 말씀에서 시작하고, 이미 들은 것을 다시 묻지 않는다', /지난번에 말씀해 주신 청년 채용/.test(talk) && /청년 2명을 뽑으신다고 하셨는데, 언제쯤으로 생각하세요/.test(talk) && !/몇 분을 뽑으실|뽑으실 계획이 있으세요/.test(talk) && /지난번에 부탁드린 [^?]*재무제표[^?]*언제쯤 받을 수 있을까요/.test(talk) && !/재무제표를 받아 볼 수 있을까요/.test(talk), talk.slice(0, 700))
   await shot(page, 'pc-heard-talk')
   check('T6 화면 오류 0(들은 말)', t.errors.length === 0, t.errors)
   await t.ctx.close()

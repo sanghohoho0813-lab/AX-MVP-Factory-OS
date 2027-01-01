@@ -208,12 +208,14 @@ function sameSaid(record: Partial<Pick<ClientOpsRecord, 'hirePlans'>>, said: Hir
   return open.find((p) => hiring(p.kind) && p.kind !== 'hire' && ((!!said.when && p.when === said.when && (!said.count || !p.count || p.count === said.count)) || (!said.when && !!said.count && p.count === said.count)))
 }
 
-type Heard = Pick<TalkAnswer, 'key' | 'a' | 'plan' | 'phrase' | 'step' | 'unsure' | 'all' | 'loose'>
+type Heard = Pick<TalkAnswer, 'key' | 'a' | 'plan' | 'phrase' | 'step' | 'unsure' | 'all' | 'loose' | 'guess'>
 
 /** 이 말이 가리키는 남은 계획 — '당분간 사람 안 뽑는대' 는 누구를 뽑는 계획이든 · 누구인지 말했으면 그 갈래만 */
 function aimedAt(record: Partial<Pick<ClientOpsRecord, 'hirePlans'>>, kind: HirePlanKind, phrase: string): HirePlan[] {
   const open = openPlans(record)
   const own = open.filter((p) => p.kind === kind)
+  // '정규직 말고 일용직으로 쓰신대' — 전환 계획이 없으면 뽑는 계획 이야기다
+  if (kind === 'convert' && !own.length && /뽑|쓰(?:신|실|기로|려)|채용/.test(phrase)) return open.filter((p) => hiring(p.kind))
   if (!hiring(kind)) return own
   const named = PLAN_WORDS.filter(([, re]) => re.test(phrase)).map(([k]) => k)
   const mine = open.filter((p) => hiring(p.kind) && named.includes(p.kind))
@@ -256,9 +258,9 @@ export function withPlanNotYet(record: ClientOpsRecord, id: string, at: string):
 /** 들은 말에 아직 기록에 없는 것이 있는가 — 적어도 달라지는 것이 없으면 적자고 하지 않는다. null 은 이미 더 또렷이 적힌 계획('직원 2명 3월에' ↔ 적어 둔 '청년 2명 3월') */
 export function heardIsNew(record: Partial<Pick<ClientOpsRecord, 'hirePlans'>>, t: Heard, at: string = new Date().toISOString()): boolean | null {
   if (!planKindOf(t.key) || isCustomerAudience() || (!t.plan && !t.step && !t.loose)) return false
+  if (withHeardPlan(record as ClientOpsRecord, t, at) !== record) return true
   const same = t.plan && !t.plan.moved && !t.plan.flip ? sameSaid(record, t.plan) : undefined
-  if (same && same.kind !== t.plan?.kind && !t.loose) return null
-  return withHeardPlan(record as ClientOpsRecord, t, at) !== record
+  return same && same.kind !== t.plan?.kind && !t.loose ? null : false
 }
 
 /**
@@ -282,7 +284,11 @@ function heardPlan(record: ClientOpsRecord, t: Heard, at: string): ClientOpsReco
   // '아직 안 뽑으셨대' — 이미 뽑으셨다고 들었던 계획이 있으면 그 표시를 거두고, 계획이 그대로인지부터 묻는다
   const notYet = /아직/.test(t.phrase) && t.step !== 'did' ? aimedAt(record, kind, t.phrase).filter((p) => p.toldDoneOn) : []
   if (notYet.length) return withRecheck(notYet.reduce((r, p) => withPlanNotYet(r, p.id, at), record), notYet.map((p) => ({ ...p, toldDoneOn: undefined })), t.phrase, at)
-  if (t.step === 'check') return withRecheck(record, aimedAt(record, kind, t.phrase), t.phrase, at)
+  if (t.step === 'check') {
+    const was = aimedAt(record, kind, t.phrase)
+    // 적어 둔 계획이 없으면 짐작한 것을 '이 계획이 맞나요?' 로(맞다고 하기 전에는 고객 안내가 나가지 않는다)
+    return was.length || !t.guess ? withRecheck(record, was, t.phrase, at) : withPlan(record, { kind: t.guess.kind, count: t.guess.count, when: t.guess.when, said: t.phrase, maybe: true }, at)
+  }
   if (t.step === 'off') {
     // '경력직은 안 뽑으신대' 는 청년 채용 계획과 다른 이야기다 — 누구든 안 뽑는다는 말(all)일 때만 모두
     const list = openPlans(record).filter((p) => p.kind === kind || (t.all && hiring(p.kind)))
@@ -333,14 +339,18 @@ function heardPlan(record: ClientOpsRecord, t: Heard, at: string): ClientOpsReco
     if (was) return withPlan(record, { kind: said.kind, count: said.count ?? was.count, when: said.when || was.when, said: t.phrase }, at, was.id)
     // '직원 2명' 가운데 '한 명은 청년' — 남은 쪽이 몇 명인지 모르니 그 줄은 그대로인지 묻는다
     const part = hiring(said.kind) && said.count ? openPlans(record).filter((p) => p.kind === 'hire' && (p.count ?? 0) > (said.count ?? 0) && !p.toldDoneOn && (!said.when || !p.when || p.when.slice(0, 7) === said.when.slice(0, 7))) : []
-    return withRecheck(fresh(), part, t.phrase, at)
+    // '두 명 중 한 명은 2월에 먼저 들어온대' — 새 계획인지 적어 둔 계획의 일부인지 모르면 적어 둔 쪽도 묻는다
+    const maybe = said.unsure && hiring(said.kind) ? openPlans(record).filter((p) => hiring(p.kind) && (said.kind === 'hire' || p.kind === 'hire') && !p.toldDoneOn) : []
+    return withRecheck(fresh(), [...part, ...maybe], t.phrase, at)
   }
   // 그달이 이미 지난 계획은 그 계획대로 묻는다('뽑으셨나요?') — 새로 말한 때로 덮으면 새 안내가 안 나간다
   const live = same.filter((p) => !p.when || planEnd(p) >= today)
   // 둘 넘게 적혀 있는데 어느 것인지 모르면 새 줄로(있던 것을 덮지 않는다)
   const one = live.length === 1 ? live[0] : live.find((p) => !p.when)
   if (!one) return fresh()
-  return said.unsure ? withRecheck(record, [one], t.phrase, at) : withPlan(record, { kind: said.kind, count: said.count ?? one.count, when: said.when || one.when, said: t.phrase }, at, one.id)
+  // '하반기에 청년 한 명' — 적힌 때와 다른 때를 말했는데 어느 달인지 모른다 · '5월에 청년 1명' — 때와 사람 수가 모두 다르다(고쳐 말한 것인지 따로 또 뽑는 것인지 모른다)
+  const apart = !!one.when && (said.vague || (!!said.when && said.when.slice(0, 7) !== one.when.slice(0, 7) && !!said.count && !!one.count && said.count !== one.count))
+  return said.unsure || apart ? withRecheck(record, [one], t.phrase, at) : withPlan(record, { kind: said.kind, count: said.count ?? one.count, when: said.when || one.when, said: t.phrase }, at, one.id)
 }
 const REST = /나머지|남은|마저/
 
@@ -495,6 +505,8 @@ export interface PlanLetter {
   left: number | null
   /** 그때 들은 말(화면에만) */
   heard: string
+  /** 이 계획을 마지막으로 적거나 확인한 때 — 그 뒤에 나눈 이야기가 있으면 보내기 전에 보여 준다 */
+  since: string
 }
 
 /** '1/13에 들은 말 — “3월에 청년 2명 뽑으신대요”' — 사람이 적은 계획이면 '' */
@@ -524,6 +536,7 @@ export function planLetter(record: ClientOpsRecord, today: string, only?: string
     lines: [...body, ...(staffLine ? ['', staffLine] : []), '', planTail(due)],
     left: start ? gap(today, start) : null,
     heard: due.map(planHeard).filter(Boolean).join(' / '),
+    since: due.map((p) => p.updatedAt || p.at).sort()[0] ?? '',
   }
 }
 

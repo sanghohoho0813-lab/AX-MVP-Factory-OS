@@ -2,6 +2,9 @@
 import { normalizeClientOps } from '../clientOpsService'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { apptSayName, isOthersMeet, publicName, sayName, sayTerms, toolSayName } from '../sayName'
+import { agmRows, agmSeason } from '../agm'
+import { withPlan } from '../hirePlan'
+import { withFactValue } from '../customerFacts'
 import { outboundNotices, withNoticeSent } from '../outbound'
 import { bundleGroups, bundleNotice } from '../outboundBundle'
 import { buildDecisions } from '../decisions'
@@ -175,6 +178,24 @@ check('회사 이름과 함께', companyWho(rec()) === '한솔테크(주) 대표
   const w = bundleNotice(bundleGroups(outboundNotices([wait], T, '')).get('c1') ?? [])?.text ?? ''
   check('마무리한 일도 같이', w.includes('[마무리한 일]') && w.includes('벤처인증') && !LEAK.test(w), w)
   check('첫 인사 같은 글은 묶지 않는다', outboundNotices([rec({ status: 'prospect', contract: {}, nextAction: '상담 신청 — 연락드리기', nextActionDueDate: T })], T, '').every((n) => !n.piece))
+}
+
+/* D-1107 ~ D-1109 채용 계획 · 직원 수 문턱 · 총회 · 임원 임기 글 — 내부 말 · 법 조문 번호 · '해 드린다' · 금액 · 판정이 없다 */
+{
+  const NO = /저희가\s|대행|신청해\s*드|신고해\s*드|등기해\s*드|작성해\s*드|제\d+조|과태료|벌금|가능성|예상|판정|모듈|D-\d|잉여금|\d+(?:,\d{3})+원|\d+만\s*원|undefined|null|NaN/
+  const field = (label: string, value: string) => ({ id: `f_${label}`, group: 'people', label, value })
+  const now = `${T}T03:00:00.000Z`
+  const base = rec({ employeeCount: '4명', corporateNumber: '110111-1234567', customFields: [field('임원 임기', '대표이사 김한솔 2024-01-20 중임 · 3년이면 2027-01-20 만료 / 감사 이감사 2024-05-10 취임 · 정기총회까지 2027-03-31 만료'), field('결산월', '12월')] })
+  const letters: [string, string][] = []
+  for (const kind of ['youth', 'senior', 'woman', 'disabled', 'hire', 'convert', 'leave'] as const) {
+    const r = withPlan(kind === 'woman' || kind === 'convert' ? { ...base, employeeCount: '12명' } : base, { kind, count: 2, when: '2027-01', said: '깎아 달라고 하심 그래도 1월에 뽑으신대' }, now)
+    letters.push([kind, outboundNotices([r], T, '이민수').find((n) => n.kind === 'hire')?.text ?? ''])
+  }
+  letters.push(['staff', outboundNotices([withFactValue({ ...base, customFields: [] }, 'employeeCount', '12명', { source: 'meeting', asOf: '', now: '2027-01-05T03:00:00.000Z' })], '2027-01-05', '이민수').find((n) => n.kind === 'staff')?.text ?? ''])
+  letters.push(['officer', outboundNotices([base], '2027-01-05', '이민수').find((n) => n.kind === 'officer')?.text ?? ''])
+  letters.push(['officer-done', outboundNotices([base], '2027-04-05', '이민수').find((n) => n.kind === 'officer')?.text ?? ''])
+  letters.push(['agm', agmRows([base], agmSeason('2027-02-10'), '2027-02-10', '이민수')[0]?.text ?? ''])
+  for (const [k, t] of letters) check(`새로 생긴 안내 · ${k}`, t.length > 60 && t.includes('김한솔 대표님') && !NO.test(t) && !LEAK.test(t.replace(/세무사|\d+%/g, '')) && !t.includes('깎아'), [t.match(NO)?.[0], t.replace(/세무사|\d+%/g, '').match(LEAK)?.[0], t])
 }
 
 console.log(`고객 글 이름: ${pass} 통과 · ${fail} 실패`)

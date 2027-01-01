@@ -6,7 +6,7 @@ import { NEWS_CHECKED_ON, NEWS_YEAR, newsAt, newsNow, newsOf, newsSource, tellLi
 import { newsForClient } from '../fundNews'
 import { newsHeard, type NewsAsk } from './newsCommand'
 import { talkNews } from '../talkNews'
-import { AGM_CHECKED_ON, AGM_LAW, AGM_TAX_LAW, agmItems, agmPlanOf, nextAgm, officerList } from '../agm'
+import { AGM_CHECKED_ON, AGM_LAW, AGM_TAX_LAW, agmItems, agmPlanOf, holdsAgm, nextAgm, officerList } from '../agm'
 import { STAFF_CHECKED_ON, allStaffSteps, staffCount, staffSteps, staffTalk } from '../staffSteps'
 import type { CommandResult } from './types'
 
@@ -90,13 +90,14 @@ function officerResult(client: ClientOpsRecord, heard: string): CommandResult {
   const list = officerList(client)
   const day = (d: string) => `${d.slice(0, 4)}.${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`
   const first = list[0]
+  const none = holdsAgm(client) === false
   return {
     kind: 'news',
     ok: true,
     heard: [client.companyName, heard],
-    title: first ? `${client.companyName} 임원 임기 — ${first.role} ${day(first.ends)}까지${first.meeting ? '(그해 정기총회)' : ''}${list.length > 1 ? ` 외 ${list.length - 1}명` : ''}` : `${client.companyName} 임원 임기가 기록에 없어요 — 등기부등본을 서류함에 올리면 읽어서 채워요`,
+    title: none && !first ? `${josa(client.companyName, '은/는')} 주식회사가 아니라 3년마다 끝나는 이사 임기가 없어요` : first ? `${client.companyName} 임원 임기 — ${first.role} ${day(first.ends)}까지${first.meeting ? '(그해 정기총회)' : ''}${list.length > 1 ? ` 외 ${list.length - 1}명` : ''}` : `${client.companyName} 임원 임기가 기록에 없어요 — 등기부등본을 서류함에 올리면 읽어서 채워요`,
     rows: list.map((o) => ({ label: `${o.role} ${o.name}`, value: `${day(o.ends)}까지${o.meeting ? ' · 정기총회가 끝날 때' : ''}` })),
-    notes: first ? ['연임해도 정한 날부터 2주 안에 등기해요 · 이사 임기는 정관에 2년으로 적힌 회사도 있어요', `${AGM_CHECKED_ON.replace(/-0?/g, '.')} 법 조문 확인 — 상법 제383조 · 제410조 · 제317조`] : [],
+    notes: first ? ['연임해도 새 임기가 시작되는 날부터 2주 안에 등기해요 · 이사 임기는 정관에 2년으로 적힌 회사도 있어요', `${AGM_CHECKED_ON.replace(/-0?/g, '.')} 법 조문 확인 — 상법 제383조 · 제410조 · 제317조`] : [],
     links: [{ label: first ? '주주총회 안내 글 보기' : '업체 열기', path: first ? `/?greet=agm&only=${encodeURIComponent(client.id)}` : `/ops/clients/${encodeURIComponent(client.id)}?tab=docs` }, ...(first ? [{ label: '업체 열기', path: `/ops/clients/${encodeURIComponent(client.id)}` }] : [])],
     says: [],
     aiText: '',
@@ -118,7 +119,7 @@ function agmResult(today: string, client: ClientOpsRecord | null, heard: string)
     kind: 'news',
     ok: true,
     heard: [...(client ? [client.companyName] : []), heard],
-    title: plan ? `${who} ${by}에 정기 주주총회를 열어요${plan.guess ? '(12월 결산으로 봤어요)' : ''}` : client && !items.length ? `${who} 주식회사인지 기록에 없어요 — 법인등록번호를 적으면 그 회사에 맞게 알려 드려요` : '정기 주주총회는 보통 결산이 끝나고 석 달 안에 열어요(12월 결산이면 3월)',
+    title: plan ? `${who} ${by}에 정기 주주총회를 열어요${plan.guess ? '(12월 결산으로 봤어요)' : ''}` : client && !items.length && holdsAgm(client) === false ? `${who} 주식회사가 아니라 정기 주주총회를 열지 않아요` : client && !items.length && holdsAgm(client) ? `${who} 아직 첫 결산 전이라 정기 주주총회가 없어요` : client && !items.length ? `${who} 주식회사인지 기록에 없어요 — 법인등록번호를 적으면 그 회사에 맞게 알려 드려요` : '정기 주주총회는 보통 결산이 끝나고 석 달 안에 열어요(12월 결산이면 3월)',
     rows: items.map(rowOf),
     notes: [
       '주주분들께는 2주 전(자본금 10억 원 미만이면 10일 전)까지 알려요 — 작은 회사는 주주 모두가 동의하면 그 절차 없이 열 수 있어요',

@@ -8,7 +8,8 @@ import { buildClientSchedule } from '../clientOpsSchedule'
 import { meetingScript } from '../consultTalk'
 import { greetRows, greetSeasonNext, seasonsNow } from '../greeting'
 import { normalizeNotices, outboundNotices, withNoticeSent } from '../outbound'
-import { officerEndsWith } from '../registryTax'
+import { officerEndsWith, officerTerms, officerTermsOf, officerTermsValue } from '../registryTax'
+import { noShares } from '../yearDates'
 import { buildYearPlan } from '../yearPlan'
 import { planCommand } from '../command/router'
 import { newsResult } from '../command/newsRun'
@@ -43,6 +44,26 @@ ok(officerEndsWith({ role: '사내이사', start: '2024-05-10', ends: '2027-05-1
   ok(ev?.date === '2027-03-31' && /정기총회가 끝날 때까지/.test(ev.detail), '예전에 적어 둔 감사도 일정은 총회 때로', JSON.stringify(ev))
 }
 
+ok(officerEndsWith({ role: '감사위원', start: '2024-05-10', ends: '2027-05-10' }, null) === '2027-05-10', '감사위원은 이사다 — 3년')
+ok(officerEndsWith({ role: '사내이사', start: '2024-05-10', ends: '2027-08-31' }, 2) === '2027-08-31', '사람이 고쳐 적은 이사 임기는 정관 임기로 덮지 않는다')
+ok(officerEndsWith({ role: '사내이사', start: '2024-02-29', ends: '2027-02-28' }, null) === '2027-02-28' && officerEndsWith({ role: '사내이사', start: '2024-02-29', ends: '2027-02-28' }, 1) === '2025-02-28', '2월 29일 취임 — 없는 날로 세지 않는다')
+ok(officerTermsOf('대표이사 김한솔 2024-02-29 취임 · 3년이면 2027-02-29 만료')[0]?.ends === '2027-02-28', '예전에 적힌 없는 날도 말일로')
+{
+  const reg = (t: string) => officerTerms(`등기사항전부증명서 임원에 관한 사항 ${t}`)
+  const r1 = reg('사내이사 김한솔 800101-******* 2024 년 03 월 02 일 취임 대표이사 김한솔 800101-******* 서울 2025 년 01 월 10 일 취임')
+  ok(r1.length === 1 && r1[0].role === '대표이사' && r1[0].ends === '2027-03-02', '사내이사로 들어와 나중에 대표이사가 된 분은 이사로 취임한 날부터 3년', JSON.stringify(r1))
+  const r2 = reg('사내이사 김한솔 2024 년 03 월 02 일 취임 대표이사 김한솔 2024 년 03 월 02 일 취임 2026 년 01 월 10 일 사임')
+  ok(r2.length === 1 && r2[0].role === '사내이사' && r2[0].ends === '2027-03-02', '대표이사만 그만둔 분은 사내이사로 남는다', JSON.stringify(r2))
+  const r3 = reg('사내이사 김한솔 2021 년 03 월 02 일 취임 2024 년 03 월 02 일 만료 2024 년 03 월 02 일 중임 대표이사 김한솔 2021 년 03 월 02 일 취임 2024 년 03 월 02 일 만료 2024 년 03 월 02 일 중임')
+  ok(r3.length === 1 && r3[0].ends === '2027-03-02' && r3[0].role === '대표이사', '만료 · 중임은 이어진 임기', JSON.stringify(r3))
+  const many = reg('사내이사 가나다 2025 년 05 월 01 일 취임 사내이사 라마바 2025 년 05 월 01 일 취임 사내이사 사아자 2025 년 05 월 01 일 취임 사외이사 차카타 2025 년 05 월 01 일 취임 감사 파하가 2025 년 06 월 01 일 취임')
+  const val = officerTermsValue(many)
+  ok(many.length === 5 && /^감사 파하가/.test(val) && officerTermsOf(val).length === 5, '다섯 분이어도 먼저 끝나는 감사가 빠지지 않는다', val)
+}
+
+/* ── 주식회사인가 ── */
+for (const [name, none] of [['유한회사 한솔', true], ['한솔 유한회사', true], ['(유)한솔', true], ['합자회사 한솔', true], ['합명회사 한솔', true], ['한솔영농조합법인', true], ['법무법인 한솔', true], ['주식회사 유한테크', false], ['학교급식(주)', false], ['(주)한솔재단', false], ['조합원(주)', false], ['유한테크', false], ['농업회사법인 주식회사 한솔', false]] as const) ok(noShares(name) === none, `주주총회 ${none ? '없음' : '있음'} · ${name}`)
+
 /* ── 언제 · 누구에게 ── */
 ok(nextAgm(corp(), FEB)?.by === '2027-03-31' && nextAgm(corp(), FEB)?.guess === true, '결산월을 모르면 12월 결산으로 보고 그렇게 말한다')
 ok(nextAgm(corp({}, [field('결산월', '3월')]), FEB)?.by === '2027-06-30' && nextAgm(corp({}, [field('결산월', '3월')]), FEB)?.guess === false, '3월 결산이면 6월')
@@ -62,7 +83,7 @@ const full = corp(
   [OFF('대표이사 김한솔 2024-03-10 중임 · 3년이면 2027-03-10 만료 / 감사 이감사 2024-05-10 취임 · 정기총회까지 2027-03-31 만료 / 사내이사 박이사 2026-04-01 취임 · 3년이면 2029-04-01 만료'), field('자본금', '1억원'), field('결산월', '12월')],
 )
 const text = agmRows([full], agmSeason(FEB), FEB, '이상호')[0]?.text ?? ''
-ok(/3월은 정기 주주총회를 여는 달입니다\(12월 결산\)/.test(text) && /2026년 재무제표 승인/.test(text), '어느 해 총회인지', text)
+ok(/12월 결산이시라 정기 주주총회를 보통 3월까지 여십니다/.test(text) && /2026년 재무제표 승인/.test(text), '어느 해 총회인지', text)
 ok(/대표이사 김한솔님 임기가 2027년 3월 10일에 끝납니다/.test(text) && /감사 이감사님 임기가 이번 총회로 끝납니다/.test(text) && !/박이사/.test(text), '이번에 끝나는 임원만 이름으로', text)
 ok(/2주 안에 등기/.test(text) && /10일 전까지/.test(text) && !/2주\(자본금/.test(text), '등기 기한 · 자본금 10억 미만이면 10일 전', text)
 ok(/2주\(자본금 10억 원 미만이면 10일\)/.test(agmRows([corp()], agmSeason(FEB), FEB)[0].text) && /2주 전까지/.test(agmRows([corp({}, [field('자본금', '20억원')])], agmSeason(FEB), FEB)[0].text), '자본금을 모르면 둘 다 · 10억 이상이면 2주')
@@ -103,6 +124,34 @@ ok(two.length === 1 && /김한솔님\(3월 10일\) · 감사 이감사님\(3월 
 ok(!officerLetter(withNoticeSent(full, two[0], '2027-04-05', '2027-04-05T03:00:00.000Z').record, '2027-04-06'), '보내면 둘 다 조용')
 ok(!officerLetter(corp({ sales: { stage: 'proposal' }, contract: {}, status: 'waiting' }, [OFF('대표이사 김한솔 2024-07-20 중임 · 3년이면 2027-07-20 만료')]), '2027-07-01'), '계약 전 업체 없음')
 
+// 오늘보다 앞이면 끝난 것 · 아직 앞날이면 끝난 것이 아니다
+const jan15 = corp({}, [OFF('대표이사 김한솔 2024-01-15 중임 · 3년이면 2027-01-15 만료'), field('결산월', '12월')])
+const t15 = agmRows([jan15], agmSeason('2027-02-20'), '2027-02-20')[0].text
+ok(/2027년 1월 15일에 끝난 것으로 보입니다/.test(t15) && /늘린다’ 는 말이 있으면 이번 총회까지/.test(t15) && !/1월 15일에 끝납니다/.test(t15), '이미 지난 날을 앞날처럼 말하지 않는다', t15)
+ok(/1월 15일에 끝납니다\. 정관에/.test(agmRows([jan15], { ...agmSeason('2027-01-10', true), only: 'c1' }, '2027-01-10')[0].text), '아직 안 끝났으면 그 전에')
+const sep = corp({}, [OFF('대표이사 김한솔 2024-09-15 중임 · 3년이면 2027-09-15 만료'), field('결산월', '12월')])
+const t9 = agmRows([sep], { ...agmSeason('2027-04-10', true), only: 'c1' }, '2027-04-10')[0].text
+ok(/9월 15일에 끝납니다\. 이번 정기총회보다 앞이라/.test(t9) && !/끝난 것으로/.test(t9), '4월에 본 9월 만료는 아직 끝난 것이 아니다', t9)
+// 같은 날 끝나는 분은 한 줄로
+const board = corp({}, [OFF('대표이사 김한솔 2024-03-10 중임 · 3년이면 2027-03-10 만료 / 사내이사 이두리 2024-03-10 중임 · 3년이면 2027-03-10 만료 / 사내이사 박세리 2024-03-10 중임 · 3년이면 2027-03-10 만료')])
+const tb = agmRows([board], agmSeason(FEB), FEB)[0].text
+ok((tb.match(/3월 10일에 끝납니다/g) ?? []).length === 1 && /대표이사 김한솔님 · 사내이사 이두리님 · 사내이사 박세리님 임기가/.test(tb), '같은 말을 세 번 하지 않는다', tb)
+// 3월 결산
+const mar = agmRows([corp({}, [field('결산월', '3월')])], agmSeason('2027-05-10'), '2027-05-10')[0].text
+ok(/3월 결산이시라 정기 주주총회를 보통 6월까지/.test(mar) && /2027년 3월 결산 재무제표 승인/.test(mar) && /이번 사업연도에 주식을/.test(mar) && !/지난해/.test(mar), '3월 결산은 그 회사 말로', mar)
+ok(/2026년에 주식을 사고팔거나/.test(text) && /새 임기가 시작되는 날부터 2주/.test(text), '어느 해 · 2주는 새 임기부터', text)
+// 유한회사 · 총회 글을 드린 지 오래면 다시 · 등기부등본을 나중에 받았으면 다시
+ok(!officerLetter(corp({ companyName: '유한회사 한솔' }, [OFF('대표이사 김한솔 2024-07-20 중임 · 3년이면 2027-07-20 만료')]), '2027-07-01'), '유한회사에는 임원 임기 글이 없다')
+const may = (notices: Record<string, string>, knownAt = '') => corp({ notices, ...(knownAt ? { factMeta: { 'cf:임원 임기': { source: 'corporateRegistry', status: 'confirmed', asOf: '', confirmedAt: knownAt, updatedAt: knownAt } } } : {}) }, [OFF('대표이사 김한솔 2024-05-10 중임 · 3년이면 2027-05-10 만료')])
+ok(!!officerLetter(may({ 'greet:2026-agm': '2027-01-30' }), '2027-04-12') && !officerLetter(may({ 'greet:2026-agm': '2027-03-10' }), '2027-04-12'), '총회 글을 드린 지 달포가 지났으면 한 달 전에 다시')
+ok(!!officerLetter(may({ 'greet:2026-agm': '2027-03-10' }, '2027-03-25T03:00:00.000Z'), '2027-04-12'), '총회 글을 드린 뒤에 등기부등본을 받았으면 그 임기는 말씀드린 적이 없다')
+// 결산하기 전에 끝나는 임기는 석 달을 기다리지 않고 등기를 묻는다 · 결산날 끝나면 총회가 지난 뒤에
+const dec = (d: string) => corp({}, [OFF(`대표이사 김한솔 ${Number(d.slice(0, 4)) - 3}${d.slice(4)} 중임 · 3년이면 ${d} 만료`)])
+ok(officerLetter(dec('2026-12-20'), '2026-12-24')?.ids[0] === 'officer:2026-12-20@done' && !officerLetter(dec('2026-12-31'), '2027-01-10') && officerLetter(dec('2026-12-31'), '2027-04-05')?.ids[0] === 'officer:2026-12-31@done', '결산 전에 끝난 임기는 바로 · 결산 뒤에 끝나는 임기는 총회 뒤에')
+ok(officerLetter(dec('2027-02-10'), '2027-01-20')?.lines.some((l) => /3월 정기총회에서 정하셔도/.test(l)) && !officerLetter(dec('2027-07-20'), '2027-07-01')?.lines.some((l) => /정기총회에서/.test(l)), '총회 전에 끝나는 분에게만 총회까지 늘어날 수 있다고')
+// 얼마 전 임기 글을 드렸으면 총회 글에서는 짧게
+ok(/지난번에 말씀드린 대표이사 김한솔님 임기가/.test(agmRows([corp({ notices: { 'officer:2027-03-10': '2027-02-08' } }, [OFF('대표이사 김한솔 2024-03-10 중임 · 3년이면 2027-03-10 만료')])], agmSeason(FEB), FEB)[0].text), '이미 말씀드린 임기')
+
 /* ── 만나서 · 일정표 · 말 ── */
 ok(agmTalk(full, FEB).some((t) => /보수 한도/.test(t)) && !agmTalk(full, '2026-11-01').length, '총회 석 달 전부터 여쭐 말', JSON.stringify(agmTalk(full, FEB)))
 ok(meetingScript(full, [], [], [], [], [], agmTalk(full, FEB)).sections.some((s: { id: string }) => s.id === 'agm'), '대본에 한 칸')
@@ -114,6 +163,7 @@ ok(say('주주총회 준비할 고객 누구야')?.path === '/?greet=agm' && say
 const card = newsResult(say('한솔테크 임원 임기 언제 끝나')?.ask as never, FEB, full)
 ok(/대표이사 2027\.3\.10까지/.test(card.title) && card.rows.length === 3 && card.rows.some((r) => r.label === '감사 이감사' && /2027\.3\.31까지 · 정기총회/.test(r.value)) && card.notes?.some((x) => x.includes('상법')), '임기를 물으면 사람마다 끝나는 날부터', JSON.stringify(card))
 ok(/기록에 없어요/.test(newsResult({ ids: [], agm: 'term' }, FEB, corp()).title), '등기부등본이 없으면 그렇다고')
+ok(/주식회사가 아니라/.test(newsResult({ ids: [], agm: 'term' }, FEB, corp({ companyName: '유한회사 한솔' })).title) && /주식회사가 아니라/.test(newsResult({ ids: [], agm: 'meet' }, FEB, corp({ businessNumber: '123-45-67890', companyName: '한솔식당' })).title), '유한회사 · 개인은 기록이 없다고 하지 않는다', [newsResult({ ids: [], agm: 'term' }, FEB, corp({ companyName: '유한회사 한솔' })).title, newsResult({ ids: [], agm: 'meet' }, FEB, corp({ businessNumber: '123-45-67890', companyName: '한솔식당' })).title].join(' | '))
 ok(/3월에 정기 주주총회/.test(newsResult(say('한솔테크 주주총회에서 뭐 정해야 돼')?.ask as never, FEB, full).title), '총회를 물으면 그 회사 것으로')
 ok(newsResult(say('주주총회에서 뭐 정해야 돼')?.ask as never, FEB, null).rows.length >= 4, '업체 없이 물으면 표 그대로')
 for (const t of ['주주총회 의사록 써 줘', '내일 주주총회 준비하기 넣어 줘', '주총 릴스 대본 써 줘', '한솔테크 주주총회 언제야']) ok(!/agm/.test(JSON.stringify(say(t) ?? '')), `받지 않는다 · ${t}`, JSON.stringify(say(t)))

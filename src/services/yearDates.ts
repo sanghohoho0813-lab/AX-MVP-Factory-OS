@@ -87,7 +87,9 @@ const VAT_PAYS = /제조|인테리어|소프트웨어|프로그램|개발|시스
 /** 업종 글만 보고 부가세를 안 내는 곳으로 볼 수 있나 — 1년 일정표 · 지난해 서류 부탁 · 정책자금 신청 서류가 같이 쓴다 */
 export const looksVatFree = (work: string): boolean => VAT_FREE.test(work) && !VAT_PAYS.test(work)
 /** 주주총회가 없는 법인 */
-export const NO_SHARES = /유한|\(유\)|조합|재단|사단|학교|교회/
+const NO_SHARES = /유한\s*(?:책임\s*)?회사|유한\s*$|^\s*유한\s|\(유\)|합자|합명|조합|재단|사단|학교|교회|협회|(?:법무|세무|노무|특허|회계|의료)\s*법인/
+/** 주주총회가 없는 법인인가 — '주식회사 유한테크 · (주)한솔재단' 은 주식회사다 */
+export const noShares = (name: string | null | undefined): boolean => !/주식\s*회사|\(\s*주\s*\)|\u3231/.test(name ?? '') && NO_SHARES.test(name ?? '')
 
 /** 이 회사의 1년 — from 이 속한 달부터 until 달 앞까지(YYYY-MM). 어떤 사업자인지 모르면 아무것도 적지 않는다 */
 export function yearDatesOf(c: YearDateCtx, from: string, until: string): YearDate[] {
@@ -136,7 +138,7 @@ export function yearDatesOf(c: YearDateCtx, from: string, until: string): YearDa
         const month = monthEnd(y, end + plus).slice(0, 7)
         if (month >= from.slice(0, 7) && month < until) out.push({ id: `${id}:${month}`, date: '', month, title, detail, approx: false, office: false })
       }
-      if (had && !NO_SHARES.test(c.companyName)) at('meet', 3, '정기주주총회 — 배당 · 임원 보수 · 정관 안건', '지난 결산 재무제표 승인과 같이 정해요')
+      if (had && !noShares(c.companyName)) at('meet', 3, '정기주주총회 — 배당 · 임원 보수 · 정관 안건', '지난 결산 재무제표 승인과 같이 정해요')
       if (had) at('again', 4, '새 재무제표로 다시 진단', '지난 결산으로 자금 · 인증 · 세금 조건을 다시 봐요')
       at('close', -1, '결산 전 점검 — 부채 · 이익 · 연구개발비', `재무제표는 ${end}월 말일 숫자로 정해져요`)
       // 사업연도 첫 여섯 달이 끝난 날부터 두 달
@@ -144,7 +146,7 @@ export function yearDatesOf(c: YearDateCtx, from: string, until: string): YearDa
       if (had && mid >= from && mid.slice(0, 7) < until) out.push({ id: `mid:${mid}`, date: mid, month: mid.slice(0, 7), title: '법인세 중간예납', detail: '지난해 세금이나 앞 여섯 달 실적으로 계산 · 이익이 줄었으면 세무사와 먼저', approx: false, office: true })
     }
   } else if (corp) {
-    if (!NO_SHARES.test(c.companyName)) inMonth('meet', '03', '정기주주총회 — 배당 · 임원 보수 · 정관 안건', '작년 재무제표 승인과 같이 정해요', guessEnd)
+    if (!noShares(c.companyName)) inMonth('meet', '03', '정기주주총회 — 배당 · 임원 보수 · 정관 안건', '작년 재무제표 승인과 같이 정해요', guessEnd)
     inMonth('again', '04', '새 재무제표로 다시 진단', '작년 결산으로 자금 · 인증 · 세금 조건을 다시 봐요')
     inMonth('close', '11', '결산 전 점검 — 부채 · 이익 · 연구개발비', '재무제표는 12월 31일 숫자로 정해져요', guessEnd, false)
   } else {

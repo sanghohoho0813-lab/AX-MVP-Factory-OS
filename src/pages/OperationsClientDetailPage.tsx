@@ -3656,7 +3656,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             <TextField label="대표자 생년월일" value={record.representativeBirth} onChange={(v) => void commit(withProfileFieldTyped(record, 'representativeBirth', v, nowIso()), true)} placeholder="1980-12-31" />
             <TextField label="담당자 이름" value={record.contactName} onChange={(v) => void commit({ ...record, contactName: v }, true)} />
             <TextField label="담당자 직급" value={record.contactTitle} onChange={(v) => void commit({ ...record, contactTitle: v }, true)} placeholder="예: 대표이사, 부장" />
-            <TextField label="상시근로자 수" field="employeeCount" value={record.employeeCount} onChange={(v) => void commit(withProfileFieldTyped(record, 'employeeCount', v, nowIso()), true)} placeholder="예: 5명(대표 포함)" />
+            <TextField label="상시근로자 수" field="employeeCount" value={record.employeeCount} onChange={(v) => void commit(withProfileFieldTyped(record, 'employeeCount', v, nowIso()), true)} placeholder="예: 5명(대표님 빼고)" />
             <TextField label="주주·임원 구성" value={record.shareholders} onChange={(v) => void commit({ ...record, shareholders: v }, true)} placeholder="예: 대표 60% · 배우자 40% / 등기임원 2명" />
 
             <TextField label="담당자 휴대폰" value={record.contactPhone} onChange={(v) => void commit({ ...record, contactPhone: v }, true)} placeholder="010-0000-0000" />

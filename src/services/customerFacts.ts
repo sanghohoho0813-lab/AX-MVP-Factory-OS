@@ -525,20 +525,33 @@ function writeValue(record: ClientOpsRecord, def: FactDef, value: string): Clien
 
 /** 대표가 칸을 적거나 고쳤을 때 — 값 + 출처(직접 적음) */
 /**
- * D-1108 직원 수의 바로 앞 값 — '4명 → 6명' 처럼 문턱을 넘은 것을 알려면 앞 값이 있어야 한다(예전에는 새 값이 앞 값을 지웠다).
- * 같은 날 여러 번 고치면 그날 처음 값이 남는다(글자를 치는 동안의 값 · 잘못 친 값이 앞 값이 되지 않게).
- * 줄었다가 돌아온 것은 새로 넘은 것이 아니다 — 앞 값은 **그때까지 알던 가장 큰 수**다(12 → 2(잘못 침) → 다음 날 12 · 12 → 명부 4 → 명부 12).
+ * D-1108 직원 수의 앞 값 — '4명 → 6명' 처럼 문턱을 넘은 것을 알려면 앞 값이 있어야 한다(예전에는 새 값이 앞 값을 지웠다).
+ *  - **하루를 넘긴 값만** 앞 값이 된다. 칸은 글자마다 저장되므로(빈칸 → 1 → 12) 오늘 적는 중인 값을 앞 값으로 치면, 처음 적은 12명이 '1명에서 늘어난' 것이 된다.
+ *  - 새로 안 지 45일 안에 또 바뀌면 처음 앞 값을 그대로 둔다(4 → 6 → 다음 날 7 이어도 5명 안내가 남게 · 4 → 44(잘못 침) → 4 도 4 그대로).
+ *  - 그 뒤 한 해 동안은 그때까지 알던 더 큰 수(10 → 9 → 10 은 새로 넘은 것이 아니다) · 한 해가 지났으면 지금 아는 수부터 다시.
  */
 function staffWas(record: Pick<ClientOpsRecord, 'employeeCount' | 'factMeta'>, key: string, value: string, now: string): Pick<FactMeta, 'was'> {
   if (key !== 'employeeCount') return {}
-  const num = (t: string | undefined): string => /\d+/.exec((t ?? '').replace(/,/g, ''))?.[0] ?? ''
+  const on = localDateOf(now)
+  const meta = record.factMeta?.[key]
+  const was = meta?.was
+  const keep = was ? { was } : {}
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(on)) return keep
   // '4~5명' 은 5명까지로 알던 것이다(해 · 월은 수가 아니다)
   const top = (t: string | undefined): number => Math.max(0, ...[...(t ?? '').replace(/,/g, '').matchAll(/\d{1,4}(?!\s*[년월\d])/g)].map((m) => Number(m[0])))
-  const was = record.factMeta?.[key]?.was
-  const old = num(record.employeeCount)
-  const on = localDateOf(now)
-  if (!old || old === num(value) || !/^\d{4}-\d{2}-\d{2}$/.test(on) || was?.on === on) return was ? { was } : {}
-  return { was: { value: String(Math.max(top(record.employeeCount) || Number(old), was ? top(was.value) : 0)), on } }
+  const old = top(record.employeeCount)
+  const next = top(value)
+  const settled = old > 0 && (!meta || localDateOf(meta.updatedAt) < on)
+  if (!settled) return keep
+  if (!was) return next === old ? {} : { was: { value: String(old), on } }
+  const days = Math.round((Date.parse(on) - Date.parse(was.on)) / 86_400_000)
+  if (days <= 45) return { was: { value: was.value, on: next > old ? on : was.on } }
+  return next === old ? keep : { was: { value: String(days <= 365 ? Math.max(old, top(was.value)) : old), on } }
+}
+/** 칸을 비웠을 때 — 직원 수는 앞 값만 남긴다(지우고 다시 치는 동안 '12명이던 회사' 를 잊지 않게) */
+const clearedMeta = (record: ClientOpsRecord, key: string, now: string): FactMeta | null => {
+  const was = staffWas(record, key, '', now).was
+  return was ? { source: 'manual', status: 'entered', asOf: '', confirmedAt: '', updatedAt: now, was } : null
 }
 
 export function withFactValue(
@@ -552,7 +565,9 @@ export function withFactValue(
   const next = writeValue(record, def, value.trim())
   const factMeta = { ...(next.factMeta ?? {}) }
   if (value.trim() === '') {
-    delete factMeta[key]
+    const left = clearedMeta(record, key, opts.now)
+    if (left) factMeta[key] = left
+    else delete factMeta[key]
   } else {
     const status = opts.status ?? def.defaultStatus ?? 'entered'
     factMeta[key] = {
@@ -724,7 +739,9 @@ export function withProfileFieldTyped(record: ClientOpsRecord, key: string, raw:
   if (cur === raw) return record
   const next = { ...record, [def.field]: raw } as ClientOpsRecord
   const factMeta = { ...(record.factMeta ?? {}) }
-  if (raw.trim() === '') delete factMeta[key]
+  const left = raw.trim() === '' ? clearedMeta(record, key, now) : null
+  if (left) factMeta[key] = left
+  else if (raw.trim() === '') delete factMeta[key]
   else
     factMeta[key] = {
       source: 'manual',

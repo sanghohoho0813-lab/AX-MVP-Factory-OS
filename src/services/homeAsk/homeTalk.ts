@@ -17,7 +17,7 @@ import { KR_PUBLIC_HOLIDAYS } from '../krHolidays'
 import { todayLocalDate } from '../../lib/appClock'
 import { isCustomerAudience } from '../../config/customerAudience'
 import { hireSaidText, planKindOf, type HireSaid } from '../hirePlanShape'
-import { dropped, hireLoose, hireSaid, hireTail, loosened, notHiring, offForAll, plainDid, plainOff } from './talkHire'
+import { dropped, hireGuess, hireLoose, hireSaid, hireTail, loosened, notHiring, offForAll, plainDid, plainOff } from './talkHire'
 
 export type TalkMode = 'fact' | 'if'
 
@@ -39,6 +39,8 @@ export interface TalkAnswer {
   all?: true
   /** D-1107 같은 이야기에서 또렷이 못 읽은 말 — 전부터 적어 둔 계획이 그대로인지 묻는다(sure 는 방금 적은 계획에도) */
   loose?: { phrase: string; all: boolean }
+  /** 적어 둔 계획이 없을 때 — 못 읽은 채용 이야기에서 짐작한 것('이 계획이 맞나요?' 로만 적는다) */
+  guess?: HireSaid
   /** 상황 질문의 답은 그대로 둔다('정규직 전환은 안 하신대' 는 계약직이 없다는 말이 아니다) */
   keep?: true
 }
@@ -350,7 +352,8 @@ export function talkAnswers(text: string, today: string = todayLocalDate()): Tal
     if (!loose) continue
     const was = out.get(loose)
     const phrase = whole.slice(0, 60)
-    if (!was) out.set(loose, { key: loose, a: 'yes', mode: 'fact', label: loose === 'contract' ? '정규직 전환 계획' : TALK_LABEL[loose], phrase, step: 'check', keep: true })
+    const guess = was ? null : hireGuess(loose, whole, newTopic ? '' : planAfterOf(list, i), today)
+    if (!was) out.set(loose, { key: loose, a: 'yes', mode: 'fact', label: loose === 'contract' ? '정규직 전환 계획' : TALK_LABEL[loose], phrase, step: 'check', keep: true, ...(guess ? { guess } : {}) })
     else if (was.step !== 'check') out.set(loose, { ...was, loose: { phrase, all: loosened(c) } })
   }
   // '청년 두 명 뽑는데 / 한 명은 벌써 구했대' — 누구인지 말하지 않은 못 읽은 말은 방금 읽은 채용 계획에도 걸린다

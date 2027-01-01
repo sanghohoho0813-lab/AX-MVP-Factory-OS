@@ -24,7 +24,7 @@
 import { contractStageOf, type ClientOpsRecord, type SentTrace } from '../types/clientOps'
 import { WAITING_TOO_LONG_DAYS, serviceCallName } from '../content/clientOpsCatalog'
 import { localDateOf, nowDate, todayLocalDate } from '../lib/appClock'
-import { minutesNow } from './apptDue'
+import { APPT_DONE_KEY, minutesNow } from './apptDue'
 import { meetClock } from './notify/notifyPlan'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
 import { leftAs, withoutLeft } from './leftClient'
@@ -121,6 +121,8 @@ export interface OutboundNotice {
   piece?: NoticePiece
   /** D-1107 이 안내의 까닭이 된 말('1/13에 들은 말 — “…”') — 보내기 전에 사람이 견줘 보게 화면에만 */
   heard?: string
+  /** D-1107 이 안내의 까닭을 마지막으로 확인한 때 — 업무 일기를 읽었으면 그 뒤에 나눈 이야기를 같이 보여 준다 */
+  since?: string
   /** D-986 종류 이름을 따로 — 청구 안내('입금 안내' 종류 안의 한 갈래 · 고르는 말 · 표는 kind 그대로) */
   kindWord?: string
 }
@@ -716,11 +718,27 @@ export function hireNotice(record: ClientOpsRecord, today: string, sender: strin
     text: [greet(record, sender), ...l.lines, '', '감사합니다.'].join('\n'),
     piece: { head: '미리 챙기실 것', lines: l.lines.filter(Boolean) },
     ...(l.heard ? { heard: l.heard } : {}),
+    since: l.since,
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id, ...(rest.length ? { more: { ids: rest, resend: [], close: [] } } : {}) },
     // 이레 안이면 약속 다음, 아니면 급한 연락 뒤
     rank: l.left !== null && l.left <= 7 ? 1.6 : 3.8,
   }
+}
+
+/**
+ * 계획을 적은 뒤에 나눈 이야기 — 계획이 바뀌었다는 말을 우리가 못 알아들었을 수 있다('그 계획은 물 건너갔대요' 처럼 채용이라는 말이 없는 말).
+ * 말을 더 가르치는 대신, 보내기 전에 그 기록을 눈으로 보게 한다(화면에만).
+ */
+function laterSaid(journal: readonly JournalEntry[] | null | undefined, clientId: string, since: string, today: string): Pick<OutboundNotice, 'doubt'> {
+  if (!journal || !since) return {}
+  const after = new Date(Date.parse(since) + 120_000).toISOString()
+  const last = journal
+    .filter((j) => j.clientId === clientId && j.serviceKey !== 'personal' && (j.entryType === 'note' || j.entryType === 'call' || j.entryType === 'decision' || j.serviceKey === APPT_DONE_KEY) && !(j.dueDate && !j.completed) && j.entryDate <= today && j.createdAt > after)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+  const said = last?.content.replace(/\s+/g, ' ').trim() ?? ''
+  if (!last || said.length < 4) return {}
+  return { doubt: `그 뒤 ${Number(last.entryDate.slice(5, 7))}/${Number(last.entryDate.slice(8, 10))}에도 기록이 있어요 — “${said.slice(0, 90)}${said.length > 90 ? '…' : ''}” 계획이 그대로인지 보고 보내 주세요` }
 }
 
 /** D-997 고객 회신을 이만큼 넘게 기다린 업무는 여기 말고 확인함에서만(오래된 줄이 매일 쌓이지 않게) */
@@ -948,7 +966,7 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     if (!leftAs(c)) out.push(...fundDayNotices(c, today, sender), ...afterNotices(c, today, sender))
     // D-1107 뽑기 전에 챙기실 것 — 계획이 여럿이어도 한 통
     const hire = leftAs(c) ? null : hireNotice(c, today, sender)
-    if (hire) out.push(hire)
+    if (hire) out.push({ ...hire, ...laterSaid(journal, c.id, hire.since ?? '', today) })
     const done = doneNotice(c, today, sender)
     if (done) out.push(done)
     // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다

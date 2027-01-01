@@ -364,7 +364,7 @@ function NoticeSheet({
                 </p>
               )}
               {n.doubt && (
-                <p className="t-sub break-keep text-slate-700" data-testid="notice-doubt">
+                <p className="t-sub break-keep text-slate-700 [overflow-wrap:anywhere]" data-testid="notice-doubt">
                   {n.doubt}
                 </p>
               )}

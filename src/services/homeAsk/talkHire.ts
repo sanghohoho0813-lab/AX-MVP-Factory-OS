@@ -381,11 +381,13 @@ export function plainDid(q: QuestionKey, clause: string, today: string): boolean
 /* 적어 둔 계획이 있을 때 — 못 알아들은 채용 이야기                            */
 /* ------------------------------------------------------------------ */
 
+/** 사람이 아니라 물건을 뽑는다('차를 새로 뽑으셨더라고요 · 견적서 2장 뽑아 드림 · 사무실을 새로 뽑으셨대') */
+const THING = /\d\s*(?:장|부|대|권|통|개)\s*(?:더\s*|새로\s*)?뽑|[한두세네]\s*(?:장|대|부|권)\s*(?:더\s*|새로\s*)?뽑|(?:차|차량|트럭|기계|설비|장비|사무실|공장|매장|서류|견적서|명부|명함|명세서|보고서|자료|사진|증명서|등본|계약서|커피|도면|시제품|샘플)(?:을|를)?\s*(?:새로\s*|더\s*|또\s*|다시\s*)?뽑|뽑아\s*(?:드|보내)/
 /** 누구 · 무엇 이야기인지 또렷한 말 */
 const TOUCH = /채용|뽑|충원|증원|구인|입사|신규\s*인력|청년|신입|시니어|어르신|고령자|경단녀|경력\s*단절|장애인/
 /** 사람 이야기 + 들이고 구하고 오는 말('사람 안 들이신대 · 두 명 다 구하셨대 · 직원 다 구해졌대') */
 const PEOPLE = /직원|사람|인원|인력|(?:\d|[한두둘세셋네넷]|다섯)\s*(?:명|분|사람)|둘\s*다|모두/
-const COMING = /안\s*(?:쓰|쓴|쓸|들|받|구)|구(?:했|하셨|하신|해졌|해\s*놨|하기로)|들이|들어오|들어온|들어왔|나오신|나온대|나오기로|출근|일\s*시작|안\s*온|늘(?:리|린|었)|줄(?:이|인|였)/
+const COMING = /안\s*(?:쓰|쓴|쓸|들|받|구)|쓰(?:는|실|시는|기)\s*(?:건|것|거|일)|필요\s*(?:가\s*)?(?:없|하지)|동결|있는\s*(?:인원|사람|직원)(?:으로|들로|끼리)|구(?:했|하셨|하신|해졌|해\s*놨|하기로)|(?<![가-힣])들이|들어오|들어온|들어왔|나오신|나온대|나오기로|출근|일\s*시작|안\s*온|늘(?:리|린|었)|줄(?:이|인|였)/
 /** 지원금 · 방법을 묻는 말 — 계획이 바뀐 이야기가 아니다 */
 const ASKING = /얼마|받을\s*수|받나|되나|될까|어떻게|어떤|궁금|물어|여쭤|알려\s*(?:달|줘|주)|까요|나요|방법|설명|혜택|세금|세액/
 /** '예정대로 · 그대로 하신대' — 바뀌지 않았다는 말 */
@@ -398,13 +400,18 @@ const HAVE = /(?:있|계시|이래|이에요|예요|입니다|이라고)[가-힣
  * '이런 낱말이면 바뀐 것' 으로 찾지 않는다. 접자 · 올스톱 · 넘기신대 · 백지화처럼 바꾸는 말은 끝이 없어서,
  * **알아들은 말이 아니면 모두 묻는다** — 한 번 더 묻는 것이 뽑지 않기로 한 분께 '뽑으시기 전에' 를 보내는 것보다 낫다.
  */
-export function hireLoose(clause: string, today: string): 'childcare' | 'contract' | 'hireAny' | null {
+export function hireLoose(said: string, today: string): 'childcare' | 'contract' | 'hireAny' | null {
+  // '뽑기로 한 친구가 안 온다고' 의 친구는 남의 회사 사람이 아니라 뽑을 사람이다
+  const clause = said.replace(/(한|하신|온|올|오는|뽑은|뽑을|젊은)\s*친구/g, '$1 직원')
+  if (THING.test(clause)) return null
   const family = /육아\s*휴직|육휴|출산\s*휴가/.test(clause) ? 'childcare' : /정규직|계약직|기간제|무기\s*계약/.test(clause) ? 'contract' : TOUCH.test(clause) || (PEOPLE.test(clause) && COMING.test(clause)) ? 'hireAny' : null
   if (!family || ABOUT.test(clause) || OTHERS.test(clause) || ASKING.test(clause) || /작년|재작년|지난\s*해|예전|그동안|몇\s*년/.test(clause)) return null
   const changed = CHANGE.test(clause) || WORRY.test(clause)
   if (!changed && SAME.test(clause)) return null
   // '얼마 전에 뽑은 직원이 그만뒀대 · 청년이 세 명 근무 중' — 이미 있는 사람 이야기
   if (!changed && family === 'hireAny' && (STATE.test(clause) || (/(?:뽑은|채용한|입사한|들어온)\s*(?:직원|사람|분|청년|신입)/.test(clause) && !/뽑을|뽑으|뽑는|뽑기|채용(?:은|을|도|\s)/.test(clause)))) return null
+  // '신입 직원이 적응을 잘 하고' · '청년 창업 감면이 되는지' — 이미 있는 사람 · 다른 일 이야기
+  if (!changed && family === 'hireAny' && ((/(?:신입|청년|시니어)\s*(?:직원|사원)(?:들)?(?:이|은)\s/.test(clause) && !/뽑|채용|충원|들어|나오|출근|입사|필요|오기로|온(?:대|다)/.test(clause)) || /창업|감면|가점|금리/.test(clause))) return null
   if (!changed && family === 'childcare' && BACK.test(clause) && !/대신|안\s*(?:가|쓰)/.test(clause)) return null
   if (!changed && HAVE.test(clause) && !/\d\s*월|달|뽑|채용|정규직/.test(clause)) return null
   // '청년 채용 계획 있으시대' — 새로 들은 것이 없다
@@ -415,3 +422,43 @@ export function hireLoose(clause: string, today: string): 'childcare' | 'contrac
 export const loosened = (clause: string): boolean => CHANGE.test(clause) || WORRY.test(clause) || /벌써|이미|구했|구하셨|구해졌|뽑았|뽑으셨|들어왔|시작했/.test(clause)
 /** '한 달 뒤로 밀자고 하심 채용은 · 세 명으로 가신대요 청년' — 무슨 이야기인지를 끝에 붙인 말(앞 마디와 한 말이다) */
 export const hireTail = (clause: string): boolean => /^\s*(?:하심|하신대|한대|하시네)?\s*(?:신규\s*)?(?:채용|청년|신입|직원|충원|구인|정규직(?:\s*전환)?|계약직|육아\s*휴직|육휴)\s*(?:건|쪽)?(?:은|는|이|도|요|이요|은요|는요)?\s*$/.test(clause)
+
+/** 이미 한 일('들어왔대 · 그만뒀대') — 앞으로의 계획으로 짐작하지 않는다 */
+const DONE_ACT = /뽑았|뽑으셨|채용(?:했|하셨)|입사(?:했|하셨)|들어왔|들어오셨|구했|구하셨|구해졌|출근(?:했|하셨)|시작(?:했|하셨)|썼|쓰셨|다녀|그만|퇴사|나갔|나가셨|있었|이었|였(?:대|다)/
+/** 들이고 · 바꾸고 · 쉰다는 뜻이 있는 말 */
+const INTENT = /뽑|채용|충원|증원|보강|모집|입사|출근|구(?:할|하|한|해)|들(?:일|이|여|어)|쓰(?:실|신|려|시)|모(?:실|시)|데려오|늘(?:리|린|릴)|오기로|온(?:대|다)|일하기로|찾는|예정|계획|전환|돌(?:려|리)|고용|직접|휴직|육휴/
+/** 들이고 늘리고 쓴다는 말은 물건에도 쓴다 — 짐작은 사람을 뽑는다는 말에만 */
+const HIRING_ACT = /뽑|채용|충원|증원|모집|구(?:할|하|한|해)|고용|모(?:실|시)|데려/
+/** 사람 수와 뽑는다는 말이 같이 있어도 채용이 아닌 것 */
+const NOT_HIRING = /팀장|반장|우수|투표|시간|출근|급여|투자|동업|넘겨받|반대|보다|권했|(?:시청|군청|구청|도청|윗집|아랫집|옆집)|이용자|신입생|대상자/
+const GUESS_WHO: readonly [HireSaid['kind'], RegExp][] = [
+  ['youth', /청년|신입|사회\s*초년|젊은|20\s*대/],
+  ['senior', /시니어|고령|어르신|(?<!\d)[67]\d\s*(?:세|대)/],
+  ['woman', /경력\s*단절|경단녀/],
+  ['disabled', /장애인/],
+]
+/**
+ * 계획을 적어 둔 적이 없는 업체에서 나온, 또렷이 못 읽은 채용 이야기 — 때나 사람 수가 들어 있으면 짐작해 **'이 계획이 맞나요?' 로만** 적는다
+ * (사람이 맞다고 하기 전에는 고객 안내가 나가지 않는다). 때 · 수는 그 말에 하나뿐일 때만 채우고, 바꾸거나 접는 말 · 이미 한 일이면 짐작하지 않는다.
+ */
+export function hireGuess(q: 'childcare' | 'contract' | 'hireAny', clause: string, after: string, today: string): HireSaid | null {
+  // '한 분 그만두셔서 2월에 새로 뽑으신대' — 까닭은 떼고 본다
+  const c = (after ? `${clause} ${after}` : clause).replace(REASON, '')
+  if (DONE_ACT.test(c) || DROP.test(c) || FAMILY.test(c.replace(/(?:아들|딸)\s*말고/g, '')) || COND.test(` ${clause}`) || !INTENT.test(c) || TOTAL.test(c)) return null
+  if (q === 'hireAny' && (STATE.test(c) || NOT_PEOPLE.test(c) || /(?<![가-힣])(?:안|못)\s|않|없/.test(c))) return null
+  if (q === 'contract' && TO_CONTRACT.test(c)) return null
+  const t = tokens(c, q === 'childcare' ? 'leave' : q === 'contract' ? 'convert' : 'hire', q === 'hireAny' ? 'hireYouth' : q, today)
+  const whens = unique(t.flatMap((x) => (x.t === 'when' ? [x.v] : [])))
+  const counts = t.flatMap((x) => (x.t === 'count' ? [x.n] : []))
+  const when = whens.length === 1 ? whens[0] : ''
+  const count = counts.length === 1 ? counts[0] : null
+  if (!when && count === null) return null
+  if (q === 'hireAny') {
+    // 사람 수가 뽑는다는 말에 닿아 있을 때만('직원 세 명이 쓰실 책상을 3월에 들이신대' 는 채용이 아니다)
+    const n = t.findIndex((x) => x.t === 'count')
+    const go = t.findIndex((x, i) => i > n && (x.t === 'noun' || (x.t === 'act' && HIRING_ACT.test(x.s))))
+    if (n < 0 || go < 0 || t.slice(n + 1, go).filter((x) => x.t === 'x').length > 1 || NOT_HIRING.test(c)) return null
+  }
+  const kind = q === 'childcare' ? 'leave' : q === 'contract' ? 'convert' : (GUESS_WHO.find(([, re]) => re.test(c))?.[0] ?? 'hire')
+  return { kind, count: count !== null && count >= 1 && count <= 99 ? count : null, when, unsure: true }
+}

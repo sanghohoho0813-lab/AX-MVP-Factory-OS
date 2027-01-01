@@ -21,6 +21,7 @@ import { HIRE_CASES } from './hireCases'
 import { HIRE_HELD_OUT } from './hireHeldOut'
 import { HIRE_HELD_OUT_2 } from './hireHeldOut2'
 import { HIRE_HELD_OUT_3 } from './hireHeldOut3'
+import { HIRE_HELD_OUT_4 } from './hireHeldOut4'
 
 let pass = 0
 let fail = 0
@@ -325,6 +326,44 @@ ok(planLetter(hear(base(), '3월에 신입 1명 뽑으신대요'), FEB)?.lines[0
   }
   ok(num.wrong === 0 && num.exact >= 185, `세 번째 문장 ${HIRE_HELD_OUT_3.length} — 정확히 ${num.exact} · 확인 ${num.held} · 비움 ${num.blank}`)
   if (process.env.HIRE_COUNT) console.log('세 번째 문장', num)
+}
+
+/* ── 네 번째 독립 검토 — 새 계획은 틀리게 적지 않고 · 달라진 말에는 묻고 · 상관없는 말에는 묻지 않는다 ── */
+{
+  const day = (d: string) => `${d}T03:00:00.000Z`
+  const open4 = applyTalk(base(), talkFound('청년 2명 3월에 뽑으신대요', base(), '2027-01-05'), day('2027-01-05'))
+  const num = { exact: 0, maybe: 0, blank: 0, asked: 0, missed: 0, quiet: 0, needless: 0 }
+  for (const k of HIRE_HELD_OUT_4) {
+    const from = k.want === 'plan' ? base() : open4
+    const on = k.want === 'plan' ? '2027-01-05' : '2027-01-08'
+    const a = applyTalk(from, talkFound(k.t, from, on), day(on))
+    const plans = a.hirePlans ?? []
+    if (k.want === 'plan') {
+      const sure = plans.filter((p) => !p.recheck)
+      if (!plans.length) num.blank += 1
+      else if (sure.length < plans.length) num.maybe += 1
+      else num.exact += 1
+      const wrong = sure.filter((p) => p.kind !== k.plan?.kind && !/대체인력|이랑/.test(k.t)).concat(sure.filter((p) => p.kind === k.plan?.kind && ((p.when && !p.when.startsWith(k.plan?.when ?? '')) || (p.count !== null && p.count !== k.plan?.count))))
+      ok(!wrong.length, `새 계획을 틀리게 적지 않는다 · ${k.t}`, JSON.stringify(wrong))
+    } else {
+      const p = plans.find((x) => x.kind === 'youth')
+      const still = p?.status === 'planned' && !p.recheck && !p.toldDoneOn && p.when === '2027-03' && p.count === 2
+      if (k.want === 'change') num[still ? 'missed' : 'asked'] += 1
+      else if (k.want === 'none') {
+        num[still ? 'quiet' : 'needless'] += 1
+        const fresh4 = applyTalk(base(), talkFound(k.t, base(), on), day(on))
+        ok(!(fresh4.hirePlans ?? []).length, `상관없는 말로 계획을 만들지 않는다 · ${k.t}`, JSON.stringify(fresh4.hirePlans))
+      }
+    }
+  }
+  ok(num.missed <= 10 && num.needless <= 1 && num.exact + num.maybe >= 36, '네 번째 문장 200 — 놓침 · 쓸데없는 물음이 늘지 않는다', JSON.stringify(num))
+  if (process.env.HIRE_COUNT) console.log('네 번째 문장', num)
+  // 못 알아들은 말이 있었으면 보내기 전에 그 기록을 같이 보여 준다
+  const r4 = applyTalk(open4, talkFound('그 계획은 물 건너갔대요', open4, '2027-02-03'), day('2027-02-03'))
+  const entry = (over: Record<string, unknown>) => ({ id: 'j1', workspaceId: null, ownerId: null, entryDate: '2027-02-03', entryType: 'note', content: '그 계획은 물 건너갔대요', clientId: 'c1', projectId: null, serviceKey: null, dueDate: '', pinned: false, completed: false, completedAt: null, createdAt: day('2027-02-03'), updatedAt: day('2027-02-03'), ...over })
+  const noteOf = (journal: unknown[] | null) => outboundNotices([r4], '2027-02-10', '', [r4], journal as never).find((n) => n.kind === 'hire')
+  ok(/그 뒤 2\/3에도 기록이 있어요 — “그 계획은 물 건너갔대요”/.test(noteOf([entry({})])?.doubt ?? '') && !noteOf([entry({})])?.text.includes('물 건너'), '계획을 적은 뒤의 기록을 화면에만 보인다', noteOf([entry({})])?.doubt)
+  ok(!noteOf(null)?.doubt && !noteOf([entry({ createdAt: day('2027-01-05'), entryDate: '2027-01-05' })])?.doubt && !noteOf([entry({ clientId: 'c2' })])?.doubt && !noteOf([entry({ serviceKey: 'personal' })])?.doubt && !noteOf([entry({ entryType: 'follow_up', dueDate: '2027-02-20' })])?.doubt, '그 계획을 적은 날의 메모 · 다른 업체 · 개인 일정 · 남은 할 일은 아니다')
 }
 
 /* ── 검토에서 나온 나머지 ── */

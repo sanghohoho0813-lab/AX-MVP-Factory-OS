@@ -19,7 +19,7 @@ import { afterDates } from './grants/afterShape'
 import { rateCut } from './grants/rateCut'
 import { customFactValue, directorYearsOf } from './customerFacts'
 import { settleMonthOf } from './fiscalMonth'
-import { officerEndsWith, officerTermsOf } from './registryTax'
+import { isAuditor, officerEndsWith, officerTermsOf } from './registryTax'
 import { planDates } from './hirePlan'
 
 export type ScheduleKind = 'next' | 'task' | 'funding' | 'payment' | 'document' | 'tool'
@@ -136,7 +136,7 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
   const directorYears = directorYearsOf(record)
   for (const t0 of officerTermsOf(customFactValue(record, '임원 임기'))) {
     const t = { ...t0, ends: officerEndsWith(t0, directorYears, settleMonthOf(record) ?? 12) }
-    const audit = /감\s*사/.test(t.role)
+    const audit = isAuditor(t.role)
     const left = daysLeftFrom(today, t.ends)
     if (left === null || left < -30) continue
     out.push({

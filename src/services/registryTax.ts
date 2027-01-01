@@ -163,28 +163,40 @@ export function officerTerms(text: string, termYears = 3): OfficerTerm[] {
   for (const [name, list] of byName) {
     // 같은 날 '만료' 와 '중임' 이면 만료를 먼저(이어진 임기)
     const ev = [...list].sort((a, b) => a.date.localeCompare(b.date) || (a.act === 'out' ? -1 : 0) - (b.act === 'out' ? -1 : 0))
-    const last = ev[ev.length - 1]
-    if (!last || last.act === 'out') continue
-    const sameDay = ev.filter((e) => e.date === last.date && e.act !== 'out')
-    const role = [...sameDay].sort((a, b) => ROLE_RANK.indexOf(a.role) - ROLE_RANK.indexOf(b.role))[0].role
-    const y = Number(last.date.slice(0, 4)) + termYears
-    out.push({ role, name, start: last.date, act: last.act === 'renew' ? 'renew' : 'in', ends: `${y}${last.date.slice(4)}` })
+    const lastOf = (re: RegExp) => ev.filter((e) => re.test(e.role)).pop()
+    // 3년은 **이사로** 취임한 날부터다 — 사내이사로 들어와 한참 뒤에 대표이사가 된 분의 임기는 대표이사가 된 날부터 세지 않는다
+    const director = lastOf(/^(?:사내이사|사외이사|기타비상무이사|이사)$/)
+    const chief = lastOf(/대표/)
+    const audit = lastOf(/^감사$/)
+    const live = (e: OfficerEvent | undefined): OfficerEvent | undefined => (e && e.act !== 'out' ? e : undefined)
+    const boss = live(chief)
+    const auditor = live(audit)
+    // 이사 줄이 끝났는데 대표이사 줄만 남아 있으면(글자를 덜 읽은 등기부) 대표이사 쪽 날짜로
+    const board = live(director) ?? (boss && (!director || boss.date >= director.date) ? boss : undefined)
+    const seat = auditor && (!board || auditor.date > board.date) ? auditor : board
+    if (!seat) continue
+    const role = seat === auditor || !boss ? seat.role : boss.role
+    const end = plusYears(seat.date, termYears)
+    out.push({ role, name, start: seat.date, act: seat.act === 'renew' ? 'renew' : 'in', ends: end })
   }
   return out.sort((a, b) => a.ends.localeCompare(b.ends) || ROLE_RANK.indexOf(a.role) - ROLE_RANK.indexOf(b.role))
 }
 
-/** 회사 정보 '임원 임기' 칸 — '대표이사 김대표 2023-03-02 취임 · 3년이면 2026-03-02 만료 / …'(많아야 넷) */
+/** 회사 정보 '임원 임기' 칸 — '대표이사 김대표 2023-03-02 취임 · 3년이면 2026-03-02 만료 / …'(정말 끝나는 날 차례로 많아야 여덟 — 감사는 3년보다 먼저 끝난다) */
 export function officerTermsValue(terms: readonly OfficerTerm[]): string {
   return terms
-    .slice(0, 4)
-    .map((t) => `${t.role} ${t.name} ${t.start} ${t.act === 'renew' ? '중임' : '취임'} · ${/감\s*사/.test(t.role) ? `정기총회까지 ${officerEndsWith(t, null)}` : `3년이면 ${t.ends}`} 만료`)
+    .map((t) => ({ t, ends: isAuditor(t.role) ? officerEndsWith(t, null) : t.ends }))
+    .sort((a, b) => a.ends.localeCompare(b.ends))
+    .slice(0, 8)
+    .map(({ t }) => t)
+    .map((t) => `${t.role} ${t.name} ${t.start} ${t.act === 'renew' ? '중임' : '취임'} · ${isAuditor(t.role) ? `정기총회까지 ${officerEndsWith(t, null)}` : `3년이면 ${t.ends}`} 만료`)
     .join(' / ')
 }
 
 /** '임원 임기' 칸 글 → 사람마다 시작 · 끝나는 날(사람이 고쳐 적은 날짜도 그대로) */
 export function officerTermsOf(value: string): { role: string; name: string; start: string; ends: string }[] {
   const out: { role: string; name: string; start: string; ends: string }[] = []
-  for (const m of String(value || '').matchAll(/([가-힣]+)\s+([가-힣]{2,5})\s+(\d{4}-\d{2}-\d{2})\s*(?:취임|중임)[^/]*?(\d{4}-\d{2}-\d{2})\s*만료/g)) out.push({ role: m[1], name: m[2], start: m[3], ends: m[4] })
+  for (const m of String(value || '').matchAll(/([가-힣]+)\s+([가-힣]{2,5})\s+(\d{4}-\d{2}-\d{2})\s*(?:취임|중임)[^/]*?(\d{4}-\d{2}-\d{2})\s*만료/g)) out.push({ role: m[1], name: m[2], start: realDay(m[3]), ends: realDay(m[4]) })
   return out
 }
 
@@ -203,6 +215,15 @@ export function readDirectorTermYears(text: string): number | null {
   return found.size === 1 ? [...found][0] : null
 }
 
+/** 감사인가 — 감사위원은 이사다 */
+export const isAuditor = (role: string): boolean => /감\s*사(?!\s*위원)/.test(role)
+/** 없는 날(2027-02-29)은 그달 말일로 */
+function realDay(d: string): string {
+  const last = lastDayOf(Number(d.slice(0, 4)), Number(d.slice(5, 7)))
+  return d > last && d.slice(0, 7) === last.slice(0, 7) ? last : d
+}
+const plusYears = (d: string, n: number): string => realDay(`${Number(d.slice(0, 4)) + n}${d.slice(4)}`)
+
 /** y 년 m 월(1부터 · 12를 넘으면 다음 해로)의 말일 */
 const lastDayOf = (y: number, m: number): string => new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
 
@@ -215,12 +236,13 @@ const lastDayOf = (y: number, m: number): string => new Date(Date.UTC(y, m, 0)).
 export function officerEndsWith(t: { role: string; start: string; ends: string }, directorYears: number | null, settle = 12): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(t.start)) return t.ends
   const y = Number(t.start.slice(0, 4))
-  if (/감\s*사/.test(t.role)) {
-    const ends = (m: number) => lastDayOf(lastDayOf(y + 3, m) <= `${y + 3}${t.start.slice(4)}` ? y + 3 : y + 2, m + 3)
+  const three = plusYears(t.start, 3)
+  if (isAuditor(t.role)) {
+    const ends = (m: number) => lastDayOf(lastDayOf(y + 3, m) <= three ? y + 3 : y + 2, m + 3)
     // 사람이 고쳐 적은 날은 그대로 둔다
-    return [`${y + 3}${t.start.slice(4)}`, ends(12)].includes(t.ends) ? ends(settle) : t.ends
+    return [three, ends(12)].includes(t.ends) ? ends(settle) : t.ends
   }
-  return directorYears ? `${y + directorYears}${t.start.slice(4)}` : t.ends
+  return directorYears && t.ends === three ? plusYears(t.start, directorYears) : t.ends
 }
 
 /**

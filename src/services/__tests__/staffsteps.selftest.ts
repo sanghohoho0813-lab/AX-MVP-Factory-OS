@@ -43,6 +43,19 @@ ok(!!staffLetter(six, '2027-02-20') && !staffLetter(six, '2027-03-20'), '달포�
 const typed = ['1', '12', '12명'].reduce((r, v) => withProfileFieldTyped(r, 'employeeCount', v, NOW), base())
 ok(typed.factMeta?.employeeCount?.was?.value === '4', '치는 동안의 값이 앞 값이 되지 않는다', JSON.stringify(typed.factMeta?.employeeCount))
 ok(withFactConfirmed(six, 'employeeCount', NOW).factMeta?.employeeCount?.was?.value === '4' && normalizeClientOps(JSON.parse(JSON.stringify(six))).factMeta?.employeeCount?.was?.value === '4', '확인해도 · 저장했다 읽어도 앞 값이 남는다')
+// 칸은 글자마다 저장된다 — 처음 적는 중인 수(1 → 12)나 지웠다 다시 친 수가 '늘어난 것' 이 되지 않는다
+const type = (r: ClientOpsRecord, vs: string[], day = TODAY) => vs.reduce((x, v) => withProfileFieldTyped(x, 'employeeCount', v, `${day}T03:00:00.000Z`), r)
+ok(!staffLetter(type(base({ employeeCount: '' }), ['1', '12', '12명']), TODAY), '빈칸에 처음 12명을 쳐도 늘어난 것이 아니다')
+ok(!staffLetter(type(base({ employeeCount: '12명' }), ['12', '1', '', '1', '13', '13명']), TODAY), '12명이던 칸을 지우고 13명으로 쳐도 10명 안내가 나가지 않는다')
+ok(staffLetter(type(base(), ['', '6', '6명']), TODAY)?.ids.join() === 'staff:5', '4명이던 칸을 지우고 6명으로 치면 5명 안내')
+ok(type(base(), ['', '6명']).factMeta?.employeeCount?.was?.value === '4' && type(base(), ['']).employeeCount === '' && !staffLetter(type(base(), ['']), TODAY), '비운 칸은 앞 수만 기억한다')
+// 아직 안 보낸 안내가 있는데 다음 날 수가 또 바뀌어도 잃지 않는다
+ok(staffLetter(grow(grow(base(), '6명', '2027-01-05'), '7명', '2027-01-06'), '2027-01-06')?.ids.join() === 'staff:5', '4 → 6 → 다음 날 7 이어도 5명 안내가 남는다')
+// 잘못 친 수(44명)를 바로잡으면 그 수를 기억하지 않는다
+const fixed = grow(grow(base(), '44명', '2027-01-05'), '4명', '2027-01-06')
+ok(!staffLetter(fixed, '2027-01-07') && staffLetter(grow(fixed, '6명', '2027-01-20'), '2027-01-20')?.ids.join() === 'staff:5', '44명으로 잘못 쳤다가 4명으로 고친 뒤에도 5명 안내는 나간다', JSON.stringify(fixed.factMeta?.employeeCount))
+// 적힌 꼴
+for (const [t, n] of [['5명(대표 포함)', 4], ['5명(대표님 빼고)', 5], ['2027년 1월 기준 12명', 12], ['정규직 3명, 계약직 4명', 7], ['총 8명(정규 5명 · 계약 3명)', 8], ['5인 미만', 4], ['4~5명', 5], ['12', 12], ['1,200명', 1200], ['12명(2026.12월)', 12]] as const) ok(staffCount(t) === n, `직원 수 읽기 '${t}' = ${n}`, String(staffCount(t)))
 // 계획대로 뽑은 사람까지
 const plan = (r: ClientOpsRecord, n: number, when = '2027-02') => withPlan(r, { kind: 'youth', count: n, when }, NOW)
 const hired = (() => {

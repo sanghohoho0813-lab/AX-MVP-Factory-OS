@@ -11,10 +11,11 @@
  *  - 글: 정하실 것만. 얼마를 배당하라 · 급여를 올려라는 말 0 · 등기 · 의사록 작성을 저희가 해 드린다는 말 0(법무사 · 세무사의 일) · 잉여금 같은 숫자는 '나만 보기'(inner)에만
  * 규칙 글(AI 아님) · 순수 함수.
  */
+import { localDateOf } from '../lib/appClock'
 import { businessTypeOf } from '../tools/shared/clientPrefill'
 import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
 import { allDocumentMetas } from './clientOpsDocuments'
-import { customFactValue, directorYearsOf, formatWon, parseWonInput, usableFactValue } from './customerFacts'
+import { CUSTOM_FACT_PREFIX, customFactValue, directorYearsOf, formatWon, parseWonInput, usableFactValue } from './customerFacts'
 import { customerWho } from './customerWho'
 import { finYearsOf } from './finYears'
 import { settleMonthOf } from './fiscalMonth'
@@ -22,8 +23,8 @@ import { GREET_PREFIX, GREET_WORD } from './greetMark'
 import type { GreetRow, GreetSeason } from './greeting'
 import { leftAs } from './leftClient'
 import { talkedOn, type ContactTouch } from './recontact'
-import { officerEndsWith, officerTermsOf } from './registryTax'
-import { NO_SHARES } from './yearDates'
+import { isAuditor, officerEndsWith, officerTermsOf } from './registryTax'
+import { noShares } from './yearDates'
 
 /** 며칠 전부터 · 며칠 전까지(열흘 · 2주 전에 알려야 해서 그 뒤에는 늦다) */
 export const AGM_AHEAD = 60
@@ -31,6 +32,9 @@ export const AGM_LATE = 14
 export const AGM_LAW = '상법 제363조 · 제365조 · 제383조 · 제388조 · 제410조 · 제449조 · 제462조'
 export const AGM_TAX_LAW = '법인세법 시행령 제43조 · 제44조'
 export const AGM_CHECKED_ON = '2027-01-01'
+
+/** 등기부등본에서 읽은 임원 임기가 있는 회사 정보 칸 */
+const OFFICER_LABEL = '임원 임기'
 
 const addDays = (ymd: string, n: number): string => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 const between = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
@@ -43,8 +47,13 @@ export interface AgmOfficer {
   name: string
   /** 이번 임기가 끝나는 날 */
   ends: string
-  /** meeting 이번 총회로 끝남(감사) · before 총회를 여는 때 앞에 · after 다음 총회 전에 · past 등기부로는 벌써 */
-  when: 'meeting' | 'before' | 'after' | 'past'
+  /**
+   * meeting 이번 총회로 끝남(감사) · before 결산한 뒤 총회를 여는 때 앞에(정관에 따라 총회까지 늘어난다) · early 결산하기도 전에(총회를 따로 열어야 한다) ·
+   * after 이번 총회 뒤 · 다음 총회 전에 · past 등기부로는 벌써(오늘보다 앞)
+   */
+  when: 'meeting' | 'before' | 'early' | 'after' | 'past'
+  /** 지난 두 달 안에 그분 임기 이야기를 글로 드렸다 */
+  told?: boolean
 }
 
 export interface AgmPlan {
@@ -67,9 +76,15 @@ export interface AgmPlan {
   small: boolean | null
 }
 
+/** 주주총회를 여는 회사인가 — 주식회사 yes · 개인 · 유한회사 · 조합 no · 사업자 종류를 모르면 null */
+export function holdsAgm(record: ClientOpsRecord): boolean | null {
+  const t = businessTypeOf(record)
+  return t === 'corporation' ? !noShares(record.companyName) : t === 'individual' || noShares(record.companyName) ? false : null
+}
+
 /** 이 회사의 다음 정기총회 — 주식회사가 아니거나, 법인인지 모르거나, 아직 결산한 적이 없으면 null */
 export function nextAgm(record: ClientOpsRecord, today: string): { closesOn: string; by: string; mark: string; guess: boolean } | null {
-  if (businessTypeOf(record) !== 'corporation' || NO_SHARES.test(record.companyName ?? '')) return null
+  if (businessTypeOf(record) !== 'corporation' || noShares(record.companyName)) return null
   const told = settleMonthOf(record)
   const m = told ?? 12
   const founded = usableFactValue(record, 'establishedAt')
@@ -86,8 +101,8 @@ export function nextAgm(record: ClientOpsRecord, today: string): { closesOn: str
 const hasDoc = (r: ClientOpsRecord, re: RegExp): boolean => allDocumentMetas(r).some((m) => re.test(m.label) && !!r.documents?.[m.key]?.received)
 
 /** 임원마다 임기가 끝나는 날 — 다음 총회 전까지 끝나는 분만(그 뒤는 그때) */
-function officersFor(record: ClientOpsRecord, a: { closesOn: string; by: string }): AgmOfficer[] | null {
-  const terms = officerTermsOf(customFactValue(record, '임원 임기'))
+function officersFor(record: ClientOpsRecord, a: { closesOn: string; by: string }, today: string): AgmOfficer[] | null {
+  const terms = officerTermsOf(customFactValue(record, OFFICER_LABEL))
   if (!terms.length) return null
   const years = directorYearsOf(record)
   const settle = Number(a.closesOn.slice(5, 7))
@@ -95,8 +110,12 @@ function officersFor(record: ClientOpsRecord, a: { closesOn: string; by: string 
   return terms.flatMap((t): AgmOfficer[] => {
     const ends = officerEndsWith(t, years, settle)
     if (ends >= next) return []
-    const when = /감\s*사/.test(t.role) && ends === a.by ? 'meeting' : ends <= a.closesOn ? 'past' : ends <= a.by ? 'before' : 'after'
-    return [{ role: t.role, name: t.name, ends, when }]
+    const audit = isAuditor(t.role)
+    const when = audit && ends > a.closesOn && ends <= a.by ? 'meeting' : ends < today ? 'past' : ends < a.closesOn ? 'early' : ends <= a.by ? 'before' : 'after'
+    // 감사는 총회로 끝난다 — 이번 총회가 아니면 그때 이야기한다
+    if (audit && (when === 'after' || when === 'early')) return []
+    const sent = record.notices?.[`officer:${ends}`]
+    return [{ role: t.role, name: t.name, ends, when, ...(sent && between(sent, today) <= 60 ? { told: true } : {}) }]
   })
 }
 
@@ -104,8 +123,8 @@ function officersFor(record: ClientOpsRecord, a: { closesOn: string; by: string 
 export function officerList(record: ClientOpsRecord): { role: string; name: string; ends: string; meeting: boolean }[] {
   const years = directorYearsOf(record)
   const settle = settleMonthOf(record) ?? 12
-  return officerTermsOf(customFactValue(record, '임원 임기'))
-    .map((t) => ({ role: t.role, name: t.name, ends: officerEndsWith(t, years, settle), meeting: /감\s*사/.test(t.role) }))
+  return officerTermsOf(customFactValue(record, OFFICER_LABEL))
+    .map((t) => ({ role: t.role, name: t.name, ends: officerEndsWith(t, years, settle), meeting: isAuditor(t.role) }))
     .sort((a, b) => a.ends.localeCompare(b.ends))
 }
 
@@ -117,7 +136,7 @@ export function agmPlanOf(record: ClientOpsRecord, today: string): AgmPlan | nul
   const mult = (record.taxProfile?.retireMult ?? '').trim()
   return {
     ...a,
-    officers: officersFor(record, a),
+    officers: officersFor(record, a, today),
     termKnown: directorYearsOf(record) !== null,
     noRetireRule: !mult && !hasDoc(record, /퇴직\s*금[^,]*규정|임원\s*보수\s*규정/),
     retained: fin ? { year: fin.year, won: fin.values.retainedEarnings ?? 0 } : null,
@@ -129,28 +148,43 @@ export function agmPlanOf(record: ClientOpsRecord, today: string): AgmPlan | nul
 /* 글                                                                   */
 /* ------------------------------------------------------------------ */
 
-const REDO = '다시 선임하시거나 새로 뽑으시면 그날부터 2주 안에 등기하셔야 합니다.'
+const REDO = '다시 맡으시거나 새로 뽑으시면 새 임기가 시작되는 날부터 2주 안에 등기하셔야 합니다.'
+const STRETCH = '정관에 ‘정기총회가 끝날 때까지 늘린다’ 는 말이'
 
-/** 임원 임기 — 사람마다 한 줄. 아무 일도 없으면 빈 줄 */
+/** 임원 임기 — 같은 날 끝나는 분은 한 줄로. 아무 일도 없으면 빈 줄 */
 function officerLines(p: AgmPlan): string[] {
   if (p.officers === null) return ['임원 임기 — 등기부등본에서 마지막 취임(중임) 날짜를 봐 주세요. 이사의 임기는 3년을 넘지 못하고, 연임하셔도 2주 안에 등기하셔야 합니다. 등기부등본을 보내 주시면 날짜를 세어 드리겠습니다.']
   if (!p.officers.length) return []
-  const say = (o: AgmOfficer): string => {
-    const who = `${o.role} ${o.name}님 임기가`
-    if (o.when === 'meeting') return `${who} 이번 총회로 끝납니다.`
-    if (o.when === 'past') return `${who} 받아 둔 등기부등본으로는 ${dayText(o.ends)}에 끝난 것으로 보입니다. 이미 등기하셨으면 새 등기부등본을 보내 주세요.`
-    if (o.when === 'before') return `${who} ${dayText(o.ends)}에 끝납니다. 정관에 ‘정기총회가 끝날 때까지 늘린다’ 는 말이 없으면 그 전에 정하셔야 합니다.`
-    return `${who} ${dayText(o.ends)}에 끝납니다. 이번 총회에서 미리 정할 수 있는지 법무사께 확인해 보세요.`
+  const groups: AgmOfficer[][] = []
+  for (const o of [...p.officers].sort((x, y) => x.ends.localeCompare(y.ends))) {
+    const same = groups.find((g) => g[0].when === o.when && g[0].ends === o.ends && !g[0].told === !o.told)
+    if (same) same.push(o)
+    else groups.push([o])
   }
-  return [`임원 임기 — ${p.officers.map(say).join(' ')} ${REDO}`]
+  const say = (g: AgmOfficer[]): string => {
+    const o = g[0]
+    const who = `${g.map((x) => `${x.role} ${x.name}님`).join(' · ')} 임기가`
+    const day = dayText(o.ends)
+    // 결산한 뒤 총회 전에 끝나는 임기는 정관에 따라 총회까지 늘어난다
+    if (o.when === 'meeting') return `${who} 이번 총회로 끝납니다.`
+    if (o.when === 'past') return `${who} 받아 둔 등기부등본으로는 ${day}에 끝난 것으로 보입니다.${o.ends >= p.closesOn ? ` ${STRETCH} 있으면 이번 총회까지이고, 없으면 바로 정하고 등기하셔야 합니다.` : ''} 이미 등기하셨으면 새 등기부등본을 보내 주세요.`
+    if (o.told) return `지난번에 말씀드린 ${who} ${day}에 끝납니다.`
+    if (o.when === 'before') return `${who} ${day}에 끝납니다. ${STRETCH} 없으면 그 전에 정하셔야 합니다.`
+    if (o.when === 'early') return `${who} ${day}에 끝납니다. 이번 정기총회보다 앞이라 그 전에 주주총회를 따로 열어 정하셔야 합니다.`
+    return `${who} ${day}에 끝납니다. 이번 총회에서 미리 정할 수 있는지 법무사께 확인해 보세요.`
+  }
+  return [`임원 임기 — ${groups.map(say).join(' ')} ${REDO}`]
 }
 
 const PAY = '임원 보수 — 정관에 금액이 없으면 총회에서 한도를 정합니다. 임원께 상여금을 드릴 계획이면 지급 기준도 같이 정해 두세요. 기준을 넘긴 상여금은 회사 비용으로 인정되지 않습니다.'
 const RETIRE = '임원 퇴직금 — 정관이나 정관에서 맡긴 규정에 기준이 없으면 회사 비용으로 인정되는 금액이 줄어들 수 있습니다. 없으시면 이번에 정관에 넣을 수 있습니다.'
 
+/** 12월 결산은 '2026년' · 3월 결산은 '2027년 3월 결산' */
+const yearOfBooks = (p: Pick<AgmPlan, 'closesOn'>): string => `${p.closesOn.slice(0, 4)}년${p.closesOn.slice(5, 7) === '12' ? '' : ` ${Number(p.closesOn.slice(5, 7))}월 결산`}`
+
 export function agmItems(p: AgmPlan): string[] {
   return [
-    `${p.closesOn.slice(0, 4)}년 재무제표 승인 — 결산이 언제 끝나는지 세무사께 먼저 확인해 주세요.`,
+    `${yearOfBooks(p)} 재무제표 승인 — 결산이 언제 끝나는지 세무사께 먼저 확인해 주세요.`,
     ...officerLines(p),
     PAY,
     ...(p.retained && p.retained.won <= 0 ? [] : ['배당 — 하실지, 하신다면 얼마로 하실지 정합니다.']),
@@ -169,12 +203,12 @@ export function agmText(record: ClientOpsRecord, p: AgmPlan, today: string, send
   const year = p.by.slice(0, 4) === today.slice(0, 4) ? '' : `${p.by.slice(0, 4)}년 `
   return [
     `안녕하세요, ${customerWho(record)}.${me ? ` ${me}입니다.` : ''}`,
-    `${year}${Number(p.by.slice(5, 7))}월은 정기 주주총회를 여는 달입니다${p.guess ? '(12월 결산이신 경우)' : `(${Number(p.closesOn.slice(5, 7))}월 결산)`}. 총회 전에 정하실 것을 적어 드립니다.`,
+    `${p.guess ? '12월 결산이시면' : `${Number(p.closesOn.slice(5, 7))}월 결산이시라`} 정기 주주총회를 보통 ${year}${Number(p.by.slice(5, 7))}월까지 여십니다. 총회 전에 정하실 것을 적어 드립니다.`,
     '',
     ...agmItems(p).map((t, i) => `${i + 1}. ${t}`),
     '',
     notify(p),
-    '정하신 것은 의사록으로 남기고 의장과 출석한 이사가 서명하거나 도장을 찍으셔야 합니다. 지난해 주식을 사고팔거나 물려주셨으면 법인세 신고 때 같이 내야 하니 세무사께도 알려 주세요.',
+    `정하신 것은 의사록으로 남기고 의장과 출석한 이사가 서명하거나 도장을 찍으셔야 합니다. ${p.closesOn.slice(5, 7) === '12' ? `${p.closesOn.slice(0, 4)}년에` : '이번 사업연도에'} 주식을 사고팔거나 물려주셨으면 법인세 신고 때 같이 내야 하니 세무사께도 알려 주세요.`,
     '',
     '올해 급여 · 상여 · 배당을 바꾸실 생각이 있으시면 총회 날을 잡기 전에 말씀해 주세요. 마치신 뒤 의사록과 새 등기부등본을 보내 주시면 다음 임기도 챙겨 두겠습니다.',
     ...(extra.trim() ? [extra.trim()] : []),
@@ -193,7 +227,7 @@ export function agmTalk(record: ClientOpsRecord, today: string): string[] {
   const first = p.officers?.find((o) => o.when !== 'after') ?? p.officers?.[0]
   return [
     `${m}월 주주총회에서 올해 임원 보수 한도를 정하시는데, 대표님 급여나 상여를 바꾸실 생각이 있으세요?`,
-    ...(first ? [first.when === 'past' ? `${roleSay(first.role)}님 임기가 등기부등본으로는 지난 것으로 보이는데, 연임하시고 등기까지 마치셨어요?` : `${roleSay(first.role)}님 임기가 ${first.when === 'meeting' ? '이번 총회로' : `${Number(first.ends.slice(5, 7))}월에`} 끝나는데, 계속 맡으시나요? 정하신 뒤 2주 안에 등기하셔야 해요.`] : []),
+    ...(first ? [first.when === 'past' ? `${roleSay(first.role)}님 임기가 등기부등본으로는 지난 것으로 보이는데, 연임하시고 등기까지 마치셨어요?` : `${roleSay(first.role)}님 임기가 ${first.when === 'meeting' ? '이번 총회로' : `${Number(first.ends.slice(5, 7))}월에`} 끝나는데, 계속 맡으시나요? 새 임기가 시작되면 2주 안에 등기하셔야 해요.`] : []),
     ...(p.officers === null ? ['등기부등본을 마지막으로 떼어 보신 게 언제세요? 임원 임기가 3년이라, 지나면 연임하셔도 등기를 다시 하셔야 해요.'] : []),
     ...(p.noRetireRule ? ['정관에 임원 퇴직금 기준이 들어 있으세요? 없으면 나중에 퇴직금을 받으실 때 회사 비용으로 다 인정받지 못하실 수 있어요.'] : []),
     ...(p.retained && p.retained.won > 0 ? ['그동안 배당을 하신 적이 있으세요? 이번 총회가 배당을 정하시는 자리예요.'] : []),
@@ -272,28 +306,35 @@ export function agmRows(records: readonly ClientOpsRecord[], season: GreetSeason
 /** 임기가 끝나기 며칠 전부터 · 끝난 뒤 며칠까지 */
 export const OFFICER_AHEAD = 30
 export const OFFICER_AFTER = 45
+/** 총회 준비 글에서 말씀드린 지 이만큼 안이면 다시 꺼내지 않는다 */
+const OFFICER_TOLD = 45
 
 /**
- * 계약 고객에게만. 총회 준비 글에서 이미 말씀드린 것은 앞에서 또 보내지 않고, 끝난 뒤에는 등기를 마쳤는지 한 번 묻는다(새 등기부등본이 오면 임기가 새로 적혀 저절로 사라진다).
+ * 계약 고객에게만. 총회 준비 글에서 얼마 전에 말씀드린 것은 앞에서 또 보내지 않고, 끝난 뒤에는 등기를 마쳤는지 한 번 묻는다(새 등기부등본이 오면 임기가 새로 적혀 저절로 사라진다).
  * 오래된 등기부등본의 옛 임기로 글이 나가지 않게 끝난 지 45일이 지나면 없다.
  */
 export function officerLetter(record: ClientOpsRecord, today: string): { ids: string[]; title: string; lines: string[] } | null {
-  if (businessTypeOf(record) !== 'corporation' || contractStageOf(record.status) !== 'signed' || record.archivedAt) return null
+  if (businessTypeOf(record) !== 'corporation' || noShares(record.companyName) || contractStageOf(record.status) !== 'signed' || record.archivedAt) return null
   const years = directorYearsOf(record)
   const settle = settleMonthOf(record) ?? 12
-  const told = Object.entries(record.notices ?? {}).some(([k, v]) => /^greet:\d{4}-agm$/.test(k) && between(v, today) <= 120)
+  // 총회 준비 글을 달포 안에 드렸고 그때 이미 임기를 알고 있었으면 그 글에 들어 있다(등기부등본을 나중에 받았으면 아니다)
+  const knownOn = localDateOf(record.factMeta?.[`${CUSTOM_FACT_PREFIX}${OFFICER_LABEL}`]?.updatedAt ?? '')
+  const told = Object.entries(record.notices ?? {}).some(([k, v]) => /^greet:\d{4}-agm$/.test(k) && between(v, today) <= OFFICER_TOLD && !(knownOn && knownOn > v))
   const key = (o: { ends: string; done: boolean }): string => `officer:${o.ends}${o.done ? '@done' : ''}`
-  const near = officerTermsOf(customFactValue(record, '임원 임기'))
+  /** 결산한 뒤 총회 전에 끝나는 분은 그 총회에서 같이 정한다(정관에 따라 총회까지 늘어난다) */
+  const meetingOf = (ends: string): string | undefined =>
+    [0, 1].map((n) => Number(ends.slice(0, 4)) - n).flatMap((y) => (monthEnd(y, settle) <= ends && ends <= monthEnd(y, settle + 3) ? [monthEnd(y, settle + 3)] : []))[0]
+  const near = officerTermsOf(customFactValue(record, OFFICER_LABEL))
     .flatMap((t) => {
       const ends = officerEndsWith(t, years, settle)
-      const audit = /감\s*사/.test(t.role)
-      // 총회를 여는 석 달 안에 끝나는 분은 그 총회에서 같이 정한다 — 등기했는지는 총회 달이 지난 뒤에 한 번에 묻는다
-      const met = [monthEnd(Number(ends.slice(0, 4)), settle + 3), monthEnd(Number(ends.slice(0, 4)) - 1, settle + 3)].find((by) => ends <= by && between(ends, by) <= 92)
+      const audit = isAuditor(t.role)
+      // 등기했는지는 총회 달이 지난 뒤에 한 번에 묻는다
+      const met = meetingOf(ends)
       const over = between(met ?? ends, today)
       const left = between(today, ends)
       // 감사는 정기총회로 끝난다 — 그 전 이야기는 총회 준비 글이 한다
-      if (left >= 0) return left <= OFFICER_AHEAD && !audit && !told ? [{ ...t, ends, done: false, audit }] : []
-      return over >= 3 && over <= OFFICER_AFTER ? [{ ...t, ends, done: true, audit }] : []
+      if (left >= 0) return left <= OFFICER_AHEAD && !audit && !told ? [{ ...t, ends, done: false, audit, met }] : []
+      return over >= 3 && over <= OFFICER_AFTER ? [{ ...t, ends, done: true, audit, met }] : []
     })
     .filter((o) => !record.notices?.[key(o)])
     .sort((a, b) => a.ends.localeCompare(b.ends))
@@ -311,10 +352,11 @@ export function officerLetter(record: ClientOpsRecord, today: string): { ids: st
     ids: [...new Set(list.map(key))],
     title: ended.length ? `임원 임기 ${[...new Set(list.map((o) => md(o.ends)))].join(' · ')} 끝남 · 등기 확인` : `임원 임기 ${md(ends)}까지`,
     lines: ended.length
-      ? [`${who} 임기가 끝나는 것으로 적혀 있어 확인차 연락드립니다.`, '연임하셨거나 새로 뽑으셨으면 정하신 날부터 2주 안에 등기하셔야 합니다. 등기를 마치셨으면 새 등기부등본을 보내 주세요. 다음 임기를 새로 적어 두겠습니다.']
+      ? [`${who} 임기가 끝나는 것으로 적혀 있어 확인차 연락드립니다.`, '연임하셨거나 새로 뽑으셨으면 새 임기가 시작된 날부터 2주 안에 등기하셔야 합니다. 등기를 마치셨으면 새 등기부등본을 보내 주세요. 다음 임기를 새로 적어 두겠습니다.']
       : [
           `${who} 임기가 ${say(ends)}에 끝납니다${years ? `(정관 임기 ${years}년)` : '(등기부등본 날짜에서 3년)'}.`,
-          '계속 맡으시려면 그 전에 주주총회에서 정하시고, 정하신 날부터 2주 안에 등기하셔야 합니다. 연임하셔도 등기는 새로 하셔야 합니다.',
+          '계속 맡으시려면 그 전에 주주총회에서 정하시고, 새 임기가 시작되는 날부터 2주 안에 등기하셔야 합니다. 연임하셔도 등기는 새로 하셔야 합니다.',
+          ...(list[0].met ? [`${STRETCH} 있으면 ${Number(list[0].met.slice(5, 7))}월 정기총회에서 정하셔도 됩니다.`] : []),
           ...(years ? [] : ['정관에 임기를 2년으로 정한 회사도 있으니 정관을 먼저 확인해 주세요.']),
         ],
   }

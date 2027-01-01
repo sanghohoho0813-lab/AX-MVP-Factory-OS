@@ -334,7 +334,7 @@ export function profileFields(
     ),
     f('employeeCount', '상시근로자', record.employeeCount, 'people', {
       edit: 'employeeCount',
-      placeholder: '예: 5명(대표 포함)',
+      placeholder: '예: 5명(대표님 빼고)',
     }),
     f('shareholders', '주주·임원 구성', record.shareholders, 'people', {
       wide: true,
