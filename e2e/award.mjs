@@ -134,6 +134,19 @@ for (const [w, tag] of [[1440, '1440'], [390, '390']]) {
   check('A2g [맺었어요] → 협약 날이 적힌다 · 다른 날 그대로', (await appOf(page, 'w1', 'a1')).after?.agreedOn === '2027-03-08' && (await appOf(page, 'w1', 'a1')).after?.reportBy === '2027-12-30', (await appOf(page, 'w1', 'a1')).after)
   await ctx.close()
 
+  // 성공보수를 걸고 입금까지 적어도 신청 탭은 남는다(예전에는 사라졌다)
+  const kept = await open({ width: 1440, height: 1000 }, false, '2027-03-09')
+  await go(kept.page, '/')
+  await kept.page.evaluate(() => {
+    const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients'))
+    Object.assign(cs[0].fundingApplications[0], { successFeeId: 'f1', executedAmount: 50000000, executedAt: '2027-03-05' })
+    cs[0].fees = [{ id: 'f1', label: '성공보수', amount: 5000000, dueDate: '2027-03-05', receivedAt: '2027-03-06', note: '' }]
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(cs))
+  })
+  await go(kept.page, '/ops/clients/w1')
+  check('A2j 입금까지 적은 뒤에도 [지원사업 신청] 탭이 있다', (await kept.page.getByRole('tab', { name: /지원사업 신청/ }).count()) === 1 || (await kept.page.getByRole('button', { name: /^지원사업 신청/ }).count()) >= 1)
+  await kept.ctx.close()
+
   // 선정된 지 열흘 — 사업기간을 묻고, [날짜 적기] 는 그 칸을 펼친 채로
   const two = await open({ width: 390, height: 800 }, true, '2027-03-09')
   await go(two.page, '/ops/decide')

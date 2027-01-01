@@ -5,6 +5,7 @@ import { buildClientSchedule } from '../clientOpsSchedule'
 import { buildDecisions, withDecisionAnswer } from '../decisions'
 import { outboundNotices } from '../outbound'
 import { applyAsks } from '../grants/applyFollow'
+import { afterOpen } from '../grants/afterShape'
 import { afterDates, graceEnd, graceYears, isLoanApp, nextAfter, withAfter } from '../grants/afterAward'
 import { mergeClientEdits } from '../clientMerge'
 import { rateCut } from '../grants/rateCut'
@@ -61,6 +62,11 @@ export function runAfter(check: (name: string, ok: boolean, got?: unknown) => vo
   const sent = { ...r1, notices: { [n1[0].key.split('|')[1]]: T } } as ClientOpsRecord
   check('AW18 [보냈어요] 뒤에는 그다음 날(회사 부담금)이 가까우면 그것 · 열쇠는 저장해도 남는다', ob(sent, '2027-03-04').map((n) => n.title).join().includes('회사 부담금') && Object.keys(normalizeClientOps(JSON.parse(JSON.stringify(sent))).notices ?? {}).length === 1, ob(sent, '2027-03-04').map((n) => n.title))
   check('AW19 멀면 조용 · 결과보고는 세 주 전 · 원금은 두 달 전부터', ob(agreed, '2027-06-01').length === 0 && ob(agreed, '2027-12-12').some((n) => /결과보고 · 정산 · 19일 뒤/.test(n.title)) && ob(rec(loan), '2028-12-20').some((n) => /원금 갚기 시작/.test(n.title) && n.kindWord === '대출 안내') && ob(rec(loan), '2028-10-01').length === 0, [ob(agreed, '2027-12-12').map((n) => n.title), ob(rec(loan), '2028-12-20').map((n) => n.title)])
+
+  // 탭을 둘지
+  const keep = (o: Partial<FundingApplication>, today = T) => afterOpen(app({ successFeeId: 'f1', executedAmount: 50_000_000, executedAt: '2027-02-20', ...o }), today)
+  check('AW27 성공보수를 걸고 입금까지 적어도 탭이 남는다 — 마칠 때까지', keep({}) && keep({ after: { reportBy: '2027-12-31' } }, '2027-10-01') && !keep({ after: { reportBy: '2027-12-31', closedOn: '2027-12-30' } }, '2027-12-31') && !keep({}, '2027-09-01') && !keep({ status: 'rejected' }))
+  check('AW28 대출은 원금을 갚기 시작할 때까지 · 안 적었으면 두 달', keep({ ...loan, executedAt: '2027-02-15' }) && !keep({ ...loan, after: undefined, executedAt: '2026-11-01' }) && keep({ ...loan, after: undefined, executedAt: '2027-02-15' }) && !keep({ ...loan, after: { repayFrom: '2027-02-01' } }))
 
   // 이자 낮추기
   const big = { ...rec(app({ noticeId: undefined, docs: undefined, programName: '중진공 창업기업지원융자', fund: { org: 'kosme', key: 'startup', year: 2026 }, executedAmount: 100_000_000, executedAt: '2026-03-02' })), employeeCount: '24명' } as ClientOpsRecord

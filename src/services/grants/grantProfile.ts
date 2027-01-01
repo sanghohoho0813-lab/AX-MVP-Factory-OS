@@ -7,7 +7,7 @@
  *  - 없는 값은 비워 둔다 → 매칭에서 '확인 필요' 가 된다. 지어내지 않는다.
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { CUSTOM_FACT_PREFIX, customFactEntries, usableFactValue, wonOf } from '../customerFacts'
+import { CUSTOM_FACT_PREFIX, countOf, customFactEntries, usableFactValue, wonOf } from '../customerFacts'
 import { ageFrom, yearsInBusiness } from '../clientOpsProfile'
 import { certsFromText, exact, placeOf, type CertKey, type CompanyProfile } from './grantMatch'
 import { profileFromQuery } from './grantText'
@@ -68,13 +68,6 @@ export function certLatestUntil(record: ClientOpsRecord): Partial<Record<CertKey
   return out
 }
 
-/** '12명' · '12' · '약 12명(대표 포함)' → 12 */
-export function countOf(text: string): number | null {
-  const m = /(\d[\d,]*)/.exec(text ?? '')
-  if (!m) return null
-  const n = Number(m[1].replace(/,/g, ''))
-  return Number.isFinite(n) ? n : null
-}
 
 /** D-1003 만 업력이 full + 1 이 되는 첫날 — 설립일과 같은 달 · 날(2/29 는 평년 3/1)을 보고 같은 셈(yearsInBusiness)으로 확인 */
 function nextYearOn(establishedAt: string, today: string, full: number): { yearsNextOn?: string } {

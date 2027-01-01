@@ -36,6 +36,8 @@ import {
 } from '../../services/offerSheet'
 import { pickVoices } from '../../services/clientReviews'
 import { VoicePicker } from './VoicePicker'
+import { TrackPicker } from './TrackPicker'
+import { pickTrack, trackItems } from '../../services/trackRecord'
 import { useBrandProfile } from '../../services/brandProfile'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Modal } from '../ui/Modal'
@@ -57,6 +59,8 @@ interface Draft {
   terms: string
   /** D-1058 넣을 후기 — '업체 id/후기 id' */
   voices?: string[]
+  /** D-1099 넣을 '함께한 결과' — 열쇠 */
+  results?: string[]
   /** 직접 적기 칸에 적고 아직 [넣기] 를 안 누른 글 — 창을 닫아도 남고 [다음] 이면 들어간다 */
   typedHeard?: string
   typedLine?: string
@@ -88,7 +92,7 @@ function writeDraft(id: string, d: Draft | null) {
   }
 }
 
-const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, voices: d.voices, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...(l.monthly ? { monthly: true as const } : {}) })) })
+const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, voices: d.voices, results: d.results, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...(l.monthly ? { monthly: true as const } : {}) })) })
 
 const inputClass = 't-body min-h-10 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:border-brand-500 focus:outline-none'
 
@@ -186,6 +190,19 @@ function OfferDocument({ d, printing }: { d: OfferDoc; printing?: boolean }) {
         </div>
       )}
 
+      {d.results.length > 0 && (
+        <>
+          <H>지금까지 함께한 결과</H>
+          <ul className="flex flex-col gap-1" data-testid="offer-doc-results">
+            {d.results.map((x) => (
+              <li key={x} className="avoid-break text-[0.9375rem] break-keep text-slate-800 [overflow-wrap:anywhere]">
+                · {x}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
       {d.voices.length > 0 && (
         <>
           <H>먼저 함께한 분의 말씀</H>
@@ -260,12 +277,12 @@ export function OfferSheet({
   const line = useSenderLine()
   const [heardBase] = useState(() => offerHeard(record))
   const saved = savedOffer(record)
-  const savedJson = saved ? JSON.stringify(cleanOffer({ heard: saved.heard ?? [], lines: saved.lines ?? [], terms: saved.terms ?? '', voices: saved.voices })) : ''
+  const savedJson = saved ? JSON.stringify(cleanOffer({ heard: saved.heard ?? [], lines: saved.lines ?? [], terms: saved.terms ?? '', voices: saved.voices, results: saved.results })) : ''
   const [first] = useState(() => {
     const kept = readDraft(record.id)
     const fits = !!kept && (kept.base ?? '') === savedJson
     const fresh: Draft = saved
-      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', voices: saved.voices ?? [], lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...(l.monthly ? { monthly: true as const } : {}) })) }
+      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', voices: saved.voices ?? [], results: saved.results ?? [], lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...(l.monthly ? { monthly: true as const } : {}) })) }
       : { heard: heardBase.said, terms: '', lines: [] }
     return { draft: fits ? kept : fresh, stale: fits ? (kept.older ?? null) : kept }
   })
@@ -357,7 +374,10 @@ export function OfferSheet({
   const sender = { line, phone: brand.profile.phone, intro: brand.profile.intro }
   // D-1058 허락받은 다른 고객의 후기 — 고른 것도 볼 때마다 지금 기록에서(그 사이 허락을 거두었으면 빠진다)
   const chosen = useMemo(() => pickVoices(records, d.voices, record.id), [records, d.voices, record.id])
-  const doc = buildOfferDoc(record, inputOf(d), today, sender, chosen)
+  // D-1099 함께한 결과 — 숫자는 저장하지 않고 지금 기록에서
+  const workNames = d.lines.map((l) => l.name).join('|')
+  const results = useMemo(() => (d.results?.length ? pickTrack(trackItems(records, { for: record, works: workNames.split('|').filter(Boolean) }), d.results).map((x) => x.text) : []), [records, record, workNames, d.results])
+  const doc = buildOfferDoc(record, inputOf(d), today, sender, chosen, results)
   const sum = sumText(doc)
   const memo = record.sales?.meetings?.find((m) => m.text.trim())?.text.trim() ?? ''
   const heardChips = [...new Set([...heardBase.said, ...(heardBase.mine ? [heardBase.mine] : []), ...d.heard])]
@@ -570,6 +590,7 @@ export function OfferSheet({
                 </div>
                 <input value={d.terms} maxLength={OFFER_TERMS_MAX} aria-label="비용 조건" placeholder="직접 적어도 돼요" onChange={(e) => set({ terms: e.target.value })} className={inputClass} data-testid="offer-terms" />
               </div>
+              <TrackPicker records={records} client={record} works={d.lines.map((l) => l.name)} picked={d.results ?? []} onPicked={(keys) => set({ results: keys })} />
               <VoicePicker records={records} except={record.id} works={d.lines.map((l) => l.name)} picked={d.voices ?? []} onPicked={(keys) => set({ voices: keys })} />
             </>
           )}

@@ -6,7 +6,7 @@ import { SmsButton } from './SmsButton'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { Check, Copy, FileText, RefreshCcw } from 'lucide-react'
+import { CalendarRange, Check, Copy, FileText, RefreshCcw } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { careLeftText, careMessage, careSnoozeUntil, withCareContactFor, withCareSnooze, type CareItem } from '../../services/clientCare'
 import { dayWord, renewalMonthly, withMonthlyMore } from '../../services/monthlyFee'
@@ -20,6 +20,7 @@ import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
 import { useSenderLine } from '../layout/useCurrentUser'
+import { useCustomerAudience } from '../../config/customerAudience'
 
 export function CareRow({
   item: it,
@@ -45,6 +46,7 @@ export function CareRow({
 }) {
   const { showToast } = useToast()
   const sender = useSenderLine()
+  const customer = useCustomerAudience()
   const [busy, setBusy] = useState(false)
   const [renewing, setRenewing] = useState(false)
   const save = async (change: (r: ClientOpsRecord) => ClientOpsRecord, done: string): Promise<boolean> => {
@@ -100,6 +102,17 @@ export function CareRow({
             className="tap t-sub inline-flex h-10 items-center gap-1.5 rounded-(--radius-control) border border-slate-300 bg-white px-3 font-medium text-slate-800 hover:bg-slate-50"
           >
             <FileText aria-hidden="true" className="size-4" /> 성과 보고서
+          </Link>
+        )}
+        {/* D-1099 재계약 자리에서는 지난 1년 다음에 '앞으로 1년' — 구독 계정에는 1년 일정표가 닫혀 있다 */}
+        {it.reason === 'renewal' && !customer && (
+          <Link
+            to={`/ops/clients/${it.clientId}?tab=smart&year=1`}
+            data-testid="care-yearplan"
+            onClick={onLeave}
+            className="tap t-sub inline-flex h-10 items-center gap-1.5 rounded-(--radius-control) border border-slate-300 bg-white px-3 font-medium text-slate-800 hover:bg-slate-50"
+          >
+            <CalendarRange aria-hidden="true" className="size-4" /> 다음 1년 일정표
           </Link>
         )}
         {it.reason === 'renewal' && (

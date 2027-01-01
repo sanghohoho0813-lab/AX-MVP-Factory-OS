@@ -108,7 +108,7 @@ function matchPackages(item, packages, skip) {
   for (const pkg of packages) add(pkg, "상품표에서 참고로 — 이 업체 기록에 근거는 아직 없어요", false);
   return out;
 }
-function buildProposal(item, pkgs, mode, profile, voices) {
+function buildProposal(item, pkgs, mode, profile, voices, results) {
   const p = profile || REPORT_PROFILE_DEFAULT;
   const name = getCompanyName(item) || item.name;
   const div = "━━━━━━━━━━━━━━━━";
@@ -127,6 +127,8 @@ function buildProposal(item, pkgs, mode, profile, voices) {
   L.push("■ 요청자료"); if (docs.length) docs.forEach((d) => L.push(`☐ ${d}`)); else L.push("필요한 자료는 모두 받았습니다.");
   if (mode === "internal") { L.push("", "■ [내부] 영업·클로징 포인트", `· 영업 포인트: ${pkgs[0] ? pkgs[0].point : ""}`, "· 클로징: 우선 1개 패키지부터 단계적으로 진행 제안", "· 예상 반론: \"세무사 있어요 / 비용?\" → 검토 포인트 정리·단계적 범위 제안으로 대응", `· 다음 액션: ${item.nextAction || "자료 요청"}`); }
   else { L.push("", "■ 제안 금액 안내", "제안 금액은 월납 플랜 기준으로 협의 후 정리되며, 고객 재무상황을 확인한 뒤 조정될 수 있습니다."); }
+  // D-1099 기록에서 센 '함께한 결과'(고객 공유용에만)
+  if (mode !== "internal" && results && results.length) L.push("", "■ 지금까지 함께한 결과", ...results.map((x) => `· ${x}`));
   // D-1066 허락받은 다른 고객의 말(고객 공유용에만)
   if (mode !== "internal" && voices && voices.length) L.push("", "■ 먼저 함께한 분의 말씀", ...voices.flatMap((v, n) => (n ? ["", v] : [v])));
   L.push("", "■ 다음 미팅 제안", "자료 확인 후 실제 적용 가능성이 있는 부분만 추려서 다시 정리드리겠습니다. 부담 없이 우선순위만 함께 확인하는 자리로 봐주시면 됩니다.", "");
@@ -311,7 +313,7 @@ const CONSULT_DESC = (() => { const m = {}; CONSULT_CATALOG.forEach((g) => g.ite
 function consultDesc(name) { return CONSULT_DESC[name] || "관련 요건과 자료를 확인해 검토합니다."; }
 function bundleReason(names) { const a = (names || []).filter(Boolean); if (a.length < 2) return ""; return `${a.slice(0, 3).join(" · ")}${a.length > 3 ? " 등" : ""}은 기업 신뢰도와 자금·세무 흐름에서 서로 연결될 수 있어, 우선순위와 순서를 함께 정리해보는 것이 좋습니다.`; }
 
-function buildVisitReport(item, mode, profile, voices) {
+function buildVisitReport(item, mode, profile, voices, results) {
   const p = profile || REPORT_PROFILE_DEFAULT;
   const name = getCompanyName(item) || item.name;
   const recos = topRecommendations(item);
@@ -341,6 +343,8 @@ function buildVisitReport(item, mode, profile, voices) {
   L.push("", "■ 추가로 확인하면 좋은 항목", extraCheckItems(item).join(", "), "");
   L.push("■ 요청 자료 체크리스트");
   { const ask = visitRequestDocs(item); if (ask.length) ask.forEach((d) => L.push(`☐ ${d}`)); else L.push("필요한 자료는 모두 받았습니다."); }
+  // D-1099 기록에서 센 '함께한 결과'(고객 공유용에만)
+  if (mode !== "internal" && results && results.length) L.push("", "■ 지금까지 함께한 결과", ...results.map((x) => `· ${x}`));
   // D-1066 허락받은 다른 고객의 말(고객 공유용에만)
   if (mode !== "internal" && voices && voices.length) L.push("", "■ 먼저 함께한 분의 말씀", ...voices.flatMap((v, n) => (n ? ["", v] : [v])));
   L.push("", "■ 다음 미팅 제안", "자료 확인 후 실제 적용 가능성이 있는 부분만 추려서 다시 정리드리겠습니다. 부담 없이 현재 상황과 우선순위만 함께 확인하는 자리로 봐주시면 됩니다.", "");

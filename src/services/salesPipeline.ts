@@ -79,6 +79,7 @@ function normalizeProposal(p: Record<string, unknown>): SalesProposal {
   const lines = normalizeOfferLines(p.lines)
   const heard = strList(p.heard)
   const voices = strList(p.voices).slice(0, 2)
+  const results = [...new Set(strList(p.results))].slice(0, 5)
   return {
     packages: [...new Set(strList(p.packages))],
     feeManwon: n(p.feeManwon, 0),
@@ -91,6 +92,7 @@ function normalizeProposal(p: Record<string, unknown>): SalesProposal {
     ...(str(p.terms).trim() ? { terms: str(p.terms).trim() } : {}),
     ...(heard.length ? { heard } : {}),
     ...(voices.length ? { voices } : {}),
+    ...(results.length ? { results } : {}),
   }
 }
 

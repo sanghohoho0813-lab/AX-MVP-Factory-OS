@@ -10,7 +10,7 @@
  *  - 사업자등록번호 · 주소 · 받을 계좌는 저장만 하고 AI 에 보내지 않는다(화면 · 서버 둘 다).
  *  - 저장이 실패해도 적은 것은 판에 그대로 둔다(D-160).
  */
-import { useContext, useEffect, useState } from 'react'
+import { Fragment, useContext, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronRight, Lock } from 'lucide-react'
 import { AuthContext } from '../auth/authContext'
@@ -18,6 +18,7 @@ import { ScreenTitle, BottomSheet } from '../components/ui/primitives'
 import { Button } from '../components/ui/Button'
 import { useToast } from '../components/ui/toastContext'
 import { errorText } from '../lib/errorText'
+import { TrackFactButton } from '../components/sales/TrackFactButton'
 import { accountText } from '../services/outbound'
 import {
   BRAND_FIELDS,
@@ -134,6 +135,7 @@ export function MePage() {
         })}
       </ul>
       {open && <GroupSheet
+          workspaceId={workspaceId}
           key={open}
           group={open}
           at={at}
@@ -148,7 +150,7 @@ export function MePage() {
   )
 }
 
-function GroupSheet({ group, at, base, onSave, onClose }: { group: BrandGroup; /** 열자마자 커서를 둘 칸 */ at: string; base: BrandProfile; onSave: (next: BrandProfile) => Promise<boolean>; onClose: () => void }) {
+function GroupSheet({ workspaceId, group, at, base, onSave, onClose }: { workspaceId: string | null; group: BrandGroup; /** 열자마자 커서를 둘 칸 */ at: string; base: BrandProfile; onSave: (next: BrandProfile) => Promise<boolean>; onClose: () => void }) {
   const meta = BRAND_GROUPS.find((g) => g.key === group)
   const fields = BRAND_FIELDS.filter((f) => f.group === group)
   const [draft, setDraft] = useState<BrandProfile>(base)
@@ -196,7 +198,8 @@ function GroupSheet({ group, at, base, onSave, onClose }: { group: BrandGroup; /
         {group === 'remember' && <p className="t-sub break-keep text-slate-600">줄마다 하나씩 적어 두면 AI 가 글 · 답을 쓸 때 늘 참고해요.</p>}
         {group === 'me' && <p className="t-sub break-keep text-slate-600">AI 는 '확인된 사실' 에 적은 경력 · 숫자만 사실로 써요.</p>}
         {fields.map((f) => (
-          <label key={f.key} className="flex min-w-0 flex-col">
+          <Fragment key={f.key}>
+          <label className="flex min-w-0 flex-col">
             <span className="t-sub flex items-center gap-1.5 font-semibold text-slate-700">
               {f.label}
               {f.local && (
@@ -219,6 +222,8 @@ function GroupSheet({ group, at, base, onSave, onClose }: { group: BrandGroup; /
               <input value={draft[f.key]} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value.slice(0, f.max) })} placeholder={f.placeholder} className={input} data-testid={`me-${f.key}`} autoFocus={f.key === at} />
             )}
           </label>
+          {f.key === 'facts' && <TrackFactButton workspaceId={workspaceId} value={draft.facts} max={f.max} onPut={(facts) => setDraft((d) => ({ ...d, facts }))} />}
+          </Fragment>
         ))}
       </div>
     </BottomSheet>

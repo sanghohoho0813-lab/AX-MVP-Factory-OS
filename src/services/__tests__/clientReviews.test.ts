@@ -1,4 +1,5 @@
 /** D-1058 고객 후기 — 허락한 만큼만 · 이름 가림 · 문장 고르기만 · 제안서 · 부탁은 한 번에 하나 */
+import { runTrack } from './trackCases'
 import { normalizeClientOps } from '../clientOpsService'
 import type { ClientOpsRecord, ClientReview } from '../../types/clientOps'
 import { caseVoice, cleanReview, firstOff, hasMoney, pickVoices, reviewAskText, reviewAsked, reviewNotice, sentencesOf, voiceKey, voiceText, voiceWho, voicesOf, withReview, withoutReview } from '../clientReviews'
@@ -117,5 +118,7 @@ const garam = (over: object = {}) =>
   for (const t of ['가람정밀 후기 부탁 글 써 줘', '가람정밀 후기 보여 줘', '가람정밀 후기 부탁해 줘']) check(`말: ${t}`, /refer=review/.test(go(t)), go(t))
   for (const t of ['가람정밀 후기 안 왔어', '가람정밀 후기 아직 못 받았어', '가람정밀 블로그 후기 글 써 줘', '가람정밀 소개 부탁 글 써 줘']) check(`말: ${t} — 후기 창이 아니다`, !/refer=(?:got|review)/.test(go(t)), go(t))
 }
+runTrack(check)
+
 console.log(`후기: ${pass} 통과 · ${fail} 실패`)
 if (fail) process.exit(1)

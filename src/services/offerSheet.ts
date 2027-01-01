@@ -150,10 +150,12 @@ export interface OfferInput {
   terms: string
   /** D-1058 다른 고객이 남긴 후기 — '업체 id/후기 id' */
   voices?: readonly string[]
+  /** D-1099 함께한 결과 — 고른 열쇠 */
+  results?: readonly string[]
 }
 
 /** 저장 · 종이에 쓰기 전 — 빈 이름 · 같은 이름은 빼고 칸마다 길이를 맞춘다 */
-export function cleanOffer(input: OfferInput): { heard: string[]; lines: SalesOfferLine[]; terms: string; voices?: string[] } {
+export function cleanOffer(input: OfferInput): { heard: string[]; lines: SalesOfferLine[]; terms: string; voices?: string[]; results?: string[] } {
   const lines: SalesOfferLine[] = []
   for (const l of input.lines) {
     const name = tidy(l.name, OFFER_NAME_MAX)
@@ -161,11 +163,13 @@ export function cleanOffer(input: OfferInput): { heard: string[]; lines: SalesOf
     lines.push({ name, scope: tidy(l.scope, OFFER_SCOPE_MAX), fee: l.fee && l.fee > 0 ? Math.min(Math.round(l.fee), FEE_MAX) : null, ...(l.monthly ? { monthly: true as const } : {}) })
   }
   const voices = [...new Set(input.voices ?? [])].slice(0, VOICES_MAX)
+  const results = [...new Set(input.results ?? [])].slice(0, 5)
   return {
     heard: [...new Set(input.heard.map((h) => tidy(h, OFFER_SCOPE_MAX)).filter(Boolean))].slice(0, OFFER_HEARD_MAX),
     lines: lines.slice(0, OFFER_LINES_MAX),
     terms: tidy(input.terms, OFFER_TERMS_MAX),
     ...(voices.length ? { voices } : {}),
+    ...(results.length ? { results } : {}),
   }
 }
 
@@ -192,6 +196,8 @@ export interface OfferDoc {
   terms: string
   /** D-1058 앞서 함께한 분의 말씀 — 허락한 후기만(이름을 가린 글 · 말한 분) */
   voices: { text: string; who: string }[]
+  /** D-1099 함께한 결과 — 고른 줄의 지금 글 */
+  results: string[]
   asks: { label: string; by: string }[]
   steps: string[]
   note: string
@@ -208,8 +214,8 @@ function offerAsks(record: ClientOpsRecord, today: string): OfferDoc['asks'] {
   return out.slice(0, 8)
 }
 
-export function buildOfferDoc(record: ClientOpsRecord, input: OfferInput, today: string, sender: OfferSender, voices: readonly Voice[] = []): OfferDoc {
-  const { voices: _, ...c } = cleanOffer(input)
+export function buildOfferDoc(record: ClientOpsRecord, input: OfferInput, today: string, sender: OfferSender, voices: readonly Voice[] = [], results: readonly string[] = []): OfferDoc {
+  const { voices: _, results: __, ...c } = cleanOffer(input)
   return {
     companyName: record.companyName,
     who: customerWho(record),
@@ -218,6 +224,7 @@ export function buildOfferDoc(record: ClientOpsRecord, input: OfferInput, today:
     ...offerSums(c.lines),
     open: c.lines.filter((l) => l.fee === null).length,
     voices: voices.map((v) => ({ text: v.text, who: v.who })),
+    results: [...results],
     asks: offerAsks(record, today),
     steps: [
       '이 제안서로 해 드릴 일과 비용을 정합니다',
@@ -256,6 +263,7 @@ export function offerKakao(d: OfferDoc): string {
   if (d.lines.length > 1) out.push(`합계 ${offerTotalText(d)}`)
   if (d.terms) out.push(`비용 조건: ${d.terms}`)
   out.push('')
+  if (d.results.length) out.push('■ 지금까지 함께한 결과', ...d.results.map((x) => `- ${x}`), '')
   if (d.voices.length) out.push('■ 먼저 함께한 분의 말씀', ...d.voices.flatMap((v) => [`"${v.text}"`, `- ${v.who}`]), '')
   if (d.asks.length) out.push('■ 보내 주실 자료', ...d.asks.map((a) => `- ${a.label}${a.by ? ` (${a.by}까지)` : ''}`), '')
   out.push(d.note, '')
@@ -272,7 +280,7 @@ export function withOfferSheet(record: ClientOpsRecord, input: OfferInput, at?: 
   const c = cleanOffer(input)
   if (c.lines.length === 0) return record
   const prev = record.sales?.proposal
-  const same = !!prev && prev.status !== '계약 완료' && JSON.stringify([prev.lines ?? [], prev.terms ?? '', prev.heard ?? [], prev.voices ?? []]) === JSON.stringify([c.lines, c.terms, c.heard, c.voices ?? []])
+  const same = !!prev && prev.status !== '계약 완료' && JSON.stringify([prev.lines ?? [], prev.terms ?? '', prev.heard ?? [], prev.voices ?? [], prev.results ?? []]) === JSON.stringify([c.lines, c.terms, c.heard, c.voices ?? [], c.results ?? []])
   if (same && (prev.status === '제안서 작성' || offerSent(prev.status))) return record
   return withProposal(
     record,
@@ -286,6 +294,7 @@ export function withOfferSheet(record: ClientOpsRecord, input: OfferInput, at?: 
       ...(c.terms ? { terms: c.terms } : {}),
       ...(c.heard.length ? { heard: c.heard } : {}),
       ...(c.voices?.length ? { voices: c.voices } : {}),
+      ...(c.results?.length ? { results: c.results } : {}),
     },
     at,
   )

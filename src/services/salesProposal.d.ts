@@ -43,7 +43,7 @@ export function buildDefaultPackages(): SalesPackage[]
 export const DEFAULT_PACKAGES: SalesPackage[]
 /** 추천 상품 3 — grounded: 이 업체 기록에 근거가 있는 것(false 는 상품표에서 참고로 채운 것) */
 export function matchPackages(item: ProposalItem, packages: SalesPackage[], skip?: ReadonlySet<string>): { pkg: SalesPackage; reason: string; grounded: boolean }[]
-export function buildProposal(item: ProposalItem, pkgs: SalesPackage[], mode: 'internal' | 'client', profile?: Partial<ReportProfile>, voices?: readonly string[]): string
+export function buildProposal(item: ProposalItem, pkgs: SalesPackage[], mode: 'internal' | 'client', profile?: Partial<ReportProfile>, voices?: readonly string[], results?: readonly string[]): string
 
 export const SCOPE_TEMPLATES: Record<string, string[]>
 export const PKG_DURATION: Record<string, string>
@@ -62,7 +62,7 @@ export function buildKakaoSet(item: ProposalItem): [string, string][]
 export function buildDocRequestText(item: ProposalItem): string
 
 /** 방문용 1페이지 사전 점검 리포트 (공유용/내부용) */
-export function buildVisitReport(item: ProposalItem, mode: 'internal' | 'client', profile?: Partial<ReportProfile>, voices?: readonly string[]): string
+export function buildVisitReport(item: ProposalItem, mode: 'internal' | 'client', profile?: Partial<ReportProfile>, voices?: readonly string[], results?: readonly string[]): string
 export const REPORT_PROFILE_DEFAULT: ReportProfile
 export const VISIT_BASE_DOCS: string[]
 export function extraCheckItems(item: ProposalItem): string[]

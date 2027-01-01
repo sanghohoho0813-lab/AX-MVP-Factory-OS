@@ -260,6 +260,14 @@ export function readFacts(record: ClientOpsRecord): Fact[] {
   return FACT_DEFS.map((d) => readFact(record, d.key) as Fact)
 }
 
+/** '12명' · '12' · '약 12명(대표 포함)' → 12 */
+export function countOf(text: string): number | null {
+  const m = /(\d[\d,]*)/.exec(text ?? '')
+  if (!m) return null
+  const n = Number(m[1].replace(/,/g, ''))
+  return Number.isFinite(n) ? n : null
+}
+
 /** 모듈이 써도 되는 값 — 확인됨 · 적어 둠 · 예상값(예상은 표시해서). 후보는 절대 아님 */
 export function usableFactValue(record: ClientOpsRecord, key: string): string {
   const f = readFact(record, key)

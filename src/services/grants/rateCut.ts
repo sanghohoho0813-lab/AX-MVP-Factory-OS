@@ -8,8 +8,7 @@
  * 될 수 없는 것이 뻔한 작은 회사(직원 11명 미만 · 매출 30억 미만)에는 중진공 것을 꺼내지 않는다 — 해당된다고 말하지 않는다('해당되는지 같이 확인').
  */
 import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
-import { usableFactValue, wonOf } from '../customerFacts'
-import { countOf } from './grantProfile'
+import { countOf, usableFactValue, wonOf } from '../customerFacts'
 
 /** 고정금리 · 특수자금이 아닌 중진공 자금 */
 const KOSME_MOVING: ReadonlySet<string> = new Set(['startup', 'tech', 'growth', 'smart', 'export', 'convert', 'restructure', 'restart', 'emergency'])
