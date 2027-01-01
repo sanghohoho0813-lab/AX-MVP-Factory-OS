@@ -12,6 +12,7 @@
  *   followup (D-160) 오래 조용한 잠재고객 — 맞으면 다시 연락 문구를 복사(활동 기록에 남김)
  *   shelf    (D-183) 서류함 정리 — 기타 칸 파일을 맞는 칸으로(파일 이름으로 제안 · 모르면 고르기) · 겹친 서류는 최신 것만
  *   apply    (D-1032) 신청한 뒤 챙기기 — 냈나요 · 결과 나왔나요 · 돈이 들어왔나요(grants/applyFollow)
+ *   hire     (D-1107) 채용 · 정규직 전환 · 육아휴직 계획 — 참여 신청은 냈는지 · 뽑으셨는지 · 때가 정해졌는지(hirePlan)
  *   autofill (D-183) 서류에서 바로 넣은 중요한 값 — 맞으면 끝, 아니면 하나씩 다시 확인(값을 비우고 '맞나요?' 로)
  * 한 번 답한 것은 업체 기록 `decided` 에 남아 다시 묻지 않는다. 판정 글이 바뀌면(새 서류) 다시 묻는다.
  *
@@ -53,6 +54,8 @@ import { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter, type Decisi
 import { isRetryable, rejectReasonText, retryHits } from './grants/grantRetry'
 import { applyAsks, withApplyAnswer, type ApplyAnswer } from './grants/applyFollow'
 import { customerWho } from './customerWho'
+import { planAskId, planAsks, planInfo, planTitle, planWhat, withPlanApplied, withPlanOff, withPlanStill } from './hirePlan'
+import { planWhenText } from './hirePlanShape'
 export { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter }
 export type { DecisionKind }
 
@@ -80,6 +83,8 @@ export type DecisionEffect =
   | { type: 'holder-relation'; rowId: string; relation: string }
   /** D-1032 신청한 뒤 — 냈나요 · 결과(고른 것은 답할 때 채운다) · 돈이 들어왔나요 */
   | ({ type: 'apply' } & ApplyAnswer)
+  /** D-1107 참여 신청을 냈다고 한 것 — 나머지(뽑았어요 · 때)는 창에서 적는다 */
+  | { type: 'hire'; planId: string; ask: 'apply' | 'done' | 'when' | 'still' }
   /** D-1040 이탈 · 계약을 되돌린 곳 — 남은 받을 돈을 빼고 서류 요청을 끝낸다 */
   | { type: 'left-drop'; leftId: string; feeIds: string[]; reqIds: string[]; works?: string[]; todoIds: string[] }
 
@@ -180,7 +185,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     // D-161: 받을 돈 · 서류(D-1032 신청한 일도)는 답한 뒤 14일이 지나도 그대로면 다시 묻는다(나중에 = 영영 아님). 다른 종류는 한 번 답하면 끝
     // D-210: 답한 날은 로컬 날짜로(한국 오전 9시 전에 답하면 UTC 로 하루 전이 되어 하루 일찍 다시 물었다)
     const answeredOn = prev ? localDateOf(prev.at) : ''
-    if (prev && (d.id.startsWith('left:') || !((d.kind === 'money' || d.kind === 'doc' || d.kind === 'apply') && isYmd(answeredOn) && daysBetween(answeredOn, today) >= 14))) return false
+    if (prev && (d.id.startsWith('left:') || !((d.kind === 'money' || d.kind === 'doc' || d.kind === 'apply' || (d.kind === 'hire' && !d.id.startsWith('hire:when:'))) && isYmd(answeredOn) && daysBetween(answeredOn, today) >= 14))) return false
     out.push({ ...base, ...d })
     return true
   }
@@ -571,6 +576,77 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     // 신청 건 계산이 실패해도 다른 결정 거리는 보인다
   }
 
+  // 5d) D-1107 채용 · 정규직 전환 · 육아휴직 계획 — 때가 되면 신청했는지 · 그달이 지나면 뽑으셨는지(업체마다 급한 둘)
+  try {
+    let asks = 0
+    for (const q of planAsks(record, today)) {
+      if (asks >= 2) break
+      const p = q.plan
+      const info = planInfo(p.kind)
+      const path = `/ops/clients/${encodeURIComponent(record.id)}?hire=${encodeURIComponent(p.id)}`
+      const at = p.when ? `${planWhenText(p.when, today)} ` : ''
+      const common = { kind: 'hire' as const, openPath: path, openLabel: '계획 보기', effect: { type: 'hire' as const, planId: p.id, ask: q.kind } }
+      const shown =
+        q.kind === 'still' && p.recheck
+          ? push({
+              ...common,
+              id: planAskId(q, today),
+              title: p.recheck.maybe ? `${planTitle(p, today)} — 이 계획이 맞나요?` : `${planTitle(p, today)} — 계획이 그대로인가요?`,
+              why: `${md(p.recheck.on)}에 이렇게 들었어요: “${p.recheck.said}” — 확인하기 전에는 고객 안내를 보내자고 하지 않아요`,
+              yesLabel: p.recheck.maybe ? '네, 맞아요' : '네, 그대로예요',
+              noLabel: p.recheck.maybe ? '계획이 아니에요' : '안 하기로 했어요',
+              openLabel: '계획 고치기',
+              rank: 12,
+              doneText: '확인했어요 — 때가 되면 챙길 것을 알려 드려요',
+              noText: '남은 계획에서 뺐어요',
+            })
+          : q.kind === 'done'
+          ? push({
+              ...common,
+              id: planAskId(q, today),
+              title: p.toldDoneOn ? `${planWhat(p)} — ${info.dayLabel}이 언제인가요?` : `${at}${planWhat(p)} — ${info.ask}`,
+              why: p.toldDoneOn ? `이미 하셨다고 들었어요 — ${p.kind === 'youth' ? '뽑은 날을 알아야 신청 기한을 챙겨요' : '날짜를 적으면 그 뒤에 챙길 것을 알려 드려요'}` : `${planWhenText(p.when, today)}에 하신다고 들은 계획이에요 — ${p.kind === 'youth' ? '뽑은 날을 알아야 신청 기한을 챙겨요' : '그대로 하셨는지 · 미뤄졌는지 확인해 주세요'}`,
+              yesLabel: p.toldDoneOn ? '날짜 적기' : `네, ${info.did} — 날짜 적기`,
+              noLabel: '아직이에요',
+              yesPath: path,
+              rank: 15,
+              noText: '그대로 두었어요 — 2주 뒤에 다시 물어요(미뤄졌으면 계획에서 때를 고쳐 주세요)',
+            })
+          : q.kind === 'apply'
+            ? push({
+                ...common,
+                id: planAskId(q, today),
+                title: `${p.status === 'done' ? `${planWhenText(p.doneOn ?? '', today)}에 뽑은 ${planWhat(p).replace(/ 채용$/, '')}` : `${at}${planWhat(p)}`} — ${info.programName} 참여 신청은 하셨나요?`,
+                why: q.until
+                  ? `아직이면 ${md(q.until)}까지예요 — 뽑은 날부터 석 달${q.guess ? '(지난해 기준 · 올해 지침으로 확인)' : ''}`
+                  : p.kind === 'convert'
+                    ? '먼저 바꾸면 받을 수 없어요 — 승인을 받은 뒤 바꿔야 해요'
+                    : p.kind === 'youth'
+                      ? '승인받은 뒤 뽑는 것이 원칙이에요 — 신청은 회사가 고용24에서 직접 해요'
+                      : '먼저 출근하면 받기 어려워요 — 뽑기 전에 신청 · 약정부터예요',
+                yesLabel: '네, 신청했어요',
+                noLabel: '아직이에요',
+                rank: q.until && daysBetween(today, q.until) <= 14 ? 8 : 15,
+                doneText: '신청한 것으로 적었어요',
+                noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
+              })
+            : push({
+                ...common,
+                id: planAskId(q, today),
+                title: `${planTitle(p, today).replace(' · 때는 아직', '')} — 언제쯤인지 정해졌나요?`,
+                why: `${planWhat(p)} 이야기를 들은 지 한 달이 넘었어요 — 때를 알면 그 전에 챙길 것을 알려 드려요`,
+                yesLabel: '네 — 때 적기',
+                noLabel: '아직이에요',
+                yesPath: path,
+                rank: 24,
+                noText: '그대로 두었어요 — 다음 달에 다시 물어요',
+              })
+      if (shown) asks += 1
+    }
+  } catch {
+    // 계획 계산이 실패해도 다른 결정 거리는 보인다
+  }
+
   // 6) 밀린 업무 — 진행 중 · 고객 대기인데 기한이 일주일 넘게 지남 → 2주 뒤로 다시 잡기
   for (const meta of SERVICES) {
     const st = record.services[meta.key]
@@ -911,6 +987,18 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
     // 그 사이 다른 곳에서 정리했으면 답도 남기지 않는다(다음 물음을 막지 않게) — [아직이에요] 는 바꾸는 것이 없어 답만 남는다
     if (after === next && d.effect.ask !== 'round' && (answer === 'yes' || (d.effect.ask === 'submit' && !next.fundingApplications.some((a) => a.id === (d.effect as { appId: string }).appId && !!a.fund && !a.applyDueDate)))) return record
     next = after
+  } else if (d.effect.type === 'hire') {
+    // 때 · 뽑은 날은 창에서 적는다 — 여기서는 '신청했어요' 와 '아직이에요' 만
+    if (d.effect.ask === 'still') {
+      const after = answer === 'yes' ? withPlanStill(next, d.effect.planId, now) : withPlanOff(next, d.effect.planId, now)
+      if (after === next) return record
+      next = after
+    } else if (answer === 'yes') {
+      if (d.effect.ask !== 'apply') return record
+      const after = withPlanApplied(next, d.effect.planId, localDateOf(now), now)
+      if (after === next) return record
+      next = after
+    } else if (!(next.hirePlans ?? []).some((p) => p.id === (d.effect as { planId: string }).planId)) return record
   } else if (d.effect.type === 'recheck' && answer === 'no') {
     next = withRecheckFacts(next, d.effect.items, d.effect.logId, now)
   } else if (d.effect.type === 'recheck' && answer === 'yes') {

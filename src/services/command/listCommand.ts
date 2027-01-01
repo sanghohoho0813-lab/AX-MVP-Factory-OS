@@ -10,7 +10,7 @@
  *  - '어디부터 연락할까' 처럼 판단을 묻는 말은 받지 않는다(AI · 규칙 정리가 답한다).
  * 규칙 계산이다(AI 아님).
  */
-import type { SalesStage } from '../../types/clientOps'
+import type { HirePlanKind, SalesStage } from '../../types/clientOps'
 import { SALES_STAGE_LABEL } from '../../types/clientOps'
 import { intentsOf, INTENT_MODULES } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
@@ -18,7 +18,7 @@ import { STAGE_WORDS } from './clientEdit'
 import { namedSpan } from './moneyCompare'
 import { SERVICES } from '../../content/clientOpsCatalog'
 
-export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply'
+export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire'
 /** D-885 서류로 여러 업체 묻기 — 만료(지난 · 곧 · 이번 달 · 다음 달 · 다시 받아야) · 그 서류를 받은/없는 업체 · 서류를 다 받은 업체 */
 export type DocQuery = 'expired' | 'soon' | 'month' | 'nextMonth' | 'renew' | 'have' | 'lack' | 'allIn' | 'recent'
 /** D-887 받은 날로 서류 묻기의 기간 */
@@ -76,6 +76,11 @@ export interface ListAsk {
   /** key = work — 업무 탭의 칸으로 여러 업체를(D-878) */
   work?: { /** 말한 업무 낱말('정책자금') — 없으면 모든 업무 */ service?: string; status: WorkStatusAsk }
   /** key = apply — 신청 준비 중 · 접수하고 결과를 기다리는 곳(D-1080 — 정책자금 · 지원사업) */
+  /** D-1107 들은 채용 계획 — 누구를 뽑는 계획인지('' 은 모두) */
+  hire?: HirePlanKind | ''
+  /** D-1107 그때의 계획만('이번 달 채용 예정인 업체') · 계약 전 업체만('… 있는 잠재고객') */
+  hireIn?: { from: string; to: string; label: string }
+  hireLead?: true
   apply?: { at: 'preparing' | 'waiting'; of: 'kosme' | 'semas' | 'fund' | 'grant' | '' }
   /** key = docq — 서류함의 받음 · 유효기간으로 여러 업체를(D-885) */
   doc?: { q: DocQuery; /** 말한 서류 낱말('납세증명서' · '벤처') — 없으면 모든 서류 */ word?: string; /** q = recent — 서류함에 넣은 날 */ span?: DocSpan }
@@ -496,6 +501,17 @@ function plainCount(t: string): boolean {
   return head.length === 0
 }
 
+/** D-1107 앞날을 물을 때의 달 — '3월에 뽑을 계획' 은 지난 3월이 아니라 다가오는 3월이다(지난 일 묻기 namedSpan 은 가까운 지난 달로 읽는다) */
+function comingSpan(t: string, today: string): { from: string; to: string; label: string } | null {
+  const s = namedSpan(t, today)
+  if (!s || s.to >= today || /작년|재작년|지난|20\d\d\s*년/.test(t)) return s
+  const up = (d: string) => `${Number(d.slice(0, 4)) + 1}${d.slice(4)}`
+  const [from, to] = [up(s.from), up(s.to)]
+  if (to < today) return null
+  const year = Number(from.slice(0, 4)) - Number(today.slice(0, 4))
+  return { from, to, label: `${year === 1 ? '내년 ' : ''}${s.label.replace(/^(?:재?작년|20\d\d년)\s*/, '')}` }
+}
+
 export function listAsk(text: string, today = ''): ListAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 5 || t.length > 50) return null
@@ -553,6 +569,25 @@ export function listAsk(text: string, today = ''): ListAsk | null {
     const of = /소진공|소상공인|성장\s*촉진/.test(t) ? 'semas' : /중진공|벤처\s*기업\s*진흥/.test(t) ? 'kosme' : /정책\s*자금|융자|대출/.test(t) ? 'fund' : /지원\s*사업|공고/.test(t) ? 'grant' : ''
     const what = of === 'semas' ? '소상공인 자금 ' : of === 'kosme' ? '중진공 ' : of === 'fund' ? '정책자금 ' : of === 'grant' ? '지원사업 ' : ''
     return { key: 'apply', apply: { at: apply, of }, heard: `${what}${apply === 'preparing' ? '신청을 준비 중인' : '결과를 기다리는'} 업체` }
+  }
+  // D-1107 '채용 계획 있는 업체 어디야 · 사람 뽑는다는 고객 누구야 · 정규직 전환 계획 있는 곳' — 업체에 적어 둔 계획만('청년 뽑으면 되는 업체' 는 고용지원금 판정 그대로)
+  // 없는 · 안 물어본 업체, 다른 조건을 겹친 말('… 중에 고용지원금 되는 업체'), 문구 · 전화 · 할 일 이야기는 이 목록이 아니다
+  if (
+    /(?:채용|충원|정규직\s*전환|육아\s*휴직|육휴)\s*(?:할\s*)?(?:계획|예정)|(?:직원|사람|청년|인원)(?:을|를)?\s*(?:새로\s*|더\s*)?뽑(?:는다는|는다고|으신다는|으신다고|을\s*(?:계획|예정))/.test(t) &&
+    !/없는|없다|안\s*(?:물어|한|하는|뽑)|못|아직|물어볼|중에서?\s|(?<=업체|고객|곳)\s*중\s|문구|문자|카톡|보낼|말해|전화|얼마|서류|미수|할\s*일|라고\s*(?:내일|모레|오늘|\d)/.test(t)
+  ) {
+    const timed = /\d\s*월|이번|다음|내년|올해|내달|담달|분기|반기|요즘|최근/.test(t)
+    const span = timed && today ? comingSpan(t, today) : null
+    if (timed && !span) return null
+    const hire: HirePlanKind | '' = /정규직/.test(t) ? 'convert' : /육아\s*휴직|육휴/.test(t) ? 'leave' : /청년/.test(t) ? 'youth' : ''
+    const lead = /잠재\s*고객|계약\s*전/.test(t)
+    return {
+      key: 'hire',
+      hire,
+      ...(span ? { hireIn: span } : {}),
+      ...(lead ? { hireLead: true as const } : {}),
+      heard: `${span ? `${span.label} ` : ''}${hire === 'convert' ? '정규직 전환' : hire === 'leave' ? '육아휴직' : hire === 'youth' ? '청년 채용' : '채용'} 계획이 적힌 ${lead ? '잠재고객' : '업체'}`,
+    }
   }
   // '중진공 신청할 수 있는 업체 어디야 · 중진공 올해 다시 낼 수 있는 곳' — [중진공 공고] › 내 업체와 같은 목록(정책자금 전체 판정이 아니라 올해 공고에 대어 본 것)
   if (/중진공|중소\s*벤처\s*기업\s*진흥/.test(t) && (MODULE_FIT.test(t) || /신청|다시\s*(?:낼|넣)|떨어/.test(t))) return { key: 'module', modules: ['policy-funding'], kosme: /다시|떨어/.test(t) ? 'again' : 'open', heard: /다시|떨어/.test(t) ? '올해 중진공에 다시 낼 수 있는 업체' : '올해 중진공에 신청할 업체' }

@@ -14,6 +14,10 @@
 import { normalizeSpoken } from '../command/spoken'
 import type { QuestionKey } from '../scenarioAnswers'
 import { KR_PUBLIC_HOLIDAYS } from '../krHolidays'
+import { todayLocalDate } from '../../lib/appClock'
+import { isCustomerAudience } from '../../config/customerAudience'
+import { hireSaidText, planKindOf, type HireSaid } from '../hirePlanShape'
+import { dropped, hireLoose, hireSaid, notHiring, offForAll, plainDid, plainOff } from './talkHire'
 
 export type TalkMode = 'fact' | 'if'
 
@@ -25,12 +29,23 @@ export interface TalkAnswer {
   label: string
   /** 읽은 마디(근거) */
   phrase: string
+  /** D-1107 누구를 · 언제 · 몇 명(채용 · 정규직 전환 · 육아휴직 계획을 말했을 때) */
+  plan?: HireSaid
+  /** D-1107 적어 둔 계획이 어떻게 됐는지 — off 안 하기로 · did 이미 했다 · check 달라졌을지 모르는 말(그대로인지 묻는다) */
+  step?: 'off' | 'did' | 'check'
+  /** 또렷하지 않게 읽은 안 하기로 — 적어 둔 계획이 있으면 내리지 않고 그대로인지 묻는다 */
+  unsure?: true
+  /** 누구든 안 뽑는다는 말('당분간 사람 안 뽑는대') */
+  all?: true
+  /** 상황 질문의 답은 그대로 둔다('정규직 전환은 안 하신대' 는 계약직이 없다는 말이 아니다) */
+  keep?: true
 }
 
 /** 짧은 이름 — 상황 예시 질문과 같은 뜻 */
 export const TALK_LABEL: Record<QuestionKey, string> = {
   hireYouth: '청년(만 15~34세) 채용 계획',
   hireSenior: '만 60세 이상 채용 계획',
+  hireAny: '직원 채용 계획',
   childcare: '육아휴직 쓰는(쓸) 직원',
   contract: '계약직(기간제) 직원',
   researchStaff: '연구 · 개발 맡을 직원',
@@ -71,12 +86,26 @@ const SAME_AGAIN = /(?:같은|똑같은|동일한?)\s*(?:업종|일|사업|장�
 /** 시작할 때 이야기가 아니거나 아직 하지 않은 것 */
 const NOT_BEGAN = /인수\s*(?:인계|증|검토|계획|예정|제안|의향|협상|자금)|검토|예정|계획|생각|고민|하려|할까|할지|제안|의향|내년|앞으로|\d\s*호점|지점|분점|추가로|하나\s*더|자금|패키지|지원\s*사업|융자|교육/
 
+/** D-1107 누구를 뽑는지는 말하지 않은 채용 계획 — '뽑을 · 뽑는대 · 채용 예정 · 구인 중' 처럼 앞으로의 일이 또렷할 때만 */
+const HIRE_PLAN =
+  /증원|모(?:실|시기로|신대)|쓰(?:신대|실|기로|고\s*싶)|뽑(?:을|는|아\s*볼|으려|으실|으신(?=대|다)|으시|기로|고\s*싶|아야|겠)|(?:채용|충원|고용)(?:을|은|도)?\s*(?:더\s*|새로\s*)?(?:할|하려|하실|하기로|해야|한다|한대|하신|예정|계획|공고)|(?:채용|충원)\s*중(?!단|지)|구인\s*(?:중|공고|글)|(?:사람|직원|인원|인력)(?:을|도)?\s*(?:더\s*|새로\s*)?(?:모집|구할|구하려|구하는|구하고|구하신|구한대|구해야|들일|들이려|늘릴|늘리려)|명(?:을|도|은)?\s*(?:더\s*|새로\s*)?(?:구할|구하려|구하는|구하고|구하신|구한대|구해야)/
+/** 사람을 뽑거나 들어온다는 말 — 이것만으로는 계획이 아니다(talkHire 가 또렷이 읽었을 때만) */
+const HIRE_TALK = /증원|모(?:실|시기로|신대)|쓰(?:신대|실|기로|고\s*싶)|뽑|채용|충원|고용|구인|구하|구할|구한|구해|모집|들이|들일|들인|늘리|늘릴|늘린|입사|출근|들어오|들어온|나오기로/
+/** 온다 · 출근한다 — '청년 한 명 3월부터 출근하기로 했대' */
+const COMING = /출근(?:하기로|한대|한다|할|하실|하신대|\s*예정)|들어오(?:기로|신대|실)|들어온(?:대|다)|나오기로/
+const ANY_STAFF = /직원|사람|인원|인력|알바|아르바이트|경력자|경력직|생산직|사무직|현장직|영업직|계약직|정규직|기사|매니저|디자이너|연구원|개발자|(?:\d+|[한두세네]|다섯)\s*명/
+/** 직원이 아닌 사람을 모으는 말 */
+const NOT_STAFF = /고객|회원|수강생|학생|환자|가맹|대리점|협력사|투자자|참가자/
+const HIRE_KEYS: ReadonlySet<QuestionKey> = new Set(['hireYouth', 'hireSenior', 'hireWoman', 'hireDisabled', 'hireAny'])
+
 /** 주제 낱말 + (있으면) 행동 낱말 — 둘 다 한 마디 안에 있어야 읽는다 */
+const HIRE_OR_COMING = new RegExp(`${HIRE.source}|${COMING.source}`)
 const RULES: readonly { key: QuestionKey; topic: RegExp; act?: RegExp }[] = [
-  { key: 'hireYouth', topic: /청년|20\s*대|신입|사회\s*초년/, act: HIRE },
-  { key: 'hireSenior', topic: /(만\s*)?6\d\s*세|고령|어르신|시니어|노인/, act: HIRE },
-  { key: 'hireWoman', topic: /경력\s*단절|경단녀/, act: HIRE },
-  { key: 'hireDisabled', topic: /장애인/, act: HIRE },
+  { key: 'hireYouth', topic: /청년|20\s*대|신입|사회\s*초년|만\s*(?:1[89]|2\d|3[0-4])\s*세/, act: HIRE_OR_COMING },
+  { key: 'hireSenior', topic: /(만\s*)?6\d\s*세|고령|어르신|시니어|노인/, act: HIRE_OR_COMING },
+  { key: 'hireWoman', topic: /경력\s*단절|경단녀/, act: HIRE_OR_COMING },
+  { key: 'hireDisabled', topic: /장애인/, act: HIRE_OR_COMING },
+  { key: 'hireAny', topic: ANY_STAFF, act: HIRE_PLAN },
   { key: 'childcare', topic: /육아\s*휴직|육휴|출산\s*휴가/ },
   { key: 'contract', topic: /계약직|기간제|비정규/ },
   { key: 'researchStaff', topic: /연구원|연구\s*인력|개발자|엔지니어|이공계|개발\s*인력|연구\s*전담/, act: /있|두|둔|뽑|채용|근무|일하|맡/ },
@@ -103,7 +132,13 @@ const NEG = /없|않|아니|(?<![가-힣])안\s*(뽑|해|하|한|할|했|사|산
 const UNSURE = /모르|몰라|뭐냐|뭔지|뭐지|무엇인지|있는지|있을지|되는지|궁금|물어|여쭤|기억이?\s*안/
 /** 이미 끝난 일을 '지금 있음 · 앞으로의 계획' 으로 읽지 않게 — no: 이제 없다 · skip: 계획이 아니다(답을 적지 않는다) */
 const SETTLED = /(?:정리|상환|해결|청산|처리)\s*(?:했|됐|되었|된|완료|끝)|갚았|갚은|없앴|털었|털어\s*냈|끝났|끝냈/
-const HIRED = /뽑았|뽑은|채용했|고용했|충원했|(?:채용|충원)\s*(?:완료|끝)|들어왔|입사했|구했/
+const HIRED = /뽑았|뽑은|뽑으셨|뽑아서\s*출근|(?:채용|고용|충원|입사)(?:했|하셨)|(?:채용|충원)\s*(?:완료|끝)|들어왔|들어오셨|구했|구하셨/
+/** 며칠 · 몇 주 사이의 일이라는 말 — '지난주에 청년 2명 뽑으셨대'(작년 · 예전 이야기는 지금 적어 둔 계획이 아니다) */
+const JUST_NOW = /지난\s*(?:달|주)|저번\s*(?:달|주)|이미|벌써|방금|어제|그저께|엊그제|며칠\s*전/g
+const LONG_AGO = /작년|재작년|지난\s*해|예전|그동안|몇\s*년/
+/** 정규직으로 이미 바꿨다 · 육아휴직을 시작했다 */
+const CONVERTED_NOW = /정규직\s*(?:직원\s*)?(?:으로\s*|로\s*)?(?:다\s*|이미\s*|벌써\s*|모두\s*)?(?:전환\s*(?:했|하셨|됐|완료|끝)|바꿨|바꾸셨)/
+const LEFT_NOW = /(?:육아\s*휴직|육휴)\s*(?:을|를|에)?\s*(?:이미\s*|벌써\s*)?(?:시작\s*(?:했|하셨|됐)|들어갔|들어가셨|갔(?!다|던)|가셨(?!던)|썼(?!던)|쓰기\s*시작)/
 /** 계획이라고 하기 어려운 말('어렵대 · 부담스럽대 · 신입보다 경력자') */
 const HIRE_NOT = new RegExp(`${HIRED.source}|어렵|부담|힘들|말겠|(?:청년|신입|\\d+\\s*대)보다|대신`)
 const BOUGHT = /샀|들였|들여놨|(?:구입|구매|도입|증설|교체|투자|공사|인테리어|리모델링)(?:은|는|을|를|도)?\s*(?:(?:다|새로|싹|이미|벌써|올해|재?작년에?|지난달에?)\s*){0,2}(?:했|끝|마쳤|완료)|바꿨|끝났|끝냈|마쳤/
@@ -119,6 +154,7 @@ const DONE: Partial<Record<QuestionKey, { re: RegExp; no?: true }>> = {
   hireSenior: { re: HIRE_NOT },
   hireWoman: { re: HIRE_NOT },
   hireDisabled: { re: HIRE_NOT },
+  hireAny: { re: HIRE_NOT },
   facility: { re: BOUGHT },
   interior: { re: BOUGHT },
   succession: { re: new RegExp(`${HANDED.source}|투자`) },
@@ -140,45 +176,186 @@ const IF = /하면|한다면|할\s*경우|된다면|되면|라면|이면|으면|
 /** 마디로 나누기 — 문장 부호 · 줄 · '는데 · 고 · 하고 · 대 · 래' 같은 이음말 */
 export function clausesOf(text: string): string[] {
   return String(text ?? '')
-    .replace(/(는데|인데|은데|하고|이고|고요|구요|대요|래요|대|래|고)(\s|$)/g, '$1|')
+    .replace(/(는데|인데|은데|하고|이고|고요|구요|대요|래요|(?<!\d)대|래|고)(\s|$)/g, '$1|')
     .split(/[|.!\n,;·]+/)
     .map((s) => s.trim())
     .filter((s) => s.length >= 2)
+}
+
+/** '뽑으려고 했는데 · 뽑는다고 하셨다가' — 뒤에 오는 말이 지금 계획이다 */
+const INTENT_PAST = /(?:뽑으려고?|채용하려고?|뽑는다고|채용한다고|뽑기로)(?:했|하셨)[가-힣]*$/
+const SPOKEN_MONTH: Record<string, number> = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 유: 6, 칠: 7, 팔: 8, 구: 9, 시: 10, 십일: 11, 십이: 12 }
+/** '1,2명 · 3, 4월' 은 마디를 나누는 쉼표가 아니다 · '…하셨다가 …' 는 두 마디 */
+const spaced = (text: string): string =>
+  String(text ?? '')
+    .replace(/(?<![가-힣])(일|이|삼|사|오|유|칠|팔|구|시|십일|십이)월(?=에|부터|쯤|까지|달|초|말|중|로|$)/g, (_, n: string) => `${SPOKEN_MONTH[n]}월`)
+    .replace(/(?<![\d,.])(\d{1,2})\s*[,·]\s*(\d{1,2})\s*(명|월)(?!\s*\d)/g, '$1~$2$3')
+    .replace(/(뽑으려고?|채용하려고?|뽑는다고|채용한다고|뽑기로)\s*(했|하셨)?(는데|다가?|었는데|었다가)\s+/g, '$1$2$3|')
+    .replace(/(뽑|채용하|쓰|들어가|바꾸|구하|충원하)고\s+싶/g, '$1고싶')
+    // '뽑을 건데 지원금이 되냐고' — 뒤는 다른 이야기
+    .replace(/(건데|거라)\s+/g, '$1|')
+    // 붙여 적은 쪽지('3월청년2명채용예정 · 청년 2 / 3월')
+    .replace(/(월|명)(?=청년|직원|채용|입사|신입|경력|예정|정규직)/g, '$1 ')
+    .replace(/(청년|시니어|채용|직원|신입|전환|입사)(?=\d|채용|예정|입사)/g, '$1 ')
+    .replace(/(청년|시니어|경단녀|신규\s*채용|육휴|육아휴직)\s*(\d{1,2})(?=\s*(?:[,/)\u2014-]|$))/g, '$1 $2명')
+    .replace(/(청년|신입|직원|시니어|사람)\s*(둘|셋|넷)(?=\s|,|$)/g, (_, w: string, n: string) => `${w} ${n === '둘' ? 2 : n === '셋' ? 3 : 4}명`)
+
+/** D-1107 '청년 2명, 3월에 뽑으신대' 처럼 누구인지와 뽑는다는 말이 쉼표로 갈린 것은 한 마디로 */
+function joinHire(list: readonly string[]): string[] {
+  const out: string[] = []
+  for (let i = 0; i < list.length; i += 1) {
+    const c = list[i]
+    const next = list[i + 1] ?? ''
+    const who = RULES.find((r) => HIRE_KEYS.has(r.key) && r.topic.test(c))
+    // '청년 2명 뽑으려고 했는데 1명만 뽑으신대 · 3월에 뽑으려다가 5월로 미루셨대' — 뒷말이 지금 계획
+    if (who && (INTENT_PAST.test(c) || /다가?$/.test(c)) && /뽑|채용|줄이|줄여|늘리|미루|미뤄|늦추|당기|연기/.test(next) && !/(?<![가-힣])안\s*뽑|않|없/.test(next) && !RULES.some((r) => r.key !== 'hireAny' && r.topic.test(next))) {
+      out.push(`${who.topic.exec(c)?.[0].replace(/\d+\s*명|[한두세네]\s*명/g, '') || '직원'} 채용 ${next}`)
+      i += 1
+      continue
+    }
+    // '청년 2명, 시니어 1명 4월 채용 예정' — 사람과 수만 늘어놓은 앞마디도 뒷말의 계획
+    const other = RULES.find((r) => HIRE_KEYS.has(r.key) && r.key !== 'hireAny' && r.topic.test(next))
+    if (who && who.key !== 'hireAny' && other && other.key !== who.key && HIRE_PLAN.test(next) && /^[\s\-·(]*(?:만\s*)?[가-힣\d\s]{2,14}(?:\d{1,2}|[한두세네]|다섯)\s*명\s*$/.test(c)) {
+      out.push(`${c} ${next.replace(new RegExp(`(?:${other.topic.source})[가-힣]*\\s*(?:이상\\s*)?(?:\\d{1,2}|[한두세네]|다섯)?\\s*명?`), '').trim()}`)
+      continue
+    }
+    // 누구인지 말하지 않은 앞마디는 '직원 15명' 처럼 사람만 말했을 때만 잇는다('육아휴직 갈 직원이 있대요. 3월에 대체인력 뽑는대' 는 다른 이야기)
+    if (who?.key === 'hireAny' && !/^[\s\-·(]*[가-힣]{2,5}\s*(?:\d{1,3}|[한두세네]|다섯)?\s*명?\s*$/.test(c)) {
+      out.push(c)
+      continue
+    }
+    if (who && !HIRE.test(c) && HIRE_PLAN.test(next) && !RULES.some((r) => r.key !== 'hireAny' && r.topic.test(next)) && !/직원|인원|사람/.test(next)) {
+      // '직원 15명, 3월에 뽑는대' 의 15명은 지금 사람 수일 수 있다 — 누구인지 말한 것만 수까지
+      out.push(`${who.key === 'hireAny' ? c.replace(/(?:\d+|[한두세네]|다섯)\s*명/g, '') : c} ${next}`)
+      i += 1
+    } else out.push(c)
+  }
+  return out
+}
+/** 때 · 사람 수를 이어 말한 마디 — '뽑으려고 / 하신대 / 2월쯤' 의 '하신대' 는 건너뛴다 · '직원은 15명이래' 는 이어 말한 것이 아니다 */
+function planAfterOf(list: readonly string[], i: number): string {
+  let at = i + 1
+  if (/^(?:하|한|계시|계신|있|싶|그러|생각|계획)[가-힣]{0,6}$/.test(list[at] ?? '')) at += 1
+  const t = list[at] ?? ''
+  return /직원|인원|총\s*\d/.test(t) || RULES.some((r) => r.key !== 'hireAny' && r.topic.test(t)) ? '' : t
+}
+
+/** 그 사람이 '없어서 · 모자라서' 라는 말인가 — 뒤에 같은 사람을 뽑는다는 말이 다시 나오지 않으면 */
+function lacking(topic: RegExp, c: string): boolean {
+  const m = /^(.*?)(?:이|가|은|는|도)?\s*(?:하나도\s*|많이\s*)?(?:없어서|없으니까?|없다\s*보니|모자라서|부족해서)\s*(.*)$/.exec(c)
+  return !!m && topic.test(m[1]) && !topic.test(m[2]) && RULES.some((r) => HIRE_KEYS.has(r.key) && r.key !== 'hireAny' && r.topic.test(m[2]))
 }
 
 /**
  * 말에서 상황 질문의 답 읽기 — 같은 질문이 여러 번 나오면 마지막 말이 이긴다(말을 고쳐 말한 것).
  * 질문 전체가 가정이면(… 하면 얼마?) 모두 가정.
  */
-export function talkAnswers(text: string): TalkAnswer[] {
+export function talkAnswers(text: string, today: string = todayLocalDate()): TalkAnswer[] {
   const out = new Map<QuestionKey, TalkAnswer>()
-  const list = clausesOf(text)
+  const list = joinHire(clausesOf(spaced(text)))
+  /** 채용 · 전환 · 휴직 계획으로 이미 읽은 마디 */
+  const read = new Set<number>()
   for (const [i, c] of list.entries()) {
     // 바로 뒤 마디가 새 주제를 꺼내지 않고 나머지를 말하면 앞 말에 이어 읽는다
     const after = list[i + 1] ?? ''
-    const newTopic = RULES.some((r) => r.topic.test(after))
+    const newTopic = RULES.some((r) => r.key !== 'hireAny' && r.topic.test(after))
     const goesOn = (key: QuestionKey, act?: RegExp) =>
       !newTopic && (LEFT_MORE.test(after) || (NEXT_MORE.test(after) && !!(NEXT_ACT[key] ?? act)?.test(after)))
     for (const r of RULES) {
       if (!r.topic.test(c)) continue
-      if (r.act && !r.act.test(c.replace(r.topic, ' '))) continue
+      // '청년 말고 / 시니어로 뽑으신대' — 적어 둔 청년 계획이 그대로인지 묻는다
+      if (HIRE_KEYS.has(r.key) && r.key !== 'hireAny' && /말고\s*$/.test(c)) {
+        if (!out.has(r.key)) out.set(r.key, { key: r.key, a: 'yes', mode: 'fact', label: TALK_LABEL[r.key], phrase: `${c} ${after}`.slice(0, 60), step: 'check', keep: true })
+        read.add(i)
+        continue
+      }
+      if (r.act && !(r.key === 'hireAny' ? (IF.test(c) || NEG.test(c) ? HIRE_PLAN : HIRE_TALK).test(c) : r.act.test(c.replace(r.topic, ' ')))) continue
       if (UNSURE.test(c)) continue
+      // D-1107 누구를 뽑는지 말한 마디는 그 이야기로만(같은 말을 두 번 적지 않게)
+      if (r.key === 'hireAny' && (NOT_STAFF.test(c) || RULES.some((x) => x.key !== 'hireAny' && HIRE_KEYS.has(x.key) && x.topic.test(c)))) continue
+      // '기계 20대 들일 예정' 의 20대는 나이가 아니다
+      if (r.key === 'hireYouth' && !/청년|신입|사회\s*초년/.test(c) && /기계|설비|장비|차량|트럭|화물|컴퓨터|노트북|로봇/.test(c)) continue
       if ((r.key === 'acquired' || r.key === 'reopened') && NOT_BEGAN.test(c)) continue
+      const mode = IF.test(c) ? 'if' : 'fact'
+      const planned = mode === 'fact' && !!planKindOf(r.key)
+      // '청년 2명 다 뽑으셨대 · 지난주에 뽑으셨대' — 적어 둔 계획이 있으면 이제 한 것이다(없으면 아무것도 적지 않는다 · hirePlan heardIsNew)
+      if (planned && !NEG.test(c) && !LONG_AGO.test(c) && !goesOn(r.key, r.act) && (HIRE_KEYS.has(r.key) ? HIRED.test(c) && !MORE.test(c) && !notHiring(r.key, c.replace(JUST_NOW, ' ')) && plainDid(r.key, c, today) : r.key === 'childcare' && LEFT_NOW.test(c) && !DONE.childcare?.re.test(c))) {
+        const was = out.get(r.key)
+        // 육아휴직을 쓰고 있다는 답은 그대로 적는다(계획이 아니라 지금 일)
+        out.set(r.key, { key: r.key, a: 'yes', mode, label: TALK_LABEL[r.key], phrase: c.slice(0, 60), step: 'did', ...(HIRE_KEYS.has(r.key) ? { keep: true as const } : {}), ...(was && !was.step && was.plan ? { plan: undefined } : {}) })
+        read.add(i)
+        continue
+      }
+      // D-1107 지원금 · 안내 · 지금 일하는 분 · 남의 회사 이야기는 채용 계획이 아니다
+      if (planned && HIRE_KEYS.has(r.key) && notHiring(r.key, c)) continue
+      // '청년이 없으니까 시니어를 뽑는대' — 없다는 쪽은 이 말의 계획이 아니다
+      if (r.key !== 'hireAny' && HIRE_KEYS.has(r.key) && lacking(r.topic, c)) continue
       const done = DONE[r.key]
       const ended = !!done && done.re.test(c)
       const still = ended && (goesOn(r.key, r.act) || (!!done.no && PARTLY.test(c)))
       const over = ended && !still && !MORE.test(c)
-      if (over && !done.no) continue
+      if (over && !done.no) {
+        continue
+      }
+      // '사람이 없어서 뽑는대' 의 '없' 은 안 뽑는다는 말이 아니다
+      const neg = NEG.test(HIRE_KEYS.has(r.key) ? c.replace(/없어서|없으니까?|없다\s*보니|모자라서|부족해서/g, ' ') : c)
+        || (HIRE_KEYS.has(r.key) && dropped(c))
+      // '계약직 정규직 전환은 안 하신대' — 계약직이 없다는 말이 아니라 바꾸지 않겠다는 말
+      if (r.key === 'contract' && neg && mode === 'fact' && /정규직|무기\s*계약/.test(c) && !/(?:계약직|기간제|비정규직?)\s*(?:직원)?(?:은|는|이|가|도)?\s*(?:한\s*명도|아예|하나도)?\s*없/.test(c)) {
+        out.set(r.key, { key: r.key, a: 'yes', mode, label: '정규직 전환', phrase: c.slice(0, 60), step: 'off', keep: true, ...(plainOff(r.key, c, today) ? {} : { unsure: true as const }) })
+        continue
+      }
+      const a = still ? 'yes' : over || neg ? 'no' : 'yes'
+      const plan = a === 'yes' && planned ? hireSaid(r.key, c, newTopic ? '' : planAfterOf(list, i), today, after) : null
+      // 누구를 뽑는지 말하지 않은 채용은 계획으로 또렷이 읽힐 때만
+      if (r.key === 'hireAny' && planned && a === 'yes' && !plan) continue
       out.delete(r.key)
-      out.set(r.key, { key: r.key, a: still ? 'yes' : over || NEG.test(c) ? 'no' : 'yes', mode: IF.test(c) ? 'if' : 'fact', label: TALK_LABEL[r.key], phrase: c.slice(0, 60) })
+      // 고용지원금 화면은 구독 고객에게 아직 닫혀 있다 — 그 계정에서는 '계획 있음' 까지만 적는다
+      const shown = plan && !isCustomerAudience() ? plan : null
+      const detail = shown ? hireSaidText(shown, today) : ''
+      if (planned && (plan || neg)) read.add(i)
+      const off = planned && neg && !over
+      const sure = off && plainOff(r.key, c, today)
+      // 또렷하지 않은 '안 …' 은 상황 답으로 적지 않는다('3월이 아니라 4월에 뽑으신대' 는 안 뽑는다는 말이 아니다) · 맞는지 모르는 계획도 확인한 뒤에
+      const all = r.key === 'hireAny' && offForAll(c)
+      const hold = HIRE_KEYS.has(r.key) && ((off && (!sure || (r.key === 'hireAny' && !all))) || !!shown?.flip || (r.key === 'hireAny' && !!shown?.unsure))
+      out.set(r.key, { key: r.key, a, mode, label: `${TALK_LABEL[r.key]}${detail ? `(${detail})` : ''}`, phrase: c.slice(0, 60), ...(shown ? { plan: shown } : {}), ...(hold ? { keep: true as const } : {}), ...(off ? { step: 'off' as const, ...(all ? { all: true as const } : {}), ...(sure ? {} : { unsure: true as const }) } : {}) })
     }
+    // '정규직으로 이미 바꿨대' — 적어 둔 전환 계획이 있으면 이제 한 것(계약직이 없다는 답은 예전 그대로)
+    if (CONVERTED_NOW.test(c) && !NEG.test(c) && !IF.test(c) && !UNSURE.test(c) && !LONG_AGO.test(c) && !PARTLY.test(c)) {
+      const was = out.get('contract')
+      // '1명 바꿨고 2명 남았대' — 아직 남았다는 답이 먼저
+      if (was?.a === 'yes' && !was.step) continue
+      out.set('contract', was && was.a === 'no' ? { ...was, plan: undefined, step: 'did' } : { key: 'contract', a: 'yes', mode: 'fact', label: '정규직 전환', phrase: c.slice(0, 60), step: 'did', keep: true })
+    }
+    // '정규직 전환은 안 하기로 했대' — 계약직이라는 말이 없어도 적어 둔 계획을 내린다
+    if (/정규직\s*(?:으로\s*)?(?:전환|바꾸)/.test(c) && NEG.test(c) && !IF.test(c) && !UNSURE.test(c) && !/계약직|기간제|비정규/.test(c)) {
+      const was = out.get('contract')
+      const loose = plainOff('contract', c, today) ? {} : { unsure: true as const }
+      out.set('contract', was ? { ...was, plan: undefined, step: 'off', ...loose } : { key: 'contract', a: 'yes', mode: 'fact', label: '정규직 전환', phrase: c.slice(0, 60), step: 'off', keep: true, ...loose })
+    }
+    if (isCustomerAudience() || read.has(i) || IF.test(c) || UNSURE.test(c)) continue
+    // 누구인지 말하지 않은 '정규직 전환은 6월로 늦추신대 · 채용은 5월로 미루신대' — 적어 둔 계획의 때를 옮긴 말
+    const key = /정규직/.test(c) ? 'contract' : /채용|뽑/.test(c) && /미루|미뤄|미룬|미뤘|늦추|늦춰|늦춘|연기|당기|당겨|당긴/.test(c) ? 'hireAny' : null
+    const said = key && !out.has(key) && !NEG.test(c) ? hireSaid(key, c, newTopic ? '' : planAfterOf(list, i), today, after) : null
+    if (key && said && (key === 'contract' || said.moved)) {
+      out.set(key, { key, a: 'yes', mode: 'fact', label: `${key === 'contract' ? '정규직 전환 계획' : TALK_LABEL[key]}${hireSaidText(said, today) ? `(${hireSaidText(said, today)})` : ''}`, phrase: c.slice(0, 60), plan: said, keep: true })
+      continue
+    }
+    // 계획이 달라졌을지 모르는데 또렷이 못 읽은 말 — 적어 둔 계획이 있으면 그대로인지 묻는다
+    const loose = hireLoose(c)
+    if (loose && !out.has(loose)) out.set(loose, { key: loose, a: 'yes', mode: 'fact', label: loose === 'contract' ? '정규직 전환 계획' : TALK_LABEL[loose], phrase: c.slice(0, 60), step: 'check', keep: true })
   }
   return [...out.values()]
 }
 
-/** 이미 업체에 같은 답이 적혀 있으면 뺀다(다시 기록하자고 하지 않게) — 사실만 */
-export function newFacts(answers: readonly TalkAnswer[], stored: (key: QuestionKey) => 'yes' | 'no' | null): TalkAnswer[] {
-  return answers.filter((t) => t.mode === 'fact' && stored(t.key) !== t.a)
+/** 이미 업체에 같은 답이 적혀 있으면 뺀다(다시 기록하자고 하지 않게) — 사실만. D-1107 답은 같아도 계획의 때 · 사람 수 · 안 하기로 한 것을 새로 말했으면 남긴다(fresh · null 은 이미 더 또렷이 적혀 있는 계획이라 통째로 뺀다) */
+export function newFacts(answers: readonly TalkAnswer[], stored: (key: QuestionKey) => 'yes' | 'no' | null, fresh: (t: TalkAnswer) => boolean | null = () => false): TalkAnswer[] {
+  return answers.filter((t) => {
+    if (t.mode !== 'fact') return false
+    const news = t.plan || t.step ? fresh(t) : false
+    return news ?? false ? true : news !== null && !t.keep && stored(t.key) !== t.a
+  })
 }
 
 /* ------------------------------------------------------------------ */

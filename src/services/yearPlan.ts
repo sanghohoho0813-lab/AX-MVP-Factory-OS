@@ -36,6 +36,7 @@ import { KOSME_FIRST_ROUNDS, KOSME_SOURCE, KOSME_YEAR } from '../tools/policyFun
 import { kosmeInYear, kosmeOpensText, kosmeRoundOf } from '../tools/policyFunding/kosme/judge'
 import { SEMAS_FUNDS, SEMAS_SOURCE, type SemasFundKey } from '../tools/policyFunding/semas/notice2027'
 import { semasInYear } from '../tools/policyFunding/semas/judge'
+import { planDates } from './hirePlan'
 
 export type YearItemKind = 'deadline' | 'grant' | 'propose' | 'tax' | 'care'
 
@@ -358,6 +359,14 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
 
   const fund = picks.find((p) => p.key === 'policy-funding')
   if (fund) for (const x of fundDates(record, today, start, endYm)) push({ ...x, kind: 'propose', path: fund.openPath })
+
+  // 3-1. D-1107 들은 채용 · 정규직 전환 · 육아휴직 계획 — 그달에 '먼저 신청할 것부터'
+  for (const d of planDates(record, today)) {
+    if (d.on < today && !d.loose) continue
+    const month = ymOf(d.on)
+    if (month < start || month >= endYm) continue
+    push({ id: `hp:${d.id}`, date: d.loose ? '' : d.on, month, kind: d.hard ? 'deadline' : 'propose', title: d.title, detail: d.detail, hard: d.hard, path: `/ops/clients/${record.id}?hire=1` })
+  }
 
   // 4. 해마다 돌아오는 날
   const trace = vatTraceOf(record)

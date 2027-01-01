@@ -37,6 +37,7 @@ const KIND_CLASS: Record<DecisionKind, string> = {
   shelf: 'border-cat-doc-200 bg-cat-doc-50 text-cat-doc-700',
   autofill: 'border-cat-client-200 bg-cat-client-50 text-cat-client-700',
   apply: 'border-cat-fund-200 bg-cat-fund-50 text-cat-fund-700',
+  hire: 'border-cat-plan-200 bg-cat-plan-50 text-cat-plan-700',
 }
 
 /**
@@ -155,6 +156,10 @@ export function useDecisionAnswer({
         showToast('그 사이 바뀐 신청 건이에요 — 신청 건에서 지금 상태를 봐 주세요')
         return null
       }
+      if (d.effect.type === 'hire' && next === rec) {
+        showToast('그 사이 바뀐 계획이에요 — 업체 화면의 채용 계획에서 지금 상태를 봐 주세요')
+        return null
+      }
       if (d.effect.type === 'left-drop' && next === rec) {
         showToast('그 사이 바뀐 업체예요 — 수금 탭에서 지금 상태를 봐 주세요')
         return null
@@ -227,7 +232,7 @@ export function useDecisionAnswer({
       for (const d of ds) {
         // 지우는 결정(주민등록번호일 수 있는 법인번호)은 한 번에 처리하지 않는다 — 하나씩 보고 누른다
         // D-303: 고르는 주주 관계는 하나씩(고르지 않은 [맞아요] 로 묻지 않게 되지 않도록)
-        if (d.effect.type === 'copy' || d.effect.type === 'clear-corp-number' || d.effect.type === 'holder-relation' || d.effect.type === 'apply' || d.effect.type === 'left-drop') continue
+        if (d.effect.type === 'copy' || d.effect.type === 'clear-corp-number' || d.effect.type === 'holder-relation' || d.effect.type === 'apply' || d.effect.type === 'hire' || d.effect.type === 'left-drop') continue
         const rec = fresh.get(d.clientId) ?? latest(d.clientId)
         if (!rec) continue
         // 할 일 먼저 — 기록 저장이 실패하면 지운다

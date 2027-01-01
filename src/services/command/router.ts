@@ -11,7 +11,7 @@
  */
 import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
-import { dateOfTalk } from '../homeAsk/homeTalk'
+import { dateOfTalk, talkAnswers } from '../homeAsk/homeTalk'
 import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
 import { isKakaoTalk } from '../kakaoShape'
 import { answerRefAsk, debriefCommand, pasteCommand, type AnswerRef, type PasteCmd, type PasteNote } from './pasteCommand'
@@ -55,6 +55,7 @@ import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signou
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 import { docWhereAsk, type DocWhereAsk } from './docWhereCommand'
 import { newsAsk, newsHeard, newsTellAsk, type NewsAsk } from './newsCommand'
+import { staffAsk } from './staffCommand'
 import { mathCommand, type MathCommand } from './mathCommand'
 
 export type CommandPlan =
@@ -195,7 +196,7 @@ const CLOSED_VERB = /(열어|열기|켜\s*줘|가\s*줘|가자|이동|보여\s*�
 /** 해 없이 말한 달 · 날('12월 29일 · 12/29') */
 const MONTH_DAY = /\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d/])\d{1,2}\s*\/\s*\d{1,2}(?![\d/])/
 const dayGapOf = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
-const isProModule = (p: CommandPlan): boolean => p.kind === 'salary' || p.kind === 'calc' || p.kind === 'design' || p.kind === 'grants' || (p.kind === 'list' && p.ask.key === 'module') || (p.kind === 'open' && (p.path.startsWith('/tools/') || p.pro === true)) || (p.kind === 'client' && p.ask.kind === 'verdict')
+const isProModule = (p: CommandPlan): boolean => p.kind === 'salary' || p.kind === 'calc' || p.kind === 'design' || p.kind === 'grants' || (p.kind === 'list' && (p.ask.key === 'module' || p.ask.key === 'hire')) || (p.kind === 'open' && (p.path.startsWith('/tools/') || p.pro === true)) || (p.kind === 'client' && p.ask.kind === 'verdict')
 
 // D-881 '성공보수 얼마 받았어' 의 '보수' 는 급여가 아니다(전에는 급여 계산으로 갔다)
 const PAY = /(급여|월급|연봉|(?<!성공\s?)보수|실수령|인건비|봉급)/
@@ -224,6 +225,12 @@ const newsPath = (id: string): string => `/ops/clients/${id}?news=1`
 /** '한 일' 이라는 말 — '가능한 일정 · 만나기로 한 일정 · 성공한 일' 은 아니다 */
 const DID = '(?:^|[\\s,])한\\s*일(?!정|자|기|본|괄)'
 /** '지난달 · 11월 한 일' — 말한 달을 연다(말하지 않았으면 챙길 달) */
+/** D-1107 '○○ 3월에 청년 2명 채용 계획 적어 줘' — 말한 때 · 사람 수를 적는 칸에 채워 연다(저장은 사람이) */
+function hireAt(path: string, text: string, today: string): string {
+  if (!/\?hire=1$/.test(path) || !/적어|추가|넣어|더해/.test(text)) return path
+  const p = talkAnswers(text.replace(/\s*(?:좀\s*)?(?:적어|추가해?|더해)\s*(?:줘|줄래|둬|놔)?\s*\??$/, '').replace(/계획$/, '계획 있음'), today).find((a) => a.plan)?.plan
+  return p ? `${path.replace('hire=1', 'hire=new')}&hk=${p.kind}${p.when ? `&hw=${p.when}` : ''}${p.count ? `&hc=${p.count}` : ''}` : path
+}
 function newsAt(path: string, text: string, today: string): string {
   if (!path.endsWith('?news=1')) return path
   const cur = today.slice(0, 7)
@@ -252,6 +259,8 @@ const APPT_SAID = /(미팅|방문|상담|약속|회의|면담|통화|만남|내�
 const TASK_SAID = /보내|발행|제출|작성|받을\s*날|마감|입금|서류|계약서|견적|제안서|세금\s*계산서/
 /** D-1058 '○○ 후기 받았어 · 왔어' — 시키는 말끝이 없어도 받은 후기 적기 창 */
 const REVIEW_GOT = /(?<!블로그\s?)(?<!체험단\s?)(?<!이용\s?)후기\s*(?:를|가|도)?\s*(?:받았|왔|들어왔|보내\s*(?:왔|줬|주셨|오셨)|남겨\s*(?:줬|주셨)|(?:기록|저장)\s*해|적어\s*(?:줘|둬|놔)|남겨\s*(?:줘|둬))/
+/** D-1107 '○○ 채용 계획 있어? · 정규직 전환 계획 뭐야 · ○○ 채용 계획' */
+const HIRE_PLAN_ASK = /(?:채용|정규직\s*전환|육아\s*휴직)\s*계획\s*(?:은|이|좀)?\s*(?:있어|있나|있었나|뭐야|뭐였지|언제야)?\s*\??$/
 const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean; /** 구독 고객 계정에서 대신 여는 곳 */ basic?: { path: (id: string) => string; label: string } }[] = [
   // D-1021 '○○ 12월 한 일 보낼 글 써 줘 · 한 일 알리기 열어 줘' — 고객에게 보낼 한 통(내가 보는 '한 일 정리해 줘' 는 예전대로 최근 기록 한 장)
   { re: new RegExp(`^(?!.*(?:오늘|어제|그저께|이번\\s*주|지난\\s*주|금주|주간)).*${DID}.{0,12}(?:알리|알려\\s*드|보내|보낼|보고|글|문구)`), path: newsPath, label: '이번 달 한 일 알리기' },
@@ -270,6 +279,8 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
   { re: /^(?!.*(?:해야|하라고|까지|넣어|적어\s*(?:줘|놔|둬)|할\s*일|가\s*결산)).*(?:(?:결산(?!\s*월)|재무\s*제표)(?:서)?.{0,14}(?:비교|견주|견줘|대조|나란히|달라)|(?:비교|견줘).{0,8}(?:결산(?!\s*월)|재무\s*제표))/, path: (id) => `/ops/clients/${id}?fin=1`, label: '지난해와 결산 비교' },
   // D-1105 재계약 제안서(?renew=1) — '재계약 언제야 · 재계약했어' 는 아니다(제안서 · 금액을 만들자는 말만)
   { re: /^(?!.*(?:해야|하라고|까지|넣어|적어\s*(?:줘|놔|둬)|할\s*일)).*재계약\s*(?:을|용|할)?\s*(?:제안서|제안\s*(?:글|문구|해\s*(?:줘|볼래)|만들|준비)|견적)/, path: (id) => `/ops/clients/${id}?renew=1`, label: '재계약 제안서' },
+  // D-1107 채용 계획(?hire=1) — 적어 둔 계획을 열자는 말만('채용 계획 있대' 는 들은 말 · '청년 뽑으면 얼마' 는 설계서)
+  { re: /^(?!.*(?:해야|하라고|까지|넣어|할\s*일)).*(?:채용|정규직\s*전환|육아\s*휴직)\s*계획\s*(?:은|을|를|좀)?\s*(?:(?:보여|열어|알려|적어|고쳐|정리해?)\s*(?:줘|줄래|볼래)?|볼래|적을래|뭐야|뭐였지|있어|있나|있었나|언제야)?\s*\??$/, path: (id) => `/ops/clients/${id}?hire=1`, label: '채용 계획', pro: true },
   // D-1096 신청서 준비(?plan=1 — 준비 중인 신청 건) — 심사 항목대로 여쭙기 · 쓰신 글 점검. '신청서 써 줘' 는 받지 않는다(대표님이 직접 쓰신다)
   // '…까지 준비해야 돼 · 준비하라고 알려 줘' 는 화면 열기가 아니라 할 일이다
   { re: /^(?!.*(?:해야|하라고|까지|넣어|적어\s*(?:줘|놔|둬)|할\s*일)).*?(?:신청서|사업\s*계획서)(?:에|를)?\s*(?:질문|문항|점검|심사\s*항목|여쭤\S*|여쭐|(?:쓸|들어갈|적을)\s*(?:것|거|내용))/, path: (id) => `/ops/clients/${id}?tab=funding&plan=1`, label: '신청서에 쓸 것 여쭙기 · 점검', pro: true },
@@ -592,6 +603,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-1079 올해 달라진 것 — '올해 최저임금 얼마야 · 국민연금 몇 프로야 · 올해 뭐 달라졌어'(공식 문서로 확인한 표 그대로 · 계산 · 콘텐츠 · 적는 말은 아래 길)
   const news = negated(text) ? null : newsAsk(text, ctx.today, named.length || !ctx.focusClientId || !/해당|알려\s*(?:드릴|줄)/.test(text) ? named : [ctx.focusClientId])
   if (news) return { kind: 'news', ask: news }
+  // D-1108 '직원 5명 되면 뭐 달라져 · 한솔테크 직원 늘면 뭐 챙겨야 돼' — 직원 수 문턱 표 그대로
+  const staff = negated(text) ? null : staffAsk(text, named)
+  if (staff) return { kind: 'news', ask: { ids: [], ...staff } }
   // D-1007 약속 결과 — '○○ 방문 취소됐어 · 취소해 줘' 는 그 업체 약속 결과 창으로(창에서 사람이 저장 — 말로 지우지 않는다) · 적어 둔 약속이 없으면 아래 안내 그대로
   //   ('○○ 방문했어 · 미뤄졌어' 는 할 일 끝내기 · 옮기기 자리에서 맞는 할 일이 먼저)
   const apptAt = (moved?: { date?: string; time?: string }) => apptSaid(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null, ctx.today, moved, ctx.nowMin ?? localNowMin(ctx.today))
@@ -808,12 +822,12 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const wantsOpen = OPEN.test(text) && text.length <= 50
   // 1⁗ 업체 화면의 깊은 길(D-774) — 말하기 대본 · 진단서 · 보고 만들기 · 사례로 글 쓰기(할 일 · 메모 · 문구가 아닌 말만 여기까지 온다)
   // D-945 '○○ 말하기 대본 · ○○ 진단서'(업체 이름 + 그 이름뿐 — 말끝 없이)도 그 화면
-  if (clientId && text.length <= 50 && (DEEP_DO.test(text) || (REVIEW_GOT.test(text) && !negated(text)) || /^\S+(?:\s+\S+)?\s+(?:말하기\s*대본|미팅\s*대본|상담\s*대본|맞춤\s*진단서|진단서)\s*\??$/.test(text))) {
+  if (clientId && text.length <= 50 && (DEEP_DO.test(text) || (REVIEW_GOT.test(text) && !negated(text)) || HIRE_PLAN_ASK.test(text) || /^\S+(?:\s+\S+)?\s+(?:말하기\s*대본|미팅\s*대본|상담\s*대본|맞춤\s*진단서|진단서)\s*\??$/.test(text))) {
     const found = CLIENT_DEEP.find((d) => d.re.test(text))
     const deep = found && ctx.basic && found.basic ? { ...found.basic, pro: undefined } : found
     if (deep) {
       const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'
-      return { kind: 'open', path: newsAt(deep.path(encodeURIComponent(clientId)), text, ctx.today), label: `${name} · ${deep.label}`, heard: `${name} ${deep.label}`, toast: `${name} — ${deep.label} 화면을 열었어요`, ...(deep.pro ? { pro: true } : {}) }
+      return { kind: 'open', path: hireAt(newsAt(deep.path(encodeURIComponent(clientId)), text, ctx.today), text, ctx.today), label: `${name} · ${deep.label}`, heard: `${name} ${deep.label}`, toast: `${name} — ${deep.label} 화면을 열었어요`, ...(deep.pro ? { pro: true } : {}) }
     }
   }
   // 1⁗″ 모듈 · 영업 화면을 그 업체로(D-789) — '○○ 정책자금 열어 줘' 가 업체 화면만 여는 대신 그 모듈이 그 업체로(문구 · 사례 글 말은 위에서 먼저 받는다)

@@ -97,6 +97,7 @@ const SalesJourneyCard = lazy(() => import('../../components/sales/SalesJourneyC
 const DirectPickPanel = lazy(() => import('../../components/sales/DirectPickPanel').then((m) => ({ default: m.DirectPickPanel })))
 const CretopFollowUp = lazy(() => import('../../components/sales/CretopFollowUp').then((m) => ({ default: m.CretopFollowUp })))
 const MeetingYearNews = lazy(() => import('../../components/sales/MeetingYearNews'))
+const MeetingStaff = lazy(() => import('../../components/sales/MeetingStaff'))
 const MeetingGrantTalk = lazy(() => import('../../components/grants/MeetingGrantTalk').then((m) => ({ default: m.MeetingGrantTalk })))
 
 /** D-167: 1차 미팅 준비 방법 — 고른 쪽을 이 브라우저에 남긴다(크레탑을 안 쓰는 사람은 매번 고르지 않게) */
@@ -1118,6 +1119,8 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
               {(round === 2 || round === 3) && <LaterRoundPlan record={record} item={item} round={round} onGoFirst={() => setRound(1)} onOffer={customer ? () => offer.open(record) : undefined} />}
 
               {round !== 0 && !ahead && <Suspense fallback={null}><MeetingYearNews record={record} today={today} /></Suspense>}
+              {/* D-1108 직원이 늘면 새로 챙길 것 — 곧 넘거나 지금 해당되는 것만 */}
+              {round !== 0 && !ahead && <Suspense fallback={null}><MeetingStaff key={record.id} record={record} today={today} onSave={persist} /></Suspense>}
 
               {round !== 0 && !ahead && <MeetingRecorder
                   key={`${record.id}-${round}`}

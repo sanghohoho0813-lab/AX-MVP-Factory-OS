@@ -298,7 +298,7 @@ const eRuns = runScenarios(empty, today)
 check('F18 빈 업체 — 맞는 상황 0개(짐작해서 붙이지 않음) · 물어볼 것과 받을 자료로만', eRuns.every((x) => x.fit.kind === 'ask' || x.fit.kind === 'data'), kinds(eRuns))
 const eReq = fitDataRequest(empty, eRuns)
 check('F19 받을 자료 요청 문구 — 같은 자료는 한 번(재무제표 · 사업자등록증) · 주민등록번호 요구 없음', (eReq.match(/^\d+\. 최근 재무제표/gm) ?? []).length === 1 && (eReq.match(/^\d+\. 사업자등록증 사본/gm) ?? []).length === 1 && !eReq.includes('주민등록번호를'), eReq)
-check('F20 질문 22가지(D-243 회사에 빌려준 돈 · 재산 넣어 주기 · NX-4 상황 예시 9가지 더함) — 모두 예/아니요로 답할 수 있는 한 문장(물음표로 끝남)', Object.values(SCENARIO_QUESTIONS).length === 22 && Object.values(SCENARIO_QUESTIONS).every((q) => q.endsWith('?')))
+check('F20 질문 23가지(D-1107 누구를 뽑을지 모르는 채용 계획 · D-243 회사에 빌려준 돈 · 재산 넣어 주기 · NX-4 상황 예시 9가지 더함) — 모두 예/아니요로 답할 수 있는 한 문장(물음표로 끝남)', Object.values(SCENARIO_QUESTIONS).length === 23 && Object.values(SCENARIO_QUESTIONS).every((q) => q.endsWith('?')))
 
 // 무작위 업체 2,000곳 — 기록이 반대를 말하는데 '맞음' 이 나오지 않는가
 let seed = 20261015

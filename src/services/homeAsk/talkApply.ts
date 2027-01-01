@@ -1,6 +1,6 @@
 /**
  * D-505 말에서 읽은 것(사정 · 숫자 · 다음 약속)을 업체 기록에 — 오늘 대화창 · 업체 상세 업무 일기가 같은 길을 쓴다.
- *  - 사정 → 상황 예시 질문의 답(decided['scn.*'] · 맞춤 추천과 같은 칸)
+ *  - 사정 → 상황 예시 질문의 답(decided['scn.*'] · 맞춤 추천과 같은 칸) · D-1107 채용 · 전환 · 육아휴직은 때 · 사람 수까지(hirePlan)
  *  - 숫자 → 사실 창고(출처 '상담 메모' · 해)
  *  - 다음 약속 → 업체 '다음 할 일'(날짜 · 무엇 · 활동 기록)
  * 이미 업체에 같은 값이면 처음부터 뺀다(talkFound) — 다시 기록하자고 하지 않게.
@@ -8,6 +8,7 @@
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { scenarioAnswer, withScenarioAnswer } from '../scenarioAnswers'
 import { readFact, withFactValue } from '../customerFacts'
+import { heardIsNew, withHeardPlan } from '../hirePlan'
 import { friendlyDate, withNextAction } from '../clientOpsNextAction'
 import { newFacts, newNumbers, talkAnswers, talkNumbers, type TalkAnswer, type TalkNumber } from './homeTalk'
 import { talkNext, type TalkNext } from './talkAppt'
@@ -44,7 +45,7 @@ export function talkFound(text: string, record: ClientOpsRecord, today: string):
   // 아직 남은 약속 · 할 일이 적혀 있으면 그 글을 같이 — 바꾸는 줄을 사람이 보고, 저절로 적는 자리는 한 번 묻는다
   const left = record.nextAction && !(record.nextActionDueDate && record.nextActionDueDate < today) ? `${record.nextActionDueDate ? `${friendlyDate(record.nextActionDueDate)} ` : ''}${record.nextAction}` : ''
   return {
-    answers: newFacts(talkAnswers(text), (k) => scenarioAnswer(record, k)),
+    answers: newFacts(talkAnswers(text, today), (k) => scenarioAnswer(record, k), (t) => heardIsNew(record, t)),
     numbers: freshNumbers(talkNumbers(text, Number(today.slice(0, 4))), record),
     next: said && !(record.nextActionDueDate === said.date && record.nextAction === said.text) ? { ...said, ...(left ? { was: left } : {}) } : null,
   }
@@ -55,6 +56,7 @@ export const hasTalk = (f: Pick<TalkFound, 'answers' | 'numbers' | 'next'>): boo
 /** 읽은 것을 기록에 — 숫자 → 사정 → 다음 약속 순서(같은 저장 한 번) */
 export function applyTalk(record: ClientOpsRecord, f: Pick<TalkFound, 'answers' | 'numbers' | 'next'>, now: string): ClientOpsRecord {
   const withNums = f.numbers.reduce((r, n) => withFactValue(r, n.key, n.value, { source: 'meeting', asOf: n.asOf, now }), record)
-  const withAnswers = f.answers.reduce((r, t) => withScenarioAnswer(r, t.key, t.a, now), withNums)
+  // D-1107 때 · 사람 수까지 말한 계획은 계획 칸에도(뽑기 전에 챙기게)
+  const withAnswers = f.answers.reduce((r, t) => withHeardPlan(t.keep ? r : withScenarioAnswer(r, t.key, t.a, now), t, now), withNums)
   return f.next ? withNextAction(withAnswers, f.next.text, f.next.date, { at: now }) : withAnswers
 }

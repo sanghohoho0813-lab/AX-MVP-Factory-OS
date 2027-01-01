@@ -936,6 +936,8 @@ export interface FactMeta {
   dismissed?: string[]
   /** D-492 사람이 직접 '맞아요' · 고친 값 — 서류에서 저절로 넣은 '확인됨' 과 가른다(중요 번호를 처음 한 번 묻는 기준) */
   byPerson?: boolean
+  /** D-1108 바로 앞 값 · 바뀐 날 — 직원 수만(5명 · 10명을 넘은 것을 알기 위해) */
+  was?: { value: string; on: string }
 }
 
 /** 자료에서 읽었지만 아직 확인하지 않은 값 — 확인하기 전에는 어떤 모듈도 쓰지 않는다 */
@@ -959,6 +961,31 @@ export interface FactCandidate {
   note?: string
   /** D-255: 사업자등록번호를 확실히 못 읽었을 때 고를 후보(국세청 검증 숫자가 맞는 것만) — 하나를 눌러야 들어간다 */
   choices?: string[]
+}
+
+/** D-1107 채용 · 정규직 전환 · 육아휴직 계획의 갈래 — 'hire' 는 누구를 뽑을지 아직 모르는 것 */
+export type HirePlanKind = 'youth' | 'senior' | 'woman' | 'disabled' | 'hire' | 'convert' | 'leave'
+/** D-1107 상담에서 들은 계획 하나 — 직원 이름은 적지 않는다(몇 명 · 언제만) */
+export interface HirePlan {
+  id: string
+  kind: HirePlanKind
+  /** 몇 명 — 모르면 null */
+  count: number | null
+  /** 언제 — 'YYYY-MM' 이나 'YYYY-MM-DD' · 아직 모르면 '' */
+  when: string
+  status: 'planned' | 'done' | 'off'
+  /** 뽑은 날 · 바꾼 날 · 휴직을 시작한 날(status 'done') */
+  doneOn?: string
+  /** 참여신청을 냈다고 한 날 — 뽑은 뒤 기한을 챙기는 지원금만 */
+  appliedOn?: string
+  /** 들은 말로 '이미 뽑으셨다' 를 알게 된 날 — 뽑은 날을 적기 전까지 안내를 멈추고 바로 묻는다 */
+  toldDoneOn?: string
+  /** 계획이 달라졌을지 모르는 말을 들었다(또렷이 읽지 못함) — 사람이 그대로인지 보기 전에는 고객에게 안내하지 않는다. maybe 는 처음부터 계획인지 확실하지 않은 줄 */
+  recheck?: { on: string; said: string; maybe?: true }
+  /** 그때 들은 말(내부용 · 고객 글에 쓰지 않는다) */
+  said?: string
+  at: string
+  updatedAt: string
 }
 
 export interface ClientOpsRecord {
@@ -1106,6 +1133,8 @@ export interface ClientOpsRecord {
   caseConsent?: { at: string }
   /** D-1058 고객이 보내 준 후기 — 최근 것이 앞(services/reviewShape · clientReviews). payload 에 함께 저장(DB 변경 없음) */
   reviews?: ClientReview[]
+  /** D-1107 채용 · 정규직 전환 · 육아휴직 계획(services/hirePlan) — payload 에 함께 저장(DB 변경 없음) */
+  hirePlans?: HirePlan[]
   /**
    * D-681 고객 화면(My MIRAE) 가입 안내를 보낸 날(YYYY-MM-DD) — 연결 전 '가입 안내함' 상태 · 3일 뒤 후속 업무.
    * 연결이 생기면 더 쓰지 않는다(기록은 남김). payload 에 함께 저장(DB 변경 없음).

@@ -33,6 +33,8 @@ dist-ssr
 # contract test build output
 .contract-out
 .monthlyfee-out
+.hireplan-out
+.staffsteps-out
 .kakao-out
 .card-out
 .partaccept-out

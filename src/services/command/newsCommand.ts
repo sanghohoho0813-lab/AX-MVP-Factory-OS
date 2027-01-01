@@ -10,6 +10,8 @@ export interface NewsAsk {
   /** 물은 것 — 비면 올해 달라진 것 모두 */
   ids: NewsId[]
   clientId?: string
+  /** D-1108 직원 수가 늘면 챙길 것을 물었다 — 말한 직원 수(안 말했으면 0) */
+  staff?: number
 }
 
 /** 바뀌었는지 · 올해 값을 묻는 말 */
@@ -38,7 +40,7 @@ export function newsAsk(text: string, today: string, named: readonly string[] = 
   if (/작년|지난해|2026|2025|내년|2028/.test(t) && !CHANGED.test(t)) return null
   return { ids: plain ? ids.filter((x) => ['minwage', 'insure', 'duru', 'freelance'].includes(x)) : [first], ...(client ? { clientId: client } : {}) }
 }
-export const newsHeard = (a: NewsAsk): string => (a.ids.length ? `올해 ${a.ids.map((id) => newsOf(id).name).join(' · ')}` : '올해 달라진 것')
+export const newsHeard = (a: NewsAsk): string => (a.staff !== undefined ? `직원 ${a.staff ? `${a.staff}명부터` : '수에 따라'} 챙길 것` : a.ids.length ? `올해 ${a.ids.map((id) => newsOf(id).name).join(' · ')}` : '올해 달라진 것')
 
 /** '고객들한테 올해 달라진 거 알려 줘 · 거래처에 최저임금 오른 거 보내자' — 여러 고객에게 알리는 창을 연다 */
 export function newsTellAsk(text: string, today: string): boolean {

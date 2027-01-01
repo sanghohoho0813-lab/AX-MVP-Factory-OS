@@ -5,7 +5,7 @@
  */
 
 import { bosuFloorFor, bosuFloorOn, eligFor, EXCL, minWageOn } from './constants'
-import { hireWindowBlocks, hireWindowOf } from './hireWindow'
+import { CONVERT_MIN, CONVERT_SMALL_MAX, CONVERT_YOUTH, YOUTH_JUMP_MIN_INSURED, hireWindowBlocks, hireWindowOf } from './hireWindow'
 import { layoffRuleOf } from './claimRules'
 import { YOUTH_MAX_AGE, youthAgeAt, youthByYears, youthLimitLabel } from './dates'
 import { DEFAULT_PROGRAMS, programForRegion, type EmpType, type Gender, type Program } from './programs'
@@ -46,8 +46,7 @@ export interface DiagnosisRow {
 
 const STATUS_ORDER: Record<DiagnosisStatus, number> = { recommend: 0, maybe: 1, exclude: 2 }
 
-/** 청년일자리도약장려금 참여 기업 — 피보험자 5인 이상 우선지원대상기업(일부 업종 1인 이상 예외) ★ 공고 확인 */
-export const YOUTH_JUMP_MIN_INSURED = 5
+export { CONVERT_SMALL_MAX, CONVERT_YOUTH, YOUTH_JUMP_MIN_INSURED }
 
 /**
  * 5인 미만이어도 청년일자리도약장려금에 참여할 수 있는 기업(기준 피보험자 1인 이상) — 2026년 사업운영 지침.
@@ -95,10 +94,6 @@ const TERM_CONTRACT: Record<string, { text: string; capped: boolean }> = {
   emp_promo: { text: '★ 계약직은 1년 이상 계약이고 고시 별표 2 에 적힌 사람(기초생활수급 · 장애인 · 여성가장 · 고령자 2년 초과 계약 등)만 — 이수증과 함께 확인', capped: true },
   senior_continue: { text: '★ 정년 뒤 재고용 계약이 1년 이상인지 확인', capped: false },
 }
-
-/** 정규직 전환 지원 — 30인 이상은 우선지원대상 · 중견기업이 비정규직 청년을 바꿀 때만(2027년 참여신청부터 · 공고 제2026-680호) */
-export const CONVERT_SMALL_MAX = 30
-export const CONVERT_YOUTH = { min: 15, max: 34 }
 
 export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[], today: string = todayLocalDate()): DiagnosisRow[] {
   const results: DiagnosisRow[] = []
@@ -179,7 +174,7 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[], t
       }
     }
     if (p.id === 'regular_convert') {
-      if (a.companySize != null && a.companySize < 5) blockers.push('피보험자 5인 미만 사업장 제외')
+      if (a.companySize != null && a.companySize < CONVERT_MIN) blockers.push(`피보험자 ${CONVERT_MIN}인 미만 사업장 제외`)
       if (a.companySize != null && a.companySize >= CONVERT_SMALL_MAX) {
         if (today < '2027-01-01') blockers.push(CONVERT_SMALL_MAX + '인 미만 대상')
         else if (a.age != null && (a.age < CONVERT_YOUTH.min || a.age > CONVERT_YOUTH.max)) blockers.push(`30인 이상 회사는 비정규직 청년(만 ${CONVERT_YOUTH.min}~${CONVERT_YOUTH.max}세)을 바꿀 때만`)

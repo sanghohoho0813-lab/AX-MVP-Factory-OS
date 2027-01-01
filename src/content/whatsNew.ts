@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'staff-steps',
+    date: '2027-01-02',
+    title: '직원이 늘면 새로 챙길 것을 알려 줘요',
+    how: '고객 회사 직원 수가 5 · 10 · 30 · 50명을 넘으면 연차 · 수당 · 취업규칙 신고처럼 그때부터 챙기실 것이 오늘 ‘보낼 안내’ 에 한 통으로 떠요. 곧 넘을 회사는 1차 · 2차 미팅 준비에서 미리 여쭤보세요. ‘직원 10명 되면 뭐 챙겨야 돼’ 라고 물어도 바로 답해요.',
+    path: '/?notices=1',
+    cta: '오늘 보낼 안내 열기',
+  },
+  {
     id: 'renew-offer',
     date: '2027-01-02',
     title: '재계약 제안서 한 장',
@@ -97,14 +105,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '최저임금 · 4대보험 · 프리랜서 원천징수처럼 공식 문서로 확인한 것 가운데 그 회사에 해당되는 것만 골라 한 통으로 만들어요. 한 분씩 넘기며 보내세요. ‘올해 최저임금 얼마야’ 라고 물어도 바로 답해요.',
     path: '/?greet=law',
     cta: '올해 달라진 것 안내 열기',
-  },
-  {
-    id: 'journal-review',
-    date: '2026-12-31',
-    title: '이야기하고 잊은 고객을 찾아 줘요',
-    how: '일정 › [주간 돌아보기] 에 통화하거나 만났는데 다음 약속도 할 일도 없는 곳이 모여요. [다음 잡기] 를 누르면 그 자리에서 정해지고, 지난주 것도 볼 수 있어요.',
-    path: '/journal/week',
-    cta: '주간 돌아보기 열기',
   },
 ]
 

@@ -138,6 +138,15 @@ function mergeObject(base: Obj, mine: Obj, theirs: Obj, path: string, out: Merge
       }
     }
   }
+  // D-1107 두 기기에서 같은 답 · 같은 채용 계획을 적었으면 적은 때만 다르다 — 고르게 하지 않고 나중 것으로
+  if (path.startsWith('decided.') || path.startsWith('hirePlans[')) {
+    for (const k of ['at', 'updatedAt']) {
+      const i = out.findIndex((c) => c.path === `${path}.${k}`)
+      if (i < 0) continue
+      out.splice(i, 1)
+      res[k] = [mine[k], theirs[k]].map(String).sort()[1]
+    }
+  }
   // D-1052 하는 순서가 있는 업무 — '다음에 할 일' 은 순서에서 나온 글이라 겹쳐도 고르게 하지 않는다(걸음은 하나하나 합친다)
   if (path.startsWith('services.') && Array.isArray(res.steps) && res.steps.length > 0) {
     const at = out.findIndex((c) => c.path === `${path}.nextStep`)
@@ -279,7 +288,7 @@ export function bothAdded(saw: unknown, a: unknown, b: unknown): boolean {
 export const recordGap = (a: ClientOpsRecord, b: ClientOpsRecord): number => apart({ ...a, createdAt: '', updatedAt: '' }, { ...b, createdAt: '', updatedAt: '' })
 
 /** 처음 생긴 칸(요청한 서류 · 답 · 보낸 안내)은 '비어 있던 것' 으로 놓고 견준다 — 없던 칸이라고 두면 그 뒤 더한 줄과 섞여 되돌려지지 않는다 */
-const withBlanks = (r: ClientOpsRecord): ClientOpsRecord => ({ ...r, docRequests: r.docRequests ?? [], reviews: r.reviews ?? [], decided: r.decided ?? {}, notices: r.notices ?? {} })
+const withBlanks = (r: ClientOpsRecord): ClientOpsRecord => ({ ...r, docRequests: r.docRequests ?? [], reviews: r.reviews ?? [], hirePlans: r.hirePlans ?? [], decided: r.decided ?? {}, notices: r.notices ?? {} })
 /** 되돌리기 — before → after 로 바뀐 칸만 그 전 값으로 · 그 뒤(now) 다른 데서 고친 칸은 그대로 */
 export const undoEdits = (before: ClientOpsRecord, after: ClientOpsRecord, now: ClientOpsRecord): ClientOpsRecord => mergeClientEdits(withBlanks(after), withBlanks(before), withBlanks(now)).merged
 /** 오래 걸린 일(파일 읽기)의 결과를 지금 기록 위에 — start 를 보고 만든 made 의 고침만 얹는다(같은 칸이면 그 사이 사람이 고친 것이 먼저) */
@@ -430,6 +439,7 @@ const FIELD_LABEL: Record<string, string> = {
   uploadHint: '서류 올리기 링크',
   caseConsent: '사례 공개 허락',
   reviews: '받은 후기',
+  hirePlans: '채용 계획',
   portalInvite: '고객 화면 가입 안내',
   archivedAt: '보관',
 }
@@ -501,8 +511,17 @@ const isPath = (path: string, base: string) => path === base || path.startsWith(
 
 function rowValue(path: string, v: unknown): string {
   if (path === 'sales.stage' && typeof v === 'string' && v in SALES_STAGE_LABEL) return SALES_STAGE_LABEL[v as SalesStage]
+  // D-1107 채용 계획의 한 칸 — 저장된 낱말(planned · 2027-03)이 아니라 사람이 읽는 말로
+  const plan = /^hirePlans\[[^\]]+\](?:\.(\w+))?$/.exec(path)
+  if (plan) {
+    if (plan[1] === 'status') return v === 'done' ? '했어요' : v === 'off' ? '안 하기로 했어요' : '계획 중'
+    if (plan[1] === 'when' && typeof v === 'string') return v ? `${v.slice(0, 4)}년 ${Number(v.slice(5, 7))}월${v.length === 10 ? ` ${Number(v.slice(8))}일` : ''}` : '때는 아직'
+    if (plan[1] === 'count') return typeof v === 'number' ? `${v}명` : '몇 명인지 아직'
+    if (plan[1] === 'kind' && typeof v === 'string') return PLAN_KIND_TEXT[v] ?? '(여러 칸)'
+  }
   return conflictValueText(v)
 }
+const PLAN_KIND_TEXT: Record<string, string> = { youth: '청년 채용', senior: '60세 이상 채용', woman: '경력단절 여성 채용', disabled: '장애인 채용', hire: '직원 채용', convert: '정규직 전환', leave: '육아휴직' }
 
 export function conflictRows(conflicts: readonly MergeConflict[]): ConflictRow[] {
   const paths = conflicts.map((c) => c.path)

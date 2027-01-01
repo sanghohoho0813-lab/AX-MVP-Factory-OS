@@ -18,6 +18,8 @@ import { todayLocalDate } from '../lib/appClock'
 import { josa } from '../lib/josa'
 import { wonOf } from './customerFacts'
 import { placeOf } from './grants/grantMatch'
+import { openPlans, planAskSay } from './hirePlan'
+import { hireSaidText, planKindOf, planWhenText } from './hirePlanShape'
 import { scenarioAnswer, type QuestionKey } from './scenarioAnswers'
 import { scenarioPreset, type ScenarioPreset } from './scenarioPresets'
 
@@ -80,7 +82,10 @@ export interface HeardNeed {
   say: string
 }
 
-export function heardHiring(record: Pick<ClientOpsRecord, 'decided'>, facts: ClientFacts, today: string = todayLocalDate()): HeardNeed | null {
+/** D-1107 그 사정의 남은 계획 — 때 · 사람 수를 들었으면 추천 글 · 대본에도 */
+const planOfQ = (record: Partial<Pick<ClientOpsRecord, 'hirePlans'>>, q: QuestionKey) => openPlans(record).find((p) => p.kind === planKindOf(q) && (p.when || p.count))
+
+export function heardHiring(record: Pick<ClientOpsRecord, 'decided'> & Partial<Pick<ClientOpsRecord, 'hirePlans'>>, facts: ClientFacts, today: string = todayLocalDate()): HeardNeed | null {
   const said = HIRES.filter((h) => scenarioAnswer(record, h.q) === 'yes' && (h.hire || facts.employeeCount !== 0))
   for (const h of said) {
     const s = scenarioPreset(h.preset)
@@ -96,13 +101,26 @@ export function heardHiring(record: Pick<ClientOpsRecord, 'decided'>, facts: Cli
     const others = said.filter((x) => x !== h).map((x) => x.label)
     // 규칙표가 '채용 전 신청' 이라고 한 지원금만 — 뽑은 뒤 신청하는 것(장애인 고용장려금)에 그렇게 말하지 않는다
     const before = !!h.hire && hit.match.preApply
+    const plan = planOfQ(record, h.q)
     return {
       label: h.label,
-      headline: `말씀하신 ${h.label} — ${when}${hit.name} 후보예요`,
+      headline: `말씀하신 ${h.label}${plan ? `(${hireSaidText(plan, today)})` : ''} — ${when}${hit.name} 후보예요`,
       detail: [before ? '뽑기 전에 신청할 것부터 확인' : '', care, others.length ? `그 밖에 말씀하신 것 · ${others.join(' · ')}` : '', '요건 · 금액은 상황 예시에서 · 1차 후보'].filter(Boolean).join(' · '),
       missing: ['4대보험 가입자 명부'],
       preset: h.preset,
-      say: `대표님, 지난번에 ${h.label}이 있다고 하셨죠. ${when}${josa(hit.name, '을/를')} 검토해 볼 만해요.${before ? ' 뽑기 전에 신청할 것이 있어서 시기부터 맞춰야 해요.' : ''}`,
+      say: `대표님, 지난번에 ${plan?.when ? `${planWhenText(plan.when, today)}에 ` : ''}${h.label}이 있다고 하셨죠. ${when}${josa(hit.name, '을/를')} 검토해 볼 만해요.${before ? ' 뽑기 전에 신청할 것이 있어서 시기부터 맞춰야 해요.' : ''}`,
+    }
+  }
+  // D-1107 누구를 뽑을지는 아직 모르는 계획 — 어떤 분이냐에 따라 먼저 신청할 것이 갈린다
+  if (!said.some((h) => h.hire) && scenarioAnswer(record, 'hireAny') === 'yes') {
+    const plan = planOfQ(record, 'hireAny')
+    return {
+      label: '직원 채용 계획',
+      headline: `말씀하신 직원 채용 계획${plan ? `(${hireSaidText(plan, today)})` : ''} — 어떤 분을 뽑는지에 따라 먼저 신청할 것이 있어요`,
+      detail: '청년 · 만 60세 이상 · 경력단절 여성은 뽑기 전에 신청부터 · 요건 · 금액은 상황 예시에서 · 1차 후보',
+      missing: ['4대보험 가입자 명부'],
+      preset: 'emp-youth',
+      say: `대표님, 지난번에 ${plan?.when ? `${planWhenText(plan.when, today)}에 ` : ''}직원을 새로 뽑으신다고 하셨죠. 어떤 분을 뽑으시느냐에 따라 뽑기 전에 먼저 신청할 것이 있어요.`,
     }
   }
   return null
@@ -171,6 +189,7 @@ const FOLLOW: readonly { q: QuestionKey; label: string; ask: string; about?: 'hi
   { q: 'hireSenior', label: '만 60세 이상 채용', ask: '만 60세 이상은 언제쯤 · 몇 분을 뽑으실 생각이세요?', about: 'hire' },
   { q: 'hireWoman', label: '경력단절 여성 채용', ask: '경력단절 여성은 언제쯤 · 몇 분을 뽑으실 생각이세요?', about: 'hire' },
   { q: 'hireDisabled', label: '장애인 채용', ask: '장애인은 언제쯤 · 몇 분을 뽑으실 생각이세요?', about: 'hire' },
+  { q: 'hireAny', label: '직원 채용', ask: '직원은 언제쯤 · 몇 분을 뽑으실 생각이세요? 어떤 분을 생각하세요?', about: 'hire' },
   { q: 'loan', label: '가지급금', ask: '가지급금은 지금 얼마쯤 남아 있나요?' },
   { q: 'facility', label: '설비 투자', ask: '설비는 언제쯤 · 얼마 정도로 보고 계세요?', about: 'fund' },
   { q: 'interior', label: '인테리어', ask: '공사는 언제쯤 · 얼마 정도로 보고 계세요?', about: 'fund' },
@@ -190,7 +209,7 @@ export interface HeardFollow {
   fund: boolean
 }
 
-export function heardFollow(record: Partial<Pick<ClientOpsRecord, 'decided' | 'taxProfile'>>): HeardFollow {
+export function heardFollow(record: Partial<Pick<ClientOpsRecord, 'decided' | 'taxProfile' | 'hirePlans'>>, today: string = todayLocalDate()): HeardFollow {
   const decided = { decided: record.decided }
   const loan = String(record.taxProfile?.loanBalance ?? '').trim()
   const loanKnown = loan !== ''
@@ -198,7 +217,7 @@ export function heardFollow(record: Partial<Pick<ClientOpsRecord, 'decided' | 't
   const on = FOLLOW.filter((f) => scenarioAnswer(decided, f.q) === 'yes' && !(f.q === 'loan' && loanKnown && wonOf(loan) === 0))
   return {
     labels: on.slice(0, 3).map((f) => f.label),
-    asks: on.filter((f) => !(f.q === 'loan' && loanKnown)).slice(0, 3).map((f) => f.ask),
+    asks: on.filter((f) => !(f.q === 'loan' && loanKnown)).slice(0, 3).map((f) => planAskSay(record, f.q, today) || f.ask),
     hire: on.some((f) => f.about === 'hire'),
     fund: on.some((f) => f.about === 'fund'),
   }

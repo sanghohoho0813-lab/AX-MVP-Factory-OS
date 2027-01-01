@@ -8,6 +8,8 @@ import type { ClientOpsRecord } from '../types/clientOps'
 export const SCENARIO_QUESTIONS = {
   hireYouth: '청년(만 15~34세)을 새로 뽑을 계획이 있나요?',
   hireSenior: '만 60세 이상을 새로 뽑을 계획이 있나요?',
+  // D-1107 누구를 뽑을지는 아직 모르는 채용 계획 — 상담에서 들은 말로만 적는다(상황 예시가 따로 묻지 않는다)
+  hireAny: '직원을 새로 뽑을 계획이 있나요?',
   childcare: '육아휴직을 쓰고 있거나 쓸 직원이 있나요?',
   contract: '계약직(기간제) 직원이 있나요?',
   researchStaff: '연구 · 개발을 맡을 직원(이공계 학위 · 관련 경력)이 있나요?',

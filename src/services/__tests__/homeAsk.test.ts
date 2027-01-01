@@ -313,14 +313,15 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-502 "청년 채용 계획은 없대" → 없음', ans('청년 채용 계획은 없대') === 'hireYouth:no:fact')
   check('D-502 "청년 2명 채용하면 얼마 받아?" → 가정(기록하자고 안 함)', ans('청년 2명 채용하면 얼마 받아?') === 'hireYouth:yes:if')
   check('D-502 가지급금 있어 / 없어', ans('가지급금이 2억 정도 있어') === 'loan:yes:fact' && ans('가지급금은 없어요') === 'loan:no:fact')
-  check('D-502 "청년 안 뽑고 경력직만 뽑는대" → 청년 없음(마디 나누기)', ans('청년 안 뽑고 경력직만 뽑는대') === 'hireYouth:no:fact', ans('청년 안 뽑고 경력직만 뽑는대'))
+  check('D-502 "청년 안 뽑고 경력직만 뽑는대" → 청년 없음(마디 나누기)', ans('청년 안 뽑고 경력직만 뽑는대').split(',').includes('hireYouth:no:fact') && !ans('청년 안 뽑고 경력직만 뽑는대').includes('hireYouth:yes') /* D-1107 경력직을 뽑는다는 말은 '직원 채용 계획' 으로 같이 읽는다 */, ans('청년 안 뽑고 경력직만 뽑는대'))
   check('D-502 연구원 · 자녀 지분 · 정년 앞둔 직원 · 매출 급감 · 재택', ans('연구원 3명 있어') === 'researchStaff:yes:fact' && ans('아들에게 지분 넘길 생각이래') === 'succession:yes:fact' && ans('정년 앞둔 직원이 2명이야') === 'retireKeep:yes:fact' && ans('올해 매출이 반토막 났어') === 'salesDrop:yes:fact' && ans('재택 근무 도입한대') === 'flexWork:yes:fact')
   check('D-502 안 읽을 말 — 매출 늘었어 · 청년 직원이 3명 있어(지금 직원 ≠ 채용 계획) · 법인 전환 검토 중 · 미팅 잘 했어', ans('매출이 작년보다 많이 늘었어') === '' && ans('청년 직원이 3명 있어') === '' && ans('법인 전환 검토 중이야') === '' && ans('오늘 미팅 잘 했어') === '' && ans('한솔테크 1차 미팅 가는데 정책자금 어떻게 제안할까?') === '')
   check('D-502 고쳐 말하면 마지막 말 — "청년 뽑는대. 아 아니다 청년은 안 뽑는대"', ans('청년 뽑는대. 아 아니다 청년은 안 뽑는대') === 'hireYouth:no:fact')
   const rec0 = normalizeClientOps({ id: 'cli_talk', companyName: '말테크', establishedAt: '2019-03-02', employeeCount: '12명', industry: '소프트웨어 개발', address: '서울특별시 강남구 테헤란로 1', annualRevenue: '3500000000' } as Parameters<typeof normalizeClientOps>[0])
   const stored = withScenarioAnswer(rec0, 'hireYouth', 'yes', '2026-11-02T00:00:00Z')
   // D-1009 독립 검토 — 끝난 일 · 안 한다 · 모른다를 '있음' 으로 읽지 않는다(고객에게 '지난번에 … 하셨죠' 로 나간다)
-  const one = (t: string, k: string) => talkAnswers(t).find((a) => a.key === k)?.a ?? '-'
+  // D-1107 keep — 상황 질문의 답으로 적지 않는 말(적어 둔 계획만 '이미 함' 으로 바꾼다)
+  const one = (t: string, k: string) => talkAnswers(t).find((a) => a.key === k && !a.keep)?.a ?? '-'
   const talk: [string, string, string][] = [
     ['가지급금은 작년에 다 정리했대', 'loan', 'no'], ['가지급금 다 갚았대', 'loan', 'no'], ['가지급금이 뭐냐고 물어보심', 'loan', '-'], ['가지급금 있는지 모르겠대', 'loan', '-'],
     ['가지급금 2억 정도 있대', 'loan', 'yes'], ['가지급금 정리하고 싶대', 'loan', 'yes'],

@@ -13,6 +13,8 @@
  *   - 완료 안내   맡은 업무를 끝냈으면(14일 안 · D-994) → '맡겨 주신 ○○ 일을 마무리했습니다 · 결과와 앞으로 챙길 것을 말씀드릴 때'
  *   - 회신 부탁   업무를 '회신 대기' 로 둔 지 7일이 넘었으면(D-997) → '○○ 진행을 위해 여쭤본 내용을 아직 받지 못해 다시 연락드립니다'
  *   - 선정된 뒤   협약 마감 · 사업기간 끝 · 결과보고 마감이 가까우면 · 융자는 원금 갚기가 시작되기 두 달 전부터(D-1098 — 협약서 · 약정서를 보고 적어 둔 날만)
+ *   - 뽑기 전에   채용 · 정규직 전환 · 육아휴직 계획을 들었으면 그달 한 달 전부터(D-1107 hirePlan — 먼저 뽑으면 못 받는 지원금이 있다)
+ *   - 직원 수     직원이 5 · 10 · 30명을 넘은 것을 새로 알았으면(D-1108 staffSteps — 수당 · 연차 · 취업규칙 · 노사협의회)
  *   - 다시 연락   상담 · 제안 뒤 조용해진 잠재고객(D-1026 recontact — 하루 세 곳까지 · 업무 일기를 같이 볼 때만) → '지난번에 말씀드린 ○○ 제안은 살펴보셨는지'
  * 보내는 것은 사람이다 — 앱은 문구만 만든다(외부 발송 · 비용 0). [보냈어요] 를 누르면 업체 기록에 남고 목록에서 빠진다.
  *   약속 · 받을 돈은 `notices`(무엇을 · 언제 보냈나) · 서류는 그 요청의 '다시 부탁한 날'(withRequestResent — 서류함과 같은 기록).
@@ -48,9 +50,11 @@ import { waitingUploads } from './uploadWaiting'
 import { FUND_ORG, fundDayWindow, fundSayName } from './fundDay'
 import { afterDates, type AfterKey } from './grants/afterShape'
 import { rateCut } from './grants/rateCut'
+import { planLetter } from './hirePlan'
+import { staffLetter } from './staffSteps'
 import { josa } from '../lib/josa'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply' | 'fin' | 'renew'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply' | 'fin' | 'renew' | 'hire' | 'staff'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -71,6 +75,8 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   again: '다시 연락',
   fin: '결산 이야기',
   renew: '재계약 제안서',
+  hire: '뽑기 전에 챙기실 것',
+  staff: '직원 수가 늘면 챙기실 것',
 }
 
 export interface OutboundNotice {
@@ -111,6 +117,8 @@ export interface OutboundNotice {
   doubt?: string
   /** D-1070 한 통으로 묶을 때 쓰는 이 안내의 조각(머리말 · 인사와 끝인사를 뺀 줄) — 있는 안내만 묶을 수 있다 */
   piece?: NoticePiece
+  /** D-1107 이 안내의 까닭이 된 말('1/13에 들은 말 — “…”') — 보내기 전에 사람이 견줘 보게 화면에만 */
+  heard?: string
   /** D-986 종류 이름을 따로 — 청구 안내('입금 안내' 종류 안의 한 갈래 · 고르는 말 · 표는 kind 그대로) */
   kindWord?: string
 }
@@ -692,6 +700,27 @@ function afterNotices(record: ClientOpsRecord, today: string, sender: string): O
   return out
 }
 
+/** D-1107 채용 · 정규직 전환 · 육아휴직 계획 — 그달 한 달 전부터 한 번(먼저 신청해야 하는 것을 뽑은 뒤에 아시지 않게) */
+export function hireNotice(record: ClientOpsRecord, today: string, sender: string, /** 창에서 고른 계획 하나(때가 아직이어도) */ only?: string): OutboundNotice | null {
+  const l = planLetter(record, today, only)
+  if (!l) return null
+  const [id, ...rest] = l.ids
+  return {
+    key: `${record.id}|${id}`,
+    kind: 'hire',
+    clientId: record.id,
+    companyName: record.companyName || '(이름 없음)',
+    title: l.title,
+    text: [greet(record, sender), ...l.lines, '', '감사합니다.'].join('\n'),
+    piece: { head: '미리 챙기실 것', lines: l.lines.filter(Boolean) },
+    ...(l.heard ? { heard: l.heard } : {}),
+    phone: record.contactPhone ?? '',
+    mark: { type: 'notice', id, ...(rest.length ? { more: { ids: rest, resend: [], close: [] } } : {}) },
+    // 이레 안이면 약속 다음, 아니면 급한 연락 뒤
+    rank: l.left !== null && l.left <= 7 ? 1.6 : 3.8,
+  }
+}
+
 /** D-997 고객 회신을 이만큼 넘게 기다린 업무는 여기 말고 확인함에서만(오래된 줄이 매일 쌓이지 않게) */
 export const REPLY_STALE_DAYS = 60
 
@@ -915,8 +944,14 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     out.push(...got, ...docs, ...feeNotices(c, today, sender, bank, start?.fees))
     // D-1094 떠난 고객 · 계약을 되돌린 곳에는 '준비하고 있는 … 신청일' 을 보내지 않는다
     if (!leftAs(c)) out.push(...fundDayNotices(c, today, sender), ...afterNotices(c, today, sender))
+    // D-1107 뽑기 전에 챙기실 것 — 계획이 여럿이어도 한 통
+    const hire = leftAs(c) ? null : hireNotice(c, today, sender)
+    if (hire) out.push(hire)
     const done = doneNotice(c, today, sender)
     if (done) out.push(done)
+    // D-1108 직원 수가 문턱을 넘었으면 — 급한 일이 아니라, 같은 날 다른 안내가 없는 업체에만(한 분께 글이 몰리지 않게)
+    const staff = leftAs(c) || out.some((n) => n.clientId === c.id) ? null : staffNotice(c, today, sender)
+    if (staff) out.push(staff)
     // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다
     const reply = got.length || docs.length || start || unplaced ? null : replyNotice(c, today, sender)
     if (reply) out.push(reply)
@@ -932,11 +967,11 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
   return out.sort((a, b) => a.rank - b.rank || (a.at ?? 1440) - (b.at ?? 1440) || a.companyName.localeCompare(b.companyName, 'ko'))
 }
 
-/** 보낸 기록 다듬기 — 오래된 것(NOTICE_KEEP_DAYS 넘게 지난)은 버린다 */
+/** 보낸 기록 다듬기 — 오래된 것(NOTICE_KEEP_DAYS 넘게 지난)은 버린다. 채용 계획은 반년 뒤 일도 있어 표시를 더 오래 둔다(D-1107 — 버리면 같은 글이 또 나간다) */
 export function pruneNotices(notices: Record<string, string> | undefined, today: string): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(notices ?? {})) {
-    if (DAY.test(v) && daysBetween(v, today) <= NOTICE_KEEP_DAYS) out[k] = v
+    if (DAY.test(v) && daysBetween(v, today) <= (/^(?:hire|staff):/.test(k) ? 550 : NOTICE_KEEP_DAYS)) out[k] = v
   }
   return out
 }
@@ -1056,12 +1091,30 @@ export function normalizeSentTrace(value: unknown): { sent?: SentTrace } {
   }
 }
 
-/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' · 'start:' · 'greet:' · 'apply:' · 'fin:' · 'renew:' 열쇠 · 날짜만 */
+/** D-1108 직원 수가 5 · 10 · 30명을 넘은 것을 새로 알았을 때 한 번 */
+export function staffNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
+  const l = staffLetter(record, today)
+  if (!l) return null
+  const [id, ...rest] = l.ids
+  return {
+    key: `${record.id}|${id}`,
+    kind: 'staff',
+    clientId: record.id,
+    companyName: record.companyName || '(이름 없음)',
+    title: l.title,
+    text: [greet(record, sender), ...l.lines, '', '감사합니다.'].join('\n'),
+    phone: record.contactPhone ?? '',
+    mark: { type: 'notice', id, ...(rest.length ? { more: { ids: rest, resend: [], close: [] } } : {}) },
+    rank: 4.6,
+  }
+}
+
+/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' · 'start:' · 'greet:' · 'apply:' · 'fin:' · 'renew:' · 'hire:' · 'staff:' 열쇠 · 날짜만 */
 export function normalizeNotices(value: unknown): { notices?: Record<string, string> } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}

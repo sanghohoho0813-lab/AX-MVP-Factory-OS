@@ -34,6 +34,13 @@ export const HIRE_WINDOWS: Record<string, HireWindowRule> = {
 /** 청년도약 — 이날부터의 채용분은 사업 지침을 아직 확인하지 못했다(새 지침이 나오면 한 해 뒤로) */
 export const YOUTH_RULE_KNOWN_UNTIL = '2027-01-01'
 
+/** 청년일자리도약장려금 참여 기업 — 피보험자 5인 이상 우선지원대상기업(일부 업종 1인 이상 예외) ★ 공고 확인 */
+export const YOUTH_JUMP_MIN_INSURED = 5
+/** 정규직 전환 지원 — 5인 미만은 제외 · 30인 이상은 우선지원대상 · 중견기업이 비정규직 청년을 바꿀 때만(2027년 참여신청부터 · 공고 제2026-680호) */
+export const CONVERT_MIN = 5
+export const CONVERT_SMALL_MAX = 30
+export const CONVERT_YOUTH = { min: 15, max: 34 }
+
 export type HireWindowState =
   /** 입사일과 상관없는 지원금 */
   | 'na'

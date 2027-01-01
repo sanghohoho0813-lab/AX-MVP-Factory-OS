@@ -5,7 +5,8 @@
  *  - 영업 단계 · 현황 = 영업 보드(groupBySalesStage)
  * 줄에는 회사 이름과 그 화면의 값만(사람 이름 · 전화 없음). 무거운 판정을 부르므로 runner 가 그때 import 한다.
  */
-import type { ClientOpsRecord, FundingApplication, SalesStage } from '../../types/clientOps'
+import type { ClientOpsRecord, FundingApplication, HirePlan, SalesStage } from '../../types/clientOps'
+import { openPlans, planEnd, planStart, planTitle } from '../hirePlan'
 import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, isGrantApp, isGrantBookmark, serviceStateOf } from '../../types/clientOps'
 import { isFundOrg } from '../fundApply'
 import { applyRunText, applyStage } from '../grants/grantApply'
@@ -293,6 +294,20 @@ function applyResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: stri
   return { ...res, links: want.of === 'kosme' || want.of === 'semas' || want.of === 'fund' ? [{ label: '정책자금 공고 · 내 업체 열기', path: `/tools/policy-funding/notice${want.of === 'semas' ? '?of=semas' : ''}` }] : res.links, notes: ['업체 화면 › 신청 탭에 적어 둔 상태 그대로예요(보관한 업체는 뺌)'] }
 }
 
+/** D-1107 들은 채용 · 정규직 전환 · 육아휴직 계획 — 이른 때부터(때를 모르는 것은 뒤) */
+function hireResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
+  const want = ask.hire ?? ''
+  const mine = (k: HirePlan['kind']) => (want ? k === want : k !== 'convert' && k !== 'leave')
+  const rows = live.flatMap((r) => {
+    if (ask.hireLead && isContractClient(r)) return []
+    const span = ask.hireIn
+    const list = openPlans(r).filter((p) => mine(p.kind) && (!span || (!!p.when && planStart(p) <= span.to && planEnd(p) >= span.from)))
+    return list.length ? [{ name: r.companyName, value: list.map((p) => `${planTitle(p, today)}${p.recheck && !p.toldDoneOn ? '(그대로인지 확인)' : p.when && planEnd(p) < today ? '(뽑으셨는지 확인)' : p.appliedOn ? '(참여 신청함)' : ''}`).join(' · ').slice(0, 80), rank: list[0].when ? -Date.parse(`${planStart(list[0])}T00:00:00Z`) : -8e15 }] : []
+  })
+  const res = listResult(ask, rows, ask.heard.replace(/\s*업체$/, ''), { label: '고객 관리 열기', path: '/ops/clients' }, '', `${ask.heard}가 아직 없어요 — 상담에서 들은 계획은 업체 화면 › 더보기 › 채용 계획에 적어요`)
+  return { ...res, notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), '상담에서 듣고 적어 둔 계획만 봤어요'] }
+}
+
 function rankResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
   if (ask.by === 'signedIn' || ask.by === 'addedIn') return spanResult(ask, live, today)
   const by = ask.by ?? 'contract'
@@ -452,6 +467,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'seg') return segResult(ask, live, today)
   if (ask.key === 'work') return workResult(ask, live)
   if (ask.key === 'apply') return applyResult(ask, live, today)
+  if (ask.key === 'hire') return hireResult(ask, live, today)
   if (ask.key === 'docq') return docQueryResult(ask, live, today)
   if (ask.key === 'cert') return certResult(ask, live, today)
   if (ask.key === 'care' && ask.care === 'loose') {

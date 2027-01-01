@@ -5,6 +5,7 @@
 import { Check } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { friendlyDate } from '../../services/clientOpsNextAction'
+import { talkWord } from '../../services/hirePlanShape'
 import type { TalkAnswer, TalkNumber } from '../../services/homeAsk/homeTalk'
 import type { TalkNext } from '../../services/homeAsk/talkAppt'
 
@@ -42,7 +43,7 @@ export function TalkCard({
           <li key={t.key} className="flex flex-wrap items-baseline gap-x-1.5 break-keep" data-testid="home-ask-talk-item" data-key={t.key} data-a={t.a}>
             <Check aria-hidden="true" className="size-4 shrink-0 self-center text-slate-400" />
             <span>{t.label}</span>
-            <span className={`font-semibold ${t.a === 'yes' ? 'text-brand-700' : 'text-slate-500'}`}>— {t.a === 'yes' ? '있음' : '없음'}</span>
+            <span className={`font-semibold ${t.a === 'yes' && t.step !== 'off' ? 'text-brand-700' : 'text-slate-500'}`}>— {talkWord(t)}</span>
             <span className="t-meta min-w-0 truncate text-slate-400">“{t.phrase}”</span>
           </li>
         ))}

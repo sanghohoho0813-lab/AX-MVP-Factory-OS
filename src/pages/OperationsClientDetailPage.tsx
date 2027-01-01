@@ -128,9 +128,11 @@ import type {
   ClientOpsRecord,
   ContractStage,
   DocumentKey,
+  HirePlanKind,
   ServiceKey,
   ServiceStatus,
 } from '../types/clientOps'
+import { HIRE_PLAN_KINDS, isPlanWhen, openPlanCount } from '../services/hirePlanShape'
 import { Button } from '../components/ui/Button'
 import { UploadLinkBar, UploadLinkSheet, useUploadLink } from '../components/ops/UploadLinkSheet'
 import { NotFoundState } from '../components/ui/NotFoundState'
@@ -174,6 +176,7 @@ const DocResortSheet = lazy(() => import('../components/ops/DocResortSheet').the
 const DocTransferSheet = lazy(() => import('../components/ops/DocTransferSheet').then((m) => ({ default: m.DocTransferSheet })))
 const BulkDocUploadSheet = lazy(() => loadBulkSheet().then((m) => ({ default: m.BulkDocUploadSheet })))
 const FinSheet = lazy(() => import('../components/ops/FinSheet').then((m) => ({ default: m.FinSheet })))
+const HirePlanSheet = lazy(() => import('../components/ops/HirePlanSheet').then((m) => ({ default: m.HirePlanSheet })))
 const RenewOfferSheet = lazy(() => import('../components/ops/RenewOfferSheet').then((m) => ({ default: m.RenewOfferSheet })))
 const DocImportModal = lazy(() => loadDocImport().then((m) => ({ default: m.DocImportModal })))
 // D-1055 탭 · 창은 열 때 받는다 — 업체 화면이 처음 열릴 때 보이지도 않는 수금 · 고객 플랫폼 · 보고서 · 계산 규칙까지 받아 가장 늦게 떴다
@@ -693,6 +696,26 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [renewParam, recordName])
+  // D-1107 채용 계획 — 확인할 것(?hire=<계획>) · 더보기 · 상황 예시에서 '예' · 말로(?hire=1)가 같은 창. 고용지원금 묶음이라 구독 고객에게는 없다
+  const [hireOpen, setHireOpen] = useState<{ focus: string; kind?: HirePlanKind; start?: { kind: HirePlanKind; when: string; count: string } } | null>(null)
+  const hireParam = searchParams.get('hire') ?? ''
+  useEffect(() => {
+    if (!hireParam || !recordName) return
+    const kind = HIRE_PLAN_KINDS.find((k) => k === searchParams.get('hk'))
+    const when = searchParams.get('hw') ?? ''
+    // 말로 적은 계획(?hire=new&hk=…) — 들은 것을 채워 연다
+    const start = hireParam === 'new' && kind ? { kind, when: isPlanWhen(when) ? when : '', count: /^[1-9]\d?$/.test(searchParams.get('hc') ?? '') ? (searchParams.get('hc') as string) : '' } : undefined
+    if (!customer) setHireOpen({ focus: hireParam === '1' || hireParam === 'new' ? '' : hireParam, start })
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        for (const k of ['hire', 'hk', 'hw', 'hc']) next.delete(k)
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [hireParam, recordName])
   const leadJournal = useLeadJournal(record, workspaceId, viewingPilot, `${tab}|${record?.updatedAt ?? ''}`)
   const leadTouch = useMemo(() => (leadJournal ? journalTouch(leadJournal, today) : null), [leadJournal, today])
   const progressNow = useProgressDue(self, today, workspaceId, leadTouch)
@@ -1646,11 +1669,12 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             alerts={alerts}
             lastBatch={lastBatch}
             onUpload={openUpload}
-            onCommit={async (next, msg) => {
+            onCommit={async (next, msg, action) => {
               const ok = await commit(next)
-              if (ok) showToast(msg)
+              if (ok) showToast(msg, action)
               return ok
             }}
+            onHire={customer ? undefined : (kind) => setHireOpen({ focus: '', kind })}
             userId={userId}
             onCommitQuiet={commit}
             onRequestText={(text, meta) =>
@@ -3074,6 +3098,25 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           />
         </Suspense>
       )}
+      {hireOpen && (
+        <Suspense fallback={null}>
+          <HirePlanSheet
+            record={record}
+            today={today}
+            workspaceId={workspaceId}
+            focus={hireOpen.focus}
+            startKind={hireOpen.kind}
+            start={hireOpen.start}
+            onSaved={adoptSaved}
+            onAskDocs={(text) => {
+              setHireOpen(null)
+              setMessage({ title: '새로 온 직원 서류 요청', description: '이미 부탁한 것과 받은 것은 뺐습니다. 보낸 뒤 [보냈어요] 를 누르면 서류가 들어올 때마다 줄어들어요.', text })
+            }}
+            onEmployment={() => navigate(`/tools/employment?client=${encodeURIComponent(record.id)}`)}
+            onClose={() => setHireOpen(null)}
+          />
+        </Suspense>
+      )}
       {renewOpen && (
         <Suspense fallback={null}>
           <RenewOfferSheet record={record} today={today} workspaceId={workspaceId} onSaved={adoptSaved} onClose={() => setRenewOpen(false)} />
@@ -3195,6 +3238,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 >
                   <ListChecks aria-hidden="true" className="size-4" />
                   이번 달 한 일 알리기
+                </Button>
+              )}
+              {/* D-1107 상담에서 들은 채용 · 정규직 전환 · 육아휴직 계획 — 뽑기 전에 챙기게 */}
+              {!customer && (
+                <Button
+                  variant="ghost"
+                  className={MORE_ROW}
+                  data-testid="more-hire"
+                  data-guide="fn-hire-plan"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    setHireOpen({ focus: '' })
+                  }}
+                >
+                  <BriefcaseBusiness aria-hidden="true" className="size-4" />
+                  채용 계획 적기{openPlanCount(record) ? ` ${openPlanCount(record)}` : ''}
                 </Button>
               )}
               {/* D-1023 부탁 글 + 그대로 전달할 글(내 상담 신청 주소) */}

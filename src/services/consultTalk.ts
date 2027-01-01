@@ -416,7 +416,7 @@ export const HESITATE: readonly TalkQA[] = [
  * 미팅 대본 한 장 — 먼저 제안할 것(같은 엔진 · 같은 순서) 그대로.
  * 제안이 없으면 '자료 받는 미팅'(판정에 필요한 것부터 여쭙기).
  */
-export function meetingScript(record: Pick<ClientOpsRecord, 'companyName'> & Partial<Pick<ClientOpsRecord, 'decided' | 'taxProfile' | 'docRequests' | 'documents' | 'customDocuments'>>, insights: readonly Insight[], news: readonly string[] = [], season: readonly string[] = [], fin: readonly string[] = []): MeetingScript {
+export function meetingScript(record: Pick<ClientOpsRecord, 'companyName'> & Partial<Pick<ClientOpsRecord, 'decided' | 'taxProfile' | 'docRequests' | 'documents' | 'customDocuments'>>, insights: readonly Insight[], news: readonly string[] = [], season: readonly string[] = [], fin: readonly string[] = [], staff: readonly string[] = []): MeetingScript {
   const company = record.companyName || '이 회사'
   const picks = topPicks(insights).map((p) => ({ p, card: talkCard(p) })).filter((x): x is { p: Insight; card: TalkCard } => !!x.card)
   const need = missingForPicks(insights, 4)
@@ -442,7 +442,9 @@ export function meetingScript(record: Pick<ClientOpsRecord, 'companyName'> & Par
   if (fin.length) sections.push({ id: 'fin', title: '결산 이야기', lines: [...fin] })
   // D-1087 올해 달라진 것 — 이 회사에 해당되는 것만(`talkNews`)
   if (news.length) sections.push({ id: 'news', title: '올해 달라진 것', lines: [...news] })
+  // D-1108 직원이 늘면 새로 챙길 것(`staffSteps staffTalk`)
   // D-1095 곧 열리는 정부 사업 — 이 회사에 말할 만한 것만(`season seasonSay`)
+  if (staff.length) sections.push({ id: 'staff', title: '직원 수에 따라 챙길 것', lines: [...staff] })
   if (season.length) sections.push({ id: 'season', title: '곧 열리는 정부 사업', lines: [...season] })
   picks.forEach(({ p, card }, i) => {
     sections.push({ id: `pick-${p.key}`, key: p.key, title: `제안 ${i + 1} · ${p.label}`, lines: card.say, faq: card.faq.slice(0, 2) })

@@ -3,6 +3,7 @@ import { useMissedRead } from '../lib/useMissedRead'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { HomeAskGate } from '../components/home/HomeAskGate'
 import { homeSuggestions, type HomeIntent, type PickLite, type PlanChip } from '../services/homeAsk/homeAsk'
+import { talkWord } from '../services/hirePlanShape'
 import type { TalkAnswer, TalkNumber } from '../services/homeAsk/homeTalk'
 import type { TalkNext } from '../services/homeAsk/talkAppt'
 import type { ChatDoc, DocCompany } from '../services/homeAsk/homeDocs'
@@ -776,18 +777,18 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       let talkSec: AssistSection | null = null
       if (planRec) {
         try {
-          const [{ runScenarios, runScenariosCached }, { scenarioAnswer, withScenarioAnswer }, { withFactValue }, { freshNumbers }] = await Promise.all([import('../services/scenarios'), import('../services/scenarioFit'), import('../services/customerFacts'), import('../services/homeAsk/talkApply')])
+          const [{ runScenarios, runScenariosCached }, { scenarioAnswer, withScenarioAnswer }, { withFactValue }, { freshNumbers }, { heardIsNew }] = await Promise.all([import('../services/scenarios'), import('../services/scenarioFit'), import('../services/customerFacts'), import('../services/homeAsk/talkApply'), import('../services/hirePlan')])
           const before = runScenariosCached(planRec, today, usable, true)
-          talkFacts = newFacts(talk, (k) => scenarioAnswer(planRec, k))
+          talkFacts = newFacts(talk, (k) => scenarioAnswer(planRec, k), (t) => heardIsNew(planRec, t))
           talkNums = freshNumbers(nums, planRec)
           const ifs = talk.filter((t) => t.mode === 'if')
           const withNums = talkNums.reduce((r, n) => withFactValue(r, n.key, n.value, { source: 'meeting', asOf: n.asOf, now: nowIso() }), planRec)
           if (talkFacts.length || talkNums.length) {
             const { insightChanges } = await import('../services/clientInsights')
-            talkChanges = insightChanges(buildInsights(planRec, today, grantNotices, usable), buildInsights(talkFacts.reduce((r, t) => withScenarioAnswer(r, t.key, t.a, nowIso()), withNums), today, grantNotices, usable)).map((i) => `${i.label} — ${INSIGHT_TONE_LABEL[i.tone]}`)
+            talkChanges = insightChanges(buildInsights(planRec, today, grantNotices, usable), buildInsights(talkFacts.reduce((r, t) => (t.keep ? r : withScenarioAnswer(r, t.key, t.a, nowIso())), withNums), today, grantNotices, usable)).map((i) => `${i.label} — ${INSIGHT_TONE_LABEL[i.tone]}`)
           }
           if (talkFacts.length || talkNums.length || ifs.length) {
-            const withFacts = talkFacts.reduce((r, t) => withScenarioAnswer(r, t.key, t.a, nowIso()), withNums)
+            const withFacts = talkFacts.reduce((r, t) => (t.keep ? r : withScenarioAnswer(r, t.key, t.a, nowIso())), withNums)
             const afterFacts = talkFacts.length || talkNums.length ? runScenarios(withFacts, today, usable, true) : before
             const withIfs = ifs.reduce((r, t) => withScenarioAnswer(r, t.key, t.a, nowIso()), withFacts)
             const after = ifs.length ? runScenarios(withIfs, today, usable, true) : afterFacts
@@ -798,7 +799,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
           }
           const told = [...talkFacts, ...ifs]
           const rows = [
-            ...told.map((t) => ({ 사정: t.label, 답: t.a === 'yes' ? '있음' : '없음', 종류: t.mode === 'if' ? '가정(물어본 것)' : '말한 사실' })),
+            ...told.map((t) => ({ 사정: t.label, 답: talkWord(t), 종류: t.mode === 'if' ? '가정(물어본 것)' : '말한 사실' })),
             ...talkNums.map((n) => ({ 사정: `${n.label}${n.asOf ? `(${n.asOf}년)` : ''}`, 답: n.display, 종류: '말한 숫자' })),
             ...talkChanges.map((c) => ({ 사정: '이 말로 달라지는 판정', 답: c, 종류: '규칙 계산' })),
             ...(talkNx ? [{ 사정: '다음 약속', 답: `${friendlyDate(talkNx.date)} ${talkNx.text}`, 종류: '말한 일정' }] : []),

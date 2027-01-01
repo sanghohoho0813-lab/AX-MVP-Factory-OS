@@ -357,6 +357,12 @@ function NoticeSheet({
               {/* D-1023 누구 소개로 온 분인지 먼저 — 첫마디가 달라진다 */}
               <FromLine from={n.from} />
               <FromPostLine code={n.postCode} workspaceId={workspaceId} />
+              {/* D-1107 어떤 말을 듣고 만든 안내인지 — 잘못 알아들은 계획이면 보내기 전에 보인다 */}
+              {[n, ...(parts ?? [])].find((x) => x.heard) && (
+                <p className="t-sub break-keep text-slate-600 [overflow-wrap:anywhere]" data-testid="notice-heard">
+                  {[n, ...(parts ?? [])].find((x) => x.heard)?.heard}
+                </p>
+              )}
               {n.doubt && (
                 <p className="t-sub break-keep text-slate-700" data-testid="notice-doubt">
                   {n.doubt}

@@ -17,6 +17,7 @@
 import type { ClientOpsRecord, FactCandidate, FactMeta, FactSource, FactStatus, ProfileGroupKey } from '../types/clientOps'
 import { withCustomField } from './clientOpsService'
 import { parseKoreanDate } from './koreanDate'
+import { localDateOf } from '../lib/appClock'
 import { editDistance, jamoOf } from './jamo'
 
 /* ------------------------------------------------------------------ */
@@ -520,6 +521,20 @@ function writeValue(record: ClientOpsRecord, def: FactDef, value: string): Clien
 }
 
 /** 대표가 칸을 적거나 고쳤을 때 — 값 + 출처(직접 적음) */
+/**
+ * D-1108 직원 수의 바로 앞 값 — '4명 → 6명' 처럼 문턱을 넘은 것을 알려면 앞 값이 있어야 한다(예전에는 새 값이 앞 값을 지웠다).
+ * 같은 날 여러 번 고치면 그날 처음 값이 남는다(글자를 치는 동안의 값 · 잘못 친 값이 앞 값이 되지 않게).
+ */
+function staffWas(record: Pick<ClientOpsRecord, 'employeeCount' | 'factMeta'>, key: string, value: string, now: string): Pick<FactMeta, 'was'> {
+  if (key !== 'employeeCount') return {}
+  const num = (t: string | undefined): string => /\d+/.exec((t ?? '').replace(/,/g, ''))?.[0] ?? ''
+  const was = record.factMeta?.[key]?.was
+  const old = num(record.employeeCount)
+  const on = localDateOf(now)
+  if (!old || old === num(value) || !/^\d{4}-\d{2}-\d{2}$/.test(on) || was?.on === on) return was ? { was } : {}
+  return { was: { value: old, on } }
+}
+
 export function withFactValue(
   record: ClientOpsRecord,
   key: string,
@@ -541,6 +556,7 @@ export function withFactValue(
       confirmedAt: status === 'confirmed' ? opts.now : '',
       updatedAt: opts.now,
       ...(record.factMeta?.[key]?.dismissed ? { dismissed: record.factMeta[key].dismissed } : {}),
+      ...staffWas(record, key, value, opts.now),
     }
   }
   return { ...next, factMeta }
@@ -553,7 +569,7 @@ export function withFactConfirmed(record: ClientOpsRecord, key: string, now: str
   const prev = record.factMeta?.[key]
   return {
     ...record,
-    factMeta: { ...(record.factMeta ?? {}), [key]: { source: prev?.source ?? 'manual', status: 'confirmed', asOf: prev?.asOf ?? '', confirmedAt: now, updatedAt: now, ...(prev?.dismissed ? { dismissed: prev.dismissed } : {}), byPerson: true } },
+    factMeta: { ...(record.factMeta ?? {}), [key]: { source: prev?.source ?? 'manual', status: 'confirmed', asOf: prev?.asOf ?? '', confirmedAt: now, updatedAt: now, ...(prev?.dismissed ? { dismissed: prev.dismissed } : {}), ...(prev?.was ? { was: prev.was } : {}), byPerson: true } },
   }
 }
 
@@ -711,6 +727,7 @@ export function withProfileFieldTyped(record: ClientOpsRecord, key: string, raw:
       confirmedAt: '',
       updatedAt: now,
       ...(record.factMeta?.[key]?.dismissed ? { dismissed: record.factMeta[key].dismissed } : {}),
+      ...staffWas(record, key, raw, now),
     }
   return { ...next, factMeta }
 }

@@ -29,7 +29,7 @@ import { savedOfferLine } from '../../services/offerSheet'
 import { salesStageOf, stageReached } from '../../services/salesPipeline'
 import { useIsPilot } from '../../auth/osAccess'
 import { useCustomerAudience } from '../../config/customerAudience'
-import { isGrantApp, type ClientOpsRecord, type OpsAlert } from '../../types/clientOps'
+import { isGrantApp, type ClientOpsRecord, type HirePlanKind, type OpsAlert } from '../../types/clientOps'
 import { Button } from '../ui/Button'
 import { Badge, Section, Surface, type Tone } from '../ui/primitives'
 import { AlertRow } from './opsParts'
@@ -48,6 +48,8 @@ import { diagnosisNote } from '../../services/clientDiagnosis'
 import { SITUATION_PLANS, planResultInput, type PlanId, type SituationPlan } from '../../services/situationPlan'
 import { withToolResult } from '../../services/clientOpsService'
 import { withScenarioAnswer } from '../../services/scenarioFit'
+import type { QuestionKey } from '../../services/scenarioAnswers'
+import { planKindOf } from '../../services/hirePlanShape'
 import { Fold, FoldAllButton, HintTip, openFold } from '../ui/fold'
 import { hintFor } from '../../content/sectionHints'
 import { recoRequestMessage } from '../../services/recoRequest'
@@ -76,6 +78,7 @@ export default function ClientSmartTab({
   lastBatch,
   onUpload,
   onCommit,
+  onHire,
   onAlertOpen,
   onFill,
   userId,
@@ -102,7 +105,9 @@ export default function ClientSmartTab({
   alerts: OpsAlert[]
   lastBatch: DocBatchSummary | null
   onUpload: () => void
-  onCommit: (next: ClientOpsRecord, message: string) => Promise<boolean>
+  onCommit: (next: ClientOpsRecord, message: string, action?: { label: string; onClick: () => void }) => Promise<boolean>
+  /** D-1107 '뽑을 계획이 있다' 고 답한 뒤 언제 · 몇 명인지 적는 창 */
+  onHire?: (kind: HirePlanKind) => void
   onAlertOpen: (a: OpsAlert) => void
   onFill: () => void
 }) {
@@ -159,6 +164,11 @@ export default function ClientSmartTab({
     linkOf,
   })
 
+  /** D-1107 채용 · 육아휴직에 '예' — 언제 · 몇 명인지까지 들었으면 바로 적게(계약직은 바꿀 계획이 있다는 말이 아니다) */
+  const hireAction = (q: QuestionKey, a: 'yes' | 'no' | null) => {
+    const kind = a === 'yes' && q !== 'contract' ? planKindOf(q) : null
+    return kind && onHire ? { label: '언제 · 몇 명 적기', onClick: () => onHire(kind) } : undefined
+  }
   const setNext = (text: string) => void onCommit(withNextAction(record, text, addDaysLocal(today, 3)), `다음 약속으로 걸었습니다 — ${text.slice(0, 30)}`)
   // D-199: 상황 예시도 요금제에 있는 모듈만(모듈 키 = 기능 권한 키)
   const scenarioUsable = useCallback((key: string) => ent.feature(key).usable, [ent])
@@ -365,7 +375,7 @@ export default function ClientSmartTab({
           usable={scenarioUsable}
           onRequestText={onRequestText}
           onAnswer={(q, a) =>
-            onCommit(withScenarioAnswer(recordRef.current, q, a, nowIso()), a === null ? '답을 지웠습니다 — 다시 여쭤 볼게요.' : '답을 저장했습니다 — 설계서 · 상황 예시를 다시 맞췄어요.')
+            onCommit(withScenarioAnswer(recordRef.current, q, a, nowIso()), a === null ? '답을 지웠습니다 — 다시 여쭤 볼게요.' : '답을 저장했습니다 — 설계서 · 상황 예시를 다시 맞췄어요.', hireAction(q, a))
           }
           onAttach={attachPlan}
           focus={planFocus}
@@ -379,7 +389,7 @@ export default function ClientSmartTab({
           onRequestText={onRequestText}
           onSetNext={setNext}
           onAnswer={(q, a) =>
-            onCommit(withScenarioAnswer(recordRef.current, q, a, nowIso()), a === null ? '답을 지웠습니다 — 다시 여쭤 볼게요.' : '답을 저장했습니다 — 상황 예시를 다시 맞췄어요.')
+            onCommit(withScenarioAnswer(recordRef.current, q, a, nowIso()), a === null ? '답을 지웠습니다 — 다시 여쭤 볼게요.' : '답을 저장했습니다 — 상황 예시를 다시 맞췄어요.', hireAction(q, a))
           }
           onPlan={openPlan}
         />

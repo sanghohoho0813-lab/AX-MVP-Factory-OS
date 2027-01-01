@@ -19,6 +19,7 @@ import { afterDates } from './grants/afterShape'
 import { rateCut } from './grants/rateCut'
 import { customFactValue } from './customerFacts'
 import { officerEndsWith, officerTermsOf } from './registryTax'
+import { planDates } from './hirePlan'
 
 export type ScheduleKind = 'next' | 'task' | 'funding' | 'payment' | 'document' | 'tool'
 
@@ -256,6 +257,24 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
       serviceKey: null,
       done: false,
       daysLeft: view.daysLeft,
+    })
+  }
+
+  // D-1107 들은 채용 · 정규직 전환 · 육아휴직 계획 — 그달 첫날 · 뽑은 청년의 참여 신청 마감
+  for (const d of planDates(record, today)) {
+    out.push({
+      id: `${record.id}:hire:${d.id}`,
+      date: d.on,
+      kind: 'tool',
+      clientId: record.id,
+      clientName: name,
+      title: d.title,
+      detail: d.detail,
+      serviceKey: null,
+      // 계획은 그날 끝낼 일이 아니다 — 그달이 시작되면 '지남' 으로 남기지 않는다(뽑으셨는지는 확인할 것이 묻는다)
+      done: !d.hard && d.on < today,
+      daysLeft: daysLeftFrom(today, d.on),
+      ...(d.hard ? { hard: true as const } : {}),
     })
   }
 

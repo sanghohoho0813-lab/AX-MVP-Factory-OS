@@ -13,6 +13,7 @@
  *  - 되돌리면 이 저장이 바꾼 칸만 — 그 사이 다른 데서 고친 칸은 그대로 둔다
  * 새 칸 · 새 표 0 · 규칙 계산(AI 아님) · 외부 발송 0. 말하지 않은 결과를 지어내지 않는다(반응 · 받을 자료를 단정하지 않는다).
  */
+import { talkWord } from './hirePlanShape'
 import type { ClientOpsRecord, DocRequest, SalesStage } from '../types/clientOps'
 import { SALES_STAGE_LABEL, contractStageOf } from '../types/clientOps'
 import type { JournalEntry, JournalEntryType } from '../types/bridge'
@@ -104,7 +105,7 @@ const numberWord = (n: TalkFound['numbers'][number]): string => `${n.asOf ? `${n
 /** 새로 적을 것 — 서류에서 읽은 값 · 확인한 값을 바꾸는 숫자는 replaceWords 로 따로 묻는다 */
 export const heardWords = (f: Pick<TalkFound, 'answers' | 'numbers'>): string[] => [
   ...f.numbers.filter((n) => !n.ask).map(numberWord),
-  ...f.answers.map((a) => `${a.label} ${a.a === 'yes' ? '있음' : '없음'}`),
+  ...f.answers.map((a) => `${a.label} ${talkWord(a)}`),
 ]
 
 /** D-1016 서류에서 읽은 값 · 확인한 값을 바꾸는 숫자 — '직원 수 12명 → 32명' */

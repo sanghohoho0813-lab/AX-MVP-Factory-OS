@@ -10,6 +10,7 @@
  *  - 중간에 끊겨 다시 눌러도 두 벌이 되지 않는다(목록은 id 로 · 메모 · 할 일은 정해진 이름으로)
  * 새 표 · 새 칸 0 · 규칙(AI 아님).
  */
+import { gatheredPlans } from './hirePlan'
 import type { ClientOpsRecord, SalesInfo } from '../types/clientOps'
 import { contractStageOf, emptySales } from '../types/clientOps'
 import { todayLocalDate } from '../lib/appClock'
@@ -162,6 +163,7 @@ export function gatheredRecord(keep: ClientOpsRecord, from: ClientOpsRecord, now
   if (reqs.length) next.docRequests = reqs
   const reviews = union(keep.reviews ?? [], from.reviews ?? [], (r) => r.at)
   if (reviews.length) next.reviews = reviews
+  Object.assign(next, gatheredPlans(keep, from))
   next.sales = gatherSales(keep, from)
   if (!keep.caseConsent && from.caseConsent) next.caseConsent = from.caseConsent
   const note = noteText(keep, from)

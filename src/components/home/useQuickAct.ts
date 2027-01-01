@@ -3,6 +3,7 @@
  * 묻지 않고 바로 하고(D-763 대표: "물어보지 말고 바로") 결과 한 장에 [되돌리기] 를 준다.
  * 되돌리는 법은 lastUndo 에도 남긴다 — "방금 거 취소해 줘" 가 그것을 부른다.
  */
+import { talkWord } from '../../services/hirePlanShape'
 import { quoted } from '../../lib/josa'
 import { useContext, useRef, useState } from 'react'
 import { AuthContext } from '../../auth/authContext'
@@ -300,7 +301,7 @@ export function useQuickAct(deps: {
     }
     setState({ q, result: null, busy: true })
     try {
-      const [{ talkFound, applyTalk, hasTalk }, { TALK_LABEL, TALK_NUMBER_LABEL }] = await Promise.all([import('../../services/homeAsk/talkApply'), import('../../services/homeAsk/homeTalk')])
+      const [{ talkFound, applyTalk, hasTalk }, { TALK_NUMBER_LABEL }] = await Promise.all([import('../../services/homeAsk/talkApply'), import('../../services/homeAsk/homeTalk')])
       const name = record.companyName
       // D-1007 '방문했는데 …' 가 적어 둔 약속 이야기면 그 약속도 같이 닫는다 — 약속 결과 창과 같은 저장 길(한 번에 · 되돌리기도 한 번에)
       //   (팀장 화면을 보는 동안에는 약속을 건드리지 않는다 — 약속 결과 창과 같게)
@@ -324,7 +325,7 @@ export function useQuickAct(deps: {
         ...(toM1 ? [{ label: '영업 단계', value: '1차 미팅 예정', strong: true }] : []),
         { label: stage?.sure ? '미팅 기록' : '메모(업무 일기)', value: `${lines[0].slice(0, 60)}${lines.length > 1 ? ` 외 ${lines.length - 1}줄` : ''}` },
         ...found.numbers.map((n) => ({ label: TALK_NUMBER_LABEL[n.key] ?? n.label, value: `${n.was ? `${n.was} → ` : ''}${n.display}${n.asOf ? ` (${n.asOf}년)` : ''}`, strong: true })),
-        ...found.answers.map((a) => ({ label: TALK_LABEL[a.key], value: a.a === 'yes' ? '있음' : '없음', strong: true })),
+        ...found.answers.map((a) => ({ label: a.label, value: talkWord(a), strong: true })),
         ...(found.next ? [{ label: '다음 약속', value: `${md(found.next.date)} ${found.next.text}`, strong: true }] : []),
         ...(deal ? [{ label: '계약', value: ['하기로 하심', contractSaidText(deal)].filter(Boolean).join(' · '), strong: true }] : []),
       ]

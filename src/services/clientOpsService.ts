@@ -72,6 +72,7 @@ import { normalizeNotices, normalizeSentTrace } from './outbound'
 import { normalizeUploadHint } from './uploadHint'
 import { normalizeApptGo } from './apptGo'
 import { normalizeReviews } from './reviewShape'
+import { normalizeHirePlans } from './hirePlanShape'
 import { normalizeCaseConsent } from './marketing/clientCase'
 import { applyMine, bothAdded, conflictRows, editsOnto, mergeClientEdits, type MergeConflict, rebaseOnOwn, recordGap } from './clientMerge'
 import { sentMemory } from './sentMark'
@@ -268,6 +269,7 @@ const isFactSource = (v: unknown): v is FactSource => typeof v === 'string' && (
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
 /** D-128: 사실 출처 · 상태 — 이 기능이 없던 기록에는 없으므로 빈 것이 된다(기존 데이터 영향 0) */
+const isWas = (v: unknown): v is { value: string; on: string } => !!v && typeof v === 'object' && typeof (v as { value?: unknown }).value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(String((v as { on?: unknown }).on))
 function normalizeFactMeta(raw: unknown): Record<string, FactMeta> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const out: Record<string, FactMeta> = {}
@@ -282,6 +284,7 @@ function normalizeFactMeta(raw: unknown): Record<string, FactMeta> {
       updatedAt: str(v.updatedAt),
       ...(Array.isArray(v.dismissed) ? { dismissed: v.dismissed.filter((x): x is string => typeof x === 'string') } : {}),
       ...(v.byPerson === true ? { byPerson: true } : {}),
+      ...(isWas(v.was) ? { was: { value: v.was.value, on: v.was.on } } : {}),
     }
   }
   return out
@@ -713,6 +716,7 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
     ...normalizeApptGo(value.apptGo),
     ...normalizeCaseConsent(value.caseConsent),
     ...normalizeReviews(value.reviews),
+    ...normalizeHirePlans(value.hirePlans),
     ...(value.portalInvite && typeof value.portalInvite === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(String((value.portalInvite as { at?: unknown }).at ?? ''))
       ? { portalInvite: { at: String((value.portalInvite as { at: string }).at) } }
       : {}),
