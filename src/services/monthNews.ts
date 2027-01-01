@@ -25,6 +25,7 @@ import { addDaysLocal, splitNextTime } from './clientOpsNextAction'
 import { openRequests, requestProgress } from './docRequests'
 import { APPT_DONE_KEY } from './apptDue'
 import { isCallAppt, isMeetingAppt, isPlainMeet } from './apptKind'
+import { promisedDays, yearText } from './offerYear'
 import { kindOfEntry } from './journalKind'
 import { addYm, dueIn, LAST_DAY, monthOf, ymOfDay } from './monthlyFee'
 import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS, wonShortText, type OutboundNotice } from './outbound'
@@ -441,6 +442,11 @@ export function buildMonthNews(
     const plain = plainTodo(base, record.companyName)
     const kind = /(미팅|방문|상담|면담|회의|만남)(?!.*(?:미팅|방문|상담|면담|회의|만남))/.exec(base)?.[1] ?? '만남'
     add('appt', 'next', `${at} ${sure ? plain || kind : kind}`, sure ? {} : { on: false, why: `적어 둔 약속은 '${wrote.slice(0, 24)}' — 이 고객과 만나는 약속이면 켜세요` })
+  }
+  // D-1113 계약한 제안서에 챙겨 드리기로 적은 날 — 고객이 이미 받은 글이라 켠 채
+  for (const r of promisedDays(record)) {
+    const on = r.on.length === 7 ? dueIn(r.on, LAST_DAY) : r.on
+    if (DAY.test(on) && on > today && (r.on.length === 7 ? r.on <= until.slice(0, 7) : on <= until)) add(`promise:${r.key}`, 'next', `${yearText(r, true)} (${r.on.length === 7 ? `${Number(r.on.slice(5, 7))}월` : md(r.on)})`)
   }
   // 확인서 · 인증서만 — 한 달짜리 납세증명서까지 넣으면 달마다 '새로 발급' 이 줄줄이 나간다
   for (const { meta, view } of documentsWithExpiry(record, today)) if (CERT_DOC.test(meta.label) && ahead(view.expiresOn)) add(`exp:${meta.key}`, 'next', `${plainDoc(meta.label)} 갱신 (유효기간 ${md(view.expiresOn)}까지)`, openDoc(plainDoc(meta.label)) ? {} : { on: false, why: '고객이 봐도 되는 서류면 켜세요' })

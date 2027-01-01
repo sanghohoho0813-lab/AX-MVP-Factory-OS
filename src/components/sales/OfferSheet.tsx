@@ -7,11 +7,11 @@
  *  - 적던 것은 닫아도 이 탭에 남는다. 화면은 창(Modal), 종이는 body 바로 아래 .print-document.print-solo(진단서와 같은 틀).
  */
 import { SmsButton } from '../ops/SmsButton'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Copy, Plus, Printer, X } from 'lucide-react'
-import { isCustomServiceKey, type ClientOpsRecord } from '../../types/clientOps'
+import { isCustomServiceKey, type ClientOpsRecord, type OfferYearRow } from '../../types/clientOps'
 import { SERVICES } from '../../content/clientOpsCatalog'
 import {
   OFFER_HEARD_MAX,
@@ -44,6 +44,8 @@ import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { copyText } from '../../lib/copyText'
 
+const OfferYearPicker = lazy(() => import('./OfferYearPicker'))
+
 interface DraftLine {
   name: string
   scope: string
@@ -61,6 +63,8 @@ interface Draft {
   voices?: string[]
   /** D-1099 넣을 '함께한 결과' — 열쇠 */
   results?: string[]
+  /** D-1113 넣을 '앞으로 1년' */
+  year?: OfferYearRow[]
   /** 직접 적기 칸에 적고 아직 [넣기] 를 안 누른 글 — 창을 닫아도 남고 [다음] 이면 들어간다 */
   typedHeard?: string
   typedLine?: string
@@ -92,7 +96,7 @@ function writeDraft(id: string, d: Draft | null) {
   }
 }
 
-const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, voices: d.voices, results: d.results, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...(l.monthly ? { monthly: true as const } : {}) })) })
+const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, voices: d.voices, results: d.results, year: d.year, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...(l.monthly ? { monthly: true as const } : {}) })) })
 
 const inputClass = 't-body min-h-10 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:border-brand-500 focus:outline-none'
 
@@ -190,6 +194,20 @@ function OfferDocument({ d, printing }: { d: OfferDoc; printing?: boolean }) {
         </div>
       )}
 
+      {d.year.rows.length > 0 && (
+        <>
+          <H>{d.year.title}</H>
+          <ul className="flex flex-col gap-1" data-testid="offer-doc-year">
+            {d.year.rows.map((r) => (
+              <li key={r.key} className="avoid-break flex gap-3 text-[0.9375rem] text-slate-800">
+                <b className="w-[5.25rem] shrink-0 break-keep tabular-nums">{r.when}</b>
+                <span className="min-w-0 break-keep [overflow-wrap:anywhere]">{r.text}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
       {d.results.length > 0 && (
         <>
           <H>지금까지 함께한 결과</H>
@@ -277,12 +295,12 @@ export function OfferSheet({
   const line = useSenderLine()
   const [heardBase] = useState(() => offerHeard(record))
   const saved = savedOffer(record)
-  const savedJson = saved ? JSON.stringify(cleanOffer({ heard: saved.heard ?? [], lines: saved.lines ?? [], terms: saved.terms ?? '', voices: saved.voices, results: saved.results })) : ''
+  const savedJson = saved ? JSON.stringify(cleanOffer({ heard: saved.heard ?? [], lines: saved.lines ?? [], terms: saved.terms ?? '', voices: saved.voices, results: saved.results, year: saved.year })) : ''
   const [first] = useState(() => {
     const kept = readDraft(record.id)
     const fits = !!kept && (kept.base ?? '') === savedJson
     const fresh: Draft = saved
-      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', voices: saved.voices ?? [], results: saved.results ?? [], lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...(l.monthly ? { monthly: true as const } : {}) })) }
+      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', voices: saved.voices ?? [], results: saved.results ?? [], year: saved.year ?? [], lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...(l.monthly ? { monthly: true as const } : {}) })) }
       : { heard: heardBase.said, terms: '', lines: [] }
     return { draft: fits ? kept : fresh, stale: fits ? (kept.older ?? null) : kept }
   })
@@ -590,6 +608,9 @@ export function OfferSheet({
                 </div>
                 <input value={d.terms} maxLength={OFFER_TERMS_MAX} aria-label="비용 조건" placeholder="직접 적어도 돼요" onChange={(e) => set({ terms: e.target.value })} className={inputClass} data-testid="offer-terms" />
               </div>
+              <Suspense fallback={null}>
+                <OfferYearPicker record={record} today={today} monthly={d.lines.some((l) => l.monthly)} picked={d.year ?? []} onPicked={(rows) => set({ year: rows })} />
+              </Suspense>
               <TrackPicker records={records} client={record} works={d.lines.map((l) => l.name)} picked={d.results ?? []} onPicked={(keys) => set({ results: keys })} />
               <VoicePicker records={records} except={record.id} works={d.lines.map((l) => l.name)} picked={d.voices ?? []} onPicked={(keys) => set({ voices: keys })} />
             </>

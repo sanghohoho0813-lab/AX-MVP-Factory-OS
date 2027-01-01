@@ -11,8 +11,8 @@ import type { ClientOpsRecord } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
 import { isCallAppt, isMeetingAppt } from './apptKind'
 import { customerWho, type WhoRecord } from './customerWho'
-import { KR_PUBLIC_HOLIDAYS } from './krHolidays'
 import { cameByLink, isFirstCall } from './leftWords'
+import { addDays, workdayFrom } from './workday'
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/
 /** 활동 기록의 앞머리 — 전화는 '연락 안 됨' · 만남은 '못 만남' */
@@ -61,21 +61,7 @@ export const lastMissId = (record: Pick<ClientOpsRecord, 'activity'>): string =>
 /** 화면 한 마디 — '앞서 2번 안 받으셨어요' */
 export const missWord = (n: number, kind: MissKind = 'call'): string => (n > 0 ? `앞서 ${n}번 ${kind === 'call' ? '안 받으셨어요' : '못 만났어요'}` : '')
 
-function addDays(day: string, n: number): string {
-  const d = new Date(`${day}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + n)
-  return d.toISOString().slice(0, 10)
-}
-const isOff = (day: string): boolean => {
-  const w = new Date(`${day}T00:00:00Z`).getUTCDay()
-  return w === 0 || w === 6 || (KR_PUBLIC_HOLIDAYS[Number(day.slice(0, 4))] ?? []).some((h) => h.date === day)
-}
-/** 이 날 또는 그 뒤 첫 평일(주말 · 공휴일은 건너뛴다) */
-export function workdayFrom(day: string): string {
-  let d = day
-  for (let i = 0; i < 20 && isOff(d); i += 1) d = addDays(d, 1)
-  return d
-}
+export { workdayFrom }
 
 /** 다시 걸 날로 내미는 것 — 다음 평일 · 그다음 평일 · 일주일 뒤 */
 export function retryDays(today: string): [string, string, string] {

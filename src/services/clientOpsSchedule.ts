@@ -6,7 +6,7 @@
  */
 
 import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
-import { isGrantBookmark, serviceStateOf } from '../types/clientOps'
+import { contractStageOf, isGrantBookmark, serviceStateOf } from '../types/clientOps'
 import {
   SERVICES,
   SERVICE_STATUS_LABEL,
@@ -22,6 +22,8 @@ import { settleMonthOf } from './fiscalMonth'
 import { isAuditor, officerEndsWith, officerTermsOf } from './registryTax'
 import { planDates } from './hirePlan'
 import { keepDays } from './keepRights'
+import { promisedDays, yearText } from './offerYear'
+import { workdayFrom } from './workday'
 
 export type ScheduleKind = 'next' | 'task' | 'funding' | 'payment' | 'document' | 'tool'
 
@@ -316,6 +318,27 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
         done: d.done === true,
         daysLeft: daysLeftFrom(today, d.date),
         ...(d.hard ? { hard: true } : {}),
+      })
+    }
+  }
+
+  // D-1113 계약한 제안서에 '챙겨 드립니다' 라고 적은 날 — 임원 임기 · 확인서처럼 위에서 이미 세는 날(ev:)은 한 번만.
+  //   '했다' 는 기록이 없는 약속이라 지나면 회색(늦은 일로 쌓지 않는다) · 달만 아는 것은 그 달 첫 평일
+  if (contractStageOf(record.status) === 'signed' && record.sales?.stage !== 'lost') {
+    for (const r of promisedDays(record)) {
+      if (!/^\d{4}-\d{2}(-\d{2})?$/.test(r.on) || r.key.startsWith('ev:')) continue
+      const date = r.on.length === 7 ? workdayFrom(`${r.on}-01`) : r.on
+      out.push({
+        id: `${record.id}:promise:${r.key}`,
+        date,
+        kind: 'task',
+        clientId: record.id,
+        clientName: name,
+        title: yearText(r, true),
+        detail: '제안서에 챙겨 드리기로 한 일',
+        serviceKey: null,
+        done: date < today,
+        daysLeft: daysLeftFrom(today, date),
       })
     }
   }

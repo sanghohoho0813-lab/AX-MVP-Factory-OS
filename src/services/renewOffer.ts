@@ -10,6 +10,7 @@
  */
 import { isGrantBookmark, type ClientOpsRecord, type FeeItem, type RenewOffer } from '../types/clientOps'
 import { withActivity } from './clientOpsActivity'
+import { careWord } from './careWord'
 import { buildClientReport } from './clientReport'
 import { addDay, contractEnd, endAfterYears, renewalDefaultEnd, renewalYears, termStart, withRenewal } from './contractRenewal'
 import { customerWho } from './customerWho'
@@ -98,7 +99,7 @@ function withSaved(lines: RenewLine[], saved: readonly string[] | undefined): Re
 }
 
 /** 켠 채 넣어도 되는 이름인가 — 곤란한 일 · 우리끼리 하는 말이 섞인 이름은 꺼 둔 채 */
-const sayable = (name: string): boolean => publicName(name) !== '' && sayTerms(name) !== ''
+export const sayable = (name: string): boolean => publicName(name) !== '' && sayTerms(name) !== ''
 
 /** 지난 계약 동안 함께한 일 — 성과 보고서와 같은 읽기. 고객에게 이름을 부르기 곤란한 일은 꺼 둔 채 */
 export function renewDone(record: ClientOpsRecord, today: string, subsidy?: SubsidyBook): RenewLine[] {
@@ -122,41 +123,25 @@ export function renewDone(record: ClientOpsRecord, today: string, subsidy?: Subs
   return withSaved(out, savedRenew(record)?.done)
 }
 
-/**
- * 일정표의 날 → '챙겨 드릴 일' 로 읽히는 글. 세금 신고는 세무사님이, 정책자금 · 지원사업 신청은 대표님이 하신다 —
- * 날짜만 옮겨 적으면 우리가 신고 · 신청해 드린다는 약속이 된다. 이름만 있는 글('창업감면')에는 무엇을 하는지를 붙인다.
- */
-export function careWord(title: string): string {
-  const t = title.trim()
-  // 이미 '무엇을 한다' 로 끝나는 글 — '마감 확인 · 서류 준비'. 신고 · 신청을 끼고 있어도 하는 일은 확인 · 준비다
-  if (/(?:확인|준비|검토|진단|점검|정하기)$/.test(t)) return t
-  if (/상담$/.test(t)) return `${t} — 필요할 때 같이 봐 드리기`
-  if (/공고/.test(t)) return `${t} — 나오면 확인`
-  if (/신고|납부|예납/.test(t)) return `${t} 전에 빠진 것 확인`
-  if (/첫 신청\(/.test(t)) return `${t} — 미리 준비`
-  if (/(?:신청|접수|제출|보고|정산|등기|협약|넣기|청구)(?:\s*(?:마감|기한))?$/.test(t)) return `${t} 전에 미리 준비`
-  if (/신청|접수|제출|보고/.test(t)) return `${t} — 미리 준비`
-  if (/총회/.test(t)) return `${t} 준비`
-  if (/만료$/.test(t)) return `${t} — 새로 받을 때 확인`
-  if (/발표$/.test(t)) return `${t} 확인`
-  if (/(?:시작|끝|마감|기한)$/.test(t)) return `${t} 챙기기`
-  return `${t} — 같이 확인`
-}
+export { careWord }
 
-/** 일정표 한 줄의 고객 글 — 사업 줄은 '사업 이름 + 무엇'('결과 발표 — ○○' 에서 이름을 잘라 내지 않는다) */
-function planTitle(record: ClientOpsRecord, x: YearItem): { text: string; name: string } | null {
+/**
+ * 일정표 한 줄의 고객 글 — 사업 줄은 '사업 이름 + 무엇'('결과 발표 — ○○' 에서 이름을 잘라 내지 않는다).
+ * text 는 '챙겨 드릴 일' · plain 은 날 이름 그대로(매달 받는 일이 아닌 제안서 — 약속이 아니라 미리 알아 두실 날).
+ */
+export function planTitle(record: ClientOpsRecord, x: YearItem): { text: string; plain: string; name: string } | null {
   const app = x.id.startsWith('ev:') ? record.fundingApplications.find((a) => x.id.endsWith(`:${a.id}`)) : undefined
   if (app && x.id.includes(':funding')) {
     // 담아만 둔 공고는 신청하기로 한 것이 아니다
     if (isGrantBookmark(app)) return null
     const name = sayName(app.programName) || '지원사업'
     const what = x.id.includes(':funding-') ? (/^(.+?) — /.exec(x.title)?.[1] ?? '') : app.status === 'watching' ? '신청할지 정하기' : '신청 마감'
-    return what ? { text: `${name} ${careWord(what)}`, name: app.programName } : null
+    return what ? { text: `${name} ${careWord(what)}`, plain: `${name} ${what}`, name: app.programName } : null
   }
   // '임원 임기 만료 — 대표이사 김한솔 중임 등기' — 고객 종이에 이름은 적지 않는다
-  if (x.id.includes(':officer:')) return { text: '임원 임기 만료 — 중임 등기 확인', name: '임원 임기' }
+  if (x.id.includes(':officer:')) return { text: '임원 임기 만료 — 중임 등기 확인', plain: '임원 임기 만료 — 중임 등기', name: '임원 임기' }
   const title = sayName(x.title) || x.title
-  return { text: careWord(title), name: x.title }
+  return { text: careWord(title), plain: title, name: x.title }
 }
 
 /**

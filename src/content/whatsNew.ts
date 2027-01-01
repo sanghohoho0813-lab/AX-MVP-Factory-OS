@@ -27,6 +27,15 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'offer-year',
+    date: '2027-01-02',
+    title: '제안서에 ‘앞으로 1년’ 을 넣어요',
+    how: '제안서를 만들 때 비용을 적는 화면에서 [앞으로 1년 넣기] 를 누르세요. 신고 · 주주총회 · 확인서 만료처럼 그 회사에 돌아오는 날을 골라 넣으면, 매달 비용으로 무엇을 챙겨 드리는지 종이에서 바로 보여요. 계약하면 그 날들이 일정에 들어가요.',
+    path: '/sales/meeting',
+    cta: '미팅 준비 열기',
+    basicOnly: true,
+  },
+  {
     id: 'care-meeting',
     date: '2027-01-02',
     title: '계약한 고객을 만나기 전 한 장',
@@ -97,14 +106,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '업체 화면 › 지원사업 신청에서 선정된 건의 ‘선정된 뒤’ 를 누르고 협약서에 적힌 날짜를 넣으세요. 일정과 오늘 ‘보낼 안내’ 에 미리 떠요. 대출은 원금을 갚기 시작하는 날을 적어 두면 두 달 전에 알려 줘요.',
     path: '/ops/clients',
     cta: '고객 관리 열기',
-  },
-  {
-    id: 'tidy-todos',
-    date: '2027-01-01',
-    title: '오래 밀린 할 일을 한 번에 정리해요',
-    how: '한 달 넘게 밀린 할 일은 오늘 화면에서 한 줄로 접혀요. [한 번에 정리] 를 누르고 골라서 끝낸 것으로 두거나 오늘로 옮기세요. 지난 기록은 일정 › [전체 기록] › [거르기] 에서 낱말로 찾을 수 있어요.',
-    path: '/?tidy=1',
-    cta: '밀린 할 일 보기',
   },
 ]
 

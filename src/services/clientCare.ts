@@ -11,6 +11,9 @@
  *     1주년보다 먼저 본다(같은 때 두 줄을 띄우지 않는다). [연락했어요] 는 7일 뒤 다시 · [재계약했어요] 로 끝(contractRenewal).
  *     끝나는 날이 1주년보다 한참 뒤인 계약(2년 계약 등)의 1주년 줄은 '재계약 이야기' 를 빼고 성과 보고서만.
  *
+ *   D-1113 석 달마다 뵙기 — 계약한 제안서에 그렇게 적어 드린 고객은 마지막 만남 기록(없으면 계약일)에서 80일이 지나면 '뵐 때'.
+ *     만날 약속이 잡혀 있거나 [연락했어요] 를 누른 지 2주 안이면 쉰다.
+ *
  * 규칙 계산이다 — 외부 호출 · LLM 0. 저장은 업체 기록 payload 의 `care` 하나(DB 변경 없음).
  */
 
@@ -29,10 +32,15 @@ import { publicName } from './sayName'
 import { friendlyDate } from './clientOpsNextAction'
 import { josa } from '../lib/josa'
 import { greetWordOf, isGreetKey } from './greetMark'
+import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS } from './noticeShape'
+import { promisedRhythm } from './offerYear'
 
 export const CARE_QUIET_DAYS = 30
 export const CARE_URGENT_DAYS = 60
 export const CARE_ANNIVERSARY_AHEAD = 30
+/** D-1113 석 달마다 뵙기로 한 고객 — 열흘쯤 먼저 날을 잡게 */
+export const CARE_MEET_DAYS = 80
+const CARE_MEET_REST = 14
 export const CARE_ANNIVERSARY_AFTER = 7
 
 export type CareReason = 'quiet' | 'anniversary' | 'renewal'
@@ -56,6 +64,8 @@ export interface CareItem {
   anniversary?: { date: string; years: number; daysLeft: number }
   /** D-684 재계약일 때: 끝나는 날 · 남은 날(지났으면 음수) */
   renewal?: { endsAt: string; daysLeft: number }
+  /** D-1113 석 달마다 뵙기로 한 때 — 마지막으로 만난 날(기록이 없으면 '') */
+  meet?: { last: string }
   /** 한 줄 설명 */
   text: string
 }
@@ -146,6 +156,22 @@ export function nextAnniversary(signedAt: string, today: string): { date: string
  */
 const isCareTarget = (r: ClientOpsRecord) => r.archivedAt === null && contractStageOf(r.status) !== 'pre'
 
+const isMeet = (text: string): boolean => MEET_NOTICE_WORDS.test(text) && !MEET_NOTICE_SKIP.test(text)
+
+/** 마지막으로 만난 날 — 미팅 기록 · '했어요' 로 닫은 만나는 약속('약속 · 1/4 2차 미팅 — 했어요') */
+export function lastMetOn(record: ClientOpsRecord): string {
+  const days = (record.sales?.meetings ?? []).map((m) => localDay(m.at))
+  for (const a of record.activity) {
+    const m = a.kind === 'appt' ? /^약속 · (\d{1,2})\/(\d{1,2}) (.+) — 했어요$/.exec(a.text) : null
+    const at = m ? localDay(a.at) : ''
+    if (!m || !at || !isMeet(m[3])) continue
+    const day = `${at.slice(0, 4)}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`
+    // 해가 바뀐 뒤에 적은 지난해 약속
+    days.push(day > at ? `${Number(at.slice(0, 4)) - 1}${day.slice(4)}` : day)
+  }
+  return days.filter(Boolean).sort().at(-1) ?? ''
+}
+
 export function careItemFor(record: ClientOpsRecord, today: string, talk?: ContactTouch): CareItem | null {
   if (!isCareTarget(record)) return null
   const snooze = dayOf(record.care?.snoozeUntil)
@@ -182,6 +208,16 @@ export function careItemFor(record: ClientOpsRecord, today: string, talk?: Conta
         text: `계약 ${ann.years}주년 ${Number(ann.date.slice(5, 7))}/${Number(ann.date.slice(8, 10))}(${when}) — ${ren && ren.endsAt > addDay(ann.date, RENEWAL_AHEAD) ? '성과 보고서 드리기' : '성과 보고서 드리고 재계약 이야기'}`,
       }
     }
+  }
+  // D-1113 제안서에 '석 달마다 만나 뵙고 …' 라고 적어 드린 고객
+  if (contractStageOf(record.status) === 'signed' && promisedRhythm(record, 'rh:meet', today)) {
+    const last = lastMetOn(record)
+    const from = [last, dayOf(record.contract.signedAt)].filter(Boolean).sort().at(-1) ?? ''
+    const gone = from ? daysBetween(from, today) : 0
+    const booked = dayOf(record.nextActionDueDate) >= today && isMeet(record.nextAction)
+    const rested = dayOf(record.care?.lastContactAt)
+    if (gone >= CARE_MEET_DAYS && !booked && !(rested && daysBetween(rested, today) < CARE_MEET_REST))
+      return { ...base, reason: 'quiet', urgent: gone > CARE_MEET_DAYS + 17, meet: { last }, text: `석 달마다 뵙기로 했어요 — ${last ? `마지막 만남 ${md(last)} · ${gone}일 전` : `계약 ${md(from)} 뒤 ${gone}일째 만난 기록 없음`}` }
   }
   if (touch.date && quietDays >= CARE_QUIET_DAYS) {
     return {
@@ -266,6 +302,8 @@ export function careMessage(record: ClientOpsRecord, item: CareItem, today: stri
     lines.push(`함께한 계약이 ${md(item.renewal.endsAt)}에 마무리${item.renewal.daysLeft >= 0 ? '됩니다' : '되었습니다'}. 그동안 믿고 맡겨 주셔서 감사합니다.`)
   } else if (item.reason === 'anniversary' && item.anniversary) {
     lines.push(`벌써 함께한 지 ${item.anniversary.years}년이 ${item.anniversary.daysLeft > 0 ? '되어 갑니다' : '되었습니다'}. 늘 믿고 맡겨 주셔서 감사합니다.`)
+  } else if (item.meet) {
+    lines.push('석 달에 한 번 뵙고 달라진 것을 함께 확인하기로 한 때가 되어 연락드립니다.')
   } else {
     lines.push('요즘 사업은 어떠신지 안부 여쭙니다.')
   }
@@ -284,7 +322,9 @@ export function careMessage(record: ClientOpsRecord, item: CareItem, today: stri
       ? '그동안의 성과를 한 장으로 정리해 드리고, 다음 계약 기간에 이어서 챙길 것도 말씀드리고 싶습니다. 편하신 때 30분 뵐 수 있을까요?'
       : item.reason === 'anniversary'
         ? '그동안의 성과를 한 장으로 정리해 드리고, 앞으로 1년 챙길 것도 함께 말씀드리고 싶습니다. 편하신 때 30분 뵐 수 있을까요?'
-        : '필요하신 것 있으시면 편하게 말씀 주세요. 감사합니다.',
+        : item.meet
+          ? '편하신 때 30분 뵐 수 있을까요? 되시는 날을 알려 주시면 맞추겠습니다.'
+          : '필요하신 것 있으시면 편하게 말씀 주세요. 감사합니다.',
   )
   return lines.join('\n')
 }

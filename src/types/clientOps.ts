@@ -859,6 +859,20 @@ export interface SalesProposal {
   voices?: string[]
   /** D-1099 제안서에 넣은 '함께한 결과' — 열쇠만(숫자는 볼 때마다 지금 기록에서 다시 센다) */
   results?: string[]
+  /** D-1113 제안서에 넣은 '앞으로 1년' — 고객이 받은 그대로(날 · 글). 계약하면 일정 · 월간 알림이 읽는다 */
+  year?: OfferYearRow[]
+}
+
+/** D-1113 '앞으로 1년' 한 줄 */
+export interface OfferYearRow {
+  /** 1년 일정표의 열쇠 또는 'rh:news' */
+  key: string
+  /** YYYY-MM-DD · YYYY-MM · '매달' */
+  on: string
+  /** 날 이름 그대로 */
+  text: string
+  /** 챙겨 드릴 일로 읽히는 글(없으면 careWord 로) */
+  care?: string
 }
 
 /** D-1012 제안서 한 장의 항목 하나 — 이름 · 어디까지 해 드리는지 · 금액(만원, 정하지 않았으면 null) */

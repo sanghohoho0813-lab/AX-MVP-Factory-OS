@@ -510,6 +510,15 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     effect: '인쇄 · 복사하면 3일 뒤 반응을 확인할 일이 생기고, 하기로 하시면 계약 완료 창이 이 항목 · 금액으로 채워져 열려요.',
     next: '자주 쓰는 제안을 묶음으로 골라 쓰게 해요.',
   },
+  'fn-offer-year': {
+    label: '제안서에 앞으로 1년 넣기',
+    menu: 'sales',
+    basicOnly: true,
+    what: '신고 · 주주총회 · 확인서 만료처럼 이 회사에 돌아오는 날을 골라 제안서에 넣어요.',
+    why: '매달 비용을 내면 무엇을 챙겨 주는지 종이에서 바로 보이게 하려고 있어요.',
+    effect: '매달 받는 일로 계약하면 그 날들이 일정과 ‘이번 달 한 일 알리기’ 에도 나와요.',
+    next: '고객마다 자주 고르는 날을 먼저 골라 드려요.',
+  },
   'fn-sales-tab-proposal': {
     label: '상품·제안',
     menu: 'sales',

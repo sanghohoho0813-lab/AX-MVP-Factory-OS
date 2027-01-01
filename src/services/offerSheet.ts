@@ -9,7 +9,7 @@
  *  - 저장은 있던 제안 칸(sales.proposal) — 이름 · 합계는 예전 모양 그대로라 반응 확인(pitchFollow) · 계약 완료 창(salesContract)이 그대로 읽는다.
  * 규칙으로 만든 글이다(AI 아님).
  */
-import type { ClientOpsRecord, SalesOfferLine } from '../types/clientOps'
+import type { ClientOpsRecord, OfferYearRow, SalesOfferLine } from '../types/clientOps'
 import { SALES_INTERESTS } from '../content/salesCatalog'
 import { openRequests, requestProgress, dueMd } from './docRequests'
 import { offerSent } from './pitchState'
@@ -17,6 +17,8 @@ import { scenarioAnswer, type QuestionKey } from './scenarioAnswers'
 import { withProposal } from './proposalRecord'
 import { VOICES_MAX, type Voice } from './clientReviews'
 import { customerWho } from './customerWho'
+import { offerYearDoc, type OfferYearDoc } from './offerYear'
+import { normalizeOfferYear } from './offerYearShape'
 import { wonOf } from '../lib/format'
 
 /** 한 장에 담는 항목 수 · 글자 수 */
@@ -152,10 +154,12 @@ export interface OfferInput {
   voices?: readonly string[]
   /** D-1099 함께한 결과 — 고른 열쇠 */
   results?: readonly string[]
+  /** D-1113 앞으로 1년 — 고른 날 */
+  year?: readonly OfferYearRow[]
 }
 
 /** 저장 · 종이에 쓰기 전 — 빈 이름 · 같은 이름은 빼고 칸마다 길이를 맞춘다 */
-export function cleanOffer(input: OfferInput): { heard: string[]; lines: SalesOfferLine[]; terms: string; voices?: string[]; results?: string[] } {
+export function cleanOffer(input: OfferInput): { heard: string[]; lines: SalesOfferLine[]; terms: string; voices?: string[]; results?: string[]; year?: OfferYearRow[] } {
   const lines: SalesOfferLine[] = []
   for (const l of input.lines) {
     const name = tidy(l.name, OFFER_NAME_MAX)
@@ -164,12 +168,14 @@ export function cleanOffer(input: OfferInput): { heard: string[]; lines: SalesOf
   }
   const voices = [...new Set(input.voices ?? [])].slice(0, VOICES_MAX)
   const results = [...new Set(input.results ?? [])].slice(0, 5)
+  const year = normalizeOfferYear(input.year)
   return {
     heard: [...new Set(input.heard.map((h) => tidy(h, OFFER_SCOPE_MAX)).filter(Boolean))].slice(0, OFFER_HEARD_MAX),
     lines: lines.slice(0, OFFER_LINES_MAX),
     terms: tidy(input.terms, OFFER_TERMS_MAX),
     ...(voices.length ? { voices } : {}),
     ...(results.length ? { results } : {}),
+    ...(year.length ? { year } : {}),
   }
 }
 
@@ -198,6 +204,8 @@ export interface OfferDoc {
   voices: { text: string; who: string }[]
   /** D-1099 함께한 결과 — 고른 줄의 지금 글 */
   results: string[]
+  /** D-1113 앞으로 1년(없으면 rows 가 비어 있다) */
+  year: OfferYearDoc
   asks: { label: string; by: string }[]
   steps: string[]
   note: string
@@ -215,7 +223,7 @@ function offerAsks(record: ClientOpsRecord, today: string): OfferDoc['asks'] {
 }
 
 export function buildOfferDoc(record: ClientOpsRecord, input: OfferInput, today: string, sender: OfferSender, voices: readonly Voice[] = [], results: readonly string[] = []): OfferDoc {
-  const { voices: _, results: __, ...c } = cleanOffer(input)
+  const { voices: _, results: __, year, ...c } = cleanOffer(input)
   return {
     companyName: record.companyName,
     who: customerWho(record),
@@ -225,6 +233,7 @@ export function buildOfferDoc(record: ClientOpsRecord, input: OfferInput, today:
     open: c.lines.filter((l) => l.fee === null).length,
     voices: voices.map((v) => ({ text: v.text, who: v.who })),
     results: [...results],
+    year: offerYearDoc(year, c.lines.some((l) => l.monthly), today),
     asks: offerAsks(record, today),
     steps: [
       '이 제안서로 해 드릴 일과 비용을 정합니다',
@@ -263,6 +272,7 @@ export function offerKakao(d: OfferDoc): string {
   if (d.lines.length > 1) out.push(`합계 ${offerTotalText(d)}`)
   if (d.terms) out.push(`비용 조건: ${d.terms}`)
   out.push('')
+  if (d.year.rows.length) out.push(`■ ${d.year.title}`, ...d.year.rows.map((r) => `- ${r.when} ${r.text}`), '')
   if (d.results.length) out.push('■ 지금까지 함께한 결과', ...d.results.map((x) => `- ${x}`), '')
   if (d.voices.length) out.push('■ 먼저 함께한 분의 말씀', ...d.voices.flatMap((v) => [`"${v.text}"`, `- ${v.who}`]), '')
   if (d.asks.length) out.push('■ 보내 주실 자료', ...d.asks.map((a) => `- ${a.label}${a.by ? ` (${a.by}까지)` : ''}`), '')
@@ -280,7 +290,7 @@ export function withOfferSheet(record: ClientOpsRecord, input: OfferInput, at?: 
   const c = cleanOffer(input)
   if (c.lines.length === 0) return record
   const prev = record.sales?.proposal
-  const same = !!prev && prev.status !== '계약 완료' && JSON.stringify([prev.lines ?? [], prev.terms ?? '', prev.heard ?? [], prev.voices ?? [], prev.results ?? []]) === JSON.stringify([c.lines, c.terms, c.heard, c.voices ?? [], c.results ?? []])
+  const same = !!prev && prev.status !== '계약 완료' && JSON.stringify([prev.lines ?? [], prev.terms ?? '', prev.heard ?? [], prev.voices ?? [], prev.results ?? [], prev.year ?? []]) === JSON.stringify([c.lines, c.terms, c.heard, c.voices ?? [], c.results ?? [], c.year ?? []])
   if (same && (prev.status === '제안서 작성' || offerSent(prev.status))) return record
   return withProposal(
     record,
@@ -295,6 +305,7 @@ export function withOfferSheet(record: ClientOpsRecord, input: OfferInput, at?: 
       ...(c.heard.length ? { heard: c.heard } : {}),
       ...(c.voices?.length ? { voices: c.voices } : {}),
       ...(c.results?.length ? { results: c.results } : {}),
+      ...(c.year?.length ? { year: c.year } : {}),
     },
     at,
   )

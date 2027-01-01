@@ -25,6 +25,7 @@ import {
 } from '../types/clientOps'
 import { withActivity } from './clientOpsActivity'
 import { localDateOf } from '../lib/appClock'
+import { normalizeOfferYear } from './offerYearShape'
 
 /** 단계 이력은 이만큼만 남긴다 */
 const HISTORY_LIMIT = 60
@@ -80,6 +81,7 @@ function normalizeProposal(p: Record<string, unknown>): SalesProposal {
   const heard = strList(p.heard)
   const voices = strList(p.voices).slice(0, 2)
   const results = [...new Set(strList(p.results))].slice(0, 5)
+  const year = normalizeOfferYear(p.year)
   return {
     packages: [...new Set(strList(p.packages))],
     feeManwon: n(p.feeManwon, 0),
@@ -93,6 +95,7 @@ function normalizeProposal(p: Record<string, unknown>): SalesProposal {
     ...(heard.length ? { heard } : {}),
     ...(voices.length ? { voices } : {}),
     ...(results.length ? { results } : {}),
+    ...(year.length ? { year } : {}),
   }
 }
 

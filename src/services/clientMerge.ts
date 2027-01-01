@@ -503,6 +503,7 @@ const PATH_LABEL: Record<string, string> = {
   'sales.source': '어떻게 알게 됐나',
   'sales.referrer': '소개한 사람',
   'sales.referCode': '소개한 분',
+  'sales.proposal': '제안서',
 }
 const FOLLOWERS: Record<string, readonly string[]> = { 'sales.stage': ['sales.history', 'sales.movedAt'] }
 

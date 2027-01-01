@@ -226,11 +226,14 @@ export function contractCloseDraft(
   // D-1013 다시 시작할 일에 지난번 잔금이 걸려 있으면 — 다시 시작하는 순간 '받을 때가 됐나요?' 가 새 일이 끝날 때까지 안 뜬다
   const waiting = (works ?? []).filter((w) => w.state === 'done' && w.key).flatMap((w) => record.fees.filter((f) => f.serviceKey === w.key && f.conditionKind === 'project_done' && !f.conditionMetAt && !f.receivedAt))
   const feeWords = (list: readonly Pick<FeeItem, 'label' | 'amount'>[]) => list.map((f) => `${f.label}${f.amount ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`).join(' · ')
+  // D-1113 매달 받는 일로 제안한 것만 '챙겨 드립니다' 라고 적혀 나갔다
+  const days = offered.some((l) => l.monthly) ? (s?.proposal?.year ?? []).filter((y) => y.on >= opts.today.slice(0, y.on.length) && /^\d/.test(y.on)).length : 0
   const notes = offered.length
     ? [
         signedBefore ? `추가 계약이에요 — 계약일은 처음 계약한 날(${signedBefore}) 그대로 두었고, 받을 돈은 있던 것에 더해져요.` : '',
         waiting.length ? `지난번에 아직 안 받은 잔금이 있어요 — ${feeWords(waiting)}. 수금 탭에서 받을 때가 됐는지 먼저 확인하세요.` : '',
         skipped.length ? `이미 받을 돈에 있어 뺐어요 — ${skipped.join(' · ')}` : '',
+        days ? `제안서에 적은 '앞으로 1년' ${days}개는 저장하면 일정에 들어가요.` : '',
         terms ? `제안서 비용 조건 — ${terms}${half ? '. 그대로 계약금 · 잔금으로 나눠 두었어요.' : /절반|나눠|나누|분할|잔금|중도금/.test(terms) ? '. 받을 날이 다른 돈은 줄을 나누고, 저장한 뒤 수금 탭에서 날을 고치세요.' : ''}` : '',
       ].filter(Boolean)
     : []
