@@ -325,7 +325,8 @@ export function prefillStartupForm(form: StartupForm, facts: ClientFacts): { nex
     filled.push('창업일')
   }
   // D-1100 상황 질문에 대표가 답한 창업 형태 — 판정기에서 고른 것이 있으면 그것이 먼저
-  if (!next.startupForm && facts.startupSaid) {
+  // '잘 모르겠음' 은 답이 아니다 — 대표님이 답한 것이 있으면 그것으로
+  if ((!next.startupForm || next.startupForm === 'unknown') && facts.startupSaid) {
     next.startupForm = facts.startupSaid
     filled.push('창업 형태')
   }

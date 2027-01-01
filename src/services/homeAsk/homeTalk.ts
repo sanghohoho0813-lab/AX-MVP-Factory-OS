@@ -54,6 +54,23 @@ export const TALK_LABEL: Record<QuestionKey, string> = {
 }
 
 const HIRE = /뽑|채용|고용|구인|들이|들일|입사|모집|충원/
+/**
+ * 남의 사업을 넘겨받아 시작했다 · 같은 업종을 접었다 다시 시작했다 — 이 답 하나로 창업감면이 '어려움' 이 되고 세무사께 드리는 글에서도 빠진다.
+ * 그래서 '그렇게 시작했다' 가 또렷한 말만 읽는다. '인수인계 중 · 인수증 · 기계 한 대 인수 · 협력사 인수 검토 · 재창업자금 · 2호점' 은 그 이야기가 아니다.
+ */
+const TAKE = '(?:인수|양수|넘겨\\s*받)'
+const TAKEN_OVER = new RegExp(
+  [
+    `(?:하던|운영하던|(?:전|기존|예전|원래)\\s*(?:사장|대표|주인|업주)|남의?|남이|다른\\s*(?:분|사람)|지인|친척|아는\\s*(?:분|사람|형|언니|동생))[^]{0,24}${TAKE}`,
+    `${TAKE}[^]{0,12}(?:시작했|시작한|창업했|창업한|개업했|오픈했|차렸|열었)`,
+    `(?:기존\\s*)?사업(?:체)?(?:을|를|권을?)?\\s*(?:통째로|그대로|포괄)?\\s*${TAKE}`,
+    `(?:가게|식당|카페|미용실|학원|편의점|약국|병원)(?:을|를)?\\s*(?:통째로|그대로)?\\s*${TAKE}`,
+  ].join('|'),
+)
+const SAME_AGAIN = /(?:같은|똑같은|동일한?)\s*(?:업종|일|사업|장사|가게)[^]{0,20}(?:다시|재창업|새로|또)|(?:접었다가?|폐업(?:했다가?|하고|한\s*뒤|\s*후))[^]{0,14}(?:같은|똑같은|동일|그대로)/
+/** 시작할 때 이야기가 아니거나 아직 하지 않은 것 */
+const NOT_BEGAN = /인수\s*(?:인계|증|검토|계획|예정|제안|의향|협상|자금)|검토|예정|계획|생각|고민|하려|할까|할지|제안|의향|내년|앞으로|\d\s*호점|지점|분점|추가로|하나\s*더|자금|패키지|지원\s*사업|융자|교육/
+
 /** 주제 낱말 + (있으면) 행동 낱말 — 둘 다 한 마디 안에 있어야 읽는다 */
 const RULES: readonly { key: QuestionKey; topic: RegExp; act?: RegExp }[] = [
   { key: 'hireYouth', topic: /청년|20\s*대|신입|사회\s*초년/, act: HIRE },
@@ -76,8 +93,8 @@ const RULES: readonly { key: QuestionKey; topic: RegExp; act?: RegExp }[] = [
   { key: 'interior', topic: /(?:인테리어|리모델링)(?!\s*(?:업|회사|전문|사업|시공|자재|디자인))|매장\s*공사|사무실\s*공사/ },
   { key: 'highRateLoan', topic: /고금리|제\s*2\s*금융|저축\s*은행|캐피탈|카드\s*론|대부\s*업/ },
   { key: 'salesDrop', topic: /매출/, act: /줄었|줄어|떨어|급감|반\s*토막|감소|빠졌/ },
-  { key: 'acquired', topic: /인수|양수|넘겨\s*받|사업\s*양도|권리금/ },
-  { key: 'reopened', topic: /재창업|다시\s*창업|폐업.*다시|접었다가/ },
+  { key: 'acquired', topic: TAKEN_OVER },
+  { key: 'reopened', topic: SAME_AGAIN },
 ]
 
 /** '없음' 으로 읽는 말 — 같은 마디 안에서만 */
@@ -146,6 +163,7 @@ export function talkAnswers(text: string): TalkAnswer[] {
       if (!r.topic.test(c)) continue
       if (r.act && !r.act.test(c.replace(r.topic, ' '))) continue
       if (UNSURE.test(c)) continue
+      if ((r.key === 'acquired' || r.key === 'reopened') && NOT_BEGAN.test(c)) continue
       const done = DONE[r.key]
       const ended = !!done && done.re.test(c)
       const still = ended && (goesOn(r.key, r.act) || (!!done.no && PARTLY.test(c)))

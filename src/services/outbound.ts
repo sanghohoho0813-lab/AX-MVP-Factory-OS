@@ -136,6 +136,8 @@ export const FEE_AHEAD_DAYS = 2
 export const FEE_QUIET_DAYS = 7
 /** D-1103 받을 돈 — 몇 번 말씀드린 뒤에는 이만큼까지 쉬었다가(돈은 너무 오래 놓아 두지 않는다) */
 export const FEE_REST_MAX = 14
+/** D-1103 서류 — 몇 번 부탁드린 뒤에도 이만큼까지만 쉰다. 오래된 요청을 사람이 오늘 다시 부탁한 것인데 '기다린 만큼' 쉬면 석 달 동안 조용했다 */
+export const DOCS_REST_MAX = 14
 /** D-1103 다른 돈을 안내하는 날 같은 통에 넣으려면 이만큼은 지났어야(어제 말씀드린 돈을 또 적지 않는다) */
 const FEE_JOIN_DAYS = 3
 /** 받을 돈 — 이보다 오래 지난 미수금은 여기 말고 수금 탭에서(오래된 기록이 매일 쌓이지 않게) */
@@ -361,17 +363,24 @@ function gotNotices(record: ClientOpsRecord, today: string, sender: string): Out
   ]
 }
 
+/** 이 부탁을 언제부터 드리고 있나 — 주시기로 한 날이 있으면 그날부터 · 일부를 보내 주셔서 '받았어요' 를 드렸으면 그때부터(답을 주신 분이다) */
+function askedFrom(record: ClientOpsRecord, req: NonNullable<ClientOpsRecord['docRequests']>[number]): string {
+  const first = req.dueOn && (!req.resentAt || req.dueOn < req.resentAt) ? req.dueOn : req.sentAt
+  const got = Object.entries(record.notices ?? {}).filter(([k, v]) => k.startsWith(`got:${req.id}:`) && DAY.test(v)).map(([, v]) => v).sort().at(-1) ?? ''
+  return got > first ? got : first
+}
+
 function docsNotices(record: ClientOpsRecord, today: string, sender: string, skip: ReadonlySet<string>): OutboundNotice[] {
   // D-1073 이미 올리셨는데 우리가 아직 칸에 안 넣었다 — '도착하지 않아 다시 부탁' 이라고 보내지 않는다(오늘 '받은 서류' 줄이 먼저)
   if (waitingUploads(record.id) > 0) return []
   // D-666 '받았어요' 안내가 남은 서류를 같이 부탁한다 — 같은 요청을 두 줄로 띄우지 않는다
   const waiting = openRequests(record)
     .filter((req) => !skip.has(req.id))
-    .map((req) => ({ req, p: requestProgress(record, req, today), first: req.dueOn && (!req.resentAt || req.dueOn < req.resentAt) ? req.dueOn : req.sentAt }))
+    .map((req) => ({ req, p: requestProgress(record, req, today), first: askedFrom(record, req) }))
     .filter((x) => x.p.pending.length > 0)
   // D-1103 다른 요청을 다시 부탁드린 지 사흘 안이거나 오늘 새로 부탁드렸으면 또 재촉하지 않는다 — 며칠 뒤 한 통으로
   if (waiting.some((x) => (x.req.resentAt ? daysBetween(x.req.resentAt, today) < DOCS_NUDGE_DAYS : x.req.sentAt === today))) return []
-  const restOf = (x: (typeof waiting)[number]) => (x.req.resentAt ? nudgeRest(DOCS_NUDGE_DAYS, x.first, x.req.resentAt) : DOCS_NUDGE_DAYS)
+  const restOf = (x: (typeof waiting)[number]) => (x.req.resentAt ? nudgeRest(DOCS_NUDGE_DAYS, x.first, x.req.resentAt, DOCS_REST_MAX) : DOCS_NUDGE_DAYS)
   const ripe = waiting.filter((x) => x.p.waitingDays >= restOf(x))
   if (!ripe.length) return []
   // 한 요청을 다시 부탁할 때면 곧 때가 되는 다른 요청도 같은 통에(사흘 뒤 또 한 통 나가지 않게)

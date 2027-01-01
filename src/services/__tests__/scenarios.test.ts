@@ -275,6 +275,17 @@ for (const [k, word, own] of [['acquired', '넘겨받아', 'startup-acquire'], [
 }
 
 {
+  // D-1104 판정기에 '잘 모르겠음' 으로 저장한 뒤에 대표님이 답했으면 그 답으로 · 30% 이하로 넘겨받은 곳은 '안 됨' 이 아니라 확인
+  const form = (o: object) => ({ toolResults: [{ id: 'st', toolKey: 'startup-tax', title: '창업감면 판정', verdict: 'none', verdictLabel: '', summary: '', data: { form: o }, deadlines: [], createdAt: '2026-01-05T00:00:00.000Z' }] })
+  const vague = runScenarios(answered('acquired', { id: 'vague', ...form({ startupForm: 'unknown' }) }), today).find((x) => x.id === 'startup-new')
+  check("F17e '잘 모르겠음' 은 답이 아니다 — 대표님이 말한 대로(넘겨받음)", vague?.fit.kind === 'no' && vague.fit.why.includes('넘겨받아'), vague?.fit)
+  const small = runScenarios(answered('none', { id: 'small', ...form({ startupForm: 'acquisition', advanced: { assetTakeoverRatio: '20' } }) }), today).find((x) => x.id === 'startup-new')
+  check('F17f 넘겨받은 자산이 30% 이하라고 답한 곳 — 안 된다고 단정하지 않는다', small?.fit.kind !== 'no' && /30% 이하/.test(small?.fit.why ?? ''), small?.fit)
+  // 설계서에서 이어 열 때 — 형태를 아는 곳에 '새로 창업' 가정을 넣지 않는다(열기만 해도 답이 바뀌었다)
+  const open = (r: ClientOpsRecord) => buildSituationPlan('startup-hire', r, today).blocks.find((b) => b.key === 'startup')?.openPath ?? ''
+  check('F17g 설계서 → 창업감면 판정 — 넘겨받은 곳은 가정 없이 그 업체로만', open(answered('acquired')) === '/tools/startup-tax?client=said-acquired' && /preset=startup-new/.test(open(mk({ ...JSON.parse(JSON.stringify(diner)), id: 'fresh2' }))), [open(answered('acquired')), open(mk({ ...JSON.parse(JSON.stringify(diner)), id: 'fresh2' }))])
+}
+{
   // 설계서도 같은 판정 — '감면 가능성 높음' 이라고 하지 않는다 · '올해 포함 n년 남음' 도 없다
   const plan = (r: ClientOpsRecord) => buildSituationPlan('startup-hire', r, today).blocks.find((b) => b.key === 'startup')
   const taken = plan(answered('reopened', { businessAddress: '충청북도 청주시 흥덕구 1' }))

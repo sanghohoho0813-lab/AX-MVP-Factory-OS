@@ -36,8 +36,10 @@ export function yearDocsAsk(text: string): boolean {
  * '신고 전에 뭐 확인해야 돼' 처럼 방법을 묻는 말은 받지 않는다(대화로).
  */
 const TAX = new RegExp(`^${WHO}(?:세금|법인세|종합\\s*소득세|종소세|소득세)\\s*신고\\s*(?:하기\\s*)?(?:전|앞두고|앞둔)(?:에|으로)?\\s*(?:세무사(?:님)?(?:한테|에게|께)?\\s*)?(?:미리\\s*)?(?:확인|점검|챙길|챙겨|전할|알려\\s*줄|알릴|물어볼|여쭤볼|보낼)`)
+/** 글감 · 서류 부탁 이야기 — '법인세 신고 전 확인 블로그 글 · 신고 전에 확인할 서류 요청 문구 · 챙길 공제 안내' */
+const NOT_FILING = /릴스|쇼츠|숏츠|틱톡|스레드|쓰레드|블로그|포스팅|대본|콘텐츠|컨텐츠|카드\s*뉴스|게시물|인스타|유튜브|영상|캡션|글감|올릴\s*글|홍보|서류|공제|감면/
 export function filingAsk(text: string): boolean {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[.!~?]+$/, '')
-  return t.length >= 8 && t.length <= 44 && TAX.test(t) && !/(?:해야|하는\s*법|어떻게|뭐|뭘|무엇)/.test(t) && (DOCS_ASK.test(t) || /(?:확인|점검|거|것)$|(?:글|문구|문자|쪽지|안내|카톡)(?:을|를|좀|도)?\s*(?:좀\s*)?(?:줘|줄래|주세요|보여\s*줘|만들어\s*줘|써\s*줘)?$/.test(t))
+  return t.length >= 8 && t.length <= 44 && TAX.test(t) && !/(?:해야|하는\s*법|어떻게|뭐|뭘|무엇)/.test(t) && !NOT_FILING.test(t) && (DOCS_ASK.test(t) || /(?:확인|점검|거|것)$|(?:글|문구|문자|쪽지|안내|카톡)(?:을|를|좀|도)?\s*(?:좀\s*)?(?:줘|줄래|주세요|보여\s*줘|만들어\s*줘|써\s*줘)?$/.test(t))
 }
 export const greetPath = (kind: GreetKind | 'holiday', clientId = ''): string => `/?greet=${kind}${clientId ? `&only=${encodeURIComponent(clientId)}` : ''}`

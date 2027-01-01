@@ -69,9 +69,16 @@ export function subsidyBookOf(rows: readonly Pick<ModuleRow, 'id' | 'clientId' |
 /** 이름 견주기 — 띄어쓰기 · 괄호 · 가운뎃점을 뺀다('육아휴직 지원금(사업주)' = '육아휴직지원금') */
 const plain = (s: string) => s.replace(/\([^)]*\)/g, '').replace(/[\s·ㆍ・,]/g, '')
 
-/** 같은 지원금 이름인가 — 한쪽이 다른 쪽을 담고 있으면('2026 청년일자리도약장려금' ⊃ '청년일자리도약장려금') */
-export function sameSubsidy(a: string, b: string): boolean {
-  const [x, y] = [plain(a), plain(b)]
+/** '고용지원금 · 고용장려금' — 어느 지원금인지 적지 않은 이름. 그 회사의 어떤 고용지원금과도 같은 돈일 수 있다 */
+const ANY_HIRE = /^(?:20\d{2}년?도?)?(?:고용노동부|고용부)?고용(?:지원금|장려금)(?:신청|입금)?$/
+/** 고용노동부 지원금 이름인가 — 정부 지원사업 선정과 섞어 세지 않게 */
+export const isHireSubsidy = (name: string): boolean => /고용(?:지원금|장려금|촉진|유지|안정)|일자리도약|계속고용|대체인력|육아휴직|육아기|업무분담|워라밸|유연근무|정규직전환/.test(plain(name))
+
+/** 같은 지원금 이름인가(신청 건에 적은 이름, 받은 지원금 이름) — 한쪽이 다른 쪽을 담고 있으면('2026 청년일자리도약장려금' ⊃ '청년일자리도약장려금') */
+export function sameSubsidy(applied: string, b: string): boolean {
+  const [x, y] = [plain(applied), plain(b)]
+  // 신청 건에 '고용지원금' 이라고만 적었으면 받은 지원금 어느 것이든 그 돈이다(거꾸로 — 이름을 모르는 입금 — 는 다른 지원금일 수 있어 그대로 센다)
+  if (ANY_HIRE.test(x) && isHireSubsidy(b)) return true
   return x.length >= 4 && y.length >= 4 && (x.includes(y) || y.includes(x))
 }
 

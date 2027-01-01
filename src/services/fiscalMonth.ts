@@ -20,9 +20,24 @@ function fromResults(results: readonly unknown[] | undefined): number | null {
 
 export function settleMonthOf(record: ClientOpsRecord): number | null {
   const v = customFactValue(record, '결산월').trim()
-  // '6월 30일 · 매년 12월 31일 · 2026-12 · 12/31 · 12월말' — 숫자만 이으면 630 이 되어 모르는 것으로 읽혔다
-  const m = /(\d{1,2})\s*월/.exec(v) ?? /^(?:\d{4}[-./]\s*)?(\d{1,2})(?:[-./]\s*\d{1,2})?$/.exec(v)
-  const n = m ? Number(m[1]) : NaN
-  if (n >= 1 && n <= 12) return n
-  return fromResults(record.toolResults)
+  return monthIn(v) ?? fromResults(record.toolResults)
+}
+
+/**
+ * 적힌 글에서 결산하는 달 — '6월 30일 · 매년 12월 31일 · 2026-12 · 12/31 · 12월말'.
+ * 기간('1월 1일 ~ 12월 31일 · 4월~3월')이면 끝나는 달. 달이 둘인데 기간이 아니거나 1일로 끝나면(시작한 날) 모르는 것으로 둔다 —
+ * 시작한 달을 결산월로 읽으면 신고일이 통째로 어긋나 고객 글로 나간다.
+ */
+export function monthIn(text: string): number | null {
+  const v = text.trim()
+  const ok = (n: number) => (n >= 1 && n <= 12 ? n : null)
+  const one = (s: string): number | null => {
+    const words = [...s.matchAll(/(\d{1,2})\s*월\s*(?:(\d{1,2})\s*일)?/g)]
+    if (words.length > 1) return new Set(words.map((m) => m[1])).size === 1 ? ok(Number(words[0][1])) : null
+    if (words.length === 1) return words[0][2] === '1' || words[0][2] === '01' ? null : ok(Number(words[0][1]))
+    const m = /^(?:\D*)(?:\d{4}\s*[-./]\s*)?(\d{1,2})(?:\s*[-./]\s*(\d{1,2}))?\D*$/.exec(s.trim())
+    return m && !(m[2] && Number(m[2]) === 1) ? ok(Number(m[1])) : null
+  }
+  const span = /^(.*?\d.*?)\s*(?:~|\u223c|\u301c|부터|에서|\s[-–—]\s|(?:월|일)\s*[-–—]\s*)\s*(.*\d.*)$/.exec(v)
+  return span ? one(span[2].replace(/까지.*$/, '')) : one(v)
 }

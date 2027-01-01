@@ -17,7 +17,7 @@ import { serviceCallName } from '../content/clientOpsCatalog'
 import { wonShortText } from './feeAsk'
 import { isLoanApp } from './grants/afterShape'
 import { depositsOf } from './grants/deposits'
-import { sameSubsidy, type SubsidyBook } from './subsidyIncome'
+import { isHireSubsidy, sameSubsidy, type SubsidyBook } from './subsidyIncome'
 import { buildNameIndex, findClientNames, industryOf, regionOf, sizeBand } from './marketing/clientCase'
 
 /** 제안서에 넣는 줄 */
@@ -37,6 +37,10 @@ export interface TrackItem {
 const DAY = /^\d{4}-\d{2}-\d{2}/
 const squash = (v: string) => v.replace(/[\s·/,()]+/g, '')
 
+/** 업무 이름이 말하는 것 — 같은 일을 '고용지원금 1곳, 고용지원금 2곳' 처럼 두 줄로 세지 않게 */
+const LOAN_WORK = /정책자금|보증|융자/
+const HIRE_WORK = /고용\s*(?:지원금|장려금)/
+
 interface Done {
   grants: number
   loan: boolean
@@ -48,24 +52,25 @@ interface Done {
 /** 한 업체와 이룬 것 */
 function doneOf(r: ClientOpsRecord, book?: Pick<SubsidyBook, 'paid'>): Done {
   const apps = (r.fundingApplications ?? []).filter((a) => a.status === 'selected')
-  const won = apps.filter((a) => isLoanApp(a) === false)
+  // 고용지원금을 신청 건으로 적어 둔 것은 '정부 지원사업 선정' 이 아니라 고용지원금으로
+  const won = apps.filter((a) => isLoanApp(a) === false && !isHireSubsidy(a.programName))
   const paid = apps.map((a) => depositsOf(a).reduce((s, d) => s + d.amount, 0))
-  const loan = apps.some((a, i) => isLoanApp(a) === true && paid[i] > 0)
+  let loan = apps.some((a, i) => isLoanApp(a) === true && paid[i] > 0)
   // 받은 고용지원금 — 같은 이름의 입금을 신청 건으로도 적어 두었으면 그쪽 돈만(두 번 세지 않는다)
   const paidApps = apps.filter((_, i) => paid[i] > 0).map((a) => a.programName)
   const extra = (book?.paid ?? []).filter((p) => !paidApps.some((n) => sameSubsidy(n, p.programName))).reduce((s, p) => s + p.amount, 0)
-  const subsidy = (book?.paid.length ?? 0) > 0
+  let subsidy = (book?.paid.length ?? 0) > 0 || apps.some((a, i) => isHireSubsidy(a.programName) && paid[i] > 0)
   const works: string[] = []
   for (const k of Object.keys(r.services ?? {}) as ServiceKey[]) {
     const st = serviceStateOf(r.services, k)
     if (st.status !== 'done') continue
     const name = serviceCallName(k).trim()
     if (!name || works.includes(name)) continue
-    // 같은 일을 두 줄로 세지 않는다 — 신청 건으로 센 자금 · 지원사업
-    if (loan && /정책자금|보증|융자/.test(name)) continue
+    // 같은 일을 두 줄로 세지 않는다 — 신청 건으로 센 지원사업 · 자금과 고용지원금은 마친 업무도 그 줄에
     if (won.length && /지원\s*사업/.test(name)) continue
-    if (subsidy && /고용\s*지원금|고용\s*장려금/.test(name)) continue
-    works.push(name)
+    if (HIRE_WORK.test(name)) subsidy = true
+    else if (LOAN_WORK.test(name)) loan = true
+    else works.push(name)
   }
   return { grants: won.length, loan, subsidy, money: paid.reduce((s, n) => s + n, 0) + extra, works }
 }
@@ -122,7 +127,9 @@ export function trackItems(records: readonly ClientOpsRecord[], o: { for?: Pick<
 /** 고른 것만 지금 기록으로 — 그 사이 되돌렸거나 없어진 것은 빠진다. 고른 차례 그대로 */
 export function pickTrack(items: readonly TrackItem[], keys: readonly string[] | undefined): TrackItem[] {
   const by = new Map(items.map((x) => [x.key, x]))
-  return [...new Set(keys ?? [])].flatMap((k) => by.get(k) ?? []).slice(0, RESULTS_MAX)
+  // 예전에 고른 'work:고용지원금 · work:정책자금' 은 지금 한 줄로 합친 그 줄이다
+  const now = (k: string) => (by.has(k) || !k.startsWith('work:') ? k : HIRE_WORK.test(k) ? 'subsidy' : LOAN_WORK.test(k) ? 'loan' : k)
+  return [...new Set((keys ?? []).map(now))].flatMap((k) => by.get(k) ?? []).slice(0, RESULTS_MAX)
 }
 
 /** 내 정보 '확인된 사실' 에 넣을 한 줄 — 비슷한 회사 · 돈의 합은 빼고 · 오늘 기준 */

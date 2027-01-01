@@ -386,11 +386,13 @@ function startupBlock(record: ClientOpsRecord, facts: ClientFacts, today: string
     need('회사 주소(권역)', startupRegion(facts.address).region ? facts.address : ''),
     need('업종', facts.industry ? facts.industryText || facts.industry : ''),
   ]
-  const base = { key: 'startup' as const, label: '창업감면', won: 0, laterWon: 0, amount: '', needs, openPath: scenarioPath({ id: 'startup-new', module: 'startup-tax' }, record.id), openLabel: '창업감면 판정에서 이어서' }
+  const base = { key: 'startup' as const, label: '창업감면', won: 0, laterWon: 0, amount: '', needs, // 창업 형태를 이미 아는 회사(넘겨받음 · 법인전환 …)는 '새로 창업' 가정을 넣지 않고 연다 — 열기만 해도 답이 새로 창업한 것으로 바뀌었다
+    openPath: startedAs(record, facts).said ? `/tools/startup-tax?client=${encodeURIComponent(record.id)}` : scenarioPath({ id: 'startup-new', module: 'startup-tax' }, record.id), openLabel: '창업감면 판정에서 이어서' }
   const core = needs.slice(0, 2).filter((n) => !n.ok)
   if (core.length) return { ...base, state: 'need', headline: `${josa(core.map((n) => n.label).join(' · '), '을/를')} 받으면 창업감면도 같이 판정해요`, lines: [], assumptions: [] }
   // D-1100 창업 형태는 판정기에서 고른 답 · 상황 질문의 대표 답 그대로 — 모르면 새로 창업한 회사로 보고(그렇게 봤다고 적는다)
-  const mine = savedStartupFor(record).form
+  const saved = savedStartupFor(record).form
+  const mine = saved?.startupForm && saved.startupForm !== 'unknown' ? saved : null
   const kind = mine?.startupForm || facts.startupSaid || ''
   const r = judge({ ...startupFormOf(facts, { startupForm: kind || 'brand_new' }), ...(mine?.startupForm ? { advanced: mine.advanced } : {}) }, new Date(`${today}T00:00:00`))
   if (r.notice) return { ...base, state: 'need', headline: r.notice, lines: [], assumptions: [] }

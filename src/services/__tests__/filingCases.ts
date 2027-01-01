@@ -8,7 +8,8 @@ import { normalizeClientOps } from '../clientOpsService'
 import { withFactValue } from '../customerFacts'
 import { filingCheckOf, filingRows, filingSeason, filingText, nextFiling } from '../filingCheck'
 import { clientFacts } from '../../tools/shared/clientPrefill'
-import { greetNotice, greetSeasonNext, seasonsNow } from '../greeting'
+import { greetNotice, greetRows, greetSeasonNext, seasonsNow } from '../greeting'
+import { monthIn } from '../fiscalMonth'
 import { greetWordOf, isGreetKey } from '../greetMark'
 import { buildYearPlan } from '../yearPlan'
 import { yearDocsOf } from '../yearDocs'
@@ -87,6 +88,10 @@ export function runFiling(check: Check): void {
   const noLab = ['설립 준비 중', '2027년 9월 설립 예정', '신청 중', '미설립', '없어요', '인정 취소(2026-05-01)', '연구소 설립 검토', '인정 심사 중']
   check('FC12 준비 · 예정 · 신청 · 취소한 연구소를 있다고 하지 않는다', noLab.every((v) => ask(lab(v)) === ''), noLab.map((v) => `${v} → ${ask(lab(v))}`))
   check('FC12b 있는 연구소는 그대로', ['기업부설연구소(2025-03-10 인정)', '있음', '연구개발전담부서 2024.5.2 인정', '2024-05-02 인정 · 변경신고 예정'].every((v) => /가 있습니다/.test(ask(lab(v)))), ask(lab('있음')))
+  const notYet = ['인정받을 예정', '인정서 없음', '2027년 인정 목표', '2026년 불인정', '아직 없음', '관심 있음', '검토 중', '폐지', '만료', '기업부설연구소 (설립 예정)', '신청했는데 탈락']
+  check('FC12d 없거나 아직 아닌 연구소를 세무사께 있다고 하지 않는다', notYet.every((v) => ask(lab(v)) === ''), notYet.map((v) => `${v} → ${ask(lab(v))}`))
+  const has = ['있음(연구원 1명 충원 예정)', '있음, 벤처 신청 중', '보유 (주소 변경 신고 준비 중)', '2025년 신청, 2026-03-02 인정', '전담부서 있음 · 연구소로 전환 준비']
+  check('FC12e 있는 연구소 뒤에 붙은 다른 예정 때문에 없다고 하지 않는다', has.every((v) => /가 있습니다/.test(ask(lab(v)))), has.map((v) => `${v} → ${ask(lab(v))}`))
   const march = { customFields: [{ id: 'm', group: 'identity', label: '결산월', value: '3월' }] }
   check('FC12c 결산이 끝난 뒤 인정받은 연구소는 그 사업연도에 없던 것이다(3월 결산 · 5월 인정)', ask(lab('기업부설연구소(2027-05-10 인정)', march), '2027-06-01') === '' && /있습니다/.test(ask(lab('기업부설연구소(2027-03-10 인정)', march), '2027-06-01')), ask(lab('기업부설연구소(2027-05-10 인정)', march), '2027-06-01'))
   const said = (k: string) => rec({ decided: { [`scn.${k}`]: { a: 'yes', at: at('2026-05-01') } } })
@@ -99,6 +104,12 @@ export function runFiling(check: Check): void {
   const markOn = (t: string) => nextFiling(sept, clientFacts(sept, new Date(`${t}T00:00:00`)), t)
   check('FC15 신고일이 새해로 밀려도 해마다 다른 표시(9월 결산)', markOn('2028-12-01')?.mark === 'greet:2028-tax' && markOn('2029-12-01')?.mark === 'greet:2029-tax', [markOn('2028-12-01'), markOn('2029-12-01')])
   check('FC16 결산월을 모르는 법인은 12월 결산으로 봤다고 밝힌다 · 적혀 있으면 안 적는다', /\(12월 결산 기준\)/.test(text) && /결산월이 기록에 없어/.test(care(grown)) && !/12월 결산 기준/.test(filingText(sept, filingCheckOf(sept, '2028-12-01')!, '2028-12-01')), care(grown))
+  const months: [string, number | null][] = [['1월 1일 ~ 12월 31일', 12], ['매년 1월 1일부터 12월 31일까지', 12], ['7월 1일 ~ 6월 30일', 6], ['4월~3월', 3], ['2026-01-01 ~ 2026-12-31', 12], ['6월 30일', 6], ['12/31', 12], ['2026-12', 12], ['12월말', 12], ['매년 3월말', 3], ['12월 결산법인', 12], ['6월 · 12월', null], ['1월 1일', null], ['모름', null]]
+  check('FC18 결산월 — 기간으로 적었으면 끝나는 달 · 시작한 날이나 헷갈리는 글은 모르는 것으로', months.every(([v, want]) => monthIn(v) === want), months.map(([v]) => `${v} → ${monthIn(v)}`))
+  // 신고 사흘 전에 다른 글이 갔다 — 쉬었다가는 신고가 지난다
+  const told3 = { ...grown, notices: { 'fee:x': '2027-03-27' } } as ClientOpsRecord
+  const restOn = (t: string) => greetRows([told3], filingSeason(t), t)[0]?.rest ?? ''
+  check('FC19 신고 직전에는 쉬지 않는다 · 아직 넉넉하면 쉰다', restOn('2027-03-28') === '' && restOn('2027-03-29') === '' && /부터$/.test(greetRows([{ ...grown, notices: { 'fee:x': '2027-03-01' } } as ClientOpsRecord], filingSeason('2027-03-02'), '2027-03-02')[0]?.rest ?? ''), [restOn('2027-03-28'), restOn('2027-03-29')])
   const older = { ...grown, customFields: relief(2024, '창업중소기업 세액감면 300만원(법인세 신고서)').customFields } as ClientOpsRecord
   check('FC17 바로 앞 해가 아니어도 세무사가 이미 아는 공제는 묻지 않는다', !ids(older, T).includes('startup') && ids(older, T).includes('staff'), ids(older, T))
 
@@ -116,6 +127,8 @@ export function runFiling(check: Check): void {
   const ones = ['한빛정밀 세금 신고 전 확인 보내 줘', '한빛정밀 법인세 신고 전에 세무사한테 전할 글 줘']
   check('FC9c 업체를 말하면 그 업체 것만', ones.every((s) => one(s) === '/?greet=tax&only=f1'), ones.map((s) => `${s} → ${one(s)}`))
   const not = ['법인세 신고 전에 뭐 확인해야 돼', '세금 신고 언제야', '법인세 신고 전에 어떻게 준비해', '내일 세금 신고 전 확인 보내기 넣어 줘', '세금 신고 안내 글 릴스 대본 써 줘']
+  const topics = ['법인세 신고 전 확인 블로그 글', '세금 신고 전에 챙길 것 릴스 대본 써 줘', '법인세 신고 전에 챙길 공제 안내', '한빛정밀 법인세 신고 전에 확인할 서류 요청 문구 줘', '종합소득세 신고 전 확인 카드뉴스 만들어 줘']
+  check('FC9d 글감 · 서류 부탁은 가로채지 않는다', topics.every((s) => !one(s).startsWith('/?greet=tax')), topics.map((s) => `${s} → ${one(s)}`))
   check('FC9b 방법 · 날짜 · 할 일 · 글 주제는 받지 않는다', not.every((s) => cmd(s) !== '/?greet=tax'), not.map((s) => `${s} → ${cmd(s)}`))
   const plan = (r: ClientOpsRecord) => buildYearPlan(r, [], [], T).months.flatMap((m) => m.items).find((x) => x.id === 'tx:filing' || x.id === 'yd:filing')
   check('FC10 1년 일정표의 신고 줄에서 바로 — 계약 고객이고 확인할 것이 있을 때만', plan(grown)?.path === '/?greet=tax&only=f1' && !plan({ ...grown, status: 'waiting' } as ClientOpsRecord)?.path && !plan(rec({ representativeBirth: '', establishedAt: '2024-03-02' }))?.path, plan(grown))

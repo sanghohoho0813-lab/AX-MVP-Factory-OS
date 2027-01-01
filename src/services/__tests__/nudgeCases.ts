@@ -33,7 +33,15 @@ export function runNudge(check: (name: string, ok: boolean, detail?: unknown) =>
   check('ND1b 전화를 권할 때 — 두 번 넘게 · 열흘 넘게', !longAsked(3, '2027-01-04', '2027-01-07', '2027-01-20') && longAsked(3, '2027-01-04', '2027-01-10', '2027-01-16') && !longAsked(3, '2027-01-04', '2027-01-08', '2027-01-09'))
 
   const one = run(mk({ docRequests: [req('r1', '2027-01-04', ['부가세 증명'])] }), 'docs', '2027-01-04', 90)
-  check('ND2 안 오는 서류 — 석 달에 다섯 번(3 · 6 · 12 · 24 · 48일째)', one.on.join() === ['2027-01-07', '2027-01-10', '2027-01-16', '2027-01-28', '2027-02-21'].join(), one.on)
+  check('ND2 안 오는 서류 — 석 달에 아홉 번 안쪽(3 · 6 · 12 · 24일째 · 그 뒤로는 두 주마다)', one.on.slice(0, 5).join() === ['2027-01-07', '2027-01-10', '2027-01-16', '2027-01-28', '2027-02-11'].join() && one.on.length <= 9, one.on)
+  // 사람이 오래된 요청을 다시 부탁한 뒤 — 기다린 만큼(91일) 쉬면 석 달 동안 조용했다
+  const old = mk({ docRequests: [req('r1', '2027-01-04', ['부가세 증명'], { resentAt: '2027-04-05' })] })
+  const next = Array.from({ length: 30 }, (_, i) => day('2027-04-05', i)).find((d) => outboundNotices([old], d).some((n) => n.kind === 'docs'))
+  check('ND2c 석 달 전 요청을 오늘 다시 부탁하면 두 주 안에 다시 알려 준다', next === '2027-04-19', next)
+  // 일부를 보내 주셔서 '받았어요' 를 드린 뒤에는 처음부터 다시 센다
+  const part = mk({ docRequests: [req('r1', '2027-01-04', ['부가세 증명', '임대차 메모'], { resentAt: '2027-02-22' })], notices: { 'got:r1:1': '2027-02-22' } })
+  const after = Array.from({ length: 30 }, (_, i) => day('2027-02-22', i)).find((d) => outboundNotices([part], d).some((n) => n.kind === 'docs')) ?? ''
+  check('ND2d 일부를 보내 주신 뒤에는 사흘부터 · 전화를 권하지 않는다', after === '2027-02-25' && !outboundNotices([part], after).find((n) => n.kind === 'docs')?.doubt, after)
   check('ND2b 몇 번 부탁드린 뒤에는 전화를 권한다 — 화면에만 · 고객 글에는 없다', !one.seen[0].doubt && !one.seen[1].doubt && one.seen[2].doubt === CALL_HINT && one.seen.every((n) => !n.text.includes('전화로')), one.seen.map((n) => n.doubt))
 
   const two = run(mk({ docRequests: [req('r1', '2027-01-04', ['부가세 증명', '임대차 메모']), req('r2', '2027-01-06', ['대표님 생년월일', '부가세 증명'])] }), 'docs', '2027-01-04', 60)

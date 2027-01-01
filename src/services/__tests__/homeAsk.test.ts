@@ -344,6 +344,11 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   const off = talk.filter(([t, k, w]) => one(t, k) !== w).map(([t, k, w]) => `${t} → ${one(t, k)}(바른 값 ${w})`)
   check('D-1009 끝난 일 · 안 한다는 말 · 모른다는 말은 있음으로 읽지 않는다 · 지금 있는 것 · 계획은 그대로', off.length === 0, off.join(' / '))
+  // 이 답 하나로 창업감면이 '어려움' 이 되고 세무사께 드리는 글에서도 빠진다 — 그렇게 시작한 것이 또렷한 말만
+  for (const s of ['담당 직원이 바뀌어서 인수인계 중이래', '중고 프레스 한 대 인수했대', '인수증 받았대', '내년에 협력사 인수 검토 중이래', '재창업자금 받고 싶대', '2호점 다시 창업했대', '권리금 주고 들어왔대', '공장 인수했대', '폐업했다가 다시 창업했대', '카페 2호점을 인수했대', '사업을 인수할 예정이래'])
+    check(`D-1104 넘겨받음 · 같은 업종 재창업이라고 읽지 않는다 — ${s}`, !talkAnswers(s).some((a) => a.key === 'acquired' || a.key === 'reopened'), talkAnswers(s))
+  for (const [s, k] of [['전 사장님한테 가게를 넘겨받아 시작했대', 'acquired'], ['남이 하던 사업을 인수했대', 'acquired'], ['식당을 통째로 인수했대', 'acquired'], ['아는 형이 하던 공장을 인수해서 시작하셨대', 'acquired'], ['기존 사업체를 포괄 양수했대', 'acquired'], ['같은 업종을 접었다가 다시 시작했대', 'reopened'], ['폐업하고 같은 일을 다시 시작했대', 'reopened']] as const)
+    check(`D-1104 또렷한 말은 읽는다 — ${s}`, one(s, k) === 'yes', talkAnswers(s))
   const facts = newFacts(talkAnswers('청년 뽑는대, 가지급금도 있어'), (k) => scenarioAnswer(stored, k))
   check('D-502 이미 같은 답이 적힌 사정은 다시 기록하자고 안 함 · 가정은 기록 대상 아님', facts.map((f) => f.key).join(',') === 'loan' && newFacts(talkAnswers('청년 뽑으면 얼마?'), () => null).length === 0)
   // 실제 엔진 — 청년 채용 '예' 를 넣으면 전에 물어보던 상황이 맞음으로 열린다

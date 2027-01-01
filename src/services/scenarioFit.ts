@@ -235,12 +235,14 @@ function specialCorpFit(c: FitContext, what: string, q: QuestionKey, yes: string
 const RND_INDUSTRY = /제조|소프트웨어|정보통신|정보서비스|IT|아이티|연구|개발|엔지니어링|바이오|전자|기계|화학|의료기기|반도체|설계|플랫폼|인공지능|AI|데이터|부품|소재|장비|시스템/i
 
 /** 창업을 어떻게 시작했나 — 창업감면 판정기에서 고른 답 → 상황 질문에 대표가 답한 것. said 가 비면 새로 창업했거나 모른다 */
-export function startedAs(record: ClientOpsRecord, facts: Pick<ClientFacts, 'startupSaid'>): { said: string; not: boolean } {
-  const form = savedStartupFor(record).form
+export function startedAs(record: ClientOpsRecord, facts: Pick<ClientFacts, 'startupSaid'>): { said: string; not: boolean; kind: string } {
+  const saved = savedStartupFor(record).form
+  // '잘 모르겠음' 은 답이 아니다
+  const form = saved?.startupForm && saved.startupForm !== 'unknown' ? saved : null
   const kind = form?.startupForm || facts.startupSaid || ''
   const not = form?.startupForm ? notNewStart(form) : kind === 'acquisition' || kind === 'reopen_same'
   const said = kind === 'acquisition' ? '남의 사업을 넘겨받아 시작함' : kind === 'succession' ? '가족이 하던 사업을 물려받음' : kind === 'reopen_same' ? '같은 업종을 접고 다시 시작함' : kind === 'conversion' ? '개인사업자에서 법인으로 바꿈' : ''
-  return { said, not }
+  return { said, not, kind }
 }
 
 export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
@@ -416,6 +418,7 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
       if (!est || months === null) return data('설립일을 알면 판단해요(창업 5년 안이 대상)', ['설립일(창업일)'])
       // D-1090 감면은 '창업일부터 5년' 이 아니라 처음 소득이 난 해부터 5개 과세연도 — 첫 해들이 적자였으면 아직 남아 있을 수 있다
       if (offList) return no(offList)
+      if (began?.said && !began.not && began.kind === 'acquisition') return data(`${began.said} — 넘겨받은 자산이 30% 이하면 창업으로 볼 수 있어요(세무사 확인)`, ['사업 양수도 계약서'])
       if (began?.said) return no(`${began.said} — 새로 창업한 경우가 아니에요`)
       if (months >= 60) return no(`설립 ${est} — 창업 5년이 지났어요(처음 이익이 난 해부터 5년이라, 첫 몇 해가 적자였으면 창업감면 판정에서 확인)`)
       return fit(`설립 ${est} — 창업 ${Math.floor(months / 12)}년 ${months % 12}개월(5년 안)`)

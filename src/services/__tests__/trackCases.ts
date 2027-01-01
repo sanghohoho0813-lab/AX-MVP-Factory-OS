@@ -1,5 +1,6 @@
 /** D-1099 함께한 결과 — 기록에서 센 것만 · 이름 0 · 고른 것만(후기 묶음에서 돌린다) */
 import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
+import { BUILTIN_SERVICES, registerCustomServices } from '../../content/clientOpsCatalog'
 import { normalizeClientOps } from '../clientOpsService'
 import { RESULTS_MAX, pickTrack, trackFactLine, trackItems, withTrackFact } from '../trackRecord'
 import { buildOfferDoc, offerKakao, savedOffer, withOfferSheet } from '../offerSheet'
@@ -65,6 +66,16 @@ export function runTrack(check: (name: string, ok: boolean, detail?: unknown) =>
   check('TR19c 신청 건으로도 적은 같은 지원금의 돈은 두 번 더하지 않는다', /더하면 2,360만원/.test(pick(trackItems(both, { subsidy: new Map([['h', got(3_600_000)]]) }), 'money')), trackItems(both, { subsidy: new Map([['h', got(3_600_000)]]) }).map((x) => x.text))
   const worked = [c('i', '미래정공', { services: { employmentSubsidy: { status: 'done', completedAt: '2026-11-01', updatedAt: AT }, subsidy: { status: 'done', completedAt: '2026-11-01', updatedAt: AT } } })]
   check('TR19d 고용지원금 업무를 마친 것과 두 줄로 세지 않는다', trackItems(worked, { subsidy: new Map([['i', got(3_600_000)]]) }).filter((x) => /고용지원금/.test(x.text)).length === 1, trackItems(worked, { subsidy: new Map([['i', got(3_600_000)]]) }).map((x) => x.text))
+  // 직접 만든 업무 '고용지원금' 을 마친 세 곳 가운데 한 곳만 수령 확인 — 두 줄('1곳 · 2곳')로 나가지 않게
+  registerCustomServices([{ ...BUILTIN_SERVICES[0], key: 'custom_hire' as never, label: '고용지원금', shortLabel: '고용지원금' }])
+  const three = [1, 2, 3].map((i) => c(`w${i}`, `온새${i}산업`, { services: { custom_hire: { status: 'done', completedAt: '2026-11-01', updatedAt: AT } } }))
+  const some = new Map([['w1', got(3_600_000)]])
+  check('TR19f 마친 곳과 받은 곳을 한 줄로', /고용지원금 3곳/.test(trackFactLine(three, '2027-01-01', some)) && (trackFactLine(three, '2027-01-01', some).match(/고용지원금/g) ?? []).length === 1, trackFactLine(three, '2027-01-01', some))
+  check('TR19g 예전에 고른 업무 줄은 합친 줄로 이어진다', pickTrack(trackItems(three, { subsidy: some }), ['work:고용지원금', 'subsidy']).map((x) => x.key).join() === 'subsidy')
+  registerCustomServices([])
+  const vague = [c('v1', '나래공업', { fundingApplications: [app('v1', { programName: '고용지원금', executedAmount: 7_200_000, executedAt: '2026-09-30' })] }), ...[2, 3].map((i) => c(`v${i}`, `나래${i}`, { fundingApplications: [loan(1, { id: `vl${i}` })] }))]
+  const vg = trackItems(vague, { subsidy: new Map([['v1', got(7_200_000)]]) })
+  check("TR19h 신청 건 이름이 '고용지원금' 이어도 같은 돈은 한 번 · 정부 지원사업 선정으로는 세지 않는다", /더하면 2,720만원/.test(pick(vg, 'money')) && !vg.some((x) => x.key === 'grant') && /1곳/.test(pick(vg, 'subsidy')), vg.map((x) => x.text))
   check('TR19e 확인된 사실 한 줄에도', /고용지원금 1곳/.test(trackFactLine(all, '2027-01-01', new Map([['a', got(3_600_000)]]))), trackFactLine(all, '2027-01-01', new Map([['a', got(3_600_000)]])))
 
   const fact = trackFactLine(all, '2027-01-01')

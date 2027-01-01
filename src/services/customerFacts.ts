@@ -350,11 +350,23 @@ export function rndFactOf(record: ClientOpsRecord): { won: number; year: string;
  * D-340 연구소(전담부서) — 회사 정보 '연구소' 글. 비었으면 올린 인정서(기업부설연구소 · 연구개발전담부서 칸).
  * '없음 · 아니오 · 미보유' 같은 글은 연구소가 아니다(예전엔 글만 있으면 '있음' 으로 봤고, 올린 인정서는 못 봤다).
  */
-const LAB_GONE = /취소|반납|철회|폐쇄|해산/
-const LAB_SURE = /20\d{2}[^,]*인정(?!\s*(?:예정|신청|심사|준비|대기))|인정\s*(?:일|서|받)/
-const NO_LAB = /^(?:없|아니|미보유|미설립|해당\s*없|-$|무$|x$)|(?:설립|인정|신청|접수)\s*(?:을|를)?\s*(?:준비|예정|계획|추진|검토|진행|심사|대기|중)|준비\s*중|예정|신청\s*(?:중|함|했|완료|접수)|심사\s*중/i
+const LAB_GONE = /취소|반납|철회|폐쇄|폐지|해산|만료|탈락|반려|불인정|미인정/
+/** 아직 아니거나 없다는 말 — 맨 앞 마디에서만 본다('있음(연구원 충원 예정) · 보유, 벤처 신청 중' 은 연구소가 있는 것이다) */
+const LAB_NOT = /없(?!었)|아니|안\s|못|미보유|미설립|관심|검토|목표|예정|계획|추진|희망|고려|필요|준비|하려|받을|받고\s*싶|만들고\s*싶/
+/** 신청 · 심사 중 — 이미 인정받은 날이 같이 적혀 있으면 지난 이야기다 */
+const LAB_ASKED = /신청|접수|심사|대기|진행/
+const LAB_DATED = /20\d{2}\s*[-.년/]?[^,]*인정|인정\s*(?:일|번호|받음|받았|받아|완료)/
+const LAB_HAS = /있|보유|운영|인정|설립|유$|^[oO○]$|^예$|^네$|20\d{2}/
 /** 연구소 칸의 글이 '지금 인정받은 연구소가 있다' 는 뜻인가 */
-const isLab = (text: string): boolean => !LAB_GONE.test(text) && (LAB_SURE.test(text) || !NO_LAB.test(text))
+const isLab = (text: string): boolean => {
+  if (LAB_GONE.test(text)) return false
+  const parts = text.split(/[,(·;\n]/).map((s) => s.trim()).filter(Boolean)
+  const head = parts[0] ?? ''
+  if (/^(?:-|무|x|X|해당\s*무)$/.test(head) || LAB_NOT.test(head)) return false
+  if (LAB_ASKED.test(head)) return LAB_DATED.test(text)
+  // '기업부설연구소 (설립 예정)' — 앞 마디가 이름뿐이면 뒤 마디가 말해 준다
+  return LAB_HAS.test(head) || !parts.slice(1).some((s) => LAB_NOT.test(s) || LAB_ASKED.test(s))
+}
 export function researchLabOf(record: ClientOpsRecord): string {
   const text = usableFactValue(record, 'researchLab').trim()
   // '설립 준비 중 · 9월 설립 예정 · 신청 중 · 인정 취소' 는 연구소가 있는 것이 아니다

@@ -162,7 +162,7 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
   const subsidyShort: SubsidyShort[] = []
   for (let i = money.length - 1; i >= 0; i--) {
     const m = money[i]
-    const got = m.kind === 'selected' ? sub.lines.filter((l) => sameSubsidy(l.name, m.name)) : []
+    const got = m.kind === 'selected' ? sub.lines.filter((l) => sameSubsidy(m.name, l.name)) : []
     if (!got.length) continue
     const received = got.reduce((s, l) => s + l.amount, 0)
     if (received < m.amount) subsidyShort.unshift({ name: m.name, selected: m.amount, received })

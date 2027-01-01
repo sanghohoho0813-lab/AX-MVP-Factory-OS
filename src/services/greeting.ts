@@ -146,6 +146,8 @@ export interface GreetRow {
   inner?: string[]
   /** D-1101 보내기 전에 볼 것(금액 아님) — 나만 보는 줄과 달리 구독 고객에게도 보인다 */
   care?: string[]
+  /** 이 회사에 보낼 수 있는 마지막 날(세금 신고는 회사마다 다르다) — 쉬는 날이 여기를 넘으면 쉬지 않는다 */
+  endsOn?: string
   /** D-1103 며칠 안에 다른 글이 간 분 — 그때까지 꺼 둔다('1/4 새해 인사 보냄 · 1/7부터') */
   rest?: string
 }
@@ -179,7 +181,7 @@ function withRest(rows: GreetRow[], records: readonly ClientOpsRecord[], season:
     if (row.sentOn) return row
     const told = lastTold(row.ids.flatMap((id) => by.get(id) ?? []), today, row.mark ?? season.id)
     const back = told ? addDays(told.on, GREET_REST_DAYS) : ''
-    if (!told || back <= today || back > season.until) return row
+    if (!told || back <= today || back > (row.endsOn ?? season.until)) return row
     return { ...row, rest: `${told.on === today ? '오늘' : mdOf(told.on)} ${told.word} 보냄 · ${mdOf(back)}부터` }
   })
 }

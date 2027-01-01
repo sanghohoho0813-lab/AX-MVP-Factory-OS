@@ -230,6 +230,7 @@ export function filingRows(records: readonly ClientOpsRecord[], season: GreetSea
       text: filingText(r, check, today, sender, extra),
       sentOn: sent && (early || between(sent, check.date) <= FILING_AHEAD + 7) ? sent : '',
       mark: check.mark,
+      endsOn: new Date(Date.parse(`${check.date}T00:00:00Z`) - FILING_LATE * 86_400_000).toISOString().slice(0, 10),
       inner: check.items.map((i) => (i.inner ? `${i.short} — ${i.inner}` : '')).filter(Boolean),
       care: [
         early ? `신고가 아직 ${days}일 남았어요 — 가까워지면 오늘 화면에서 다시 알려 드려요` : '',

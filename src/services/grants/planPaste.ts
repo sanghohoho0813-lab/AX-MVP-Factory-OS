@@ -263,7 +263,7 @@ function numbered(lines: readonly string[]): string[] {
 
 /** 붙여 넣은 심사표 → 항목. 두 개도 못 찾으면 빈 배열(사람이 직접 적는다). 표가 둘이면 첫 표만 */
 export function readCriteria(text: string): OwnItem[] {
-  const lines = text
+  const read = text
     .replace(/\r/g, '')
     .slice(0, OWN_PASTE_MAX)
     .split('\n')
@@ -274,6 +274,17 @@ export function readCriteria(text: string): OwnItem[] {
   const out: Draft[] = []
   const last = (): Draft | undefined => out[out.length - 1]
   const start = (title: string, looks: string, points: number, own: boolean) => {
+    // 갈래 이름이 줄마다 되풀이되는 표('기술성(40) 혁신성 / 기술성(40) 완성도') — 한 항목으로. 줄마다 적힌 갈래 배점은 한 번만
+    const cur = last()
+    if (cur && cur.title === title && looks) {
+      const same = own && cur.own && cur.points === points
+      more(looks, 0)
+      if (!same) {
+        if (cur.own) cur.points += points
+        else cur.sub += points
+      }
+      return
+    }
     out.push({ title, looks, points: own ? points : 0, own: own && points > 0, sub: own ? 0 : points })
   }
   const more = (looks: string, points: number) => {
@@ -284,8 +295,10 @@ export function readCriteria(text: string): OwnItem[] {
     cur.sub += points
   }
 
-  // 줄마다 글머리표만 있는 목록이면 그 줄이 항목이다
-  const flat = lines.every((l) => BULLET.test(l) || ORDER.test(l) || SECTION.test(l) || HEAD_WORD.test(l.trim()))
+  // 줄마다 글머리표만 있는 목록이면 그 줄이 항목이다 — 맨 앞 안내 한 줄('평가 항목은 다음과 같습니다')은 빼고 본다
+  const marked = (l: string) => BULLET.test(l) || ORDER.test(l) || SECTION.test(l) || HEAD_WORD.test(l.trim())
+  const lines = read.length > 2 && !marked(read[0]) && /다음과\s*같|(?:니다|이다|한다|된다|아래|다음)\s*[.:：]?\s*$/.test(read[0]) && !cellOf(read[0]).points && read.slice(1).every(marked) ? read.slice(1) : read
+  const flat = lines.every(marked)
   const scored = lines.filter((l) => ONLY_POINT.test(l.trim()) || cellOf(l).points > 0).length >= 2
   let skipNext = false
   /** 머리 줄이 나오면 그 앞에 모은 것은 표 밖의 글(제목 · 쪽 번호)이다 — 이미 항목을 둘 넘게 읽었으면 쪽이 넘어가며 되풀이된 머리 줄이다 */
@@ -294,6 +307,8 @@ export function readCriteria(text: string): OwnItem[] {
   }
   /** 머리 줄의 '배점' 칸 자리 — '배점 · 매우우수 · 우수 · 보통' 표는 맨 뒤 숫자가 배점이 아니다 */
   let pointAt: { at: number; of: number } | null = null
+  /** '매우우수 … 매우미흡' 만 있고 배점 칸이 없는 표 — 가장 높은 점수가 그 항목의 배점이다 */
+  let graded = false
   for (const line of numbered(lines)) {
     const t = line.trim()
     const skip = skipNext
@@ -302,7 +317,9 @@ export function readCriteria(text: string): OwnItem[] {
       const cells = line.split('\t').map((c) => c.trim())
       const p = cells.findIndex((c) => /^배\s*점$/.test(c))
       if (p >= 0 && cells.every((c) => !c || isHead(c) || GRADE.test(c))) pointAt = { at: p, of: cells.length }
-      if (cells.every((c) => !c || isHead(c) || (p >= 0 && GRADE.test(c)))) {
+      const grades = cells.filter((c) => GRADE.test(c)).length >= 3
+      if (p < 0 && grades && cells.every((c) => !c || isHead(c) || GRADE.test(c))) graded = true
+      if (cells.every((c) => !c || isHead(c) || ((p >= 0 || grades) && GRADE.test(c)))) {
         head()
         continue
       }
@@ -312,7 +329,7 @@ export function readCriteria(text: string): OwnItem[] {
       }
       const nums = cells.filter((c) => ONLY_POINT.test(c)).map((c) => Number(ONLY_POINT.exec(c)?.[1]))
       const fixed = pointAt && cells.length === pointAt.of ? ONLY_POINT.exec(cells[pointAt.at] ?? '') : null
-      const points = fixed ? Number(fixed[1]) : (nums[nums.length - 1] ?? 0)
+      const points = fixed ? Number(fixed[1]) : (graded && nums.length >= 3 ? Math.max(...nums) : (nums[nums.length - 1] ?? 0))
       const words = cells.filter((c) => c && !ONLY_POINT.test(c)).map(cellOf)
       if (!words.length) continue
       const looks = (from: number) => words.slice(from).map((w) => w.text).filter(Boolean).join(' · ')
@@ -360,7 +377,9 @@ export function readCriteria(text: string): OwnItem[] {
     // '시장성(30점): 시장 규모 …' — 콜론 뒤는 보는 것
     const colon = /^(.{2,30}?)\s*(?:\(\s*(\d{1,3})\s*점?\s*\))?\s*[:：]\s*(.{4,})$/.exec(body.trim().replace(ORDER, ''))
     if (colon && !(cur && !flat && c.bullet)) {
-      const inner = cellOf(colon[3])
+      // '기술의 혁신성 : 30점' — 콜론 뒤가 배점뿐이다
+      const bare = ONLY_POINT.exec(colon[3].trim())
+      const inner = bare ? { text: '', points: Number(bare[1]) } : cellOf(colon[3])
       start(tidy(colon[1]), inner.text, Number(colon[2] ?? 0) || inner.points, true)
       continue
     }
