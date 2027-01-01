@@ -37,6 +37,7 @@ import { hiringPlanOf } from './heardNeeds'
 import { getTaxCreditEstimate, rndZoneNote } from '../tools/labcare/lib/taxCredit'
 import type { Client as LabClient } from '../tools/labcare/types'
 import { judge } from '../tools/startupTax/lib/judgement'
+import { VENTURE_UNTIL, ventureDeadline } from '../tools/startupTax/lib/rules'
 import { EMPTY_FORM } from '../tools/startupTax/lib/formDefaults'
 import type { FormData as StartupForm } from '../tools/startupTax/types'
 import { runDiagnosis } from '../tools/policyFunding/diagnosis'
@@ -344,11 +345,11 @@ function runStartup(s: ScenarioPreset, facts: ClientFacts, today: string): Retur
   if (s.id === 'startup-venture') {
     const now = judge(startupFormOf(facts, { startupForm: s.startup?.startupForm }), date)
     if (!now.notice) {
-      headline = r.taxRate.venture ? `벤처 확인을 받으면 ${now.taxRate.applied ?? 0}% → ${r.taxRate.applied}%(창업벤처${(r.taxRate.applied ?? 0) > 50 ? ' · 2027년부터 확인은 권역마다' : ' · 권역 무관'})` : r.oneLineConclusion
+      headline = r.taxRate.venture ? `벤처 확인을 받으면 ${now.taxRate.applied === null ? '' : `${now.taxRate.applied}% → `}${r.taxRate.applied}%${r.taxRate.ventureLoose ? ' 이상' : ''}(창업벤처${r.taxRate.ventureLoose || (r.taxRate.applied ?? 0) > 50 ? ' · 2027년부터 확인은 권역마다' : ''})` : r.oneLineConclusion
       lines.splice(0, lines.length,
         `지금(벤처 확인 없음): ${now.taxRate.line}`,
         `벤처 확인을 받으면: ${r.taxRate.line}`,
-        '★ 창업일부터 3년 안에 확인받아야 해요 — 확인받은 뒤 처음 소득이 난 해부터 5년 · 감면 기간 중 확인이 끊기면 그 뒤로 안 돼요',
+        `★ ${ventureDeadline(facts.establishedAt).replace(/^(\d{4})-0?(\d+)-0?(\d+)$/, '$1.$2.$3')}까지 확인받아야 해요(창업 3년${ventureDeadline(facts.establishedAt) === VENTURE_UNTIL ? ' · 지금 법은 2027년 말까지' : ''}) — 확인받은 뒤 처음 소득이 난 해부터 5년 · 감면 기간 중 확인이 끊기면 그 뒤로 안 돼요`,
       )
     }
   }

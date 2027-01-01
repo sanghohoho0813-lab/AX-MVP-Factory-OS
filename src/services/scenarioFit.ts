@@ -19,7 +19,7 @@ import { clientFacts, type ClientFacts } from '../tools/shared/clientPrefill'
 import { customFactValue, formatWon, parseWonInput, researchLabOf } from './customerFacts'
 import { continuingOf } from './workRules'
 import { startupRegion } from './clientInsights'
-import { startupRates, startupZone } from '../tools/startupTax/lib/rules'
+import { VENTURE_UNTIL, startupRates, startupZone, ventureDeadline } from '../tools/startupTax/lib/rules'
 import { ZONE27_FROM, ventureRateOf } from '../tools/startupTax/lib/zones'
 import { entityKindOf } from './clientOrder'
 import { latestEmploymentRoster } from './toolResultGroups'
@@ -158,6 +158,8 @@ function hireHintOf(record: ClientOpsRecord, today: string): string {
 /* ------------------------------------------------------------------ */
 
 const krw = (n: number) => formatWon(n)
+/** '2027-03-05' → '2027.3.5' */
+const dot = (day: string) => `${day.slice(0, 4)}.${Number(day.slice(5, 7))}.${Number(day.slice(8, 10))}`
 const EOK = 100_000_000
 
 const fit = (why: string, answered?: QuestionKey): ScenarioFit => ({ kind: 'fit', why, ...(answered ? { answered } : {}) })
@@ -275,7 +277,8 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
       if (c.children === 0) return no('자녀 없음(절세 현황)')
       const basis = `업력 ${Math.floor(months / 12)}년 · 대표 만 ${age}세`
       // D-1077 2027.7.1 부터 20년 이상 경영한 회사만 — 10 ~ 20년 회사는 6/30 까지가 마지막, 20년 이상은 한도 · 사후관리가 바뀐다
-      const due = c.today >= SUCCESSION_NEW_FROM ? '' : months < 240 ? ' — 2027.6.30까지 증여해야 해요(7/1부터 20년 이상 경영한 회사만)' : ` — 2027.7.1부터 한도 ${krw(successionLimit(Math.floor(months / 12), SUCCESSION_NEW_FROM))} · 사후관리 10년(지금 ${krw(successionLimit(Math.floor(months / 12)))} · 5년)`
+      // D-1090 7/1 부터는 경영 햇수만으로 되지 않는다 — 가업상속공제심사위원회가 전문 기술 · 경영 노하우를 인정한 회사만(상증법 §18의2①1호라목)
+      const due = c.today >= SUCCESSION_NEW_FROM ? ' — 전문 기술 · 경영 노하우를 정부 심사로 인정받아야 하고 대상 업종이어야 해요(★ 세무사 확인)' : months < 240 ? ' — 2027.6.30까지 증여해야 해요(7/1부터 20년 이상 경영하고 정부 심사로 기술 · 노하우를 인정받은 회사만)' : ` — 2027.7.1부터 한도 ${krw(successionLimit(Math.floor(months / 12), SUCCESSION_NEW_FROM))} · 사후관리 10년(지금 ${krw(successionLimit(Math.floor(months / 12)))} · 5년) · 기술 · 노하우 심사가 생겨요`
       if (c.children !== null && c.children > 0) return fit(`${basis} · 자녀 ${c.children}명${due}`)
       if (a === 'yes') return fit(`${basis} · 대표 답: 물려줄 계획 있음${due}`, 'succession')
       return ask('succession', `${SCENARIO_QUESTIONS.succession} — ${basis}`)
@@ -395,7 +398,8 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
     /* 창업감면 — 5년 안 */
     case 'startup-new':
       if (!est || months === null) return data('설립일을 알면 판단해요(창업 5년 안이 대상)', ['설립일(창업일)'])
-      if (months >= 60) return no(`설립 ${est} — 창업 5년이 지나 감면 기간이 끝났어요`)
+      // D-1090 감면은 '창업일부터 5년' 이 아니라 처음 소득이 난 해부터 5개 과세연도 — 첫 해들이 적자였으면 아직 남아 있을 수 있다
+      if (months >= 60) return no(`설립 ${est} — 창업 5년이 지났어요(처음 이익이 난 해부터 5년이라, 첫 몇 해가 적자였으면 창업감면 판정에서 확인)`)
       return fit(`설립 ${est} — 창업 ${Math.floor(months / 12)}년 ${months % 12}개월(5년 안)`)
     case 'startup-convert':
       if (c.entity === 'individual') return no(`지금 개인사업자예요(${c.entityBasis})`)
@@ -413,7 +417,11 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
     // D-328 창업 3년 안 벤처 확인 — 과밀억제권역 · 수도권(2026~ 25%) 일반 창업만 오른다
     case 'startup-venture': {
       if (!est || months === null) return data('설립일을 알면 판단해요(창업 3년 안이 대상)', ['설립일(창업일)'])
-      if (months >= 36) return no(`설립 ${est} — 창업 3년이 지나 벤처 확인을 받아도 창업벤처 감면(창업 3년 안 확인)은 안 돼요`)
+      // D-1090 창업 3년이 되는 날까지 · 지금 법은 2027년 12월 31일 확인까지
+      const due = ventureDeadline(est)
+      if (c.today > `${Number(est.slice(0, 4)) + 3}${est.slice(4)}`) return no(`설립 ${est} — 창업 3년이 지나 벤처 확인을 받아도 창업벤처 감면(창업 3년 안 확인)은 안 돼요`)
+      if (c.today > VENTURE_UNTIL) return no('지금 법은 2027년 12월 31일까지 확인받은 곳까지예요 — 기한이 늘었는지 세무사 확인')
+      const by = ` · ${dot(due)}까지`
       if (f.ventureConfirmedAt) return no(`이미 벤처기업 확인(확인일 ${f.ventureConfirmedAt}) — 창업감면 판정에 반영돼 있어요`)
       const birth = f.representativeBirth
       const ageAtStart = /^\d{4}-\d{2}-\d{2}$/.test(birth) ? Number(est.slice(0, 4)) - Number(birth.slice(0, 4)) - (est.slice(5) < birth.slice(5) ? 1 : 0) : null
@@ -424,17 +432,17 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
       const rv = customFactValue(c.record, '연구개발비')
       const rw = rv ? parseWonInput(/^(?:20\d{2}년\s*)?([^(]+)/.exec(rv)?.[1] ?? '') : null
       const rndRoute = rw !== null && rw >= 50_000_000 ? ` · 재무제표 연구개발비 ${rv.replace(/\s*\([^)]*\)\s*$/, '')} — 연구개발기업 유형으로 벤처 확인 검토(기업인증)` : ''
-      if (over === 'yes') return fit(`본점 ${f.address.split(' ').slice(0, 2).join(' ')} — 과밀억제권역 일반 창업은 지금 0%, 벤처 확인이면 50%${rndRoute}`)
+      if (over === 'yes') return fit(`본점 ${f.address.split(' ').slice(0, 2).join(' ')} — 과밀억제권역 일반 창업은 지금 0%, 벤처 확인이면 50%${by}${rndRoute}`)
       // D-1077 2027년부터 받는 벤처 확인은 권역마다 50 ~ 80% — 수도권 밖도 오른다. 지금 감면율은 창업한 해의 표로
       if (c.today >= ZONE27_FROM && (zone27 || region !== 'gyeonggi_incheon')) {
         const place = f.address.split(' ').slice(0, 2).join(' ')
         if (!zone27) return data(`본점 ${place} — 2027년부터 벤처 확인은 권역마다 50 ~ 80%예요. 시 · 군 · 구를 알면 판단해요`, ['회사 주소(시 · 군 · 구)'])
         const now = startupRates(startupZone({ region, overconcentration: over, popDecline, zone27 }, est >= '2026-01-01', est >= ZONE27_FROM), est >= '2026-01-01', est >= ZONE27_FROM).general
         const after = ventureRateOf(c.today, false, zone27)
-        if (now !== null && after > now) return fit(`본점 ${place}(${zone27}권역) — 일반 창업 ${now}%, 지금 벤처 확인을 받으면 ${after}%${rndRoute}`)
+        if (now !== null && after > now) return fit(`본점 ${place}(${zone27}권역) — 일반 창업 ${now}%, 지금 벤처 확인을 받으면 ${after}%(시행령 전 ★)${by}${rndRoute}`)
         if (now !== null) return no(`본점 ${place}(${zone27}권역) — 지금 ${now}%라 벤처 확인으로 더 오르지 않아요`)
       }
-      if (region === 'gyeonggi_incheon' && est >= '2026-01-01' && popDecline !== 'yes') return fit(`2026년 창업 · 본점 ${f.address.split(' ').slice(0, 2).join(' ')} — 수도권 일반 창업 25%, 벤처 확인이면 50%${rndRoute}`)
+      if (region === 'gyeonggi_incheon' && est >= '2026-01-01' && popDecline !== 'yes') return fit(`${est.slice(0, 4)}년 창업 · 본점 ${f.address.split(' ').slice(0, 2).join(' ')} — 수도권 일반 창업 25%, 벤처 확인이면 50%${by}${rndRoute}`)
       if (over === 'unknown') return data(`본점 ${f.address.split(' ').slice(0, 2).join(' ')} — 과밀억제권역인지 동까지 봐야 해요. 창업감면 판정에서 확인해요`, ['본점이 과밀억제권역 안인지'])
       return no('수도권 밖 일반 창업은 이미 50% — 벤처 확인으로 더 오르지 않아요')
     }

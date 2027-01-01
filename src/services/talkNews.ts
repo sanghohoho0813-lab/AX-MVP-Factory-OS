@@ -43,8 +43,8 @@ export function talkNews(record: ClientOpsRecord, today: string): TalkNews[] {
       name: '가업승계',
       say:
         years < 20
-          ? `${lead} 올해 6월 30일이 갈림길이에요. 7월 1일부터는 20년 이상 경영한 회사만 증여세 특례를 쓸 수 있어서, 그 전에 한 번 따져 보시는 게 좋아요.`
-          : `${lead} 7월 1일 전후로 조건이 달라져요. 지켜야 하는 기간이 5년에서 10년으로 늘고 한도 계산도 바뀌어서, 언제가 나은지 비교해 보고 정하시죠.`,
+          ? `${lead} 올해 6월 30일이 갈림길이에요. 7월 1일부터는 20년 이상 경영하고 정부 심사로 기술 · 노하우를 인정받은 회사만 증여세 특례를 쓸 수 있어서, 그 전에 한 번 따져 보시는 게 좋아요.`
+          : `${lead} 7월 1일 전후로 조건이 달라져요. 지켜야 하는 기간이 5년에서 10년으로 늘고, 기술 · 노하우 심사가 생기고, 한도 계산도 바뀌어서, 언제가 나은지 비교해 보고 정하시죠.`,
     })
   }
   const loan = scenarioAnswer(record, 'loan') === 'yes' || c.p.loanBalance > 0
@@ -69,6 +69,6 @@ export function talkNews(record: ClientOpsRecord, today: string): TalkNews[] {
   if (tell.has('semas')) out.push({ id: 'semas', name: '정책자금', say: `소상공인 정책자금, ${spoken('semas')}` })
   if (tell.has('minwage') && (c.facts.employeeCount ?? 0) > 0)
     out.push({ id: 'minwage', name: '급여', say: '올해 최저임금이 시급 10,700원, 주 40시간이면 월 2,236,300원이에요. 국민연금 · 고용보험도 올라서 떼는 금액이 달라지는데, 1월 급여부터 반영하셨어요?' })
-  out.push({ id: 'freelance', name: '프리랜서', say: '프리랜서에게 주시는 돈이 있으시면, 올해부터는 3.3%가 아니라 2.2%만 떼시면 돼요.' })
+  out.push({ id: 'freelance', name: '프리랜서', say: '프리랜서에게 주시는 돈이 있으시면, 올해부터는 3.3%가 아니라 2.2%만 떼시면 돼요. 보험 모집 · 방문판매 · 의료보건 · 음료 배달은 그대로 3.3%예요.' })
   return out.slice(0, TALK_NEWS_MAX)
 }

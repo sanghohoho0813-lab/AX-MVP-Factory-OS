@@ -5,6 +5,7 @@
 import type { ClientOpsRecord } from '../types/clientOps'
 import { policyInputFromFacts } from '../tools/policyFunding/clientInput'
 import { prefillPolicyInput, savedPolicyFor, type PickedPolicy } from '../tools/policyFunding/lib/clientSaved'
+import { factsOnApply } from '../tools/policyFunding/lib/applyDay'
 import type { DiagnosisInput } from '../tools/policyFunding/types'
 import type { ClientFacts } from '../tools/shared/clientPrefill'
 import { policyEvidence, type PolicyEvidence } from './policyEvidence'
@@ -20,7 +21,8 @@ export interface ClientPolicyInput {
   ev: PolicyEvidence
 }
 
-export function policyInputOf(record: ClientOpsRecord, facts: ClientFacts, today: string): ClientPolicyInput {
+export function policyInputOf(record: ClientOpsRecord, facts0: ClientFacts, today: string): ClientPolicyInput {
+  const facts = factsOnApply(facts0, today)
   const { input, missing, assumed } = policyInputFromFacts(facts)
   const ev = policyEvidence(record, facts, today)
   const saved = savedPolicyFor(record)

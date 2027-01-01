@@ -12,7 +12,7 @@ import { kosmeInYear, kosmeOpensText } from './judge'
 import type { NoticeOrg } from '../../../services/kosmeClients'
 import { semasInYear, semasOpenText } from '../semas/judge'
 import { SEMAS_EXCLUDED, SEMAS_FUNDS, SEMAS_RATE_CUT_MAX, SEMAS_RATE_CUTS, SEMAS_RULES, SEMAS_SOURCE, SEMAS_TOTAL_LIMIT } from '../semas/notice2027'
-import { KOSME_DEBT_MANUFACTURING_ALL, KOSME_DEBT_OTHERS, KOSME_EXCLUDED, KOSME_FUNDS, KOSME_NEXT_ROUND, KOSME_RATE_CUT_MAX, KOSME_RULES, KOSME_SOURCE, KOSME_STEPS, KOSME_TOTAL_LIMIT, KOSME_YEAR } from './notice2027'
+import { KOSME_DEBT_MANUFACTURING_MAX, KOSME_DEBT_MANUFACTURING_MIN, KOSME_DEBT_OTHERS, KOSME_EXCLUDED, KOSME_FUNDS, KOSME_NEXT_ROUND, KOSME_RATE_CUT_MAX, KOSME_RULES, KOSME_SOURCE, KOSME_STEPS, KOSME_TOTAL_LIMIT, KOSME_YEAR } from './notice2027'
 
 type Tab = 'clients' | 'funds' | 'rules' | 'industry'
 const TABS: { key: Tab; label: string }[] = [
@@ -172,7 +172,7 @@ export function KosmeNoticeScreen() {
       )}
       {more && tab === 'rules' && !semas && (
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm break-keep text-slate-700" data-testid="kosme-debt">
-          <b>⑩ 부채비율 기준</b> — {KOSME_DEBT_MANUFACTURING_ALL.label} {KOSME_DEBT_MANUFACTURING_ALL.max}%(세부 업종마다 다름) · {KOSME_DEBT_OTHERS.map((d) => `${d.label} ${d.max}%`).join(' · ')}
+          <b>⑩ 부채비율 기준</b> — 제조업 {KOSME_DEBT_MANUFACTURING_MIN} ~ {KOSME_DEBT_MANUFACTURING_MAX}%(세부 업종마다 다름) · {KOSME_DEBT_OTHERS.map((d) => `${d.label} ${d.max}%`).join(' · ')}
         </div>
       )}
     </div>

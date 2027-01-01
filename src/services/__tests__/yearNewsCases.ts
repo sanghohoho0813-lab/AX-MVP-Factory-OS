@@ -53,7 +53,7 @@ export function yearNewsCases(check: (name: string, ok: boolean, got?: unknown) 
   /* ③ 업체마다 해당되는 것 */
   const FOR: [string, Record<string, unknown>, string][] = [
     ['제조 22명', { industry: '금속가공 제조업', employeeCount: '22' }, 'minwage insure freelance kosme aijob childcare'],
-    ['제조 8명 — 소상공인', { industry: '금속가공 제조업', employeeCount: '8명(대표 포함)' }, 'minwage insure freelance semas childcare'],
+    ['제조 8명 — 소상공인이지만 만드는 회사는 중진공에도 낼 수 있다', { industry: '금속가공 제조업', employeeCount: '8명(대표 포함)' }, 'minwage insure freelance kosme semas childcare'],
     ['음식점 3명', { industry: '음식점업', employeeCount: '3' }, 'minwage insure freelance semas childcare'],
     ['직원 없음', { industry: '도소매업', employeeCount: '0' }, 'freelance semas'],
     ['직원 수를 모름 — 정책자금은 뺀다', { industry: '도소매업', employeeCount: '' }, 'minwage insure freelance childcare'],

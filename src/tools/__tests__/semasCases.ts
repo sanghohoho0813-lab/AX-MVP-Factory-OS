@@ -3,7 +3,7 @@ import { DEFAULT_INPUT, runDiagnosis } from '../policyFunding/diagnosis'
 import { buildProfile } from '../policyFunding/engine/knowledgeEngine'
 import { excludedIn } from '../policyFunding/kosme/judge'
 import { judgeSemas, semasFirstOpen, semasInYear, semasNowText, semasOfficesOf, semasOpenText, semasWait } from '../policyFunding/semas/judge'
-import { SEMAS_EXCLUDED, SEMAS_FUNDS, SEMAS_OFFICES } from '../policyFunding/semas/notice2027'
+import { SEMAS_EXCLUDED, SEMAS_FUNDS, SEMAS_OFFICES, SEMAS_RULES } from '../policyFunding/semas/notice2027'
 import type { DiagnosisInput } from '../policyFunding/types'
 import type { FundingApplication } from '../../types/clientOps'
 
@@ -101,9 +101,29 @@ export function semasCases(check: Check): void {
 
   // ⑧ 6개월 — 2026년 공고에 있던 '같은 해' 가 빠져 작년 하반기 결과도 걸린다
   const app = (over: Partial<FundingApplication>): FundingApplication => ({ id: 'a', programName: '소상공인 정책자금', institution: '소상공인시장진흥공단', status: 'rejected', applyDueDate: '', submittedAt: '2026-10-01', resultAt: '2026-11-10', requestedAmount: null, approvedAmount: null, note: '', createdAt: '', updatedAt: '', ...over }) as FundingApplication
-  check('소상공인 2027 ⑧: 작년 11/10 부결 → 5/10부터 · 은행 자금은 상관없음', semasWait({ fundingApplications: [app({})] }, '2027-01-04').includes('5/10부터') && semasWait({ fundingApplications: [app({})] }, '2027-01-04').includes('은행'), semasWait({ fundingApplications: [app({})] }, '2027-01-04'))
-  check('소상공인 2027 ⑧: 6개월이 지났거나 · 중진공 건이면 말하지 않음', semasWait({ fundingApplications: [app({ resultAt: '2026-07-04' })] }, '2027-01-04') === '' && semasWait({ fundingApplications: [app({ programName: '창업기업자금', institution: '중소벤처기업진흥공단' })] }, '2027-01-04') === '' && semasWait(null, '2027-01-04') === '')
-  check('소상공인 2027 ⑧: 8/31 결과 + 6개월 = 2/28(없는 날은 그 달 끝날)', semasWait({ fundingApplications: [app({ resultAt: '2026-08-31' })] }, '2027-01-04').includes('2/28부터'), semasWait({ fundingApplications: [app({ resultAt: '2026-08-31' })] }, '2027-01-04'))
+  check('소상공인 2027 ⑧: 작년 11/10 부결 → 여섯 달이 지난 5/11부터 · 은행 자금은 상관없음', semasWait({ fundingApplications: [app({})] }, '2027-01-04').includes('5/11부터') && semasWait({ fundingApplications: [app({})] }, '2027-01-04').includes('은행'), semasWait({ fundingApplications: [app({})] }, '2027-01-04'))
+  check('소상공인 2027 ⑧: 6개월이 지났거나 · 중진공 건이면 말하지 않음', semasWait({ fundingApplications: [app({ resultAt: '2026-07-03' })] }, '2027-01-04') === '' && semasWait({ fundingApplications: [app({ programName: '창업기업자금', institution: '중소벤처기업진흥공단' })] }, '2027-01-04') === '' && semasWait(null, '2027-01-04') === '')
+  check('소상공인 2027 ⑧: 8/31 결과 + 6개월 = 2/28(없는 날은 그 달 끝날)이 지난 3/1부터', semasWait({ fundingApplications: [app({ resultAt: '2026-08-31' })] }, '2027-01-04').includes('3/1부터'), semasWait({ fundingApplications: [app({ resultAt: '2026-08-31' })] }, '2027-01-04'))
+
+  // ⑦ 5년 안에 3번 '이상'(4쪽) — 경영안정 · 위기대응으로 받은 것은 세지 않는다
+  const paid = (id: string, on: string, programName = '소진공 성장기반자금') => app({ id, programName, status: 'selected', executedAmount: 5e7, executedAt: on, resultAt: on, submittedAt: on })
+  const three = [paid('1', '2023-03-01'), paid('2', '2024-03-01'), paid('3', '2025-03-01')]
+  check('소상공인 2027 ⑦: 딱 3번 받은 곳도 예외를 확인 · 두 번 + 대환이면 말하지 않음', semasWait({ fundingApplications: three }, '2027-01-04').includes('3번') && semasWait({ fundingApplications: [three[0], three[1], paid('3', '2025-03-01', '소진공 대환대출')] }, '2027-01-04') === '', semasWait({ fundingApplications: three }, '2027-01-04'))
+  check('소상공인 2027 ⑦: 기준표 글도 3번 이상', SEMAS_RULES.find((r) => r.no === '⑦')?.text.includes('3번 이상') === true)
+
+  // 성장촉진은 '전년 대비 매출액 또는 고용인원'(6쪽)
+  const mixed = j({ revenueTrend3y: '증가', thisYearTrend: '감소' })
+  check('소상공인 2027: 3년 흐름은 늘었어도 올해 줄었으면 맞는다고 하지 않음', mixed.state === 'check' && keys(mixed).includes('growth:maybe') && keys(mixed).includes('hard:maybe'), show(mixed))
+  const profit = j({ bonusItems: ['매출 또는 영업이익 10% 이상 증가'] })
+  check('소상공인 2027: 영업이익만 늘어난 것은 성장촉진의 까닭이 아니다', profit.state === 'check' && profit.fits[0].why.includes('영업이익은 안 봐요'), show(profit))
+
+  // ② 신용정보 · ⑥ 부동산 중개
+  check('소상공인 2027 ②: 신용회복 · 회생 · 연체 → 정보가 남아 있는지부터(맞는다고 하지 않음)', (['신용회복', '회생'] as const).every((d) => j({ debtRelief: d, thisYearTrend: '전년보다 증가', creditBand: '600점대' }).state === 'check') && j({ recentDelinquency: '있음', thisYearTrend: '전년보다 증가' }).line.includes('신용정보원'), show(j({ debtRelief: '신용회복', thisYearTrend: '전년보다 증가' })))
+  for (const ind of ['부동산중개업', '공인중개사사무소', '아파트 분양대행']) {
+    const b = j({ industry: ind })
+    check(`소상공인 2027 ⑥: ${ind} → 막지 않고 한곳에서 6개월인지 확인(14쪽)`, b.state !== 'closed' && b.checks.some((c) => c.includes('6개월')), show(b))
+  }
+  check('소상공인 2027: 경기 가평군 → 구리센터(18쪽)', semasOfficesOf('경기도 가평군 가평읍 1').join() === '구리센터')
 
   // 진단 결과에 실린다 · 추천 기관 순서
   const d = runDiagnosis({ ...DEFAULT_INPUT, ...OK, industry: '약국' } as DiagnosisInput)

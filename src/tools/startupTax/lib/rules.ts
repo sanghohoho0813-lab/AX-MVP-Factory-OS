@@ -166,16 +166,24 @@ export function startupRates(zone: StartupZone, after2026: boolean, after2027 = 
 }
 
 /**
- * D-325 창업벤처중소기업(조특법 §6②) — 창업 후 3년 안에 벤처기업으로 확인받으면, 확인받은 뒤 처음 소득이 난 해부터 5년 50%.
+ * D-325 창업벤처중소기업(2026년까지 조특법 §6② · 2027년부터 §6①1호라목) — 창업 후 3년 안에 벤처기업으로 확인받으면, 확인받은 뒤 처음 소득이 난 해부터 5년 50%(2027년 확인부터 권역마다 50 ~ 80%).
  * 권역(과밀억제권역 포함) · 나이와 상관없다. §6① 감면과 겹치면 유리한 쪽 하나.
- * true = 창업일부터 3년 안 확인 · false = 3년 뒤 확인 · null = 확인일 · 창업일을 모름
+ * true = 창업일부터 3년 안 확인(3년이 되는 날까지 — 기간은 첫날을 넣지 않고 센다 · 국세기본법 §4) · false = 3년 뒤 확인 · null = 확인일 · 창업일을 모름
+ * 지금 법은 2027년 12월 31일까지 확인받은 곳까지다(§6①) — 그 뒤 확인은 `VENTURE_UNTIL` 로 따로 본다(연장될 수 있어 '안 된다' 고 단정하지 않는다).
  */
+export const VENTURE_UNTIL = '2027-12-31'
+/** 벤처 확인을 받아야 하는 마지막 날 — 창업 3년이 되는 날과 지금 법의 끝날 가운데 이른 날(창업일을 모르면 '') */
+export function ventureDeadline(startupDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startupDate)) return ''
+  const at = `${Number(startupDate.slice(0, 4)) + 3}${startupDate.slice(4)}`
+  return at < VENTURE_UNTIL ? at : VENTURE_UNTIL
+}
 export const VENTURE_STARTUP_RATE = 50
 export function ventureWithin3y(startupDate: string, ventureDate: string | undefined): boolean | null {
   if (!ventureDate || !/^\d{4}-\d{2}-\d{2}$/.test(ventureDate) || !/^\d{4}-\d{2}-\d{2}$/.test(startupDate)) return null
   if (ventureDate < startupDate) return true // 창업 전에 받은 예비벤처 등 — 3년 안으로 본다(★ 확인)
   const y = Number(startupDate.slice(0, 4)) + 3
-  return ventureDate < `${y}${startupDate.slice(4)}`
+  return ventureDate <= `${y}${startupDate.slice(4)}`
 }
 
 /**

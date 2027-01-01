@@ -1354,6 +1354,7 @@ const SUCCESSION_BASIS = [
 const SUCCESSION_BASIS_27 = [
   '조세특례제한법 §30의6 가업승계 증여세 과세특례(2027년 7월 1일 이후 증여분): 가업주식 가액에서 10억 공제 → 120억까지 10% · 넘는 부분 20%',
   '특례 한도: 부모가 20년 이상 경영 — 경영 연수(1년 미만 버림) × 20억 · 50년 이상 1,000억',
+  '대상: 별표 업종이면서 가업상속공제심사위원회가 전문 기술 · 경영 노하우를 인정한 기업(상속세및증여세법 §18의2①1호 다 · 라목 — 세부는 시행령 전)',
   ...SUCCESSION_BASIS.slice(2),
 ]
 
@@ -1378,6 +1379,8 @@ function successionPlan(p: ProfileView, relation: ShareholderRelation, value: nu
       note: p.bizYears === null ? '경영한 햇수를 적어 주세요' : `${p.bizYears}년`,
     },
     { label: '중소기업 · 중견기업(가업상속공제 대상 업종)', state: 'unknown', note: '업종 · 규모 확인 필요' },
+    // D-1090 상증법 §18의2①1호라목 — 2027.7.1 부터 심사위원회가 인정한 회사만(조특법 §30의6 이 같은 요건을 쓴다)
+    ...(after ? [{ label: '전문 기술 · 경영 노하우를 심사로 인정받음', state: 'unknown' as const, note: '재정경제부 가업상속공제심사위원회 심사 — 특허 · 영업비밀 · 숙련기술 등' }] : []),
   ]
   const state: CheckState = checks.some((c) => c.state === 'no') ? 'no' : checks.some((c) => c.state === 'unknown') ? 'unknown' : 'ok'
   const limit = successionLimit(p.bizYears !== null && p.bizYears >= minYears ? p.bizYears : minYears, today)
@@ -1388,7 +1391,7 @@ function successionPlan(p: ProfileView, relation: ShareholderRelation, value: nu
   const excessTax = excessValue > 0 ? giftTax(excessValue, 1, prior, rel).tax : 0
   const total = specialTax + excessTax
   const verify = [
-    after ? '경영 20년 이상 · 한도(경영 연수 × 20억)는 2027년 7월 1일부터의 기준입니다 — 지분 보유 · 대표이사 재직 요건은 시행령으로 확인' : '2027년 6월 30일까지 증여하는 경우의 기준입니다(경영 10년 이상 · 300억 ~ 600억)',
+    after ? '경영 20년 이상 · 기술 · 노하우 심사 · 한도(경영 연수 × 20억)는 2027년 7월 1일부터의 기준입니다 — 심사 절차 · 대상 업종 · 지분 보유 · 대표이사 재직 요건은 시행령으로 확인' : '2027년 6월 30일까지 증여하는 경우의 기준입니다(경영 10년 이상 · 300억 ~ 600억)',
     ...(p.bizAssetRatioGiven ? [] : ['가업자산 비율을 100%로 보았습니다 — 사업과 무관한 자산(임대 부동산 · 과다 현금 등) 몫은 특례가 안 되어 세금이 늘어납니다']),
     ...(excessValue > 0 ? ['특례를 넘는 부분을 일반 증여세로 따로 계산했습니다 — 실제 합산 방법은 세무사 확인'] : []),
     '특례에는 신고세액공제(3%)를 적용하지 않았습니다',
@@ -1410,8 +1413,8 @@ function successionPlan(p: ProfileView, relation: ShareholderRelation, value: nu
       excessValue > 0 ? `특례 증여세 ${fmt(specialTax)} + 특례 밖 일반 증여세 ${fmt(excessTax)} = ${fmt(total)}` : `특례 증여세 ${fmt(specialTax)} ((특례 가액 − 10억) × 10%)`,
       `일반 증여세 ${fmt(generalTax)} → ${generalTax - total > 0 ? `${eokOf(generalTax - total)} 적음` : '차이 없음'}`,
       // 기한 — 경영 10 ~ 20년은 6/30 이 지나면 못 받는다 · 20년 이상은 한도와 사후관리가 바뀐다
-      ...(!after && (years === null || years < 20) ? ['2027년 6월 30일까지 증여해야 이 기준입니다 — 7월 1일부터는 20년 이상 경영한 회사만'] : []),
-      ...(!after && years !== null && years >= 20 ? [`7월 1일부터 증여하면 한도 ${eokOf(nextLimit)}(지금 ${eokOf(limit)}) · 사후관리 10년(지금 5년)`] : []),
+      ...(!after && (years === null || years < 20) ? ['2027년 6월 30일까지 증여해야 이 기준입니다 — 7월 1일부터는 20년 이상 경영하고 심사로 기술 · 노하우를 인정받은 회사만'] : []),
+      ...(!after && years !== null && years >= 20 ? [`7월 1일부터 증여하면 한도 ${eokOf(nextLimit)}(지금 ${eokOf(limit)}) · 사후관리 10년(지금 5년) · 기술 · 노하우 심사가 새로 생깁니다`] : []),
     ],
     verify,
     basis: after ? SUCCESSION_BASIS_27 : SUCCESSION_BASIS,
@@ -1484,9 +1487,9 @@ export function inheritancePlan(p: ProfileView, reg: ShareholderRow[], sv: Share
       proof: { calc: 't4', sub: 'i1', values: fbt.values, blockId: 'h_out', k: '납부할 상속세', expect: fbt.tax },
       outside: '공제액(상증세법 §18의2)은 계산기 9종 밖 — 공제한 뒤 상속세는 08 식',
       verify: [
-        `가업상속공제 요건(대표가 ${successionMinYears(today)}년 이상 경영 · 지분 40% 이상을 10년 이상 보유 · 대표이사 재직 기간, 상속인이 가업에 종사 · 대표이사 취임)을 모두 갖춰야 합니다${after ? ' — 지분 보유 기간은 시행령으로 확인' : ''}`,
+        `가업상속공제 요건(대표가 ${successionMinYears(today)}년 이상 경영 · 지분 40% 이상을 10년 이상 보유 · 대표이사 재직 기간, 상속인이 가업에 종사 · 대표이사 취임)을 모두 갖춰야 합니다${after ? ' — 심사위원회가 전문 기술 · 경영 노하우를 인정한 회사만 · 지분 보유 기간은 시행령으로 확인' : ''}`,
         `사후관리 ${after ? '10년(경영 20 ~ 30년이면 더 길어짐)' : '5년'}(가업 · 고용 · 지분 유지)을 어기면 추징합니다`,
-        after ? '한도는 경영 연수 × 20억 · 50년 이상 1,000억(2027년 7월 1일 이후 상속)' : '한도(10년 300억 · 20년 400억 · 30년 600억)는 2027년 6월 30일까지의 상속 — 7월 1일부터는 20년 이상 경영한 회사만(경영 연수 × 20억 · 50년 이상 1,000억 · 사후관리 10년)',
+        after ? '한도는 경영 연수 × 20억 · 50년 이상 1,000억(2027년 7월 1일 이후 상속)' : '한도(10년 300억 · 20년 400억 · 30년 600억)는 2027년 6월 30일까지의 상속 — 7월 1일부터는 20년 이상 경영하고 심사로 기술 · 노하우를 인정받은 회사만(경영 연수 × 20억 · 50년 이상 1,000억 · 사후관리 10년)',
       ],
     }
   }

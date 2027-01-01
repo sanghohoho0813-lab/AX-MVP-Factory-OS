@@ -12,6 +12,7 @@ import { sharedToolKey } from '../../shared/toolStorage'
 import { policyEvidence } from '../../../services/policyEvidence'
 import { ceoAgeBand, employeesBand, lastYearRevenueBand, revenueBand, yearsBand } from '../clientInput'
 import { DEFAULT_INPUT } from '../diagnosis'
+import { factsOnApply } from './applyDay'
 import type { DiagnosisInput } from '../types'
 
 const STORAGE_KEY = 'axmvp.tools.policyFunding'
@@ -69,7 +70,8 @@ export function markPolicySavedAt(clientId: string | null | undefined, at: strin
  * 업체 기록으로 채운다(D-90 · D-128 · D-215 · D-306 · D-307 · D-310 · D-311 · D-381 그대로) — **아직 손대지 않은 칸만**.
  * 진단 화면과 맞춤 추천 카드가 같이 쓴다. filled 는 '무엇을 채웠나' 한 줄에 쓴다.
  */
-export function prefillPolicyInput(base0: DiagnosisInput, facts: ClientFacts, opts: { touched: ReadonlySet<string>; record: ClientOpsRecord | null; today: string }): { next: DiagnosisInput; filled: string[] } {
+export function prefillPolicyInput(base0: DiagnosisInput, facts0: ClientFacts, opts: { touched: ReadonlySet<string>; record: ClientOpsRecord | null; today: string }): { next: DiagnosisInput; filled: string[] } {
+  const facts = factsOnApply(facts0, opts.today)
   const filled: string[] = []
   // D-215: 사람이 바꾼 칸은 '기본값이 아닌 것' 처럼 다룬다 — 아래 '기본값과 같으면 채움' 비교에서 빠지게
   const t = opts.touched

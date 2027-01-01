@@ -71,6 +71,12 @@ export function runFundApply(check: Check): void {
   const after = kosmeClients([rec], T)
   check('FA14 공고에 맞는 내 업체 — 준비를 걸면 신청할 곳에서 진행 중으로 옮겨 간다', before.open.length === 1 && before.open[0].fundKey !== '' && after.open.length === 0 && after.busy.length === 1)
 
+  // D-1089 업력 · 나이는 신청서를 내는 날로(공고 12쪽) — 접수 첫날에 문턱을 넘는 회사에 그 날짜를 권하지 않는다
+  const edge = (over: Record<string, unknown>, day: string) => kosmeClients([mk({ businessAddress: '경기 화성시 1', ...over })], day)
+  const seven = { establishedAt: '2020-01-06' }
+  check('FA14b 접수 첫날(1/6)에 업력 7년이 되는 회사 — 나흘 전에도 창업기업지원융자를 말하지 않는다 · 하루 차이면 말한다', edge(seven, '2027-01-02').open.every((r) => r.fundKey !== 'startup') && edge(seven, '2027-01-02').open.length === edge(seven, '2027-01-06').open.length && edge({ establishedAt: '2020-01-07' }, '2027-01-02').open[0]?.fundKey === 'startup', edge(seven, '2027-01-02').open.map((r) => r.fundKey))
+  check('FA14c 접수 첫날에 만 40세가 되는 대표 — 청년전용창업자금을 말하지 않는다', edge({ representativeBirth: '1987-01-06' }, '2027-01-02').open[0]?.fundKey === 'startup' && edge({ representativeBirth: '1987-01-07' }, '2027-01-02').open[0]?.fundKey === 'youth', edge({ representativeBirth: '1987-01-06' }, '2027-01-02').open.map((r) => r.fundKey))
+
   // 서류 부탁 글
   const ask = grantDocRequestMessage(rec, a, T)
   check('FA15 서류 부탁 — 마감이 아니라 신청하는 날 · 그 전날까지 · 기관 안에서 쓰는 말 0', ask.includes('김우일 대표님') && ask.includes('신청하는 날: 1월 4일(월) ~ 1월 5일(화)') && ask.includes('1월 3일(일)까지') && ask.includes('국세 납세증명서 (발급: 홈택스)') && ask.includes('부가세과세표준증명원 (발급: 홈택스)') && !/마감|판정|가능성|한도|금리|만원|억/.test(ask), ask)

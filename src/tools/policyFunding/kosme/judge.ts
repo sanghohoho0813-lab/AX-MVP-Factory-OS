@@ -9,7 +9,7 @@ import type { Profile } from '../engine/knowledgeEngine'
 import { smallBizLimitOf, smallBizStatus } from '../engine/eligibility'
 import { batchimOf, josa } from '../../../lib/josa'
 import { placeOf } from '../../../services/grants/grantMatch'
-import { DEBT_RATIO_NO_EQUITY, KOSME_DEBT_MANUFACTURING, KOSME_DEBT_MANUFACTURING_ALL, KOSME_DEBT_OTHERS, KOSME_EXCLUDED, KOSME_FIRST_ROUNDS, KOSME_FUNDS, KOSME_OFFICES, KOSME_OFFICE_TOWNS, KOSME_YEAR, type DebtLimit, type ExcludedIndustry, type KosmeFund, type KosmeFundKey, type KosmeRound } from './notice2027'
+import { DEBT_RATIO_NO_EQUITY, KOSME_DEBT_MANUFACTURING, KOSME_DEBT_MANUFACTURING_MAX, KOSME_DEBT_MANUFACTURING_MIN, KOSME_DEBT_OTHERS, KOSME_EXCLUDED, KOSME_FIRST_ROUNDS, KOSME_FUNDS, KOSME_OFFICES, KOSME_OFFICE_TOWNS, KOSME_YEAR, type DebtLimit, type ExcludedIndustry, type KosmeFund, type KosmeFundKey, type KosmeRound } from './notice2027'
 
 export interface KosmeFit {
   fund: KosmeFund
@@ -52,23 +52,25 @@ export function excludedIn(list: readonly ExcludedIndustry[], industry: string):
   for (const rule of list) {
     if (!hit(text, rule.words)) continue
     if (rule.allow && hit(text, rule.allow)) continue
-    const OTHER = ['제조', '제작', '소프트웨어', '플랫폼', '앱개발', '연구개발', '컨설팅', '프로그램', '디자인', '도소매', '도매', '유통', '음식', '숙박', '운송', '엔지니어링', '설계', '광고', '간판', '장비', '자재', '용품', '의자']
+    const OTHER = ['태양광', '제조', '제작', '소프트웨어', '플랫폼', '앱개발', '연구개발', '컨설팅', '프로그램', '디자인', '도소매', '도매', '유통', '음식', '숙박', '운송', '엔지니어링', '설계', '광고', '간판', '장비', '자재', '용품', '의자']
     return { rule, sure: !hit(text, OTHER.filter((w) => !rule.words.some((x) => x.includes(w)))) }
   }
   return null
 }
 
-/** 이 업종의 제한 부채비율 — 못 가르면 null(200 ~ 500% 사이) */
-export function kosmeDebtLimit(industry: string, manufacturing: boolean): DebtLimit | null {
+/**
+ * 이 업종 글에 걸리는 제한 부채비율(별표 6) — 세부 코드가 있으면 그 기준이 먼저다(공고 45쪽). 어느 코드인지는 글로 단정하지 못하므로 걸리는 것을 모두 낸다([] = 모름).
+ * 넘는다고 말하는 것은 걸린 기준을 **모두** 넘을 때만이고, 하나라도 넘으면 '확인' 이다.
+ */
+export function kosmeDebtLimits(industry: string, manufacturing: boolean): DebtLimit[] {
   const text = flat(industry)
-  if (!text) return null
-  if (manufacturing) {
-    const found = KOSME_DEBT_MANUFACTURING.filter((d) => hit(text, d.words))
-    // 세부 업종이 둘 넘게 걸리면 가장 낮은 기준으로(넘는다고 단정하지 않게 아래에서 '확인' 으로 낮춘다)
-    if (found.length === 1) return found[0]
-    return KOSME_DEBT_MANUFACTURING_ALL
-  }
-  return KOSME_DEBT_OTHERS.find((d) => hit(text, d.words)) ?? null
+  if (!text) return []
+  // 빌려주는 일은 무엇을 빌려주든 임대 서비스업 — '건설기계 임대' 를 건설업 · 기계 제조로 보지 않는다
+  if (/임대|렌탈|대여/.test(text) && !/제조|제작|생산/.test(text)) return KOSME_DEBT_OTHERS.filter((d) => d.words.includes('임대'))
+  if (!manufacturing) return KOSME_DEBT_OTHERS.filter((d) => hit(text, d.words))
+  // 산업용 기계 · 장비 수리업은 제조업 안의 따로 있는 코드(C34)
+  if (/수리|정비/.test(text) && /기계|장비|설비/.test(text) && !/제조|제작|생산/.test(text)) return KOSME_DEBT_MANUFACTURING.filter((d) => d.words.includes('장비수리'))
+  return KOSME_DEBT_MANUFACTURING.filter((d) => hit(text, d.words))
 }
 
 /** 주소 → 맡는 중진공 지역본부 · 지부 */
@@ -83,6 +85,11 @@ export function kosmeOfficesOf(address: string | undefined): string[] {
 }
 
 const BELOW7 = ['1년 미만', '1~3년', '3~7년']
+/** 만드는 회사인지 또렷한 글 — 이 낱말이 없고 파는 · 설계하는 말이 섞여 있으면 사업자등록증의 업태를 봐야 안다 */
+const MAKES = /제조|제작|생산|공장|금형|주조|도금|사출|임가공/
+const NOT_MAKES = /유통|도매|도소매|소매|판매|무역|설계|수리|정비|임대|렌탈|대여/
+/** '제조면' · '제조업이면' */
+const ifOf = (w: string) => (batchimOf(w) === 'none' ? '면' : '이면')
 const pct = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}%`
 
 /** 직원 수를 몰라 기본값으로 센 진단인가(그 칸을 사람이 바꿨으면 아니다) */
@@ -91,6 +98,8 @@ const headcountUnknown = (p: Profile) => !!p.input.employeesAssumed && p.input.e
 export function judgeKosme(p: Profile): KosmeJudgement {
   const i = p.input
   const stops: KosmeStop[] = []
+  /** 먼저 확인해야 하는 것 — 이것이 있으면 '조건에 맞아요' 라고 하지 않는다 */
+  const holds: string[] = []
   const checks: string[] = []
   const fits: KosmeFit[] = []
   const boosts: string[] = []
@@ -105,18 +114,23 @@ export function judgeKosme(p: Profile): KosmeJudgement {
   const ex = kosmeExcluded(i.industry)
   if (ex && !(ex.rule.label === '보건업' && social)) {
     if (ex.sure) stops.push({ rule: '⑤', text: `${josa(ex.rule.label, '은/는')} 중진공 정책자금에서 빠지는 업종이에요`, except: ex.rule.except })
-    else checks.push(`주된 업종이 ${ex.rule.label}${batchimOf(ex.rule.label) === 'none' ? '면' : '이면'} 중진공은 안 돼요 — 매출이 가장 큰 업종부터 확인`)
+    else checks.push(`주된 업종이 ${ex.rule.label}${ifOf(ex.rule.label)} 중진공은 안 돼요 — 매출이 가장 큰 업종부터 확인`)
   } else if (/학원|교습/.test(i.industry) && !/외국어|어학|미술|음악|체육|태권도|무용|직업|코딩|컴퓨터/.test(i.industry)) checks.push('입시 · 교과 학원이면 중진공은 안 돼요 — 가르치는 과목 확인')
-  if (i.taxArrears === '있음') stops.push({ rule: '③', text: '세금을 체납 중이면 신청할 수 없어요', except: '모두 내고 납세증명서를 받으면 신청할 수 있어요' })
+  if (i.taxArrears === '있음') stops.push({ rule: '③', text: '세금을 체납 중이면 신청할 수 없어요', except: '모두 내고 납세증명서를 받으면 신청할 수 있어요 · 압류 · 매각 유예를 받았으면 구조개선 · 재창업융자는 볼 수 있어요' })
   if (i.debtRelief === '파산' || i.debtRelief === '회생') stops.push({ rule: '④', text: `${i.debtRelief} 정보가 신용정보원에 남아 있으면 신청할 수 없어요`, except: i.debtRelief === '회생' ? '회생계획을 정상 이행 중이면 구조개선융자를 알아볼 수 있어요' : '면책 뒤 다시 세운 회사면 재창업융자를 알아볼 수 있어요' })
-  if (i.recentDelinquency === '있음') checks.push('연체 · 대위변제 정보가 신용정보원에 남아 있으면 신청할 수 없어요 — 지금 남아 있는지 확인')
+  if (i.debtRelief === '신용회복') holds.push('신용회복 · 채무조정 정보가 신용정보원에 남아 있으면 신청이 막힐 수 있어요 — 지금 남아 있는지 확인')
+  if (i.recentDelinquency === '있음') holds.push('연체 · 대위변제 정보가 신용정보원에 남아 있으면 신청할 수 없어요 — 지금 남아 있는지 확인')
 
   // ⑨ 소상공인 — 제조업 · 사회적경제기업은 예외, IT 는 혁신성장분야면 예외, 수출기업융자는 소상공인도 됨
   const unknown = headcountUnknown(p)
   const small = unknown ? 'unsure' : smallBizStatus(p)
   const base = smallBizLimitOf(p)
   let smallCheck = ''
-  if (small !== 'no' && !making && !social) {
+  const makeUnsure = making && i.actualBusiness !== '제조' && !i.strengths.includes('제조업') && !MAKES.test(i.industry) && NOT_MAKES.test(i.industry)
+  if (small !== 'no' && makeUnsure && !social) {
+    smallCheck = '소상공인이면 만드는 회사(제조업)여야 해요 — 사업자등록증의 업태가 제조업인지 확인'
+    checks.push(smallCheck)
+  } else if (small !== 'no' && !making && !social) {
     const who = `소상공인(상시 직원 ${base === 10 ? '10명' : base === 5 ? '5명' : '5명 · 건설 · 운수는 10명'} 미만)`
     if (small === 'unsure') {
       smallCheck = `직원 수 확인 — ${who}이면 중진공 대신 소상공인 자금이에요`
@@ -124,26 +138,37 @@ export function judgeKosme(p: Profile): KosmeJudgement {
     } else if (knowledge) {
       smallCheck = '소상공인이라 혁신성장 · 초격차 · 신산업 분야여야 해요 — 중진공 공고 참고자료에서 품목 확인'
       checks.push(smallCheck)
-    } else if (!p.hasExport) stops.push({ rule: '⑨', text: `${who}은 중진공 대상이 아니에요 — 소상공인 자금으로`, except: `수출 실적이 있으면 수출기업융자 · 혁신성장 · 신산업 분야면 창업 자금은 신청할 수 있어요` })
+    } else if (!p.hasExport) stops.push({ rule: '⑨', text: `${who}은 중진공 대상이 아니에요 — 소상공인 자금으로`, except: `수출 실적이 있으면 수출기업융자 · 혁신성장 · 초격차 · 신산업 분야면 창업 자금${p.isYouth && young7 ? ' · 지역주력 · 뿌리 · 소재부품장비 분야여도 청년전용창업자금' : ''}은 신청할 수 있어요` })
   }
   const smallOnlyExport = small === 'yes' && !making && !social && !knowledge && p.hasExport
 
-  // ⑩ 업종별 부채비율 — 업력 7년 미만은 보지 않는다
+  // ⑩ 업종별 부채비율 — 업력 7년 미만은 보지 않는다 · 긴급경영안정 · 사업전환 · 구조개선은 이 기준을 보지 않는다(21 · 22 · 27쪽)
   const ratio = typeof i.debtRatioPct === 'number' && Number.isFinite(i.debtRatioPct) ? i.debtRatioPct : null
+  const down = i.revenueTrend3y === '감소' || i.thisYearTrend === '감소'
+  let debtOver = ''
   if (ratio !== null && !young7) {
-    const lim = kosmeDebtLimit(i.industry, making)
+    const lims = kosmeDebtLimits(i.industry, making)
+    const top = lims.reduce<DebtLimit | null>((m, d) => (!m || d.max > m.max ? d : m), null)
+    const low = lims.reduce<DebtLimit | null>((m, d) => (!m || d.max < m.max ? d : m), null)
     const simple = !p.isCorp ? '개인사업자가 간편장부 대상이면 이 기준을 보지 않아요' : undefined
-    if (ratio >= DEBT_RATIO_NO_EQUITY) {
-      if (simple) checks.push(`자본잠식(자산보다 부채가 많음)이면 부채비율 제한에 걸려요 — ${simple}`)
-      else stops.push({ rule: '⑩', text: '자본잠식(자산보다 부채가 많음)이라 부채비율 제한에 걸려요', except: '증자 · 부채 정리로 자본을 되살린 재무제표가 나오면 다시 볼 수 있어요' })
-    } else if (lim && ratio > lim.max) {
-      // 부채비율은 '지난 결산' 기준이고, 시설 · R&D 투자분은 빼 주는 예외가 있다
-      if (simple) checks.push(`부채비율 ${pct(ratio)} — ${lim.label} 기준 ${lim.max}%를 넘어요. ${simple}`)
-      else stops.push({ rule: '⑩', text: `부채비율 ${pct(ratio)} — ${lim.label} 기준 ${lim.max}%를 넘어요`, except: '시설 투자 · 연구개발 투자분은 빼고 셀 수 있어요(공고 9쪽)' })
-    } else if (!lim && ratio > 200) checks.push(`부채비율 ${pct(ratio)} — 업종별 기준(200 ~ 500%)을 공고 별표 6에서 확인`)
+    const over = (text: string, except: string) => {
+      if (simple) checks.push(`${text} ${simple}`)
+      else if (down && !smallOnlyExport) debtOver = text
+      else stops.push({ rule: '⑩', text: text.replace(/\.$/, ''), except: `${except} · 긴급경영안정 · 사업전환융자는 부채비율을 보지 않아요` })
+    }
+    const ceiling = top?.max ?? (making ? KOSME_DEBT_MANUFACTURING_MAX : 500)
+    if (ratio >= DEBT_RATIO_NO_EQUITY) over(simple ? '자본잠식(자산보다 부채가 많음)이면 부채비율 제한에 걸려요.' : '자본잠식(자산보다 부채가 많음)이라 부채비율 제한에 걸려요', '증자 · 부채 정리로 자본을 되살린 재무제표가 나오면 다시 볼 수 있어요')
+    // 부채비율은 '지난 결산' 기준이고, 시설 · R&D 투자분은 빼 주는 예외가 있다
+    else if (ratio > ceiling) over(`부채비율 ${pct(ratio)} — ${top ? `${top.label} 기준 ${top.max}%` : '가장 높은 업종 기준 500%'}를 넘어요${simple ? '.' : ''}`, '시설 투자 · 연구개발 투자분은 빼고 셀 수 있어요(공고 9쪽)')
+    else if (low && ratio > low.max) (simple ? checks : holds).push(`부채비율 ${pct(ratio)} — ${low.label}${ifOf(low.label)} 기준 ${low.max}%를 넘어요. 업종 코드부터 확인${simple ? ` · ${simple}` : ''}`)
+    else if (!low && ratio > (making ? KOSME_DEBT_MANUFACTURING_MIN : 300)) checks.push(`부채비율 ${pct(ratio)} — 세부 업종마다 기준이 달라요(${making ? '제조업 약 212 ~ 500%' : '약 314 ~ 500%'}) · 공고 별표 6에서 확인`)
   }
-  // ⑪ 한계기업 — 업력 5년 초과 + (2년 연속 적자 · 전액 잠식 / 3년 연속 이자보상 1.0 미만)
-  if (!young7 && i.netProfit === '적자') checks.push('적자예요 — 2년 연속 적자에 자본이 모두 잠식됐거나, 3년 연속 이자를 못 벌었으면 신청이 제한돼요')
+  // ⑪ 한계기업 — 업력 5년 초과 + (2년 연속 적자 · 전액 잠식 / 3년 연속 이자보상 1.0 미만 — 이자가 없어도 영업손실이면)
+  if (!young7 || i.years === '3~7년') {
+    const five = young7 ? '업력이 5년을 넘었고 ' : ''
+    if (i.netProfit === '적자' && ratio !== null && ratio >= DEBT_RATIO_NO_EQUITY) holds.push(`적자에 자본잠식이에요 — ${five}2년 연속 적자면 신청이 제한돼요. 지난해 결산부터 확인`)
+    else if (i.netProfit === '적자' || i.interestCoverage === '낮음') checks.push(`${i.netProfit === '적자' ? '적자예요' : '번 돈으로 이자를 내기 빠듯해요'} — ${five}2년 연속 적자에 자본이 모두 잠식됐거나, 3년 연속 이자를 못 벌었으면 신청이 제한돼요`)
+  }
 
   /* ── 맞는 자금 ── */
   const add = (key: KosmeFundKey, state: KosmeFit['state'], why: string) => fits.push({ fund: KOSME_FUNDS[key], state, why })
@@ -158,23 +183,35 @@ export function judgeKosme(p: Profile): KosmeJudgement {
     if (tech.length) add('tech', smallMaybe ? 'maybe' : 'fit', `${tech.slice(0, 2).join(' · ')} 기술 — 제품을 낸 지 3년이 안 된 것`)
     if (p.hasExport) add('export', 'fit', '최근 1년 수출 실적')
     if (!young7) {
-      if (p.facilityIntent) {
+      if (social && !p.facilityIntent) add('growth', smallMaybe ? 'maybe' : 'fit', '업력 7년 이상 사회적경제기업 — 운전자금도')
+      else if (p.facilityIntent) {
         add('growth', smallMaybe ? 'maybe' : 'fit', '업력 7년 이상 · 시설 투자')
         if (making) add('smart', 'maybe', '스마트공장 사업 참여 · 자동화 시설이면')
       } else add('growth', 'maybe', knowledge ? '지식서비스산업이면 운전자금도 — 아니면 시설 투자가 있을 때' : '시설 투자가 있을 때(운전자금만은 안 나와요)')
     } else if (p.facilityIntent && making) add('smart', 'maybe', '스마트공장 사업 참여 · 자동화 시설이면')
-    if (i.revenueTrend3y === '감소' || i.thisYearTrend === '감소') add('emergency', 'maybe', '매출 · 영업이익이 10% 넘게 줄었고 공고의 사유가 있으면')
-    if (!young7 && !p.lowCredit && (tech.length > 0 || p.hasExport || p.facilityIntent)) add('subsidy', 'maybe', '은행 대출이 되면 이자를 덜어 줘요')
+    if (down) add('emergency', 'maybe', '매출 · 영업이익이 10% 이상 줄었고 공고의 사유가 있으면(환율 · 보호무역 피해는 줄어든 크기를 안 봐요)')
+    if (!p.lowCredit && (tech.length > 0 || p.hasExport || (!young7 && p.facilityIntent))) add('subsidy', 'maybe', '은행 대출이 되면 이자를 덜어 줘요')
   } else add('export', 'fit', '최근 1년 수출 실적 — 소상공인도 됨')
+  if (!young7 && knowledge && !smallOnlyExport) checks.push('신산업 창업분야면 업력 10년까지 창업기업지원융자도 볼 수 있어요')
+  if (young7 && p.isCorp) checks.push('개인사업자였다가 법인으로 바꾼 회사면 업력은 개인사업을 시작한 날부터 세요')
   if (!young7 && !p.facilityIntent && !knowledge && !social && !fits.some((f) => f.state === 'fit')) checks.push('업력 7년이 넘어 운전자금만은 안 나와요 — 시설 투자 계획이나 특허 · 연구소 같은 기술이 있는지부터')
 
   /* ── 한도 · 금리를 더 좋게 ── */
-  if (women) boosts.push('여성기업 — 금리 −0.1%p · 운전자금 한 해 10억 원까지')
-  if (social) boosts.push('사회적경제기업 — 금리 −0.1%p')
-  if (p.facilityIntent) boosts.push('시설자금 — 금리 −0.3%p')
+  // 고정금리인 청년전용창업자금에는 우대금리가 붙지 않는다(43쪽)
+  const fixed = fits.some((f) => f.fund.key === 'youth') ? '(고정금리인 청년전용창업자금은 빼고)' : ''
+  if (women) boosts.push(`여성기업 — 금리 −0.1%p${fixed} · 운전자금 한 해 10억 원까지`)
+  if (social) boosts.push(`사회적경제기업 — 금리 −0.1%p${fixed}`)
+  if (p.facilityIntent) boosts.push(`시설자금 — 금리 −0.3%p${fixed}`)
   const limit = women || social ? '대출 잔액과 더해 100억 원까지' : '대출 잔액과 더해 60억 원까지(지방은 70억 원)'
 
-  const state: KosmeJudgement['state'] = stops.length ? 'closed' : fits.some((f) => f.state === 'fit') ? 'open' : 'check'
+  // 부채비율만 걸렸고 매출이 줄어든 곳 — 부채비율을 보지 않는 긴급경영안정융자 하나만 남는다
+  if (debtOver) {
+    holds.unshift(`${debtOver} — 이 기준을 안 보는 긴급경영안정융자만 볼 수 있어요`)
+    fits.splice(0, fits.length, ...fits.filter((f) => f.fund.key === 'emergency'))
+    boosts.length = 0
+  }
+  checks.unshift(...holds)
+  const state: KosmeJudgement['state'] = stops.length ? 'closed' : !holds.length && fits.some((f) => f.state === 'fit') ? 'open' : 'check'
   const names = (fits.some((f) => f.state === 'fit') ? fits.filter((f) => f.state === 'fit') : fits).slice(0, 2).map((f) => f.fund.name)
   const line =
     state === 'closed'

@@ -65,4 +65,12 @@ export function runYearDates(check: Check) {
   const lab = buildYearPlan(corp(), [ins('labcare', '연구소', { headline: '연구소 설립 — 기업 규모 · 연구전담요원 후보만 넣으면 바로 판정돼요' }), ins('employment', '고용지원금', { action: '명부를 올리면 직원마다 판정해요' })], [], T)
   check('YD21 종이 · 카톡에 우리 화면 말(넣으면 · 올리면 · 판정) 0', !/넣으면|올리면|판정돼요|판정해요|모듈/.test(all(lab).map((x) => `${x.title} ${x.detail}`).join('\n') + yearPlanKakao(lab)) && all(lab).some((x) => x.title === '연구소 검토' && x.detail.includes('알려 주시면')) && all(lab).some((x) => x.title === '고용지원금 검토'), all(lab).filter((x) => x.kind === 'propose'))
   check('YD22 창업감면 · 연구소가 걸리면 법인세 줄은 하나(반영 확인)', all(lab).filter((x) => x.title.startsWith('법인세 신고')).length === 1 && all(lab).some((x) => x.id === 'tx:filing'))
+  // D-1090 올해 세운 회사 — 작년 결산 · 작년 소득이 없다
+  const fresh = line(buildYearPlan(corp({ establishedAt: '2027-02-10' }), [], [], T))
+  check('YD23 올해 세운 법인: 작년 몫 신고(1/25 · 3/31) · 총회 · 새 재무제표 없음 · 부가세 예정신고부터 · 결산 전 점검은 있음',
+    !fresh.some((x) => /^01\|01-25|^03\|03-31|총회|새 재무제표/.test(x)) && fresh.includes('04|04-26|부가세 예정신고') && fresh.some((x) => x.startsWith('11||결산 전')), fresh)
+  const late = line(buildYearPlan(corp({ establishedAt: '2027-05-10' }), [], [], '2027-06-01'))
+  check('YD24 5월에 세운 법인: 4월 예정신고 없음 · 첫 부가세 7/26 · 법인세는 다음 해 3월', !late.some((x) => x.startsWith('04|04-26')) && late.includes('07|07-26|부가세 신고') && late.some((x) => x.startsWith('03|03-31|법인세 신고')), late)
+  const solo = line(buildYearPlan(indiv({ establishedAt: '2027-01-02' }), [], [], T))
+  check('YD25 올해 연 개인사업자: 종합소득세 5/31 · 소득금액증명 다시 진단 없음', !solo.some((x) => /종합소득세 신고|소득금액증명/.test(x)), solo)
 }

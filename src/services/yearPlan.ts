@@ -267,7 +267,7 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
     }
     if (TAX_KEYS.has(p.key) && (p.key !== 'employment' || /세액공제/.test(`${p.action ?? ''} ${p.headline} ${p.detail}`))) taxBits.push(p.key === 'startup-tax' ? '창업감면' : p.key === 'labcare' ? '연구개발비 세액공제' : '통합고용세액공제')
   }
-  const filing = filingDate(type, today)
+  const filing = filingDate(type, today, usableFactValue(record, 'establishedAt'))
   if (inWindow(filing.date) && (taxBits.length || type)) {
     const bits = [...new Set(taxBits)]
     push({

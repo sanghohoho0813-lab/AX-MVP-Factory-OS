@@ -5,7 +5,7 @@
  * 대표님에게 1년은 부가세 · 법인세 · 중간예납으로 돈이 나가는 달과 새 재무제표가 나오는 달로 나뉜다 — 그 날에 우리가 함께 할 일을 붙인다.
  *
  * 확인한 곳(법제처 국가법령정보센터 · 2027-01-01 시행 조문을 읽음)
- *  - 부가가치세법 제5조(과세기간) · 제48조 ①(예정신고 — 끝난 뒤 25일) · 제49조 ①(확정신고 — 끝난 뒤 25일) · 제67조 ①(간이과세자 — 한 해가 끝난 뒤 25일)
+ *  - 부가가치세법 제5조(과세기간) · 제48조 ①(예정신고 — 끝난 뒤 25일) · 제49조 ①(확정신고 — 끝난 뒤 25일) · 제67조 ①(간이과세자 — 한 해가 끝난 뒤 25일) · 제66조 ③(1 ~ 6월에 세금계산서를 발급한 간이과세자는 7월 25일까지 신고)
  *  - 법인세법 제60조 ①(사업연도가 끝나는 달의 말일부터 3개월 · 성실신고확인서를 내면 4개월) · 제63조 ① ② ③(첫 6개월이 지난 날부터 2개월 · 새로 세운 첫해는 없음) · 제63조의2 ①(작년 세액 또는 상반기 실적)
  *  - 소득세법 제65조 ①(중간예납 11월 30일까지) · 제70조 ①(5월 1일 ~ 31일) · 제70조의2 ②(성실신고확인 대상 6월 30일) · 제78조 ①(사업장 현황신고 2월 10일)
  *  - 국세기본법 제5조 ①(기한이 토 · 일 · 공휴일 · 노동절이면 그다음 날) · 상법 제365조 ① · 제449조 ① · 제388조(정기총회 · 재무제표 승인 · 이사 보수)
@@ -30,13 +30,13 @@ export function legalDay(date: string): string {
   return d.toISOString().slice(0, 10)
 }
 
-/** 신고 달 — 법인 3월 31일 · 개인 5월 31일(12월 결산 기준). from 이후 첫 번째 */
-export function filingDate(type: BizType, from: string): { date: string; name: string } {
+/** 신고 달 — 법인 3월 31일 · 개인 5월 31일(12월 결산 기준). from 이후 첫 번째. 올해 세운 회사는 올해 신고할 작년 몫이 없다(D-1090) */
+export function filingDate(type: BizType, from: string, establishedAt = ''): { date: string; name: string } {
   const md = type === 'individual' ? '05-31' : '03-31'
   const name = type === 'individual' ? '종합소득세 신고' : type === 'corporation' ? '법인세 신고' : '법인세 · 종합소득세 신고'
   const y = Number(from.slice(0, 4))
   const now = legalDay(`${y}-${md}`)
-  return { date: now >= from ? now : legalDay(`${y + 1}-${md}`), name }
+  return { date: now >= from && establishedAt.slice(0, 4) !== String(y) ? now : legalDay(`${y + 1}-${md}`), name }
 }
 
 /** 'n년분 경정청구' → 그해 분 경정청구 마감(법정신고기한 뒤 5년 · 12월 결산 기준) */
@@ -83,8 +83,10 @@ export function yearDatesOf(c: YearDateCtx, from: string, until: string): YearDa
     const date = legalDay(`${y}-${md}`)
     if (date >= from && date.slice(0, 7) < until) out.push({ id: `${id}:${y}`, date, month: date.slice(0, 7), title, detail, approx, office: true })
   }
-  const inMonth = (id: string, mm: string, title: string, detail: string, approx = false) => {
+  const inMonth = (id: string, mm: string, title: string, detail: string, approx = false, lastYear = true) => {
     for (const y of years) {
+      // D-1090 올해 세운 회사에는 작년 결산 · 작년 소득이 없다 — 결산 전 점검(11월)만
+      if (lastYear && c.establishedAt.slice(0, 4) === String(y)) continue
       const month = `${y}-${mm}`
       if (month >= from.slice(0, 7) && month < until) out.push({ id: `${id}:${y}`, date: '', month, title, detail, approx, office: false })
     }
@@ -92,13 +94,15 @@ export function yearDatesOf(c: YearDateCtx, from: string, until: string): YearDa
   const vatFree = !c.vatSeen && (c.vatFreeSeen || VAT_FREE.test(c.industry))
   // 업종도 신고한 자취도 모르면 부가세를 내는 곳인지 모른다 — '확인'
   const guess = !c.vatSeen && !c.industry.trim()
+  /** 그 기간에 문을 연 회사인가 — 아직 세우지 않은 때의 신고는 없다 */
+  const open = (until: string) => !c.establishedAt || c.establishedAt <= until
   for (const y of years) {
     if (!vatFree) {
-      put('vat1', y, '01-25', '부가세 신고', '작년 매출이 정해져요 · 처리되면 과세표준증명을 새로', guess)
-      if (corp) put('vat2', y, '04-25', '부가세 예정신고', '1 ~ 3월 몫 · 작은 법인은 세무서 고지서로 내요', guess)
-      put('vat3', y, '07-25', '부가세 신고', corp ? '상반기 매출이 정해져요 · 늘었으면 자금 조건을 다시 봐요' : '상반기 매출이 정해져요 · 간이과세자는 1월에만 신고해요', guess)
-      if (corp) put('vat4', y, '10-25', '부가세 예정신고', '7 ~ 9월 몫 · 작은 법인은 세무서 고지서로 내요', guess)
-    } else if (!corp) put('site', y, '02-10', '사업장 현황신고', '부가세를 안 내는 사업자가 작년 매출을 알리는 신고예요', true)
+      if (open(`${y - 1}-12-31`)) put('vat1', y, '01-25', '부가세 신고', '작년 매출이 정해져요 · 처리되면 과세표준증명을 새로', guess)
+      if (corp && open(`${y}-03-31`)) put('vat2', y, '04-25', '부가세 예정신고', '1 ~ 3월 몫 · 작은 법인은 세무서 고지서로 내요', guess)
+      if (open(`${y}-06-30`)) put('vat3', y, '07-25', '부가세 신고', corp ? '상반기 매출이 정해져요 · 늘었으면 자금 조건을 다시 봐요' : '상반기 매출이 정해져요 · 간이과세자는 상반기에 세금계산서를 발행했을 때만 신고해요', guess)
+      if (corp && open(`${y}-09-30`)) put('vat4', y, '10-25', '부가세 예정신고', '7 ~ 9월 몫 · 작은 법인은 세무서 고지서로 내요', guess)
+    } else if (!corp && open(`${y - 1}-12-31`)) put('site', y, '02-10', '사업장 현황신고', '부가세를 안 내는 사업자가 작년 매출을 알리는 신고예요', true)
     // 새로 세운 첫해에는 중간예납이 없다(법인세법 제63조 ① · 소득세법 제65조 ①)
     if (c.establishedAt.slice(0, 4) !== String(y)) {
       if (corp) put('mid', y, '08-31', '법인세 중간예납', '작년 세금이나 상반기 실적으로 계산 · 이익이 줄었으면 세무사와 먼저', true)
@@ -108,10 +112,10 @@ export function yearDatesOf(c: YearDateCtx, from: string, until: string): YearDa
   if (corp) {
     if (!NO_SHARES.test(c.companyName)) inMonth('meet', '03', '정기주주총회 — 배당 · 임원 보수 · 정관 안건', '작년 재무제표 승인과 같이 정해요', true)
     inMonth('again', '04', '새 재무제표로 다시 진단', '작년 결산으로 자금 · 인증 · 세금 조건을 다시 봐요')
-    inMonth('close', '11', '결산 전 점검 — 부채 · 이익 · 연구개발비', '재무제표는 12월 31일 숫자로 정해져요', true)
+    inMonth('close', '11', '결산 전 점검 — 부채 · 이익 · 연구개발비', '재무제표는 12월 31일 숫자로 정해져요', true, false)
   } else {
     inMonth('again', '07', '새 소득금액증명으로 다시 진단', '작년 소득으로 자금 · 세금 조건을 다시 봐요')
-    inMonth('close', '11', '연말 전 점검 — 매출 · 이익 · 직원 수', '올해 소득은 12월 31일까지로 정해져요')
+    inMonth('close', '11', '연말 전 점검 — 매출 · 이익 · 직원 수', '올해 소득은 12월 31일까지로 정해져요', false, false)
   }
   return out
 }

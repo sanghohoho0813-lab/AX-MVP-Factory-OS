@@ -93,8 +93,8 @@ export default function InputForm({ form, onChange, onSubmit, onReset, currentYe
   const folded = (key: string, answered: boolean) => answered && !opened.has(key) && !touched.current.has(key)
   const openQ = (key: string) => setOpened((x) => new Set(x).add(key))
   const needPop = form.region === 'gyeonggi_incheon' && form.overconcentration !== 'yes' && form.startupDate >= REVISED_RULE_FROM && form.startupDate < ZONE27_FROM
-  // D-1077 2027년 이후 창업은 네 권역 — 업체 주소가 있으면 저절로 채워진다. 과밀억제권역이면 묻지 않는다
-  const needZone = form.startupDate >= ZONE27_FROM && form.overconcentration !== 'yes' && !!form.region && form.region !== 'seoul'
+  // D-1077 2027년 이후 창업(D-1090 2027년에 받은 벤처 확인도)은 네 권역 — 업체 주소가 있으면 저절로 채워진다. 과밀억제권역이면 묻지 않는다
+  const needZone = (form.startupDate >= ZONE27_FROM || (form.ventureDate ?? '') >= ZONE27_FROM) && form.overconcentration !== 'yes' && !!form.region && form.region !== 'seoul'
   const capital = form.region === 'gyeonggi_incheon'
   const zoneValue = !form.zone27 ? '' : form.zone27 === 'unknown' ? 'unknown' : capital && form.zone27 === '3' ? (form.popDecline === 'no' ? '3n' : '3') : form.zone27
   const zoneText = form.zone27 && form.zone27 !== 'unknown' ? `${form.zone27}권역` : form.zone27 === 'unknown' ? '권역 모름' : ''
@@ -282,7 +282,7 @@ export default function InputForm({ form, onChange, onSubmit, onReset, currentYe
               <DateSelect groupLabel="벤처기업 확인일" value={form.ventureDate} onChange={(v) => update('ventureDate', v)} startAt={form.startupDate || '2024-01-01'} minYear={1990} maxYear={currentYear} yearStep={5} />
             </div>
           )}
-          <HintText>창업 후 3년 안에 확인받았으면 5년간 50% 감면(창업벤처중소기업) — 2027년부터 확인받으면 권역마다 50 ~ 80%. 업체 서류함에 벤처기업확인서가 있으면 저절로 채워져요.</HintText>
+          <HintText>창업 후 3년 안에 확인받았으면 5년간 50% 감면(창업벤처중소기업) — 2027년에 확인받으면 권역마다 50 ~ 80%(지금 법은 2027년 12월 31일 확인까지). 업체 서류함에 벤처기업확인서가 있으면 저절로 채워져요.</HintText>
         </div>
       </Section>
       )}

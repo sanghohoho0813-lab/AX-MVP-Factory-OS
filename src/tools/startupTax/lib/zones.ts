@@ -1,7 +1,7 @@
 /**
  * D-1077 2027년 이후 창업 — 네 권역.
  *
- * 조특법 제22148호 계열 개정(2027.1.1 시행) §6① 은 1 ~ 4권역을 '지방우대지수를 반영하여 대통령령으로 정하는 권역' 이라고만 했고,
+ * 조특법 제22152호(2027.1.1 시행) §6① 은 1 ~ 4권역을 '지방우대지수를 반영하여 대통령령으로 정하는 권역' 이라고만 했고,
  * 그 시행령은 2027-01-01 현재 아직 나오지 않았다. 그래서 행정안전부 고시 제2026-66호 「지방우대지수 운영 및 관리 규정」 별표(229곳 ·
  * 1권역 58 · 2권역 55 · 3권역 55 · 4권역 61)로 보되, 화면에는 늘 '시행령 확정 전(★)' 이라고 같이 말한다(ZONE27_ALERT).
  * 시행령이 나오면 이 표와 ZONE27_ALERT 만 고친다.
@@ -65,10 +65,14 @@ export const ZONE27_RATES: Record<Zone27, Zone27Rates> = {
 }
 
 /**
- * 창업벤처중소기업 감면율(§6②) — 창업한 날이 아니라 **벤처 확인을 받은 날**로 표가 갈린다(부칙 §40②).
- * 2026년까지 확인은 50% · 2027년부터는 과밀억제권역 · 1권역 50 · 2권역 60 · 3권역 70 · 4권역 80. 권역을 모르면 적어도 50.
+ * 창업벤처중소기업 감면율(2026년까지 §6② · 2027년부터 §6①2호) — 창업한 날이 아니라 **벤처 확인을 받은 날**로 표가 갈린다(부칙 §40②).
+ * 2026년까지 확인은 50% · 2027년부터는 과밀억제권역 · 1권역 50 · 2권역 60 · 3권역 70 · 4권역 80.
+ * 권역을 모르면 적어도 그만큼인 값 — 수도권 밖은 2 ~ 4권역뿐이라 60, 그 밖은 50(`ventureZoneLoose` 가 참이면 화면이 '이상' 이라고 말한다).
  */
-export function ventureRateOf(ventureDate: string | undefined, overcrowded: boolean, zone: Zone27 | '' | 'unknown' | undefined): number {
+export function ventureRateOf(ventureDate: string | undefined, overcrowded: boolean, zone: Zone27 | '' | 'unknown' | undefined, local = false): number {
   if (!ventureDate || ventureDate < ZONE27_FROM || overcrowded) return 50
-  return zone && zone !== 'unknown' ? ZONE27_RATES[zone].venture : 50
+  return zone && zone !== 'unknown' ? ZONE27_RATES[zone].venture : local ? 60 : 50
 }
+/** 벤처 감면율이 권역을 몰라 아직 정해지지 않았는가 */
+export const ventureZoneLoose = (ventureDate: string | undefined, overcrowded: boolean, zone: Zone27 | '' | 'unknown' | undefined): boolean =>
+  !!ventureDate && ventureDate >= ZONE27_FROM && !overcrowded && (!zone || zone === 'unknown')

@@ -247,6 +247,8 @@ check('F15 가업승계 근거 — 업력 · 대표 나이 · 자녀가 한 줄�
   const midAfter = why('2011-05-01', '2027-07-01')
   const long = why(big.establishedAt, '2027-02-01')
   check('D-1077 가업승계 — 15년 회사: 6/30 까지 증여 · 7/1 부터는 안 맞음(20년) · 28년 회사: 7/1 부터 한도 · 사후관리 10년', mid.kind === 'fit' && mid.why.includes('2027.6.30까지') && midAfter.kind === 'no' && midAfter.why.includes('20년 이상') && long.kind === 'fit' && long.why.includes('사후관리 10년(지금 400억'), [mid, midAfter, long])
+  const longAfter = why(big.establishedAt, '2027-07-01')
+  check('D-1090 7/1 뒤에는 경영 20년만으로 맞다고 하지 않는다 — 기술 · 노하우 심사 · 대상 업종을 같이', longAfter.why.includes('정부 심사로 인정') && mid.why.includes('심사') && long.why.includes('심사가 생겨요'), [mid.why, long.why, longAfter.why])
   // 자사주 — 2027년부터 회사가 사면 배당. '팔기 vs 소각' 대신 자사주 vs 배당, 다른 사람에게 파는 길은 참고로만
   const own = (on: string) => runScenarios(big, on, () => true, true).find((x) => x.id === 'tax-treasury')!
   const [o26, o27] = [own('2026-12-20'), own('2027-01-04')]
@@ -957,6 +959,23 @@ const formatWonText = (v: string) => formatWon(Number(v.replace(/[^\d-]/g, '')) 
   check('D-328 벤처 확인 예시 — 서울 일반 창업 2년 안 → 맞음 · "벤처 확인을 받으면 0% → 50%" · 지금 · 받으면 두 줄', vFit.kind === 'fit' && vRun.headline.startsWith('벤처 확인을 받으면 0% → 50%') && vRun.lines[0].startsWith('지금(벤처 확인 없음): 감면율 0%') && vRun.lines[1].startsWith('벤처 확인을 받으면: 감면율 50%'), { fit: vFit, h: vRun.headline, l: vRun.lines })
   const fitOf = (r: ClientOpsRecord) => scenarioFit(scenarioPreset('startup-venture')!, fitContext(r, today))
   check('D-328 벤처 확인 예시 — 이미 벤처 · 청년 대표 · 지방 · 창업 3년 지남은 안 맞음(까닭)', fitOf(vSeoul).kind === 'no' && fitOf(gy26).kind === 'no' && fitOf(normalizeClientOps({ ...full, id: 'vbusan', businessAddress: '부산광역시 해운대구 1', establishedAt: '2025-03-02', representativeBirth: '1970-05-05' } as unknown as Partial<ClientOpsRecord>)).kind === 'no' && fitOf(normalizeClientOps({ ...full, id: 'vold', businessAddress: '서울특별시 강남구 1', establishedAt: '2022-03-02', representativeBirth: '1970-05-05' } as unknown as Partial<ClientOpsRecord>)).kind === 'no', [fitOf(vSeoul).why, fitOf(gy26).why])
+  {
+    // D-1090 2027년 — 창업 3년이 되는 날까지 · 지금 법은 2027.12.31 까지 · 권역마다
+    const p = scenarioPreset('startup-venture')!
+    const at = (addr: string, est: string, on: string) => {
+      const r = normalizeClientOps({ ...full, id: `v1090${addr}${est}`, businessAddress: addr, establishedAt: est, representativeBirth: '1970-05-05' } as unknown as Partial<ClientOpsRecord>)
+      return { f: scenarioFit(p, fitContext(r, on)), r: runScenario(p, r, on) }
+    }
+    const po = at('경북 포항시 남구 1', '2024-03-02', '2027-01-05')
+    const day = at('서울특별시 강남구 1', '2024-03-02', '2027-03-02')
+    const past = at('서울특별시 강남구 1', '2024-03-02', '2027-03-03')
+    const end = at('서울특별시 강남구 1', '2026-03-02', '2028-01-05')
+    check('D-1090 벤처 확인 예시 — 포항(3권역) 50% → 70% · 2027.3.2까지 · 3년이 되는 날은 됨 · 다음 날은 안 됨 · 2028년은 된다고 하지 않음',
+      po.f.kind === 'fit' && po.f.why.includes('50%, 지금 벤처 확인을 받으면 70%') && po.f.why.includes('2027.3.2까지') && po.r.headline.startsWith('벤처 확인을 받으면 50% → 70%') && po.r.lines.join().includes('2027.3.2까지 확인받아야') && day.f.kind === 'fit' && past.f.kind === 'no' && end.f.kind === 'no' && end.f.why.includes('2027년 12월 31일'),
+      [po.f.why, po.r.headline, po.r.lines, day.f, past.f, end.f])
+    const far = at('서울특별시 강남구 1', '2026-03-02', '2027-01-05')
+    check('D-1090 2026년 창업은 3년(2029년)이 아니라 2027.12.31까지', far.f.why.includes('2027.12.31까지') && far.r.lines.join().includes('지금 법은 2027년 말까지'), [far.f.why, far.r.lines])
+  }
   // D-443 재무제표 연구개발비 5,000만원 이상 → 벤처 확인 예시 '왜' 에 연구개발기업 유형 길(판정은 그대로)
   const vRnd = normalizeClientOps({ ...full, id: 'vrnd', businessAddress: '서울특별시 강남구 1', establishedAt: '2025-03-02', representativeBirth: '1970-05-05', customFields: [...(full.customFields ?? []), { id: 'rd', group: 'identity', label: '연구개발비', value: '2025년 1억 3,200만원(재무제표 · 매출의 5.5%)' }] } as unknown as Partial<ClientOpsRecord>)
   const vSmall = normalizeClientOps({ ...full, id: 'vrnd2', businessAddress: '서울특별시 강남구 1', establishedAt: '2025-03-02', representativeBirth: '1970-05-05', customFields: [...(full.customFields ?? []), { id: 'rd', group: 'identity', label: '연구개발비', value: '2025년 3,000만원(재무제표 · 매출의 1.2%)' }] } as unknown as Partial<ClientOpsRecord>)

@@ -663,6 +663,38 @@ const CASES: Expect[] = [
       return [rate(r) === 80 && r.taxRate.line.includes('벤처') && r.alerts.includes(ZONE27_ALERT) && rate(o) === 50 && rate(s) === 50, `${rate(r)} ${rate(o)} ${rate(s)} ${r.taxRate.line}`]
     },
   },
+  // ---- D-1090 독립 검토에서 나온 것 ----
+  {
+    name: '[D-1090] 2027년 벤처 확인 · 지방인데 권역 모름 → 60% 이상(지방은 2 ~ 4권역뿐) · 권역 안내',
+    form: mkForm({ startupDate: '2025-02-01', birthDate: '1971-06-01', ventureDate: '2027-02-01' }),
+    base: BASE27,
+    expect: (r) => [rate(r) === 60 && r.taxRate.line.includes('60% 이상(권역 확인 전)') && r.taxRate.ventureLoose && r.alerts.includes(ZONE27_ALERT), `${rate(r)} ${r.taxRate.line}`],
+  },
+  {
+    name: '[D-1090] 창업 3년이 되는 날까지의 벤처 확인은 3년 안 · 그다음 날은 아님',
+    form: mkForm({ startupDate: '2024-02-01', birthDate: '1971-06-01', zone27: '4', ventureDate: '2027-02-01' }),
+    base: BASE27,
+    expect: (r) => {
+      const late = judge(mkForm({ startupDate: '2024-02-01', birthDate: '1971-06-01', zone27: '4', ventureDate: '2027-02-02' }), BASE27)
+      return [rate(r) === 80 && rate(late) === 50 && late.coreItems[0].reasons.some((x) => x.includes('창업 3년 뒤라')), `${rate(r)} ${rate(late)}`]
+    },
+  },
+  {
+    name: '[D-1090] 2028년에 받은 벤처 확인 — 지금 법(2027.12.31까지)으로 된다고 하지 않음 · 연장 확인',
+    form: mkForm({ startupDate: '2026-02-01', birthDate: '1971-06-01', zone27: '4', ventureDate: '2028-01-10' }),
+    base: new Date(2028, 1, 1),
+    expect: (r) => [rate(r) === 50 && !r.taxRate.venture && r.coreItems[0].reasons.some((x) => x.includes('2027년 12월 31일까지 확인받은 곳')), `${rate(r)} ${r.coreItems[0].reasons.join('|')}`],
+  },
+  {
+    name: '[D-1090] 2027년 과세연도부터 추계 신고면 감면 없음 — 개인사업자에게 장부 확인 · 법인 · 2026년에는 그 안내 없음',
+    form: mkForm({ startupDate: '2026-02-01', birthDate: '1995-06-01', businessType: 'individual', region: 'other_local', overconcentration: 'no' }),
+    base: BASE27,
+    expect: (r) => {
+      const c = judge(mkForm({ startupDate: '2026-02-01', birthDate: '1995-06-01', businessType: 'corporation', region: 'other_local', overconcentration: 'no' }), BASE27)
+      const o = judge(mkForm({ startupDate: '2026-02-01', birthDate: '1995-06-01', businessType: 'individual', region: 'other_local', overconcentration: 'no' }), new Date(2026, 10, 1))
+      return [hasAlert(r, '장부 없이 추계') && !hasAlert(c, '장부 없이 추계') && !hasAlert(o, '장부 없이 추계'), r.alerts.join('|')]
+    },
+  },
   {
     name: '[D-1077] 주소 → 권역(고시 별표 229곳) — 시 · 군 · 구를 모르면 비움',
     form: mkForm({}),

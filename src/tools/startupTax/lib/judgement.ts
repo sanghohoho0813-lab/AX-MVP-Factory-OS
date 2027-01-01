@@ -21,12 +21,13 @@ import {
   startupRates,
   startupZone,
   SMALL_YEAR,
+  VENTURE_UNTIL,
   ventureWithin3y,
   type StartupRates,
   type StartupZone,
   worstOf,
 } from './rules'
-import { ZONE27_ALERT, ZONE27_FROM, ventureRateOf } from './zones'
+import { ZONE27_ALERT, ZONE27_FROM, ventureRateOf, ventureZoneLoose } from './zones'
 import {
   buildConsultChecklist,
   buildConsultQuestions,
@@ -147,6 +148,8 @@ interface Facts {
   venture: boolean | null // D-325 창업 3년 안 벤처 확인(창업벤처중소기업)
   after2027: boolean // D-1077 2027-01-01 이후 창업 (네 권역 표)
   ventureRate: number // D-1077 창업벤처 감면율 — 확인일이 2027년부터면 권역마다 50 ~ 80%
+  ventureLoose: boolean // D-1090 2027년부터 받은 확인인데 권역을 모름 — ventureRate 는 '적어도 이만큼'
+  ventureLate: boolean // D-1090 지금 법의 끝날(2027.12.31) 뒤에 받은 확인
 }
 
 // 모든 항목에 똑같이 씌우는 상한 — 입력이 불완전하면 '가능성 높음' 이 나오지 않게
@@ -175,6 +178,8 @@ function judgeIncomeTax(form: FormData, recognition: Verdict, facts: Facts): Ite
     '창업 지역·업종·과밀억제권역 여부에 따라 감면율(0%~100%)이 달라집니다.',
     '최초로 소득이 발생한 과세연도 기준으로 감면 기간이 산정됩니다.',
     '업종 코드(한국표준산업분류)가 감면 대상 업종에 해당하는지 확인이 필요합니다.',
+    // D-1090 조특법 §128①2호(부칙 §33①) — 2027년에 시작하는 과세연도부터 추계로 신고하면 §6 감면이 없다
+    '2027년 과세연도부터는 장부 없이 추계(경비율)로 신고하면 창업감면을 받지 못합니다 — 장부를 쓰는지 확인합니다.',
   ]
   let verdict: Verdict
   let consultScript: string
@@ -295,10 +300,12 @@ function judgeIncomeTax(form: FormData, recognition: Verdict, facts: Facts): Ite
   const vZone = vr > 50 || (form.ventureDate ?? '') >= ZONE27_FROM
   if (facts.venture === true && !hardNo && isYouth !== true && (facts.rates.general ?? 0) < vr) {
     verdict = 'good'
-    reasons.push(`창업 후 3년 안에 벤처기업 확인(확인일 ${form.ventureDate}) — 창업벤처중소기업 감면 ${vr}%(조특법 §6② · ${vZone ? '2027년부터 확인은 권역마다 50 ~ 80%' : '과밀억제권역도 받음'} · 확인받은 뒤 처음 소득이 난 해부터 5년).`)
-    consultScript = `창업 후 3년 안에 벤처기업 확인을 받으셔서, ${vZone ? '' : '사업장 권역과 상관없이 '}5년간 법인세 · 소득세${vr === 50 ? ' 절반을' : `의 ${vr}%를`} 감면받을 수 있습니다. 벤처 확인이 유지되는지만 같이 보겠습니다.`
+    reasons.push(`창업 후 3년 안에 벤처기업 확인(확인일 ${form.ventureDate}) — 창업벤처중소기업 감면 ${vr}%${facts.ventureLoose ? ' 이상' : ''}(조특법 ${vZone ? '§6① · 2027년부터 확인은 권역마다 50 ~ 80%' : '§6② · 과밀억제권역도 받음'} · 확인받은 뒤 처음 소득이 난 해부터 5년).`)
+    consultScript = `창업 후 3년 안에 벤처기업 확인을 받으셔서, ${vZone ? '' : '사업장 권역과 상관없이 '}5년간 법인세 · 소득세${facts.ventureLoose ? `의 ${vr}% 이상(지역마다 달라요)을` : vr === 50 ? ' 절반을' : `의 ${vr}%를`} 감면받을 수 있습니다. ${vZone && form.overconcentration !== 'yes' ? '권역이 시행령으로 확정되는지와 벤처 확인이 유지되는지를' : '벤처 확인이 유지되는지만'} 같이 보겠습니다.`
   } else if (facts.venture === false && isYouth !== true && (facts.rates.general ?? 0) < vr) {
-    reasons.push(`벤처기업 확인(확인일 ${form.ventureDate})이 창업 3년 뒤라 창업벤처중소기업 감면(§6②)은 해당하지 않습니다.`)
+    reasons.push(`벤처기업 확인(확인일 ${form.ventureDate})이 창업 3년 뒤라 창업벤처중소기업 감면은 해당하지 않습니다.`)
+  } else if (facts.ventureLate && !hardNo && isYouth !== true) {
+    reasons.push(`벤처기업 확인일이 ${form.ventureDate}입니다 — 지금 법은 2027년 12월 31일까지 확인받은 곳까지라, 기한이 연장됐는지 ★확인`)
   }
 
   // 업종 — 대상 업종 목록(§6③)에 확실히 있지 않으면 '가능성 높음' 금지
@@ -545,7 +552,7 @@ function buildAlerts(form: FormData, facts: Facts, age: number | null, regionAle
   if (industry !== 'excluded' && form.overconcentration !== 'no' && facts.youthTax !== true) {
     out.push(
       facts.venture === true
-        ? `창업 3년 안 벤처 확인(${form.ventureDate}) — 과밀억제권역이어도 창업벤처중소기업 감면 ${facts.ventureRate}%(§6②). 감면 기간 중 벤처 확인이 끊기지 않았는지 ★확인`
+        ? `창업 3년 안 벤처 확인(${form.ventureDate}) — 과밀억제권역이어도 창업벤처중소기업 감면 ${facts.ventureRate}%. 감면 기간 중 벤처 확인이 끊기지 않았는지 ★확인`
         : `과밀억제권역에서 청년이 아니면 감면 0%가 원칙입니다. 생계형(${SMALL_YEAR})·벤처기업이면 감면 가능 — ★확인`,
     )
   }
@@ -575,6 +582,10 @@ function buildAlerts(form: FormData, facts: Facts, age: number | null, regionAle
   // D-1077 권역이 감면율을 가르는 경우에만 — 과밀억제권역은 권역표와 상관없다
   if (zoneAlertOn(facts, form)) out.push(ZONE27_ALERT)
 
+  // D-1090 추계 신고면 2027년 과세연도부터 감면 0 — 개인사업자는 간편장부 · 경비율로 신고하는 곳이 많다
+  if (industry !== 'excluded' && form.businessType === 'individual' && facts.baseYear >= 2027 && L.hasTaxRemaining !== false)
+    out.push('2027년 과세연도부터는 장부 없이 추계(단순 · 기준경비율)로 신고하면 창업감면을 받지 못합니다(조특법 §128) — 올해 장부를 쓰고 있는지 ★확인')
+
   // D-336 2025년 이후 창업 — 같은 해 통합고용세액공제와 함께 못 받을 수 있다(직원을 늘리는 해에 큰 쪽 비교)
   if (industry !== 'excluded' && startupCreditOverlap(form.startupDate) === 'excluded') {
     out.push('2025년 이후 창업 — 같은 과세연도에 통합고용세액공제와 함께 받지 못할 수 있습니다(개정 조특법). 직원을 늘린 해에는 두 혜택 중 큰 쪽을 비교 — ★확인')
@@ -590,7 +601,7 @@ function buildAlerts(form: FormData, facts: Facts, age: number | null, regionAle
 /** D-1077 네 권역이 감면율을 가르는가 — 2027년 이후 창업(과밀억제권역 밖) · 2027년부터 받은 벤처 확인 */
 function zoneAlertOn(facts: Facts, form: FormData): boolean {
   if (form.overconcentration === 'yes') return false
-  return facts.after2027 || (facts.venture === true && (form.ventureDate ?? '') >= ZONE27_FROM && facts.ventureRate > 50)
+  return facts.after2027 || (facts.venture === true && (form.ventureDate ?? '') >= ZONE27_FROM && (facts.ventureRate > 50 || facts.ventureLoose))
 }
 
 /** D-318 감면율 한 줄 — '감면율 75%(2026년 이후 창업 · 수도권 과밀억제권역 밖)' */
@@ -607,14 +618,14 @@ const ZONE_LABEL: Record<StartupZone, string> = {
 }
 function taxRateOf(facts: Facts, isYouth: boolean | null, form: FormData): JudgementResult['taxRate'] {
   const { zone, rates, after2026, after2027, ventureRate } = facts
-  // D-325 창업 3년 안 벤처 확인 — 청년이 아니면 §6① 과 §6②(50%) 중 큰 쪽
+  // D-325 창업 3년 안 벤처 확인 — 청년이 아니면 일반 창업과 창업벤처 중 큰 쪽
   const ventureWins = facts.venture === true && isYouth !== true && (rates.general ?? 0) < ventureRate
   const applied = isYouth === true ? rates.youth : isYouth === false ? (ventureWins ? ventureRate : rates.general) : null
   const where = after2027 && zone === 'metro' ? '1권역(과밀억제권역 밖)' : zone === 'outside' && after2026 ? (form.region === 'gyeonggi_incheon' ? '수도권 인구감소지역' : '수도권 밖') : ZONE_LABEL[zone]
   const when = after2027 ? '2027년 이후 창업' : after2026 ? '2026년 이후 창업' : '2025년까지 창업'
   const line =
     ventureWins && applied !== null
-      ? `감면율 ${applied}% — 창업벤처중소기업(창업 3년 안 벤처 확인${(form.ventureDate ?? '') >= ZONE27_FROM ? ` · 2027년부터 확인은 권역마다` : ' · 권역 무관'})`
+      ? `감면율 ${applied}%${facts.ventureLoose ? ' 이상(권역 확인 전)' : ''} — 창업벤처중소기업(창업 3년 안 벤처 확인${(form.ventureDate ?? '') >= ZONE27_FROM ? ` · 2027년부터 확인은 권역마다` : ' · 권역 무관'})`
       : applied !== null
         ? `감면율 ${applied}% — ${when} · ${where}${isYouth ? ' · 청년' : ''}`
         : `감면율 ${rates.text} — ${when} · ${where}${ventureWins ? ` · 벤처 확인으로 최소 ${ventureRate}%` : ''}`
@@ -622,7 +633,7 @@ function taxRateOf(facts: Facts, isYouth: boolean | null, form: FormData): Judge
   const ventureLast = ventureWins && form.ventureDate ? Number(form.ventureDate.slice(0, 4)) + 4 : null
   const L = facts.lineage.taxLastYear
   const lastYear = L !== null && ventureLast !== null ? Math.max(L, ventureLast) : L
-  return { zone, youth: rates.youth, general: rates.general, applied, line, venture: ventureWins, lastYear, baseYear: facts.baseYear }
+  return { zone, youth: rates.youth, general: rates.general, applied, line, venture: ventureWins, ventureLoose: ventureWins && facts.ventureLoose, lastYear, baseYear: facts.baseYear }
 }
 
 // ---------------------------------------------------------------------------
@@ -668,8 +679,11 @@ export function judge(inputForm: FormData, baseDate: Date = new Date()): Judgeme
     zone,
     rates: startupRates(zone, after2026, after2027),
     after2027,
-    ventureRate: ventureRateOf(form.ventureDate, form.overconcentration === 'yes', form.zone27),
-    venture: start !== null ? ventureWithin3y(formatDate(start), form.ventureDate) : null,
+    ventureRate: ventureRateOf(form.ventureDate, form.overconcentration === 'yes', form.zone27, form.region === 'metro_city' || form.region === 'other_local'),
+    ventureLoose: ventureZoneLoose(form.ventureDate, form.overconcentration === 'yes', form.zone27),
+    // 지금 법은 2027년 12월 31일까지 확인받은 곳까지 — 그 뒤 확인은 연장됐는지 모른다
+    ventureLate: (form.ventureDate ?? '') > VENTURE_UNTIL,
+    venture: start !== null && !((form.ventureDate ?? '') > VENTURE_UNTIL) ? ventureWithin3y(formatDate(start), form.ventureDate) : null,
   }
 
   const checked = form.checkItems
