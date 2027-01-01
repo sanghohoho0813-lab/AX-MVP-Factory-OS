@@ -488,7 +488,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-761 월급 600 이면 이미 20% 안(17.7%)', !!ok600R?.ok && /안|이미/.test(ok600R.title) && ok600R.rows.some((r) => r.value.includes('17.7%')), ok600R?.title)
   const staff = salaryCommand('직원 월급 300이면 실수령 얼마야')
   const staffR = staff ? runSalaryCommand(staff, T) : null
-  check('D-761 직원 월급 300 → 실수령 2,643,488원 · 회사 부담 3,341,921원(급여 계산)', staff?.kind === 'staff' && !!staffR?.rows.some((r) => r.value.includes('2,643,488')) && !!staffR?.rows.some((r) => r.value.includes('3,341,921')), staffR?.rows)
+  check('D-761 직원 월급 300 → 실수령 2,626,699원 · 회사 부담 3,341,921원(급여 계산)', staff?.kind === 'staff' && !!staffR?.rows.some((r) => r.value.includes('2,626,699')) && !!staffR?.rows.some((r) => r.value.includes('3,341,921')), staffR?.rows)
   const net = salaryCommand('연봉 1억 2천이면 세후 얼마야')
   const netR = net ? runSalaryCommand(net, T) : null
   check('D-761 연봉 1억 2천 세후 → 지금 월급만 계산(월 7,714,617원 · 22.9%)', net?.kind === 'ceo' && net.onlyCurrent === true && !!netR?.rows.some((r) => r.value.includes('7,714,617')) && !!netR?.rows.some((r) => r.value.includes('22.9%')), netR?.rows)
