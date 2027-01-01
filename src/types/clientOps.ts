@@ -524,6 +524,27 @@ export interface ContractInfo {
   termFrom?: string
   /** D-1028 계약 완료 창에서 가장 최근에 넣은 것 — 고객에게 보낼 '계약 첫 안내' 가 이번 계약 것만 말하게. 그 창을 거치지 않은 계약에는 없다 */
   start?: ContractStart
+  /** D-1105 만들어 둔 재계약 제안 — 새 기간 · 새 금액. [재계약했어요] 가 이 금액으로 열리고, 재계약하면 지운다 */
+  renewal?: RenewOffer
+}
+
+/** D-1105 재계약 제안서에 적은 것 */
+export interface RenewOffer {
+  /** 저장한 날 (YYYY-MM-DD) */
+  at: string
+  /** 새 계약이 시작하는 날 = 지금 계약이 끝난 다음 날. 지금 계약의 끝나는 날이 바뀌면 이 제안은 지난 것 */
+  from: string
+  end: string
+  /** 매달 받는 돈의 새 금액(원) — 지금 받는 묶음마다 */
+  monthly: { id: string; name: string; amount: number }[]
+  /** 한 번 받는 비용(원) — 못 정했으면 null('금액 협의') */
+  once: { id: string; name: string; amount: number | null }[]
+  /** 비용 조건 · 드릴 말씀 */
+  terms: string
+  words: string
+  /** 종이에 넣은 글 — 함께한 일 · 앞으로 챙겨 드릴 일 */
+  done: string[]
+  next: string[]
 }
 
 /** D-1028 계약 완료 창 한 번에 넣은 받을 돈 · 시작한 업무 */
@@ -576,6 +597,10 @@ export interface CustomProfileField {
   label: string
   /** 적어 둔 값 */
   value: string
+  /** D-1104 서류에서 저절로 적은 글 — value 와 같으면 사람이 고치지 않은 줄(다음 서류로 고쳐 쓴다). 다르면 사람이 고친 줄 */
+  auto?: string
+  /** 그 글의 숫자가 나온 파일 이름 — 그 서류를 지우거나 다른 업체로 옮기면 이 줄도 같이 정리한다 */
+  autoFrom?: string[]
 }
 
 /* ------------------------------------------------------------------ */

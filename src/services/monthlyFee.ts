@@ -103,7 +103,7 @@ export const monthlyLabel = (name: string, due: string, prev = false): string =>
 const cleanName = (name: string) => monthlyName(name.replace(/\s+/g, ' ').trim()).slice(0, 30).trim() || '자문료'
 
 /** 계약 금액 칸을 받을 돈 합계에 맞춘다 — 더해서 넘치면 합계로, 뺐는데 앞서 딱 맞았으면 뺀 만큼. 적은 적 없거나 어긋나 있던 값은 건드리지 않는다 */
-function withCash(before: ClientOpsRecord, after: ClientOpsRecord): ClientOpsRecord {
+export function withCash(before: ClientOpsRecord, after: ClientOpsRecord): ClientOpsRecord {
   const cash = before.contract.cashAmount
   if (cash === null || cash <= 0) return after
   const sum = (r: ClientOpsRecord) => r.fees.reduce((s, f) => s + (f.amount ?? 0), 0)

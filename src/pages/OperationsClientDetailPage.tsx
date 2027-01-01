@@ -174,6 +174,7 @@ const DocResortSheet = lazy(() => import('../components/ops/DocResortSheet').the
 const DocTransferSheet = lazy(() => import('../components/ops/DocTransferSheet').then((m) => ({ default: m.DocTransferSheet })))
 const BulkDocUploadSheet = lazy(() => loadBulkSheet().then((m) => ({ default: m.BulkDocUploadSheet })))
 const FinSheet = lazy(() => import('../components/ops/FinSheet').then((m) => ({ default: m.FinSheet })))
+const RenewOfferSheet = lazy(() => import('../components/ops/RenewOfferSheet').then((m) => ({ default: m.RenewOfferSheet })))
 const DocImportModal = lazy(() => loadDocImport().then((m) => ({ default: m.DocImportModal })))
 // D-1055 탭 · 창은 열 때 받는다 — 업체 화면이 처음 열릴 때 보이지도 않는 수금 · 고객 플랫폼 · 보고서 · 계산 규칙까지 받아 가장 늦게 떴다
 const loadFeesTab = () => import('../components/ops/FeesPanel')
@@ -676,6 +677,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [finParam, recordName])
+  // D-1105 재계약 제안서 — 재계약 줄 · 계약 칸 · 말로(?renew=1)가 같은 창
+  const [renewOpen, setRenewOpen] = useState(false)
+  const renewParam = searchParams.get('renew') === '1'
+  useEffect(() => {
+    if (!renewParam || !recordName) return
+    setRenewOpen(true)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('renew')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [renewParam, recordName])
   const leadJournal = useLeadJournal(record, workspaceId, viewingPilot, `${tab}|${record?.updatedAt ?? ''}`)
   const leadTouch = useMemo(() => (leadJournal ? journalTouch(leadJournal, today) : null), [leadJournal, today])
   const progressNow = useProgressDue(self, today, workspaceId, leadTouch)
@@ -3055,6 +3072,11 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             }}
             onClose={() => setFinOpen(false)}
           />
+        </Suspense>
+      )}
+      {renewOpen && (
+        <Suspense fallback={null}>
+          <RenewOfferSheet record={record} today={today} workspaceId={workspaceId} onSaved={adoptSaved} onClose={() => setRenewOpen(false)} />
         </Suspense>
       )}
       {monthNews.sheet(newsDue, progressNow)}

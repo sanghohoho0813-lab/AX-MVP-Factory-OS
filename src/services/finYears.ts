@@ -8,7 +8,7 @@
  * 숫자는 서류에 적힌 그대로다. 못 읽은 것은 비워 둔다(짐작하지 않는다). 가결산 · 반년 치는 한 해로 쓰지 않는다.
  */
 import type { ClientOpsRecord, DocumentKey } from '../types/clientOps'
-import { CUSTOM_FACT_PREFIX, formatWon, parseWonInput, readFact, usableFactValue, wonOf } from './customerFacts'
+import { formatWon, parseWonInput, readFact, usableFactValue, wonOf } from './customerFacts'
 import { withCustomField } from './clientOpsService'
 import { FIN_LABEL_RE, finLabel } from './finLight'
 import { settleMonthOf } from './fiscalMonth'
@@ -41,8 +41,10 @@ export interface FinYear {
   values: FinValues
   /** 어디서 온 숫자인가 — '재무제표' · '크레탑' */
   source: string
-  /** 첫해처럼 열두 달이 아닌 해 */
+  /** 첫해 · 사업연도를 바꾼 해처럼 열두 달이 아닌 해 */
   months?: number
+  /** 이 숫자가 나온 파일 이름(서류에서 읽을 때만) */
+  files?: string[]
   /** 크레탑이 셈해 둔 이자보상배율(이자비용 칸이 없을 때) */
   coverage?: number
 }
@@ -53,9 +55,9 @@ const rankOf = (source: string): number => RANK[source] ?? 4
 
 
 /** 한 해 → 한 줄 */
-export function finLine(v: FinValues, source: string): string {
+export function finLine(v: FinValues, source: string, months?: number): string {
   const parts = FIN_FIELDS.flatMap(([k, name]) => (typeof v[k] === 'number' ? [`${name} ${formatWon(v[k])}`] : []))
-  return parts.length ? `${parts.join(' · ')} — ${source}` : ''
+  return parts.length ? `${parts.join(' · ')} — ${source}${months ? `(${months}개월)` : ''}` : ''
 }
 
 /** 올린 뒤 요약에 보일 짧은 글 — '매출 52억 3,400만원 · 매출원가 38억 2,000만원 외 8가지' */
@@ -65,8 +67,10 @@ export function shortFin(line: string): string {
 }
 
 /** 한 줄 → 한 해(사람이 고친 글도 — 못 읽은 마디는 버린다) */
-export function readFinLine(text: string): { values: FinValues; source: string } {
+export function readFinLine(text: string): { values: FinValues; source: string; months?: number } {
   const at = text.lastIndexOf(' — ')
+  const tail = at >= 0 ? text.slice(at + 3).trim() : ''
+  const short = /^(.*?)\s*\((\d{1,2})\s*개월\)$/.exec(tail)
   const values: FinValues = {}
   for (const piece of (at >= 0 ? text.slice(0, at) : text).split(/\s*[·/\n]\s*|,\s+(?=\D)/)) {
     const m = /^(\D+?)\s*([-△]?\s*[\d].*)$/.exec(piece.trim())
@@ -76,7 +80,7 @@ export function readFinLine(text: string): { values: FinValues; source: string }
     const won = parseWonInput(m[2].replace(/^△\s*/, '-').replace(/^-\s+/, '-'))
     if (key && won !== null) values[key] = won
   }
-  return { values, source: at >= 0 ? text.slice(at + 3).trim() : '' }
+  return { values, source: short ? short[1] : tail, ...(short && Number(short[2]) < 12 ? { months: Number(short[2]) } : {}) }
 }
 
 const hasBody = (v: FinValues): boolean => typeof v.revenue === 'number' || typeof v.netIncome === 'number' || typeof v.totalAssets === 'number'
@@ -115,19 +119,24 @@ function statementPart(d: Pick<FinDocLike, 'key' | 'text'>): { text: string; isR
   return { text: ok ? d.text.slice(at) : '', isReturn }
 }
 
-/** 한 해 결산이 아닌 재무제표 — 가결산 · 반년 치('2026년 6월까지'). 한 해 결산이거나 설립한 해면 '' */
-export function interimOf(d: Pick<FinDocLike, 'key' | 'text' | 'fileName'>, ctx: { founded: string; settle: number | null }): string {
+/** 한 해 결산이 아닌 재무제표 — 가결산 · 반년 치('2026년 6월까지의 숫자' · upTo '2026-06'). 한 해 결산이거나 설립한 해면 text '' */
+export function interimOf(d: Pick<FinDocLike, 'key' | 'text' | 'fileName'>, ctx: { founded: string; settle: number | null }): { text: string; upTo: string } {
   const part = statementPart(d).text
-  if (!part) return ''
-  if (INTERIM.test(`${d.fileName} ${part.slice(0, 1500)}`)) return '가결산'
+  if (!part) return { text: '', upTo: '' }
   const [f] = parseFinancialStatements(part)
-  return f && notFullYear(f, ctx) && f.endsOn ? `${Number(f.endsOn.slice(0, 4))}년 ${monthOf(f.endsOn)}월까지의 숫자` : ''
+  const upTo = f?.endsOn?.slice(0, 7) ?? ''
+  if (INTERIM.test(`${d.fileName} ${part.slice(0, 1500)}`)) return { text: '가결산', upTo }
+  return f && notFullYear(f, ctx) && f.endsOn ? { text: `${Number(f.endsOn.slice(0, 4))}년 ${monthOf(f.endsOn)}월까지의 숫자`, upTo } : { text: '', upTo: '' }
 }
 
-/** 열두 달이 아닌 것은 첫해일 때만 한 해로 본다 — 기간을 못 읽었으면 끝나는 달이 결산월과 같은지로 */
+/**
+ * 열두 달이 아닌 것은 첫해일 때만 한 해로 본다 — 첫해는 '제1(당)기' 이거나 설립한 해이고, 결산하는 달에 끝난 것(첫해의 6월까지 숫자는 아니다).
+ * 설립일만 보지 않는다 — 사업자등록증과 같이 올린 첫날이거나, 개인에서 법인으로 바꾼 회사는 설립일 칸이 비었거나 옛 개업일이다.
+ * 기간을 못 읽었으면 끝나는 달이 결산월과 같은지로.
+ */
 function notFullYear(f: FinStatementValues, ctx: { founded: string; settle: number | null }): boolean {
-  const first = firstYearMonths(ctx.founded, Number(f.year) || 0, ctx.settle ?? 12)
-  if (f.months !== undefined) return f.months < 12 && first === undefined
+  const first = f.term === 1 || firstYearMonths(ctx.founded, Number(f.year) || 0, ctx.settle ?? 12) !== undefined
+  if (f.months !== undefined) return f.months < 12 && !(first && !!f.endsOn && monthOf(f.endsOn) === (ctx.settle ?? 12))
   // 결산월을 모르면 12월 · 3월(3월 결산 법인)은 한 해 결산으로 본다
   return !!f.endsOn && (ctx.settle ? monthOf(f.endsOn) !== ctx.settle : ![12, 3].includes(monthOf(f.endsOn)))
 }
@@ -137,11 +146,11 @@ export function finRowsOfDoc(d: FinDocLike, ctx: { founded: string; settle: numb
   const scanned = d.method === 'ocr'
   if (looksLikeIncomeCert(d.text, d.fileName)) {
     const inc = readIncomeCert(d.text)
-    return inc?.sure ? inc.years.map((y) => ({ year: y.year, values: { revenue: y.revenue, netIncome: y.income }, source: '소득금액증명' })) : []
+    return inc?.sure ? inc.years.map((y) => ({ year: y.year, values: { revenue: y.revenue, netIncome: y.income }, source: '소득금액증명', files: [d.fileName] })) : []
   }
   if (looksLikeVatCert(d.text, d.fileName)) {
     const vat = scanned ? null : readVatCert(d.text)
-    return (vat?.years ?? []).filter((y) => y.full && !y.overlap && y.total > 0).map((y) => ({ year: y.year, values: { revenue: y.total }, source: '부가세 증명' }))
+    return (vat?.years ?? []).filter((y) => y.full && !y.overlap && y.total > 0).map((y) => ({ year: y.year, values: { revenue: y.total }, source: '부가세 증명', files: [d.fileName] }))
   }
   const { text: part, isReturn } = statementPart(d)
   // 가결산은 아직 바뀌는 숫자다
@@ -160,9 +169,10 @@ export function finRowsOfDoc(d: FinDocLike, ctx: { founded: string; settle: numb
         return typeof v === 'number' && ok(k, prev) ? [[k, v]] : []
       }))
     const cur = pick(false)
-    if (hasBody(cur)) out.push({ year, values: cur, source })
+    const shortOf = (n: number | undefined) => (n !== undefined && n < 12 ? { months: n } : {})
+    if (hasBody(cur)) out.push({ year, values: cur, source, files: [d.fileName], ...shortOf(f.months) })
     const before = pick(true)
-    if (hasBody(before)) out.push({ year: year - 1, values: before, source: '다음 해 재무제표' })
+    if (hasBody(before)) out.push({ year: year - 1, values: before, source: '다음 해 재무제표', files: [d.fileName], ...shortOf(f.monthsPrev) })
   }
   return out
 }
@@ -172,20 +182,13 @@ function joined(a: FinYear | undefined, b: FinYear): FinYear {
   if (!a) return b
   const bWins = rankOf(b.source) >= rankOf(a.source)
   const [hi, lo] = bWins ? [b, a] : [a, b]
-  return { ...lo, ...hi, values: { ...lo.values, ...hi.values }, source: hi.source, ...(hi.coverage === undefined && lo.coverage !== undefined ? { coverage: lo.coverage } : {}) }
+  const files = [...new Set([...(hi.files ?? []), ...(lo.files ?? [])])]
+  return { ...lo, ...hi, values: { ...lo.values, ...hi.values }, source: hi.source, ...(files.length ? { files } : {}), ...(hi.coverage === undefined && lo.coverage !== undefined ? { coverage: lo.coverage } : {}) }
 }
 
 const lineOf = (record: Pick<ClientOpsRecord, 'customFields'>, year: number) => record.customFields.find((f) => FIN_LABEL_RE.exec(f.label.trim())?.[1] === String(year))
 
-/** 그 줄을 이 OS 가 적은 그대로인가 — 사람이 고쳤으면 그 글을 덮지 않고 빈 칸만 채운다 */
-function asWritten(record: ClientOpsRecord, year: number, value: string): boolean {
-  const key = `${CUSTOM_FACT_PREFIX}${finLabel(year)}`
-  const logs = (record.docUploads ?? []).flatMap((l) => l.entered.filter((e) => e.key === key).map((e) => ({ at: l.at, v: e.value ?? e.display })))
-  if (!logs.length) return false
-  return logs.reduce((a, b) => (Date.parse(b.at) >= Date.parse(a.at) ? b : a)).v === value
-}
-
-/** 읽은 해마다 숫자를 업체 기록에 — 바뀐 줄만 돌려준다(없으면 그 기록 그대로) */
+/** 읽은 해마다 숫자를 업체 기록에 — 바뀐 줄만 돌려준다(없으면 그 기록 그대로). 사람이 고친 줄은 그 글을 덮지 않고 빈 칸만 채운다 */
 export function withFinRows(record: ClientOpsRecord, rows: readonly FinYear[]): { record: ClientOpsRecord; put: { year: number; text: string }[] } {
   let rec = record
   const put: { year: number; text: string }[] = []
@@ -194,12 +197,16 @@ export function withFinRows(record: ClientOpsRecord, rows: readonly FinYear[]): 
   for (const r of [...byYear.values()].sort((a, b) => b.year - a.year)) {
     const cur = lineOf(rec, r.year)
     const old = cur ? readFinLine(cur.value) : null
-    const mine = !cur || asWritten(record, r.year, cur.value)
-    const next = !old ? r : mine ? joined({ year: r.year, ...old, source: old.source || '재무제표' }, r) : { ...r, values: { ...r.values, ...old.values }, source: old.source || '직접 적음' }
-    const text = finLine(next.values, next.source)
-    if (!text || text === cur?.value) continue
-    rec = withCustomField(rec, { ...(cur ? { id: cur.id } : {}), group: cur?.group ?? 'identity', label: finLabel(r.year), value: text })
-    put.push({ year: r.year, text })
+    const mine = !cur || cur.auto === cur.value
+    const next: FinYear = !old
+      ? r
+      : mine
+        ? joined({ year: r.year, ...old, source: old.source || '재무제표', files: cur?.autoFrom ?? [] }, r)
+        : { ...r, values: { ...r.values, ...old.values }, source: old.source || '직접 적음', files: [] }
+    const text = finLine(next.values, next.source, next.months)
+    if (!text || (text === cur?.value && (!mine || (next.files ?? []).every((f) => cur?.autoFrom?.includes(f))))) continue
+    rec = withCustomField(rec, { ...(cur ? { id: cur.id } : { newId: `fin-${r.year}` }), group: cur?.group ?? 'identity', label: finLabel(r.year), value: text, ...(mine ? { auto: text, autoFrom: next.files ?? [] } : {}) })
+    if (text !== cur?.value) put.push({ year: r.year, text })
   }
   return { record: rec, put }
 }
@@ -240,25 +247,27 @@ export function finYearsOf(record: ClientOpsRecord): FinYear[] {
     const year = Number(FIN_LABEL_RE.exec(f.label.trim())?.[1] ?? 0)
     if (!year) continue
     const r = readFinLine(f.value)
-    if (hasBody(r.values)) add({ year, values: r.values, source: r.source || '직접 적음' })
+    if (hasBody(r.values)) add({ year, values: r.values, source: r.source || '직접 적음', ...(r.months ? { months: r.months } : {}) })
   }
-  // 회사 정보에 적힌 지금 값 — 그 해 칸이 비어 있으면 채우고, 사람이 직접 고친 값이면 그것이 먼저다
+  // 회사 정보에 적힌 지금 값 — 그 해 칸이 비어 있을 때만 채운다. 상담에서 들은 숫자('작년 50억쯤')는 결산이 아니다 —
+  // 서류 숫자를 밀어내면 '재무제표에 적힌 그대로' 라는 종이에 어림한 숫자가 실린다
   for (const k of ['revenue', 'operatingProfit', 'netIncome', 'totalAssets', 'totalLiabilities'] as const) {
     const f = readFact(record, k)
     const year = Number(/^(20\d{2})(?:-12(?:-31)?)?$/.exec(f?.asOf ?? '')?.[1] ?? 0)
-    const won = f && f.status !== 'missing' && f.status !== 'estimated' ? wonOf(f.value) : null
+    // 반년 치를 '맞아요' 한 값('2026-06')은 한 해가 아니다 — 위 정규식에서 걸린다. 가결산의 12월('2026-12')도 결산 서류에서 온 것이면 뺀다
+    const draft = /^\d{4}-\d{2}$/.test(f?.asOf ?? '') && (f?.source === 'financialStatements' || f?.source === 'taxReturn')
+    const won = f && !draft && f.source !== 'meeting' && f.status !== 'missing' && f.status !== 'estimated' ? wonOf(f.value) : null
     if (!year || won === null || !f) continue
     const cur = by.get(year)
-    const mineFirst = f.source === 'manual' || f.source === 'meeting'
-    if (!cur) by.set(year, { year, values: { [k]: won }, source: FACT_SOURCE_NAME[f.source ?? ''] ?? '회사 정보' })
-    else if (mineFirst || cur.values[k] === undefined) cur.values = { ...cur.values, [k]: won }
+    if (!cur) by.set(year, { year, values: { [k]: won }, source: FACT_SOURCE_NAME[f.source ?? ''] ?? '직접 적음' })
+    else if (cur.values[k] === undefined) cur.values = { ...cur.values, [k]: won }
   }
   const founded = usableFactValue(record, 'establishedAt')
   const settle = settleMonthOf(record) ?? 12
   return [...by.values()]
     .filter((y) => hasBody(y.values))
     .map((y) => {
-      const months = firstYearMonths(founded, y.year, settle)
+      const months = y.months ?? firstYearMonths(founded, y.year, settle)
       return months ? { ...y, months } : y
     })
     .sort((a, b) => b.year - a.year)

@@ -65,6 +65,11 @@ function mergeValue(base: unknown, mine: unknown, theirs: unknown, path: string,
   if (sameValue(theirs, base)) return mine
   if (sameValue(mine, theirs)) return mine
   // 둘 다 다르게 바꿨다
+  // D-1105 재계약 제안은 한 장이다 — 이쪽 기간에 저쪽 금액이 섞이지 않게 통째로 고른다
+  if (path === 'contract.renewal') {
+    out.push({ path, mine, theirs })
+    return theirs
+  }
   // 서류 칸에 서로 다른 파일을 넣었으면 칸째로 한쪽 — 이쪽 파일에 저쪽 발급일이 섞이지 않게
   if (isObj(mine) && isObj(theirs) && mine.storagePath && theirs.storagePath && mine.storagePath !== theirs.storagePath) {
     out.push({ path, mine, theirs })
@@ -472,6 +477,7 @@ export function conflictValueText(v: unknown): string {
  * 고르면 [내가 고친 것으로] 가 딸린 칸까지 같이 가져간다(applyMine 은 겹친 칸 전부 — 화면에 안 보여도 같이).
  */
 const PATH_LABEL: Record<string, string> = {
+  'contract.renewal': '재계약 제안',
   'sales.stage': '영업 단계',
   'sales.history': '영업 단계 기록',
   'sales.movedAt': '영업 단계 옮긴 때',

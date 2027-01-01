@@ -106,6 +106,9 @@ export function contractEndText(contract: Pick<ContractInfo, 'endsAt'> | null | 
   return { text: `${s.endsAt}까지`, tone: 'plain' }
 }
 
+/** '계약 끝 3/9(5일 남음)' */
+export const renewalEndText = (s: RenewalState): string => `계약 끝 ${md(s.endsAt)}(${renewalWhen(s.daysLeft)})`
+
 /** 재계약 줄 한 줄 설명 */
 export function renewalText(s: RenewalState): string {
   return s.daysLeft >= 0

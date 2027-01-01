@@ -319,8 +319,8 @@ export async function analyzeUploadedDocs(
     // D-305 재무제표 → 가지급금 잔액 · 배당 가능한 이익(미처분이익잉여금) · 직전 연도 순이익
     // D-1104 가결산 · 반년 치는 한 해 결산이 아니다 — 절세 현황에도 지난해 비교에도 쓰지 않는다
     const part = interimOf(d, { founded: usableFactValue(rec, 'establishedAt'), settle: settleMonthOf(rec) })
-    if (part) {
-      warnings.push(`${d.fileName}: ${part}라 한 해 결산으로 쓰지 않았어요 — 결산이 끝난 재무제표를 올리면 지난해와 견줘 드려요.`)
+    if (part.text) {
+      warnings.push(`${d.fileName}: ${part.text}${part.text.endsWith('결산') ? '이라' : '라'} 한 해 결산으로 쓰지 않았어요 — 결산이 끝난 재무제표를 올리면 지난해와 견줘 드려요.`)
       continue
     }
     if (isFs(d)) {

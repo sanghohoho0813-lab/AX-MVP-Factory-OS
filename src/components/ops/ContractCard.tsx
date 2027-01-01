@@ -10,10 +10,12 @@
 
 import { useState } from 'react'
 import { CalendarCheck2, Check, ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import {
   CONTRACT_KIND_HINT,
   CONTRACT_KIND_LABEL,
   CONTRACT_KIND_ORDER,
+  contractStageOf,
   type ClientOpsRecord,
   type ContractInfo,
   type ContractKind,
@@ -118,6 +120,11 @@ export function ContractCard({
               >
                 {ends.text}
               </span>
+            )}
+            {ends && ends.tone !== 'plain' && contractStageOf(record.status) === 'signed' && (
+              <Link to={`/ops/clients/${record.id}?renew=1`} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline" data-testid="contract-renew-offer">
+                재계약 제안서
+              </Link>
             )}
           </div>
 

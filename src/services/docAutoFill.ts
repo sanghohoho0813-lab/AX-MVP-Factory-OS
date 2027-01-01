@@ -408,9 +408,10 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
     // D-1104 가결산 · 반년 치 재무제표 — 한 해 숫자가 아니다. 이미 한 해 결산이 있으면 쓰지 않고(예전에는 6월까지의 매출이 지난해 매출을 밀어냈다),
     //        아무것도 없으면 그렇다고 알리며 묻는다. 지난해와 견준 줄(매출 추이 · 연구개발비 비중)은 만들지 않는다
     const part = interimOf(doc, { founded: usableFactValue(record, 'establishedAt'), settle: settleMonthOf(record) })
-    const interim = (c: { key: string; source: string }) => part !== '' && (c.source === 'financialStatements' || c.source === 'taxReturn') && (FIN_KEYS.has(c.key) || isYearlyLine(c.key))
+    const interim = (c: { key: string; source: string }) => part.text !== '' && (c.source === 'financialStatements' || c.source === 'taxReturn') && (FIN_KEYS.has(c.key) || isYearlyLine(c.key))
     const found = factCandidatesFromDocText(doc.key, doc.text, ref).filter((c) => !interim(c) || (FIN_KEYS.has(c.key) && !readFact(record, c.key)?.value)).map((c) => {
-      if (interim(c)) return { ...c, note: `${part}예요 — 한 해 결산이 아니라 바로 넣지 않았어요` }
+      // 맞다고 해도 '2026년' 이 아니라 '2026-06' 까지의 숫자로 남긴다 — 반년 치를 지난해 한 해와 견주지 않게
+      if (interim(c)) return { ...c, asOf: part.upTo, note: `${part.text}${part.text.endsWith('결산') ? '이에요' : '예요'} — 한 해 결산이 아니라 바로 넣지 않았어요` }
       const pick = c.key === 'businessNumber' && c.note ? [c.value, ...(c.choices ?? []), ...readBusinessNumber(doc.text).alternatives].find((v) => others.has(v.replace(/\D/g, ''))) : undefined
       // D-1073 회사 이름이 다른 서류 — 확실히 읽은 값도 바로 넣지 않는다(이름을 맞다고 하면 나머지도 같이 들어간다)
       if (pick && stranger) return { key: c.key, value: pick, source: c.source, asOf: c.asOf, ref: c.ref, note: NOTE_OTHER_NAME }

@@ -5,7 +5,7 @@
  * 고객 종이에는 사실과 여쭤볼 것만 — 되는지 · 얼마 받는지 · 가능성은 쓰지 않는다. 가지급금처럼 만나서 할 이야기는 '나만 보기' 로.
  */
 import type { ClientOpsRecord } from '../types/clientOps'
-import { formatWon, withFactValue } from './customerFacts'
+import { formatWon, readFact, usableFactValue, withFactValue, wonOf } from './customerFacts'
 import type { Insight } from './clientInsights'
 import { INSIGHT_TONE_LABEL } from './insightLabels'
 import type { OutboundNotice } from './outbound'
@@ -84,7 +84,9 @@ export function buildFinSheet(record: ClientOpsRecord, years: readonly FinYear[]
   const heads = list.map((y) => `${y.year}년${settle && settle !== 12 ? ` ${settle}월 결산` : ''}${y.months ? `(${y.months}개월)` : ''}`)
   // 소득금액증명은 사업소득금액이다 — 재무제표의 순이익과 이름을 가른다
   const personal = list.every((y) => y.source === '소득금액증명')
-  const short = !!prev.months
+  // 첫해 · 사업연도를 바꾼 해 — 열두 달이 아니면 금액을 그대로 견주지 않는다
+  const part12 = prev.months ? prev : cur.months ? cur : null
+  const short = part12 !== null
 
   const rows: FinRow[] = []
   for (const [k, label] of WON_ROWS) {
@@ -112,8 +114,8 @@ export function buildFinSheet(record: ClientOpsRecord, years: readonly FinYear[]
   const lines: string[] = []
   const asks: string[] = []
   const [pv, cv] = [prev.values, cur.values]
-  const growth = pv.revenue && cv.revenue !== undefined && pv.revenue > 0 ? ((cv.revenue - pv.revenue) / pv.revenue) * 100 : null
-  if (short) lines.push(`${prev.year}년은 첫해라 ${prev.months}개월치예요 — 금액을 그대로 견주기 어려워 비율만 봐 주세요.`)
+  const growth = !short && pv.revenue && cv.revenue !== undefined && pv.revenue > 0 ? ((cv.revenue - pv.revenue) / pv.revenue) * 100 : null
+  if (part12) lines.push(`${part12.year}년은 ${usableFactValue(record, 'establishedAt').startsWith(String(part12.year)) ? '첫해라 ' : ''}${part12.months}개월치예요 — 금액을 그대로 견주기 어려워 비율만 봐 주세요.`)
   else if (growth !== null && cv.revenue !== undefined && pv.revenue !== undefined) {
     if (Math.abs(growth) < 3) lines.push(`매출은 ${formatWon(cv.revenue)}으로 ${was}과 비슷합니다.`)
     else lines.push(`매출이 ${formatWon(Math.abs(cv.revenue - pv.revenue))}(${Math.abs(Math.round(growth))}%) ${growth > 0 ? '늘었습니다' : '줄었습니다'}.`)
@@ -123,6 +125,7 @@ export function buildFinSheet(record: ClientOpsRecord, years: readonly FinYear[]
   if (pv.operatingProfit !== undefined && cv.operatingProfit !== undefined) {
     if (cv.operatingProfit < 0 && pv.operatingProfit >= 0) lines.push(`영업이익이 이익에서 ${formatWon(-cv.operatingProfit)} 손실로 바뀌었습니다.`)
     else if (cv.operatingProfit >= 0 && pv.operatingProfit < 0) lines.push(`영업이익이 손실에서 ${formatWon(cv.operatingProfit)} 이익으로 돌아섰습니다.`)
+    else if (cv.operatingProfit < 0 && short) lines.push(`영업손실이 이어지고 있습니다(${formatWon(-cv.operatingProfit)}).`)
     else if (cv.operatingProfit < 0) lines.push(`영업손실이 ${formatWon(-pv.operatingProfit)}에서 ${formatWon(-cv.operatingProfit)}으로 ${cv.operatingProfit < pv.operatingProfit ? '커졌습니다' : '줄었습니다'}.`)
     else if (mPrev !== null && mCur !== null) {
       const per = (m: number) => formatWon(Math.round(m * 100) * 10_000)
@@ -140,7 +143,7 @@ export function buildFinSheet(record: ClientOpsRecord, years: readonly FinYear[]
   const moved = [cost ? { ...cost, name: '매출원가', key: 'cost' } : null, sga ? { ...sga, name: '판매관리비', key: 'sga' } : null].filter((x): x is NonNullable<typeof x> => !!x && (worse ? x.d >= 1 : x.d <= -1)).sort((a, b) => Math.abs(b.d) - Math.abs(a.d))[0]
   if (moved && mPrev !== null && mCur !== null && Math.abs(mCur - mPrev) >= 0.3) lines.push(`${moved.name}가 매출에서 차지하는 몫이 ${pct1(moved.a)}에서 ${pct1(moved.b)}로 ${moved.d > 0 ? '커졌습니다' : '줄었습니다'}.`)
   if (worse && moved?.key === 'cost') asks.push('원재료 값 · 외주비 · 납품 단가 가운데 무엇이 달라졌는지')
-  const sgaUp = pv.sga !== undefined && cv.sga !== undefined && cv.sga > pv.sga
+  const sgaUp = !short && pv.sga !== undefined && cv.sga !== undefined && cv.sga > pv.sga
   if (worse && moved?.key === 'sga' && !sgaUp) asks.push('매출이 줄어도 그대로 나가는 비용(급여 · 임차료)이 얼마인지')
   if (worse && moved?.key === 'sga' && sgaUp) asks.push('판매관리비에서 크게 늘어난 것(급여 · 임차료 · 광고비)이 한 번뿐인 비용인지, 계속 나갈 비용인지')
   if (worse && !moved && growth !== null && growth >= 5) asks.push('매출은 늘었는데 남는 비율이 줄었습니다 — 이익이 적게 남는 거래처 · 품목이 있는지')
@@ -149,7 +152,7 @@ export function buildFinSheet(record: ClientOpsRecord, years: readonly FinYear[]
     if (pv.netIncome >= 0 && cv.netIncome < 0) lines.push(`${nName}이 ${formatWon(pv.netIncome)} 이익에서 ${formatWon(-cv.netIncome)} 손실로 바뀌었습니다.`)
     else if (pv.netIncome < 0 && cv.netIncome >= 0) lines.push(`${nName}이 손실에서 ${formatWon(cv.netIncome)} 이익으로 돌아섰습니다.`)
     else if (pv.operatingProfit === undefined && !short && cv.netIncome >= 0) lines.push(`${nName}은 ${formatWon(pv.netIncome)}에서 ${formatWon(cv.netIncome)}이 되었습니다.`)
-    if (cv.netIncome > 0 && cv.netIncome >= Math.max(pv.netIncome, 0) * 1.3 && cv.netIncome - pv.netIncome >= 30_000_000) asks.push('이익이 늘어 세금도 늘 수 있습니다 — 들어갈 공제 · 감면이 빠지지 않았는지 세무사님과 확인')
+    if (!short && cv.netIncome > 0 && cv.netIncome >= Math.max(pv.netIncome, 0) * 1.3 && cv.netIncome - pv.netIncome >= 30_000_000) asks.push('이익이 늘어 세금도 늘 수 있습니다 — 들어갈 공제 · 감면이 빠지지 않았는지 세무사님과 확인')
   }
   const [dPrev, dCur] = debt.slice(-2)
   if (dCur === 'none') {
@@ -171,8 +174,17 @@ export function buildFinSheet(record: ClientOpsRecord, years: readonly FinYear[]
   if (cv.loanBalance !== undefined && (cv.loanBalance > 0 || (pv.loanBalance ?? 0) > 0)) inner.push(`가지급금 ${pv.loanBalance !== undefined ? `${formatWon(pv.loanBalance)} → ` : ''}${formatWon(cv.loanBalance)}${pv.loanBalance !== undefined && cv.loanBalance > pv.loanBalance ? ' — 늘었어요' : ''}`)
   if (cv.retainedEarnings !== undefined) inner.push(`미처분이익잉여금 ${pv.retainedEarnings !== undefined ? `${formatWon(pv.retainedEarnings)} → ` : ''}${formatWon(cv.retainedEarnings)}`)
 
+  // 회사 정보에 직접 적었거나 들은 숫자가 서류와 다르면 — 종이에는 서류 숫자만, 어느 쪽이 맞는지는 나만 본다
+  for (const [k, label] of [['revenue', '매출'], ['operatingProfit', '영업이익'], ['netIncome', '순이익']] as const) {
+    const f = readFact(record, k)
+    const said = f && (f.source === 'manual' || f.source === 'meeting') && f.asOf.startsWith(String(cur.year)) ? wonOf(f.value) : null
+    const doc = cv[k]
+    if (said !== null && doc !== undefined && Math.abs(said - doc) >= Math.max(10_000, Math.abs(doc) * 0.005)) inner.push(`회사 정보에는 ${cur.year}년 ${label}이 ${formatWon(said)}으로 적혀 있어요 — 여기서는 서류의 ${formatWon(doc)}으로 견줬어요`)
+  }
+
   const from = [...new Set(list.slice(-2).map((y) => (y.source === '다음 해 재무제표' ? '재무제표' : y.source)))]
-  const notes = [`${from.join(' · ')}에 적힌 숫자를 그대로 옮겨 견준 것입니다. 만원 아래는 반올림했습니다.`, '세금 · 회계 처리에 관한 것은 담당 세무사님께 확인해 주세요.']
+  const typed = from.includes('직접 적음')
+  const notes = [`${typed ? '알려 주신 숫자' : `${from.join(' · ')}에 적힌 숫자`}를 그대로 옮겨 견준 것입니다. 만원 아래는 반올림했습니다.`, '세금 · 회계 처리에 관한 것은 담당 세무사님께 확인해 주세요.']
   return { companyName: record.companyName, years: list, heads, rows, lines, asks: asks.slice(0, 4), inner, notes }
 }
 
@@ -208,7 +220,7 @@ export interface FinShift {
 export function finShift(record: ClientOpsRecord, judge: (r: ClientOpsRecord) => readonly Pick<Insight, 'key' | 'label' | 'tone' | 'headline'>[], now: string): FinShift[] {
   const years = finYearsOf(record)
   const pair = finPair(years)
-  if (!pair || pair.prev.months) return []
+  if (!pair || pair.prev.months || pair.cur.months) return []
   let old: ClientOpsRecord = { ...record, customFields: record.customFields.filter((f) => f.label !== finLabel(pair.cur.year)) }
   for (const k of ['revenue', 'operatingProfit', 'netIncome', 'totalAssets', 'totalLiabilities'] as const) {
     const v = pair.prev.values[k]

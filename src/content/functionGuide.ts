@@ -752,6 +752,14 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     next: '내린 추천 · 관심 기록은 지우지 않고 남겨요. 고객별 알림 동의를 받으면 안내까지 한 번에 이어요.',
     hiddenForPilot: true,
   },
+  'fn-renew-offer': {
+    label: '재계약 제안서',
+    menu: 'client-ops',
+    what: '계약이 끝나기 한 달 전부터, 새 계약 기간과 비용 · 그동안 함께한 일 · 앞으로 챙겨 드릴 일을 한 장으로 만들어요.',
+    why: '재계약 이야기를 꺼낼 때 드릴 것이 문구 · 보고서로 흩어져 있어서, 무엇을 했고 왜 이 금액인지 한 번에 보여 드리기 어려웠어요.',
+    effect: '함께한 일은 기록에서 골라 둬요 — 켜고 끄거나 한 줄 더 적으면 돼요. 여기 적은 새 금액은 [재계약했어요] 를 누를 때 받을 돈으로 그대로 이어져요.',
+    next: '보낸 뒤 7일이 지나면 어떻게 하기로 하셨는지 여쭤보라고 다시 알려 드려요.',
+  },
   'fn-care-renewed': {
     label: '재계약했어요',
     menu: 'today',

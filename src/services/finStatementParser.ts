@@ -40,6 +40,10 @@ export interface FinStatementValues {
   interestPrev?: number
   /** 당기가 몇 달인지 — 첫해 · 가결산은 열두 달이 아니다(기간을 못 읽었으면 없음) */
   months?: number
+  /** 전기가 몇 달인지 — 첫해였으면 열두 달이 아니다 */
+  monthsPrev?: number
+  /** 당기가 제 몇 기인지 */
+  term?: number
   /** 당기 끝나는 날 'YYYY-MM-DD'(읽었으면) */
   endsOn?: string
   /** 당기 결산 연도(찾았으면) */
@@ -58,20 +62,18 @@ const RETAINED = /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*
 
 const ITEMS: ['revenue' | 'operatingProfit' | 'netIncome' | 'totalAssets' | 'totalLiabilities', RegExp, boolean][] = [
   ['revenue', /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*)?(?:매\s*출\s*액|영\s*업\s*수\s*익|수\s*익\s*\(\s*매\s*출\s*액\s*\))/, false],
-  ['operatingProfit', /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*)?영\s*업\s*(이\s*익|손\s*실|이\s*익\s*\(\s*손\s*실\s*\))/, true],
-  ['netIncome', /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*)?당\s*기\s*순\s*(이\s*익|손\s*실|이\s*익\s*\(\s*손\s*실\s*\))/, true],
+  ['operatingProfit', /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*)?영\s*업\s*(이\s*익|손\s*실|손\s*익|이\s*익\s*\(\s*손\s*실\s*\))/, true],
+  ['netIncome', /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*)?당\s*기\s*순\s*(이\s*익|손\s*실|손\s*익|이\s*익\s*\(\s*손\s*실\s*\))/, true],
   ['totalAssets', /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*)?자\s*산\s*총\s*계/, false],
   ['totalLiabilities', /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*)?부\s*채\s*총\s*계/, false],
 ]
 
 const NUM = /(\(\s*[\d,]+\s*\)|[△▲-]?\s*\d{1,3}(?:,\d{3})+|[△▲-]?\s*\d{4,})/g
 
+const UNIT_RE = /단\s*위\s*[:：]?\s*(백\s*만\s*원|천\s*원|만\s*원|억\s*원|원)/
 function unitOf(text: string): number {
-  const m = /단\s*위\s*[:：]?\s*(백만\s*원|천\s*원|원)/.exec(text)
-  if (!m) return 1
-  if (/백만/.test(m[1])) return 1_000_000
-  if (/천/.test(m[1])) return 1_000
-  return 1
+  const u = UNIT_RE.exec(text)?.[1].replace(/\s/g, '') ?? ''
+  return { 백만원: 1_000_000, 천원: 1_000, 만원: 10_000, 억원: 100_000_000 }[u] ?? 1
 }
 
 function valueOf(token: string): number | null {
@@ -79,6 +81,79 @@ function valueOf(token: string): number | null {
   const n = Number(token.replace(/[^\d]/g, ''))
   if (!Number.isFinite(n)) return null
   return neg ? -n : n
+}
+
+/** 숫자 한 칸 — '5,234' · '(61)' · '△61' · '0' · '-' */
+const CELL = /^(?:[(△▲-]?\d{1,3}(?:,\d{3})*\)?|[(△▲-]?\d+\)?|[-\u2013\u2014])$/
+const ZERO = /^(?:0|[-\u2013\u2014])$/
+interface Table {
+  /** 당기 · 전기 두 칸짜리 표 */
+  two: boolean
+  /** 한 해를 세부 · 합계로 두 번 적은 표 — 둘째 숫자가 전기가 아니다 */
+  twin: boolean
+  unit: number
+  /** '주석' 칸이 있는 표 — 작은 숫자는 주석 번호일 수 있다 */
+  notes: boolean
+}
+const bigOf = (rest: string): number[] => [...rest.matchAll(NUM)].map((x) => valueOf(x[0])).filter((v): v is number => v !== null)
+/**
+ * 한 줄의 [당기, 전기]. 두 칸짜리 표에서 큰 숫자가 하나뿐이면 나머지 칸이 0 · '-' · 작은 숫자 · 빈칸이라는 뜻이다 —
+ * 예전에는 남은 하나(전기)를 당기로 읽었다('이자비용 0 61,000,000' → 올해 이자 6,100만원). 어느 칸인지 알 수 없으면 비운다.
+ */
+function numsOf(rest: string, t: Table): number[] {
+  const big = bigOf(rest)
+  // 세부 · 합계를 해마다 두 칸씩 적은 표
+  if (big.length === 4 && big[0] === big[1] && big[2] === big[3]) return [big[0], big[2]]
+  if (big.length === 2 && t.twin) return [big[0]]
+  if (big.length === 3 && big[0] === big[1]) return [big[0]]
+  if (!t.two || big.length >= 2) return big
+  const cells = rest.replace(/([△▲(])\s+(?=\d)/g, '$1').split(' ').filter((c) => CELL.test(c))
+  const num = (c: string) => (ZERO.test(c) ? 0 : (valueOf(c) ?? 0))
+  const isBig = (c: string) => new RegExp(NUM.source).test(c)
+  const pair = cells.slice(-2)
+  if (pair.length < 2) return []
+  // 작은 숫자는 천원 · 백만원 표에서만 금액으로(주석 번호가 아닐 때)
+  const sure = (c: string) => isBig(c) || ZERO.test(c) || (t.unit >= 1_000 && !t.notes && cells.length === 2)
+  return pair.every(sure) ? pair.map(num) : []
+}
+
+const DAY = String.raw`20\d{2}\s*[년.\-/]\s*\d{1,2}\s*[월.\-/]\s*\d{1,2}\s*일?\s*\.?`
+const TERM = String.raw`제\s*\d+\s*[(（]?\s*[당전]\s*[)）]?\s*기`
+/**
+ * 기간이 두 줄로 나뉜 머리줄을 한 줄로 — '제9(당)기 2026년 4월 1일부터 제8(전)기 2025년 4월 1일부터' / '2027년 3월 31일까지 2026년 3월 31일까지'.
+ * 예전에는 시작하는 해만 보고 결산 연도를 한 해 앞으로 적거나, 반년 치를 한 해로 읽었다. 이익잉여금 '처분예정일' 은 결산일이 아니다(뺀다).
+ */
+function joinPeriods(text: string): string {
+  const lines = text.replace(new RegExp(String.raw`처\s*분\s*(?:예\s*정|확\s*정)\s*일\s*[:：]?\s*(?:${DAY})?`, 'g'), ' ').split(/\r?\n/)
+  const all = (l: string, re: string) => l.match(new RegExp(re, 'g')) ?? []
+  const only = (l: string, re: string) => l.replace(new RegExp(re, 'g'), '').replace(/과\s*목|[\s()（）:：]/g, '') === ''
+  const next = (i: number) => {
+    for (let k = i + 1; k < Math.min(lines.length, i + 4); k += 1) if (lines[k].trim()) return k
+    return -1
+  }
+  const FROM = String.raw`${DAY}\s*부\s*터`
+  const TO = String.raw`${DAY}\s*까\s*지`
+  for (let i = 0; i < lines.length; i += 1) {
+    const from = all(lines[i], FROM)
+    if (!from.length || all(lines[i], TO).length) continue
+    const k = next(i)
+    const to = k < 0 ? [] : all(lines[k], TO)
+    if (to.length !== from.length || !only(lines[k], TO)) continue
+    let n = 0
+    lines[i] = lines[i].replace(new RegExp(FROM, 'g'), (m) => `${m} ${to[n++].trim()}`)
+    lines[k] = ''
+  }
+  for (let i = 0; i < lines.length; i += 1) {
+    const terms = all(lines[i], TERM)
+    if (!terms.length || !only(lines[i], TERM)) continue
+    const k = next(i)
+    const SPAN = `${FROM}\\s*${TO}|${DAY}\\s*현\\s*재|${DAY}\\s*(?:~|-|\u2013|\u223c)\\s*${DAY}`
+    const spans = k < 0 ? [] : all(lines[k], SPAN)
+    if (spans.length !== terms.length || !only(lines[k], SPAN)) continue
+    lines[i] = terms.map((t, n) => `${t} ${spans[n].trim()}`).join(' ')
+    lines[k] = ''
+  }
+  return lines.join('\n')
 }
 
 /** '제 7(당)기 2025년 12월 31일 현재' · '제 7(당)기 2024년 4월 1일부터 2025년 3월 31일까지' → 당기 끝 해(전기 글은 빼고) */
@@ -99,7 +174,7 @@ function curYearOfLine(line: string): number | null {
  * 한 해 재무제표(재무상태표 · 손익계산서 머리줄이 같은 해)는 예전과 같다.
  */
 export function parseFinancialStatement(text: string): FinStatementValues {
-  text = fixAmountNoise(String(text || ''))
+  text = joinPeriods(fixAmountNoise(String(text || '')))
   const all = text.split(/\r?\n/)
   const heads = all.map((l, i) => ({ i, y: curYearOfLine(l) })).filter((h): h is { i: number; y: number } => h.y !== null)
   const years = new Set(heads.map((h) => h.y))
@@ -109,7 +184,7 @@ export function parseFinancialStatement(text: string): FinStatementValues {
     let picked = parts.join('\n')
     // 단위 줄이 그 부분에 없으면 파일의 첫 단위 줄을 앞에(천원 · 백만원 재무제표)
     if (!/단\s*위/.test(picked)) {
-      const u = all.find((l) => /단\s*위\s*[:：]?\s*(백만\s*원|천\s*원|원)/.test(l))
+      const u = all.find((l) => UNIT_RE.test(l))
       if (u) picked = `${u}\n${picked}`
     }
     return parseOneStatement(picked)
@@ -121,12 +196,12 @@ export function parseFinancialStatement(text: string): FinStatementValues {
  * D-1104 한 파일에 든 모든 해 — 해마다 한 벌(합친 PDF 는 여러 벌 · 보통은 한 벌). 읽는 규칙은 위와 같고, 가장 최근 해만 고르지 않을 뿐이다.
  */
 export function parseFinancialStatements(text: string): FinStatementValues[] {
-  const body = fixAmountNoise(String(text || ''))
+  const body = joinPeriods(fixAmountNoise(String(text || '')))
   const all = body.split(/\r?\n/)
   const heads = all.map((l, i) => ({ i, y: curYearOfLine(l) })).filter((h): h is { i: number; y: number } => h.y !== null)
   const years = [...new Set(heads.map((h) => h.y))].sort((a, b) => b - a)
   if (years.length < 2) return [parseOneStatement(body)]
-  const unit = all.find((l) => /단\s*위\s*[:：]?\s*(백만\s*원|천\s*원|원)/.test(l))
+  const unit = all.find((l) => UNIT_RE.test(l))
   return years.map((y) => {
     const part = heads.flatMap((h, k) => (h.y === y ? [all.slice(k === 0 ? 0 : h.i, k + 1 < heads.length ? heads[k + 1].i : all.length).join('\n')] : [])).join('\n')
     const v = parseOneStatement(!/단\s*위/.test(part) && unit ? `${unit}\n${part}` : part)
@@ -141,9 +216,9 @@ const RND = /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\
 const PFX = String.raw`^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*|[(（]?\d{1,2}[)）]\s*)?`
 const CHECK_ITEMS: [string, RegExp, boolean][] = [
   ['costOfSales', new RegExp(PFX + String.raw`매\s*출\s*원\s*가`), false],
-  ['grossProfit', new RegExp(PFX + String.raw`매\s*출\s*총\s*(이\s*익|손\s*실|이\s*익\s*\(\s*손\s*실\s*\))`), true],
+  ['grossProfit', new RegExp(PFX + String.raw`매\s*출\s*총\s*(이\s*익|손\s*실|손\s*익|이\s*익\s*\(\s*손\s*실\s*\))`), true],
   ['sga', new RegExp(PFX + String.raw`판\s*매\s*비\s*(?:와|및)?\s*(?:일\s*반\s*)?관\s*리\s*비`), false],
-  ['pretax', new RegExp(PFX + String.raw`법\s*인\s*세\s*(?:비\s*용\s*)?차\s*감\s*전\s*(?:순\s*)?(이\s*익|손\s*실|이\s*익\s*\(\s*손\s*실\s*\))`), true],
+  ['pretax', new RegExp(PFX + String.raw`법\s*인\s*세\s*(?:비\s*용\s*)?차\s*감\s*전\s*(?:순\s*)?(이\s*익|손\s*실|손\s*익|이\s*익\s*\(\s*손\s*실\s*\))`), true],
   ['incomeTax', new RegExp(PFX + String.raw`법\s*인\s*세\s*(?:비\s*용|등)(?!\s*차\s*감)`), false],
   ['totalEquity', new RegExp(PFX + String.raw`자\s*본\s*총\s*계`), false],
   ['interest', new RegExp(PFX + String.raw`이\s*자\s*비\s*용`), false],
@@ -197,6 +272,15 @@ function parseOneStatement(text: string): FinStatementValues {
   const unit = unitOf(text)
   // D-414 표 칸이 줄마다 따로 나온 글은 숫자 줄을 앞 줄에 붙여 읽는다
   const lines = joinNumberOnlyLines(text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean))
+  // 두 칸짜리 표인가 — 주요 과목 줄에 숫자가 둘씩 있는 쪽이 더 많으면
+  const counts = lines.flatMap((l) => {
+    const m = [...CHECK_ITEMS, ...ITEMS].map(([, re]) => re.exec(l)).find(Boolean)
+    return m ? [bigOf(l.slice(m[0].length))] : []
+  })
+  const pairs = counts.filter((c) => c.length === 2)
+  const wide = counts.filter((c) => c.length >= 2).length
+  const twin = pairs.length >= 2 && pairs.length === wide && pairs.every(([a, b]) => a === b)
+  const table: Table = { two: wide >= 2 && !twin && wide > counts.filter((c) => c.length === 1).length, twin, unit, notes: /주\s*석/.test(text) }
   const loanSeen = new Set<string>()
   let loanPrevOk = true
   // D-418 셈 확인용 — 과목마다 [당기, 전기](손실 과목은 음수)
@@ -215,7 +299,7 @@ function parseOneStatement(text: string): FinStatementValues {
     for (const [key, re, lossable] of CHECK_ITEMS) {
       const m = re.exec(line)
       if (!m || cols[key]) continue
-      const nums = [...line.slice(m[0].length).matchAll(NUM)].map((x) => valueOf(x[0])).filter((v): v is number => v !== null)
+      const nums = numsOf(line.slice(m[0].length), table)
       if (nums.length) colOf(key, nums, lossable && /손\s*실/.test(m[0]) && !/이\s*익/.test(m[0]), line.slice(m[0].length))
     }
     for (const [key, re, lossable] of ITEMS) {
@@ -223,15 +307,17 @@ function parseOneStatement(text: string): FinStatementValues {
       const m = re.exec(line)
       if (!m) continue
       const rest = line.slice(m[0].length)
-      const nums = [...rest.matchAll(NUM)].map((x) => valueOf(x[0])).filter((v): v is number => v !== null)
+      const nums = numsOf(rest, table)
       if (nums.length === 0) continue
+      // 올해 칸이 0 · '-' 이면 올해 숫자는 비워 두고(잘못 읽은 것일 수 있다) 지난해 칸만 남긴다
+      const none = nums[0] === 0 && nums.length >= 2
       let v = nums[0] * unit
       // '영업손실 30,000' — 손실 과목인데 부호가 없으면 음수로
       if (lossable && /손\s*실/.test(m[0]) && !/이\s*익/.test(m[0]) && v > 0) v = -v
-      out[key] = v
+      if (!none) out[key] = v
       colOf(key, nums, lossable && /손\s*실/.test(m[0]) && !/이\s*익/.test(m[0]), rest)
       // D-305: 당기순이익 줄의 둘째 숫자는 전기(직전 연도). '당기순손실' 처럼 손실만 적힌 줄은 전기 부호를 알 수 없어 내지 않는다
-      if (key === 'netIncome' && nums.length >= 2 && /이\s*익/.test(m[0])) out.netIncomePrev = nums[1] * unit
+      if (key === 'netIncome' && nums.length >= 2 && /이\s*익|손\s*익/.test(m[0])) out.netIncomePrev = nums[1] * unit
       // D-406: 매출액 줄의 둘째 숫자도 전기(직전 연도) — 0 이하이면 비교하지 않는다
       if (key === 'revenue' && nums.length >= 2 && nums[1] > 0) out.revenuePrev = nums[1] * unit
     }
@@ -240,7 +326,9 @@ function parseOneStatement(text: string): FinStatementValues {
     const lm = LOAN.exec(line)
     const lk = lm ? lm[0].replace(/[^가-힣]/g, '') : ''
     if (lm && !loanSeen.has(lk)) {
-      const ns = [...line.slice(lm[0].length).matchAll(NUM)].map((x) => valueOf(x[0])).filter((v): v is number => v !== null)
+      // 가지급금은 숫자가 하나만 적혀 있으면 올해 것으로 둔다(있는 것을 놓치지 않게 — 나만 보는 값이다). 0 · '-' 과 나란하면 어느 해인지 안다
+      const row = numsOf(line.slice(lm[0].length), table)
+      const ns = row.length ? row : bigOf(line.slice(lm[0].length)).slice(0, 1)
       const n = ns[0]
       if (n !== undefined) {
         loanSeen.add(lk)
@@ -252,12 +340,12 @@ function parseOneStatement(text: string): FinStatementValues {
     // D-419 경상연구개발비 · 연구개발비 — 세액공제 줄('…에 대한 세액공제')은 아님 · 무형자산 '개발비' 는 아님
     const dm = out.rnd === undefined && !/공\s*제/.test(line) ? RND.exec(line) : null
     if (dm) {
-      const ns = [...line.slice(dm[0].length).matchAll(NUM)].map((x) => valueOf(x[0])).filter((v): v is number => v !== null)
+      const ns = numsOf(line.slice(dm[0].length), table)
       if (ns[0] !== undefined && ns[0] > 0) out.rnd = ns[0] * unit
     }
     const rm = out.retainedEarnings === undefined ? RETAINED.exec(line) : null
     if (rm) {
-      const ns = [...line.slice(rm[0].length).matchAll(NUM)].map((x) => valueOf(x[0])).filter((v): v is number => v !== null)
+      const ns = numsOf(line.slice(rm[0].length), table)
       if (ns[0] !== undefined) out.retainedEarnings = ns[0] * unit
       if (ns.length >= 2) out.retainedEarningsPrev = ns[1] * unit
     }
@@ -302,6 +390,13 @@ function parseOneStatement(text: string): FinStatementValues {
   }
   const y = /(20\d{2})\s*년\s*(?:0?1[0-2]|0?[1-9])\s*월\s*\d{1,2}\s*일\s*(?:현재|까지)/.exec(text) ?? /제\s*\d+\s*\(?\s*당\s*\)?\s*기[^\d]{0,12}(20\d{2})/.exec(text)
   if (y) out.year = y[1]
+  // 표준재무제표증명처럼 '사업연도 2026.01.01 ~ 2026.12.31' 로만 적은 서류
+  if (!out.year) out.year = new RegExp(String.raw`(?:사\s*업\s*연\s*도|회\s*계\s*(?:연\s*도|기\s*간)|과\s*세\s*기\s*간)[^\d]{0,12}${PERIOD.source}`).exec(text)?.[4]
+  if (!out.year) delete out.year
+  const term = Number(/제\s*(\d+)\s*[(（]?\s*당/.exec(text)?.[1] ?? 0)
+  if (term) out.term = term
+  const before = out.year ? periodOf(text, String(Number(out.year) - 1)).months : undefined
+  if (before !== undefined) out.monthsPrev = before
   const period = periodOf(text, out.year)
   if (period.months !== undefined) out.months = period.months
   if (period.endsOn) out.endsOn = period.endsOn

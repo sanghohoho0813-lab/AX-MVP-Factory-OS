@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'renew-offer',
+    date: '2027-01-02',
+    title: '재계약 제안서 한 장',
+    how: '계약이 끝나기 한 달 전, 오늘 화면의 그 고객 줄에서 [재계약 제안서] 를 누르면 함께한 일 · 앞으로 챙겨 드릴 일이 채워져 있어요. 새 금액을 적어 보내면 [재계약했어요] 때 받을 돈까지 그대로 이어져요.',
+    path: '/ops/clients',
+    cta: '고객 관리 열기',
+  },
+  {
     id: 'fin-compare',
     date: '2027-01-02',
     title: '재무제표를 올리면 지난해와 견줘 줘요',
@@ -97,14 +105,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '일정 › [주간 돌아보기] 에 통화하거나 만났는데 다음 약속도 할 일도 없는 곳이 모여요. [다음 잡기] 를 누르면 그 자리에서 정해지고, 지난주 것도 볼 수 있어요.',
     path: '/journal/week',
     cta: '주간 돌아보기 열기',
-  },
-  {
-    id: 'receipt',
-    date: '2026-12-30',
-    title: '영수증을 찍으면 비용으로 적혀요',
-    how: '매출 · 비용 › [적기] › [비용 적기] › [영수증 사진으로 적기] 를 누르세요. 여러 장을 한 번에 골라도 금액 · 날짜 · 가게를 읽어 주고, 이미 적은 돈이면 두 번 세지 않게 알려 줘요.',
-    path: '/money?receipt=1',
-    cta: '영수증 넣기',
   },
 ]
 

@@ -7,7 +7,7 @@ import { goalState } from '../goalProgress'
 import { feeTotals } from '../feeMath'
 import { buildClientAlerts } from '../clientOpsAlerts'
 import { buildDecisions } from '../decisions'
-import { outboundNotices } from '../outbound'
+import { normalizeNotices, outboundNotices, withNoticeSent } from '../outbound'
 import { buildMoneySignals } from '../dailyBriefService'
 import { revenueInMonth } from '../finance/financeCore'
 import { contractCloseDraft, contractGap, withContractClose } from '../salesContract'
@@ -20,6 +20,9 @@ import { editOutcome } from '../command/clientEditResult'
 import { bulkExtrasLine, guessColumns, monthlyIn, planBulk, readTable, rowGist, rowsFromTable } from '../clientBulkPaste'
 import { withPasteRow } from '../clientBulkMore'
 import { duePayments, receivePayments, undoReceive } from '../duePayments'
+import { buildRenewDoc, careWord, newRenew, priceText, renewNotice, renewSentOn, renewText, savedRenew, termWord, withRenewDeal, withRenewOffer } from '../renewOffer'
+import { careItemFor } from '../clientCare'
+import { mergeClientEdits } from '../clientMerge'
 
 let pass = 0
 let fail = 0
@@ -304,6 +307,48 @@ check('옮겨 오기 — 같은 목록을 또 넣어도 한 벌', againP.record.
   const bill = guessColumns([['업체명', '잔금', '청구일'], ['한솔테크', '3,000,000', '2026-12-05']]).columns
   const both = guessColumns([['업체명', '청구일', '입금일', '잔금'], ['한솔테크', '2026-12-01', '2026-12-05', '3,000,000']]).columns
   check('엑셀 — 청구일은 입금한 날이 아니다 · 입금일 칸이 따로 있으면 그 칸', bill[2] !== 'paid' && both[2] === 'paid' && both[1] !== 'paid', [bill, both])
+}
+
+/* D-1105 재계약 제안서 */
+{
+  const DAY = '2027-02-10'
+  // 2026.3.2 ~ 2027.3.1 계약 · 매달 33만원 25일(2026-03 ~ 2027-02) · 2월 것만 아직
+  let r = base({ contract: { signedAt: '2026-03-02', kind: 'cash', cashAmount: 3_960_000, policies: [], note: '', endsAt: '2027-03-01' } as never, contactPhone: '010-1111-2222' })
+  r = withMonthly(r, { ...D, amount: 330_000, first: '2026-03', count: 12 })
+  r = { ...r, fees: r.fees.map((f) => (f.dueDate < DAY ? { ...f, receivedAt: f.dueDate } : f)) }
+  const o = newRenew(r, DAY)
+  check('재계약 제안 — 끝나는 다음 날부터 · 같은 1년 · 지금 금액에서', o.from === '2027-03-02' && o.end === '2028-03-01' && o.monthly.length === 1 && o.monthly[0].amount === 330_000 && termWord(o.from, o.end) === '1년', o)
+  const want = { ...o, monthly: [{ ...o.monthly[0], amount: 400_000 }], once: [{ id: 'c1', name: ' 가업승계 계획 ', amount: 5_000_000 }, { id: 'c2', name: '', amount: 100 }], done: ['벤처인증 마무리'], next: ['법인세 신고 전에 빠진 것 확인'] }
+  const kept = normalizeClientOps(JSON.parse(JSON.stringify(withRenewOffer(r, want, DAY))))
+  check('재계약 제안 — 저장하고 다시 읽어도 그대로(이름 없는 비용은 뺀다)', savedRenew(kept)?.monthly[0].amount === 400_000 && savedRenew(kept)?.once.length === 1 && savedRenew(kept)?.once[0].name === '가업승계 계획' && savedRenew(kept)?.done[0] === '벤처인증 마무리' && savedRenew(kept)?.at === DAY, kept.contract.renewal)
+  check('재계약 제안 — 같은 것을 또 저장하면 기록 그대로', withRenewOffer(kept, { ...savedRenew(kept)! }, '2027-02-11') === kept)
+  check('재계약 제안 — 그 사이 끝나는 날이 바뀌었으면 지난 것', savedRenew({ contract: { ...kept.contract, endsAt: '2027-06-30' } }) === null && withRenewOffer({ ...kept, contract: { ...kept.contract, endsAt: '2027-06-30' } }, want, DAY).contract.renewal === kept.contract.renewal)
+  const doc = buildRenewDoc(r, want, DAY, '박서연')
+  const text = renewText(doc)
+  check('재계약 제안 글 — 매달 · 한 번 · 반올림 0', text.includes('- 자문료: 매달 40만원') && text.includes('- 가업승계 계획: 500만원') && renewText(buildRenewDoc(r, { ...want, monthly: [{ ...want.monthly[0], amount: 335_500 }] }, DAY, '')).includes('매달 335,500원'), text)
+  check("재계약 제안 글 — 금액을 비우면 '금액 협의' · 적은 것이 없어도", renewText(buildRenewDoc(r, { ...want, monthly: [], once: [] }, DAY, '')).includes('- 금액 협의') && priceText(null) === '금액 협의')
+  check('재계약 제안 글 — 신고 · 신청을 우리가 해 드린다고 하지 않는다', careWord('법인세 신고') === '법인세 신고 전에 빠진 것 확인' && careWord('중진공 신성장기반자금 첫 신청(1/4 ~ 1/5)').endsWith('— 미리 준비') && careWord('새 재무제표로 다시 진단') === '새 재무제표로 다시 진단')
+  // 보냄 → 7일 쉬었다가 '어떻게 하기로' → 연락했어요로도 미뤄짐
+  const care = (x: ClientOpsRecord, t: string) => careItemFor(x, t)
+  check('재계약 줄 — 보내기 전', care(kept, DAY)?.reason === 'renewal' && !care(kept, DAY)?.text.includes('보냄'))
+  const sent = withNoticeSent(kept, renewNotice(kept, text), DAY)
+  check('재계약 제안서를 보내면 7일 쉰다 · 그 뒤 어떻게 하기로 하셨는지', renewSentOn(sent.record) === DAY && care(sent.record, '2027-02-16') === null && !!care(sent.record, '2027-02-17')?.text.startsWith('2/10 재계약 제안서 보냄'), care(sent.record, '2027-02-17'))
+  check('재계약 제안서 — 되돌리면 다시 · 저장을 다듬어도 기록이 남는다', renewSentOn(sent.undo(sent.record)) === '' && normalizeNotices(sent.record.notices).notices?.['renew:2027-03-01'] === DAY)
+  const late = withNoticeSent(kept, renewNotice(kept, text), '2027-03-28')
+  check('끝난 뒤 늦게 보냈어도 목록에서 빠지는 날(끝나고 30일)을 넘겨 쉬지 않는다', care(late.record, '2027-03-30') === null && !!care(late.record, '2027-03-31'), care(late.record, '2027-03-31'))
+  // 재계약
+  const deal = { end: '2028-03-01', monthly: [{ id: 'm1', amount: 400_000 }], once: [{ id: 'c1', name: '가업승계 계획', amount: 5_000_000, due: '2027-03-10' }] }
+  const made = withRenewDeal(kept, deal, '2027-02-20')
+  const of = (x: ClientOpsRecord, ym: string) => x.fees.find((f) => f.monthly === 'm1' && f.id.endsWith(ym.replace('-', '')))
+  check('재계약 — 새 금액은 새 계약 달부터 · 못 받은 2월은 그대로 · 한 번 받는 비용 한 줄 · 제안은 지움', made.contract.endsAt === '2028-03-01' && of(made, '2027-02')?.amount === 330_000 && !of(made, '2027-02')?.receivedAt && of(made, '2027-03')?.amount === 400_000 && of(made, '2028-02')?.amount === 400_000 && made.fees.filter((f) => f.monthly).length === 24 && made.fees.filter((f) => f.label === '가업승계 계획' && f.dueDate === '2027-03-10').length === 1 && !made.contract.renewal, made.fees.map((f) => [f.id, f.amount]))
+  const twice = withRenewDeal(made, deal, '2027-02-20')
+  check('재계약 — 두 번 눌러도 한 벌', twice.fees.length === made.fees.length && twice.contract.endsAt === made.contract.endsAt)
+  check('재계약 — 이어 받지 않기로 한 것은 늘리지 않는다', withRenewDeal(kept, { ...deal, monthly: [], once: [] }, '2027-02-20').fees.length === kept.fees.length)
+  // 두 기기에서 제안을 다르게 고치면 섞지 않고 묻는다
+  const a = withRenewOffer(kept, { ...want, monthly: [{ ...want.monthly[0], amount: 450_000 }] }, DAY)
+  const b = withRenewOffer(kept, { ...want, end: '2029-03-01' }, DAY)
+  const m = mergeClientEdits(kept, a, b)
+  check('두 기기에서 고친 제안은 한쪽을 통째로 — 기간과 금액이 섞이지 않는다', m.conflicts.length === 1 && m.conflicts[0].path === 'contract.renewal' && m.merged.contract.renewal?.end === '2029-03-01' && m.merged.contract.renewal?.monthly[0].amount === 400_000, m.conflicts.map((c) => c.path))
 }
 
 console.log(`monthlyfee: ${pass} passed, ${fail} failed`)

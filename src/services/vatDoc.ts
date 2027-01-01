@@ -96,8 +96,8 @@ export function readVatCert(text: string): VatRead | null {
       rest = row.slice(0, t.index) + ' ' + row.slice(t.index + t[0].length)
     } else continue
     const filed = [...rest.matchAll(ANY_DATE)].map((d) => `${d[1]}-${pad2(Number(d[2]))}-${pad2(Number(d[3]))}`).pop() ?? ''
-    // 날짜 · 사업자번호 · 주민번호 · 전화번호는 금액이 아니다
-    const noDates = rest.replace(ANY_DATE, ' ').replace(/\d{3}\s*-\s*\d{2}\s*-\s*\d{5}|\d{6}\s*-\s*[\d*]{7}|0\d{1,2}\s*-\s*\d{3,4}\s*-\s*\d{4}/g, ' ')
+    // 날짜 · 사업자번호 · 주민번호 · 전화번호는 금액이 아니다 — '2026년 1기 2026.01.01~2026.06.30 …' 의 앞 '2026' 도(매출 2,026원으로 읽었다)
+    const noDates = rest.replace(ANY_DATE, ' ').replace(/20\d{2}\s*년(?:\s*제?\s*\d\s*기)?/g, ' ').replace(/\d{3}\s*-\s*\d{2}\s*-\s*\d{5}|\d{6}\s*-\s*[\d*]{7}|0\d{1,2}\s*-\s*\d{3,4}\s*-\s*\d{4}/g, ' ')
     // 첫 금액 = 과세표준. 1~999 는 금액이 아니다(줄 번호 · 기수) — 0 은 휴업 등으로 실제로 있다
     const money = [...noDates.matchAll(MONEY)].map((m) => Number(m[0].replace(/,/g, ''))).find((n) => Number.isFinite(n) && (n === 0 || Math.abs(n) >= 1000))
     if (money === undefined) continue

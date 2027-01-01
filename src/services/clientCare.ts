@@ -23,7 +23,7 @@ import type { ContactTouch } from './recontact'
 import { brand } from '../brand/brand.config'
 import { localDateOf, nowDate } from '../lib/appClock'
 import { koCompare } from '../lib/koCompare'
-import { RENEWAL_AFTER, RENEWAL_AHEAD, addDay, renewalState, renewalText } from './contractRenewal'
+import { RENEWAL_AFTER, RENEWAL_AHEAD, addDay, renewalState, renewalText, renewalEndText } from './contractRenewal'
 import { customerWho } from './customerWho'
 import { publicName } from './sayName'
 import { friendlyDate } from './clientOpsNextAction'
@@ -109,7 +109,7 @@ export function lastTouchOf(record: ClientOpsRecord, touch?: ContactTouch): { da
   // D-1021 달마다 보낸 '한 일 알리기' 도 챙긴 것이다
   // D-1023 소개를 부탁한 날 · 고맙다고 인사한 날도
   for (const [k, day] of Object.entries(record.notices ?? {})) {
-    const what = k.startsWith('news:') ? '한 일 알리기' : k.startsWith('refer:') ? '소개 부탁' : k.startsWith('thanks:') ? '소개 감사 인사' : k.startsWith('fin:') ? '결산 이야기' : isGreetKey(k) ? greetWordOf(k) : ''
+    const what = k.startsWith('news:') ? '한 일 알리기' : k.startsWith('refer:') ? '소개 부탁' : k.startsWith('thanks:') ? '소개 감사 인사' : k.startsWith('fin:') ? '결산 이야기' : k.startsWith('renew:') ? '재계약 제안서' : isGreetKey(k) ? greetWordOf(k) : ''
     if (what) take(dayOf(day), what)
   }
   if (!best.date) {
@@ -156,7 +156,14 @@ export function careItemFor(record: ClientOpsRecord, today: string, talk?: Conta
 
   // D-684 재계약 — 끝나는 날이 30일 안(끝난 뒤 30일까지)이면 이것 하나(1주년 줄과 겹치지 않게 먼저)
   const ren = renewalState(record.contract, today)
-  if (ren?.due) return { ...base, reason: 'renewal', urgent: ren.urgent, renewal: { endsAt: ren.endsAt, daysLeft: ren.daysLeft }, text: renewalText(ren) }
+  if (ren?.due) {
+    const item: CareItem = { ...base, reason: 'renewal', urgent: ren.urgent, renewal: { endsAt: ren.endsAt, daysLeft: ren.daysLeft }, text: renewalText(ren) }
+    // D-1105 재계약 제안서를 보냈다 — [연락했어요] 처럼 7일 쉬었다가 '어떻게 하기로 하셨는지' 로 다시
+    const sent = dayOf(record.notices?.[`renew:${ren.endsAt}`])
+    if (!sent) return item
+    if (today < careSnoozeUntil(item, sent)) return null
+    return { ...item, text: `${md(sent)} 재계약 제안서 보냄 — 어떻게 하기로 하셨는지 여쭤볼 때 · ${renewalEndText(ren)}` }
+  }
 
   const ann = nextAnniversary(record.contract.signedAt, today)
   // D-1017 그 날보다 한 달 넘게 먼저 끝난 계약은 n주년이 아니다 — 끝난 지 두 해 된 고객에게 '벌써 함께한 지 3년' 이 나갔다(조용함 줄로만 본다)

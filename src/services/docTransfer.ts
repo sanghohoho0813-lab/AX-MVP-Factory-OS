@@ -147,6 +147,9 @@ export function docTraceOf(record: ClientOpsRecord, key: DocumentKey): DocTrace 
       const now = nowValue(record, k)
       if (now.value && sources.includes(now.source) && near(now.updatedAt)) facts.push({ key: k, label: factDef(k)?.label ?? k.replace(CUSTOM_FACT_PREFIX, ''), display: now.display, was: null, wasText: '' })
     }
+  // D-1104 해마다의 결산 줄 — 올리기 기록이 밀려났거나(다섯 번까지) 칸 하나에 바로 올린 서류여도 그 줄에 남은 파일 이름으로
+  for (const c of record.customFields)
+    if (c.auto && c.auto === c.value && c.autoFrom?.some(hit) && !facts.some((f) => f.key === `${CUSTOM_FACT_PREFIX}${c.label}`)) facts.push({ key: `${CUSTOM_FACT_PREFIX}${c.label}`, label: c.label, display: c.value, was: null, wasText: '' })
   const roster = logs.filter((l) => l.roster && hit(l.roster.fileName)).map((l) => l.at)
   const cretop = logs.filter((l) => l.cretop && hit(l.cretop.fileName)).map((l) => l.at)
   const tools = record.toolResults
@@ -186,7 +189,7 @@ function putBack(record: ClientOpsRecord, f: TracedFact, now: string): ClientOps
   if (isCustomFactKey(f.key)) {
     const cur = record.customFields.find((c) => c.label === f.key.slice(CUSTOM_FACT_PREFIX.length))
     if (!cur) return record
-    return f.was?.value ? withCustomField(record, { id: cur.id, group: cur.group, label: cur.label, value: f.was.value }) : withoutCustomField(record, cur.id)
+    return f.was?.value ? withCustomField(record, { id: cur.id, group: cur.group, label: cur.label, value: f.was.value, ...(cur.auto ? { auto: f.was.value, autoFrom: [] } : {}) }) : withoutCustomField(record, cur.id)
   }
   const was = f.was
   return withFactValue(record, f.key, was?.value ?? '', was ? { source: was.source, status: was.status, asOf: was.asOf, now } : { now })

@@ -6,12 +6,13 @@ import { SmsButton } from './SmsButton'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { CalendarRange, Check, Copy, FileText, RefreshCcw } from 'lucide-react'
+import { CalendarRange, Check, ChevronRight, Copy, FileText, RefreshCcw } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { careLeftText, careMessage, careSnoozeUntil, withCareContactFor, withCareSnooze, type CareItem } from '../../services/clientCare'
-import { dayWord, renewalMonthly, withMonthlyMore } from '../../services/monthlyFee'
+import { dayWord, renewalMonthly } from '../../services/monthlyFee'
+import { priceText, renewSentOn, renewShort, savedRenew, withRenewDeal, type RenewDeal } from '../../services/renewOffer'
 import { formatKrwCompact } from '../../lib/format'
-import { addDay, contractEnd, endAfterYears, renewalDefaultEnd, renewalYears, withRenewal } from '../../services/contractRenewal'
+import { addDay, contractEnd, endAfterYears, renewalDefaultEnd, renewalYears } from '../../services/contractRenewal'
 import { editClient } from '../../services/clientOpsService'
 import type { SubsidyBook } from '../../services/subsidyIncome'
 import { errorText } from '../../lib/errorText'
@@ -19,6 +20,8 @@ import { BottomSheet } from '../ui/primitives'
 import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
+import { DayInput } from '../ui/DayInput'
+import { WonInput } from '../ui/WonInput'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { useCustomerAudience } from '../../config/customerAudience'
 
@@ -49,6 +52,7 @@ export function CareRow({
   const customer = useCustomerAudience()
   const [busy, setBusy] = useState(false)
   const [renewing, setRenewing] = useState(false)
+  const [more, setMore] = useState(false)
   const save = async (change: (r: ClientOpsRecord) => ClientOpsRecord, done: string): Promise<boolean> => {
     if (busy) return false
     setBusy(true)
@@ -63,6 +67,31 @@ export function CareRow({
       setBusy(false)
     }
   }
+  const renewal = it.reason === 'renewal'
+  const offer = savedRenew(rec)
+  // 제안서를 드리기 전에는 제안서가, 드린 뒤에는 [재계약했어요] 가 먼저
+  const offered = renewSentOn(rec) !== ''
+  const renewedButton = (
+    <Button size="sm" variant={offered ? 'primary' : 'secondary'} data-testid="care-renewed" data-guide="fn-care-renewed" disabled={busy} onClick={() => setRenewing(true)}>
+      <RefreshCcw aria-hidden="true" className="size-4" /> 재계약했어요
+    </Button>
+  )
+  const contactedButton = (
+    <Button
+      size="sm"
+      variant={renewal ? 'secondary' : 'primary'}
+      data-testid="care-contacted"
+      disabled={busy}
+      onClick={() =>
+        void save(
+          (r) => withCareContactFor(r, it, today),
+          renewal ? `${it.companyName} — 연락한 것으로 적었습니다. 7일 뒤 다시 보여 드려요` : `${it.companyName} — 오늘 연락한 것으로 적었습니다`,
+        )
+      }
+    >
+      <Check aria-hidden="true" className="size-4" /> 연락했어요
+    </Button>
+  )
   return (
     <li className="flex flex-col gap-2 px-4 py-3" data-testid="care-row" data-reason={it.reason} data-client={it.clientId}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -76,6 +105,28 @@ export function CareRow({
         </span>
       </div>
       <div className="flex flex-wrap gap-2">
+        {/* D-1105 재계약은 제안서 한 장이 먼저 — 문구 · 보고서 · 일정표는 [다른 자료] 에 접어 둔다 */}
+        {renewal && (
+          <>
+            <Link
+              to={`/ops/clients/${it.clientId}?renew=1`}
+              data-testid="care-offer"
+              data-guide="fn-renew-offer"
+              onClick={onLeave}
+              className={`tap t-sub inline-flex h-10 items-center gap-1.5 rounded-(--radius-control) border px-3 font-medium ${offered ? 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50' : 'border-brand-600 bg-brand-600 text-white hover:bg-brand-700'}`}
+            >
+              <FileText aria-hidden="true" className="size-4" /> {offer ? '재계약 제안서 보기' : '재계약 제안서'}
+            </Link>
+            {renewedButton}
+            {contactedButton}
+            <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className="tap t-sub inline-flex min-h-10 items-center gap-1 px-1 font-semibold text-slate-600 hover:underline" data-testid="care-more">
+              <ChevronRight aria-hidden="true" className={`size-4 ${more ? 'rotate-90' : ''}`} /> 다른 자료
+            </button>
+          </>
+        )}
+      </div>
+      {offer && renewal && <p className="t-sub break-keep text-slate-600" data-testid="care-offer-line">만들어 둔 제안 — {renewShort(offer)}</p>}
+      {(!renewal || more) && <div className="flex flex-wrap gap-2">
         <Button
             size="sm"
             variant="secondary"
@@ -115,25 +166,7 @@ export function CareRow({
             <CalendarRange aria-hidden="true" className="size-4" /> 다음 1년 일정표
           </Link>
         )}
-        {it.reason === 'renewal' && (
-          <Button size="sm" variant="primary" data-testid="care-renewed" data-guide="fn-care-renewed" disabled={busy} onClick={() => setRenewing(true)}>
-            <RefreshCcw aria-hidden="true" className="size-4" /> 재계약했어요
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant={it.reason === 'renewal' ? 'secondary' : 'primary'}
-          data-testid="care-contacted"
-          disabled={busy}
-          onClick={() =>
-            void save(
-              (r) => withCareContactFor(r, it, today),
-              it.reason === 'renewal' ? `${it.companyName} — 연락한 것으로 적었습니다. 7일 뒤 다시 보여 드려요` : `${it.companyName} — 오늘 연락한 것으로 적었습니다`,
-            )
-          }
-        >
-          <Check aria-hidden="true" className="size-4" /> 연락했어요
-        </Button>
+        {!renewal && contactedButton}
         <Button
           size="sm"
           variant="ghost"
@@ -146,7 +179,7 @@ export function CareRow({
         >
           다음에
         </Button>
-      </div>
+      </div>}
       {renewing &&
         createPortal(
           <RenewSheet
@@ -154,9 +187,10 @@ export function CareRow({
             busy={busy}
             onClose={() => setRenewing(false)}
             today={today}
-            onSave={async (newEnd, monthly) => {
+            onSave={async (newEnd, monthly, once) => {
               // D-1019 고른 매달 돈은 새 계약 끝까지 이어 넣는다 — 누른 순간의 기록으로 다시 센다(두 번 눌러도 한 벌)
-              const change = (r: ClientOpsRecord) => renewalMonthly(r, newEnd, today).filter((m) => monthly.includes(m.series.id)).reduce((x, m) => withMonthlyMore(x, m.series.id, m.count, today), withRenewal(r, newEnd, today))
+              // D-1105 금액이 바뀌었으면 새로 넣는 달부터 · 한 번 받는 비용은 고른 날로
+              const change = (r: ClientOpsRecord) => withRenewDeal(r, { end: newEnd, monthly, once }, today)
               if (await save(change, `${it.companyName} — 재계약을 적었습니다(${newEnd}까지)`)) setRenewing(false)
             }}
           />,
@@ -166,15 +200,25 @@ export function CareRow({
   )
 }
 
-/** D-684 [재계약했어요] — 새 계약 끝나는 날 고르기(지금 기간과 같은 햇수가 먼저) → 저장하면 계약 칸 · 활동 기록 · 오늘 연락함 */
-function RenewSheet({ record, today, busy, onClose, onSave }: { record: ClientOpsRecord; today: string; busy: boolean; onClose: () => void; onSave: (newEnd: string, monthly: string[]) => void | Promise<void> }) {
+/**
+ * D-684 [재계약했어요] — 새 계약 끝나는 날 고르기(지금 기간과 같은 햇수가 먼저) → 저장하면 계약 칸 · 활동 기록 · 오늘 연락함.
+ * D-1105 만들어 둔 재계약 제안이 있으면 그 기간 · 금액으로 열린다. 매달 금액은 여기서도 고치고, 한 번 받는 비용은 받을 날과 함께 받을 돈에 넣는다.
+ */
+function RenewSheet({ record, today, busy, onClose, onSave }: { record: ClientOpsRecord; today: string; busy: boolean; onClose: () => void; onSave: (newEnd: string, monthly: RenewDeal['monthly'], once: RenewDeal['once']) => void | Promise<void> }) {
   const oldEnd = contractEnd(record.contract)
   const from = oldEnd ? addDay(oldEnd, 1) : ''
-  const [end, setEnd] = useState(() => renewalDefaultEnd(record.contract, renewalYears(record.contract)))
+  const [offer] = useState(() => savedRenew(record))
+  const [end, setEnd] = useState(() => offer?.end ?? renewalDefaultEnd(record.contract, renewalYears(record.contract)))
   const ok = /^\d{4}-\d{2}-\d{2}$/.test(end) && !!oldEnd && end > oldEnd
-  // D-1019 매달 받는 돈 — 새 계약 끝까지 이어 넣을지(금액은 그대로 · 바뀌었으면 수금 탭에서)
+  // D-1019 매달 받는 돈 — 새 계약 끝까지 이어 넣을지
   const monthly = ok ? renewalMonthly(record, end, today) : []
   const [off, setOff] = useState<string[]>([])
+  const [price, setPrice] = useState<Record<string, number | null>>({})
+  const priceOf = (id: string, now: number): number | null => (id in price ? price[id] : (offer?.monthly.find((m) => m.id === id)?.amount || now))
+  const [once, setOnce] = useState<{ id: string; name: string; amount: number; due: string; on: boolean }[]>(() => (offer?.once ?? []).filter((x) => (x.amount ?? 0) > 0).map((x) => ({ id: x.id, name: x.name, amount: x.amount ?? 0, due: from, on: true })))
+  const picked = monthly.filter((m) => !off.includes(m.series.id))
+  const noPrice = picked.some((m) => !((priceOf(m.series.id, m.series.lastAmount) ?? 0) > 0))
+  const field = 't-body h-11 w-full rounded-(--radius-control) border border-slate-300 px-3 tabular-nums focus:border-brand-500 focus:outline-none'
   return (
     <BottomSheet
       title={`재계약 — ${record.companyName}`}
@@ -182,7 +226,18 @@ function RenewSheet({ record, today, busy, onClose, onSave }: { record: ClientOp
       footer={
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>취소</Button>
-          <Button variant="primary" data-testid="renew-save" disabled={!ok || busy} onClick={() => void onSave(end, monthly.map((m) => m.series.id).filter((id) => !off.includes(id)))}>
+          <Button
+            variant="primary"
+            data-testid="renew-save"
+            disabled={!ok || busy || noPrice}
+            onClick={() =>
+              void onSave(
+                end,
+                picked.map((m) => ({ id: m.series.id, amount: priceOf(m.series.id, m.series.lastAmount) ?? m.series.lastAmount })),
+                once.filter((x) => x.on).map(({ id, name, amount, due }) => ({ id, name, amount, due })),
+              )
+            }
+          >
             {busy ? '저장 중…' : '저장'}
           </Button>
         </div>
@@ -192,6 +247,7 @@ function RenewSheet({ record, today, busy, onClose, onSave }: { record: ClientOp
         <p className="t-body break-keep text-slate-800">
           새 계약은 <strong className="tabular-nums">{from}</strong>부터예요. 언제까지인가요?
         </p>
+        {offer && <p className="t-sub break-keep text-slate-600" data-testid="renew-from-offer">만들어 둔 재계약 제안서대로 채웠어요 — 다르면 고쳐 주세요.</p>}
         <div className="flex flex-wrap gap-1.5">
           {[1, 2].map((n) => {
             const v = endAfterYears(from, n)
@@ -213,19 +269,51 @@ function RenewSheet({ record, today, busy, onClose, onSave }: { record: ClientOp
         </div>
         <label className="block">
           <span className="t-sub font-medium text-slate-700">새 계약 끝나는 날</span>
-          <input type="date" aria-label="새 계약 끝나는 날" value={end} min={from} onChange={(e) => setEnd(e.target.value)} className="t-body mt-1 h-12 w-full rounded-(--radius-control) border border-slate-300 px-3" />
+          <DayInput aria-label="새 계약 끝나는 날" value={end} min={from} onDay={setEnd} className="t-body mt-1 h-12 w-full rounded-(--radius-control) border border-slate-300 px-3 tabular-nums focus:border-brand-500 focus:outline-none" data-testid="renew-end" />
         </label>
         {!ok && end !== '' && <p className="t-sub break-keep text-danger-700">앞 계약이 끝난 날({oldEnd})보다 뒤여야 해요.</p>}
-        {monthly.map((m) => (
-          <label key={m.series.id} className="tap flex min-h-11 cursor-pointer items-center gap-2.5" data-testid="renew-monthly">
-            <input type="checkbox" checked={!off.includes(m.series.id)} onChange={(e) => setOff((l) => (e.target.checked ? l.filter((x) => x !== m.series.id) : [...l, m.series.id]))} className="size-5 shrink-0 accent-brand-600" />
-            <span className="t-sub break-keep text-slate-800">
-              {m.series.name} 매달 {dayWord(m.series.day)} {formatKrwCompact(m.series.lastAmount)} — {m.count}번 이어 받기
-              {m.series.agentFee > 0 && ` · 영업자 ${m.series.agentName ? `${m.series.agentName} ` : ''}몫 달마다 ${formatKrwCompact(m.series.agentFee)}도 같이`}
-            </span>
-          </label>
+        {monthly.map((m) => {
+          const id = m.series.id
+          const on = !off.includes(id)
+          const now = m.series.lastAmount
+          const won = priceOf(id, now)
+          return (
+            <div key={id} className="flex flex-col gap-1.5" data-testid="renew-monthly">
+              <label className="tap flex min-h-11 cursor-pointer items-center gap-2.5">
+                <input type="checkbox" checked={on} onChange={(e) => setOff((l) => (e.target.checked ? l.filter((x) => x !== id) : [...l, id]))} className="size-5 shrink-0 accent-brand-600" />
+                <span className="t-sub break-keep text-slate-800">
+                  {m.series.name} 매달 {dayWord(m.series.day)} {priceText(won)} — {m.count}번 이어 받기
+                  {m.series.agentFee > 0 && ` · 영업자 ${m.series.agentName ? `${m.series.agentName} ` : ''}몫 달마다 ${formatKrwCompact(m.series.agentFee)}도 같이`}
+                </span>
+              </label>
+              {on && (
+                <label className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pl-7">
+                  <span className="t-sub shrink-0 text-slate-600">한 달</span>
+                  <WonInput value={won} onValue={(v) => setPrice((p) => ({ ...p, [id]: v }))} inputMode="text" aria-label={`${m.series.name} 한 달 금액`} className={`${field} max-w-44 flex-1`} data-testid="renew-price" />
+                  {won !== now && <span className="t-sub break-keep text-slate-600">지금은 {priceText(now)}</span>}
+                </label>
+              )}
+            </div>
+          )
+        })}
+        {noPrice && <p className="t-sub break-keep text-danger-700">한 달 금액을 적거나, 이어 받지 않을 것은 꺼 주세요.</p>}
+        {once.map((x) => (
+          <div key={x.id} className="flex flex-col gap-1.5" data-testid="renew-once">
+            <label className="tap flex min-h-11 cursor-pointer items-center gap-2.5">
+              <input type="checkbox" checked={x.on} onChange={(e) => setOnce((l) => l.map((y) => (y.id === x.id ? { ...y, on: e.target.checked } : y)))} className="size-5 shrink-0 accent-brand-600" />
+              <span className="t-sub min-w-0 break-keep text-slate-800 [overflow-wrap:anywhere]">
+                {x.name} {priceText(x.amount)} — 받을 돈에 넣기
+              </span>
+            </label>
+            {x.on && (
+              <label className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pl-7">
+                <span className="t-sub shrink-0 text-slate-600">받을 날</span>
+                <DayInput value={x.due} onDay={(d) => setOnce((l) => l.map((y) => (y.id === x.id ? { ...y, due: d } : y)))} aria-label={`${x.name} 받을 날`} className={`${field} max-w-48 flex-1`} data-testid="renew-once-due" />
+              </label>
+            )}
+          </div>
         ))}
-        <p className="t-meta break-keep text-slate-500">저장하면 계약 칸 · 활동 기록에 적히고, 이 줄은 목록에서 빠져요. 금액이 바뀌었으면 업체 › 계약에서 고쳐 주세요.</p>
+        <p className="t-meta break-keep text-slate-500">저장하면 계약 칸 · 받을 돈 · 활동 기록에 적히고, 이 줄은 목록에서 빠져요.</p>
       </div>
     </BottomSheet>
   )

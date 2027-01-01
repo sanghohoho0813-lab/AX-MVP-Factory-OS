@@ -273,6 +273,7 @@
     "test:growthkit": "node --test examples/growth-connect-kit/test/growthConnect.test.mjs",
     "test:assistant": "vite build --config vite.assistant.config.mjs && node .assistant-out/assistant.mjs",
     "qa:renewal": "node e2e/renewal.mjs",
+    "qa:renewoffer": "node e2e/renewoffer.mjs",
     "qa:portalreq": "node e2e/portal-request.mjs",
     "qa:customerview": "node e2e/customerview.mjs",
     "qa:assistant": "node e2e/assistant.mjs",

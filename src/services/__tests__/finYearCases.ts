@@ -11,6 +11,7 @@ import { freshFinYear } from '../finLight'
 import { buildFinSheet, finKakao, finNotice, finSay, finShift } from '../finCompare'
 import { normalizeNotices, withNoticeSent } from '../outbound'
 import { policyEvidence } from '../policyEvidence'
+import { mergeClientEdits } from '../clientMerge'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { meetingScript } from '../consultTalk'
 
@@ -122,7 +123,12 @@ export async function finYearCases(check: Check): Promise<void> {
   const after = await up(edited, { text: fsText(2026, 9, GROW), fileName: '재무제표2026.pdf' })
   const y25 = finYearsOf(after).find((y) => y.year === 2025)
   check('D-1104 사람이 고친 결산 줄은 덮지 않고 빈 칸만 채운다', y25?.values.revenue === 4_720_000_000 && y25.values.netIncome === 271_000_000, JSON.stringify(y25))
-  check('D-1104 회사 정보에서 직접 고친 매출이 그 해 숫자로', finYearsOf(withFactValue(one, 'revenue', '5300000000', { source: 'manual', asOf: '2026', now: AT }))[0].values.revenue === 5_300_000_000)
+  // 독립 검토 — 상담에서 들은 '작년 50억쯤' 이 재무제표 숫자를 밀어내고 '재무제표에 적힌 그대로' 라는 종이에 실렸다
+  for (const source of ['manual', 'meeting'] as const) {
+    const said = withFactValue(one, 'revenue', '5000000000', { source, asOf: '2026', now: AT })
+    const s = buildFinSheet(said)
+    check(`D-1104 회사 정보의 ${source} 숫자는 서류 숫자를 밀어내지 않고 '나만 보기' 로 알린다`, finYearsOf(said)[0].values.revenue === finYearsOf(one)[0].values.revenue && !!s?.inner.some((l) => l.includes('50억') && l.includes('서류의')) && !s.lines.join(' ').includes('50억'), JSON.stringify(s?.inner))
+  }
 
   /* ── 잘못 온 서류를 옮기면 ── */
   const [log] = one.docUploads
@@ -171,4 +177,94 @@ export async function finYearCases(check: Check): Promise<void> {
   const shift = finShift(one, judge, AT)
   check('D-1104 결산 숫자만 지난해 것으로 바꿔 같은 판정을 다시 — 달라진 것만', shift.length === 1 && shift[0].was === '가능성 높음' && shift[0].is === '검토해 볼 만함', JSON.stringify(shift))
   check('D-1104 지난해 모르는 칸이 있으면 견주지 않는다', finShift({ ...one, customFields: one.customFields.map((f) => (f.label === '결산 2025년' ? { ...f, value: '매출 47억원 — 재무제표' } : f)) }, judge, AT).length === 0)
+
+  /* ── 독립 검토에서 나온 것 ── */
+  const G = fsText(2026, 9, GROW)
+  const swap = (from: string | RegExp, to: string, t = G) => {
+    const out = t.replace(from, to)
+    check(`(시험 글 바꿈) ${to.slice(0, 20)}`, out !== t)
+    return out
+  }
+  const yearOf = async (text: string, y: number, o: object = {}, fileName = '재무제표.pdf') => finYearsOf(await up(mk(o), { text, fileName })).find((x) => x.year === y)
+  const INT = '이자비용 96,000,000 61,000,000'
+  const int = G.match(/이자비용 [\d,]+ [\d,]+/)?.[0] ?? INT
+  for (const [row, now, before] of [
+    ['이자비용 0 61,000,000', 0, 61_000_000],
+    ['이자비용 - 61,000,000', 0, 61_000_000],
+    ['이자비용 61,000,000 -', 61_000_000, 0],
+    ['이자비용 21 0 61,000,000', 0, 61_000_000],
+    ['이자비용 61,000,000', undefined, undefined],
+  ] as const) {
+    const r = await up(mk(), { text: swap(int, row), fileName: '재무제표.pdf' })
+    const [a, b] = [2026, 2025].map((y) => finYearsOf(r).find((x) => x.year === y)?.values.interest)
+    check(`D-1104 지난해 칸의 숫자를 올해로 읽지 않는다 — '${row}'`, a === now && b === before, `${a} / ${b}`)
+  }
+  const noRev = await up(mk(), { text: swap(/매출액 [\d,]+ /, '매출액 0 '), fileName: '재무제표.pdf' })
+  check('D-1104 올해 매출 칸이 0 이면 지난해 매출을 올해로 적지 않는다', finYearsOf(noRev).find((y) => y.year === 2026)?.values.revenue === undefined && finYearsOf(noRev).find((y) => y.year === 2025)?.values.revenue === 4_712_000_000 && !readFact(noRev, 'revenue')?.value, JSON.stringify(readFact(noRev, 'revenue')))
+  const paid = await up(mk(), { text: swap(/주임종단기채권 [\d,]+ [\d,]+/, '주임종단기채권 0 120,000,000'), fileName: '재무제표.pdf' })
+  check('D-1104 다 갚은 가지급금을 남아 있다고 하지 않는다', finYearsOf(paid)[0].values.loanBalance === 0 && !paid.taxProfile?.loanBalance, JSON.stringify([finYearsOf(paid)[0].values, paid.taxProfile]))
+  // 백만원 표의 작은 숫자
+  const mil = `손 익 계 산 서
+제 9(당)기 2026년 1월 1일부터 2026년 12월 31일까지
+제 8(전)기 2025년 1월 1일부터 2025년 12월 31일까지
+(단위 : 백만원)
+매출액 52,340 47,120
+매출원가 48,000 41,000
+영업이익 251 2,382
+당기순이익 1,380 1,210`
+  check('D-1104 백만원 표의 세 자리 숫자도 올해 칸으로', (await yearOf(mil, 2026))?.values.operatingProfit === 251_000_000 && (await yearOf(mil, 2025))?.values.operatingProfit === 2_382_000_000, JSON.stringify(await yearOf(mil, 2026)))
+  check('D-1104 주석 번호가 있는 표면 세 자리 숫자를 금액으로 읽지 않는다', (await yearOf(mil.replace('(단위', '과목 주석 당기 전기 (단위'), 2026))?.values.operatingProfit === undefined)
+  check('D-1104 단위가 만원인 표', (await yearOf(mil.replace('백만원', '만원'), 2026))?.values.revenue === 523_400_000, JSON.stringify(await yearOf(mil.replace('백만원', '만원'), 2026)))
+  const wide = swap(/매출액 ([\d,]+) ([\d,]+)/, '매출액 5,234,000,000 5,234,000,000 4,712,000,000 4,712,000,000')
+  check('D-1104 세부 · 합계 네 칸짜리 줄', (await yearOf(wide, 2025))?.values.revenue === 4_712_000_000)
+  // 기간이 두 줄로 나뉜 머리줄
+  const head = (a: string, b: string) => G.replace(/손 익 계 산 서\n.*\n.*\n/, `손 익 계 산 서\n${a}\n${b}\n`)
+  const march = head('제 9(당)기 2026년 4월 1일부터 제 8(전)기 2025년 4월 1일부터', '2027년 3월 31일까지 2026년 3월 31일까지').replace('2026년 12월 31일 현재', '2027년 3월 31일 현재').replace('2025년 12월 31일 현재', '2026년 3월 31일 현재')
+  const mr = await up(mk(), { text: march, fileName: '재무제표.pdf' })
+  check('D-1104 3월 결산 — 두 줄로 나뉜 기간도 끝나는 해로(2027년 · 2026년)', finYearsOf(mr).map((y) => `${y.year}:${y.values.revenue}`).join() === '2027:5234000000,2026:4712000000', JSON.stringify(finYearsOf(mr).map((y) => [y.year, y.values.revenue])))
+  const halfTwo = head('제 9(당)기 2026년 1월 1일부터 제 8(전)기 2025년 1월 1일부터', '2026년 6월 30일까지 2025년 6월 30일까지').replace(/재 무 상 태 표[\s\S]*?손 익/, '손 익')
+  check('D-1104 두 줄로 나뉜 반년 치도 한 해로 쓰지 않는다', !(await yearOf(halfTwo, 2026)))
+  const bare3 = head('제 9(당)기 제 8(전)기', '2026년 1월 1일부터 2026년 12월 31일까지 2025년 7월 1일부터 2025년 12월 31일까지')
+  const first = buildFinSheet(await up(mk({ establishedAt: '' }), { text: bare3, fileName: '재무제표.pdf' }))
+  check('D-1104 전기가 반년뿐이면(법인으로 바꾼 해) 늘었다고 하지 않는다', first?.heads[0] === '2025년(6개월)' && !first.lines.some((l) => l.includes('매출이') || l.includes('매출은')), JSON.stringify([first?.heads, first?.lines]))
+  // 첫해 재무제표 — 설립일을 모르거나 옛 개업일이어도
+  const firstYear = `손 익 계 산 서
+제 1(당)기 2026년 4월 1일부터 2026년 12월 31일까지
+(단위 : 원)
+매출액 523,000,000
+매출원가 310,000,000
+영업이익 41,000,000
+당기순이익 33,000,000`
+  for (const establishedAt of ['', '2015-03-02', '2026-04-01']) {
+    const r = await up(mk({ establishedAt }), { text: firstYear, fileName: '재무제표.pdf' })
+    check(`D-1104 첫해 재무제표는 회사 정보에 들어간다(설립일 '${establishedAt}')`, readFact(r, 'revenue')?.value === '523000000' && finYearsOf(r)[0]?.months === 9, JSON.stringify([readFact(r, 'revenue'), finYearsOf(r)[0]]))
+    const j = await up(mk({ establishedAt }), { text: firstYear.replace('12월 31일', '6월 30일'), fileName: '재무제표.pdf' })
+    check(`D-1104 첫해의 6월까지 숫자는 한 해가 아니다(설립일 '${establishedAt}')`, !readFact(j, 'revenue')?.value && finYearsOf(j).length === 0)
+  }
+  // 반년 치를 '맞아요' 한 뒤
+  const saidHalf = withFactValue(one, 'revenue', '2600000000', { source: 'financialStatements', asOf: '2026-06', now: AT })
+  check('D-1104 반년 치를 맞다고 해도 지난해 한 해와 견주지 않는다', (june.factInbox ?? []).every((c) => c.key !== 'revenue' || c.asOf === '2026-06') && finYearsOf(saidHalf)[0].values.revenue === 5_234_000_000, JSON.stringify((june.factInbox ?? []).map((c) => [c.key, c.asOf])))
+  // 처분예정일
+  const plan = await up(mk(), { text: `${G}\n이익잉여금처분계산서\n제 9(당)기 처분예정일 2027년 3월 31일 제 8(전)기 처분확정일 2026년 3월 31일\n미처분이익잉여금 900,000,000 820,000,000\n당기순이익 138,000,000 271,000,000`, fileName: '재무제표.pdf' })
+  check('D-1104 이익잉여금 처분예정일은 결산 연도가 아니다', finYearsOf(plan).map((y) => y.year).join() === '2026,2025', JSON.stringify(finYearsOf(plan).map((y) => y.year)))
+  const std = await up(mk(), { text: '표준재무제표증명 (법인) 상호 한빛정밀(주) 사업연도 2026.01.01 ~ 2026.12.31\n표준손익계산서 (단위 : 원)\nⅠ. 매출액 5,234,000,000\nⅡ. 매출원가 3,820,000,000\nⅢ. 매출총손익 1,414,000,000\nⅣ. 판매비와관리비 1,163,000,000\nⅤ. 영업손익 251,000,000\nⅩ. 당기순손익 138,000,000', fileName: '표준재무제표증명.pdf' })
+  check('D-1104 표준재무제표증명도 한 해로', finYearsOf(std)[0]?.year === 2026 && finYearsOf(std)[0].values.operatingProfit === 251_000_000 && finYearsOf(std)[0].values.netIncome === 138_000_000, JSON.stringify(finYearsOf(std)))
+
+  const vatOne = `부가가치세 과세표준증명\n상호(법인명) 한빛정밀(주) 사업자등록번호 120-81-47521\n(단위 : 원)\n과세기간 과세표준(수입금액) 계 과세분 면세분 납부할세액\n2026년 1기 2026.01.01~2026.06.30 2,600,000,000 2,600,000,000 0 30,000,000\n2026년 2기 2026.07.01~2026.12.31 2,500,000,000 2,500,000,000 0 30,000,000\n`
+  const vr = await up(mk(), { key: 'other', text: vatOne, fileName: '부가가치세 과세표준증명.pdf' })
+  check("D-1104 부가세 증명 '2026년 1기 2026.01.01~…' — 연도를 매출(2,026원)로 읽지 않는다", readFact(vr, 'revenue')?.value === '5100000000', JSON.stringify(readFact(vr, 'revenue')))
+
+  // 칸 하나에 바로 올린 서류(올리기 기록 없음) — 고친 재무제표가 오면 고쳐지고, 지우면 줄도 같이
+  const quiet = async (r: ClientOpsRecord, d: Up) => (await analyzeUploadedDocs(r, [{ key: 'financialStatements', method: 'pdf', docSure: true, ...d }] as never, { now: AT, today: TODAY, makeId: () => `q${(seq += 1)}` } as never)).record
+  const slot = withDocument(mk(), 'financialStatements', { received: true, fileName: '재무제표.pdf', storagePath: 'x/재무제표.pdf', uploadedAt: AT })
+  const q1 = await quiet(slot, { text: G, fileName: '재무제표.pdf' })
+  const q2 = await quiet(q1, { text: fsText(2026, 9, { ...GROW, rev: [5_034_000_000, 4_712_000_000] }), fileName: '재무제표_수정.pdf' })
+  check('D-1104 기록 없이 올린 재무제표도 고친 것이 오면 고쳐진다', finYearsOf(q2)[0].values.revenue === 5_034_000_000, String(finYearsOf(q2)[0].values.revenue))
+  check('D-1104 기록 없이 올린 서류를 지우면 결산 줄도 같이', withoutDocAndTrace(q1, 'financialStatements', true).customFields.filter((f) => f.label.startsWith('결산 ')).length === 0, JSON.stringify(withoutDocAndTrace(q1, 'financialStatements', true).customFields.map((f) => f.label)))
+  check('D-1104 서류만 지우고 값은 두기로 하면 줄도 그대로', withoutDocAndTrace(q1, 'financialStatements', false).customFields.filter((f) => f.label.startsWith('결산 ')).length === 2)
+  // 두 기기에서 같은 재무제표를 올려도 한 줄
+  const [d1, d2] = [await quiet(mk(), { text: G, fileName: '재무제표.pdf' }), await quiet(mk(), { text: G, fileName: '재무제표.pdf' })]
+  const both = mergeClientEdits(mk(), d1, d2).merged
+  check('D-1104 두 기기에서 같은 결산을 올려도 해마다 한 줄', both.customFields.filter((f) => f.label === '결산 2026년').length === 1, JSON.stringify(both.customFields.map((f) => [f.id, f.label])))
+  check('D-1104 저장하고 다시 읽어도 저절로 적은 줄로 안다', normalizeClientOps(JSON.parse(JSON.stringify(q1))).customFields.every((f) => !f.label.startsWith('결산 ') || (f.auto === f.value && f.autoFrom?.[0] === '재무제표.pdf')))
 }

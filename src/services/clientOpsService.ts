@@ -43,6 +43,7 @@ import type {
   ClientOpsRecord,
   ContractInfo,
   ContractStart,
+  RenewOffer,
   CustomDocument,
   CustomProfileField,
   DiagnosisGiven,
@@ -216,6 +217,34 @@ function normalizeContract(raw: unknown): ContractInfo {
     endsAt: typeof c.endsAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.endsAt) ? c.endsAt : '',
     termFrom: typeof c.termFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.termFrom) ? c.termFrom : '',
     ...normalizeContractStart(c.start),
+    ...normalizeRenewal(c.renewal),
+  }
+}
+
+/** D-1105 만들어 둔 재계약 제안 — 모양이 맞을 때만(없던 기록은 그대로 없다) */
+function normalizeRenewal(raw: unknown): { renewal?: RenewOffer } {
+  if (raw === null || typeof raw !== 'object') return {}
+  const r = raw as Partial<RenewOffer>
+  const day = (v: unknown): string => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '')
+  const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '')
+  const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.slice(0, 160)).slice(0, 12) : [])
+  const won = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : null)
+  const rows = (v: unknown) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object' && typeof x.id === 'string' && x.id !== '' && typeof x.name === 'string' && x.name.trim() !== '').map((x) => ({ id: x.id as string, name: (x.name as string).slice(0, 40), amount: won(x.amount) }))
+  const from = day(r.from)
+  const end = day(r.end)
+  if (!from || !end || end < from) return {}
+  return {
+    renewal: {
+      at: day(r.at),
+      from,
+      end,
+      monthly: rows(r.monthly).filter((x): x is { id: string; name: string; amount: number } => x.amount !== null).slice(0, 12),
+      once: rows(r.once).slice(0, 6),
+      terms: text(r.terms, 120),
+      words: text(r.words, 300),
+      done: texts(r.done),
+      next: texts(r.next),
+    },
   }
 }
 
@@ -312,6 +341,8 @@ function normalizeCustomFields(raw: unknown): CustomProfileField[] {
       group: isProfileGroupKey(f?.group) ? f.group : ('identity' as const),
       label: typeof f?.label === 'string' ? f.label : '',
       value: typeof f?.value === 'string' ? f.value : '',
+      ...(typeof f?.auto === 'string' && f.auto !== '' ? { auto: f.auto } : {}),
+      ...(Array.isArray(f?.autoFrom) && f.autoFrom.some((x: unknown) => typeof x === 'string') ? { autoFrom: f.autoFrom.filter((x: unknown): x is string => typeof x === 'string' && x !== '') } : {}),
     }))
     .filter((f) => f.label.trim() !== '')
 }
@@ -1520,22 +1551,23 @@ export function withContract(record: ClientOpsRecord, next: ContractInfo): Clien
  */
 export function withCustomField(
   record: ClientOpsRecord,
-  field: { id?: string; group: ProfileGroupKey; label: string; value: string },
+  field: { id?: string; group: ProfileGroupKey; label: string; value: string; /** 새로 만들 때 쓸 이름표 — 두 기기가 같은 칸을 만들어도 한 칸 */ newId?: string; auto?: string; autoFrom?: string[] },
 ): ClientOpsRecord {
   const label = field.label.trim()
   const value = field.value.trim()
   if (label === '') return record
+  const auto = field.auto !== undefined ? { auto: field.auto, autoFrom: field.autoFrom ?? [] } : {}
 
   const existing = field.id ? record.customFields.find((f) => f.id === field.id) : undefined
   if (existing) {
     if (existing.label === label && existing.value === value && existing.group === field.group) return record
     const next = record.customFields.map((f) =>
-      f.id === existing.id ? { ...f, group: field.group, label, value } : f,
+      f.id === existing.id ? { ...f, group: field.group, label, value, ...auto } : f,
     )
     return withActivity({ ...record, customFields: next }, 'profile', `${label} · 고침`)
   }
 
-  const made: CustomProfileField = { id: generateId(), group: field.group, label, value }
+  const made: CustomProfileField = { id: field.newId && !record.customFields.some((f) => f.id === field.newId) ? field.newId : generateId(), group: field.group, label, value, ...auto }
   return withActivity({ ...record, customFields: [...record.customFields, made] }, 'profile', `${label} 칸을 만듦`)
 }
 

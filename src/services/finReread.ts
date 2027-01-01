@@ -63,6 +63,8 @@ export async function rereadFinDocs(record: ClientOpsRecord, docs: readonly FinS
     if (otherNameOf(doc, record)) continue
     rows.push(...finRowsOfDoc(doc, { founded, settle }))
   }
+  // 같은 해가 둘이면 나중에 받은 서류(고친 재무제표)가 이긴다 — 새것부터 읽었으니 거꾸로
+  rows.reverse()
   const before = withFinRows(record, rows)
   return { apply: (r) => withFinRows(r, rows).record, years: before.put.map((p) => p.year), read, failed }
 }

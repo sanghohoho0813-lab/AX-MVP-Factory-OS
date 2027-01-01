@@ -529,7 +529,7 @@ try {
   await shot('o12c-track')
   await T('offer-save').click()
   await T('offer-preview').waitFor()
-  check('제안20f 종이에 함께한 결과 · 회사 이름 0 · 서버에는 열쇠만', /정부 지원사업 선정 — 함께한 회사 1곳/.test(await flat(T('offer-doc-results'))) && !/푸른식품/.test(await flat(T('offer-preview'))) && /grant/.test(sql(`select payload->'sales'->'proposal'->'results' from public.operations_clients where id='cw-offer'`)), await flat(T('offer-preview')))
+  check('제안20f 종이에 함께한 결과 · 회사 이름 0 · 서버에는 열쇠만', /정부 지원사업 선정 — 함께한 회사 1곳/.test(await flat(T('offer-preview').getByTestId('offer-doc-results'))) && !/푸른식품/.test(await flat(T('offer-preview'))) && /grant/.test(sql(`select payload->'sales'->'proposal'->'results' from public.operations_clients where id='cw-offer'`)), await flat(T('offer-preview')))
   sql(`update public.operations_clients set payload=jsonb_set(payload, '{reviews,0,use}', '"no"') where id='cw-voice'`)
   await go('/ops/clients/cw-offer?offer=1')
   await T('offer-preview').waitFor()
@@ -705,6 +705,8 @@ try {
     await T('client-now').click()
     await T('client-renewal-sheet').waitFor()
     await shot('w12-renew')
+    // D-1105 재계약 줄의 문구 · 보고서는 [다른 자료] 안에
+    await T('care-more').click()
     await T('care-kakao').click()
     await page.waitForTimeout(500)
     const kk = await page.evaluate(() => window.__copied ?? '')
