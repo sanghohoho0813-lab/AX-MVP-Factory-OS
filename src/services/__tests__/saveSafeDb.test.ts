@@ -2,7 +2,7 @@
  * D-1022 저장한 것이 말없이 사라지지 않는다 — 진짜 저장 함수로(메모리 클라우드 · 다른 기기는 표를 바로 고친다).
  *  P 업체 기록(잇달아 누름 · 늦은 저장 · 되돌리기 · 서류) · M 모듈 기록 · C 상품표 · F 돈 · 할 일 · 업체 한 벌 · K 컨설팅 프로젝트
  */
-import { ctl, getSupabaseClient, tableOf } from './fakeSupabase'
+import { ctl, getSupabaseClient, seen, tableOf } from './fakeSupabase'
 import { __forgetClientSnapshots, askClientConflict, createClient, editClient, LateSavedError, listClients, normalizeClientOps, onClientSaveNews, saveClient, withDocument, withNewFee, withService } from '../clientOpsService'
 import { mergeClientEdits, mergeRow, ontoNow, undoEdits, undoLeft } from '../clientMerge'
 import { salesStageOf, withSalesStage } from '../salesPipeline'
@@ -10,11 +10,13 @@ import { withContractPrep } from '../salesOffer'
 import { deleteRow, listRows, saveRow, saveRowChecked } from '../moduleData'
 import { saveCatalogItem } from '../catalogPrices'
 import { listExpenses, saveExpense } from '../finance/financeStore'
-import { createJournalEntry } from '../journalService'
+import { createJournalEntry, listJournal } from '../journalService'
 import { getProject, overStored, saveProject } from '../consultingStudioService'
 import { __forgetUnsure, answerLost, lostWaits } from '../insertOnce'
 import { savedBook } from '../../lib/savedBook'
 import { patience, waitFor, withPatience } from '../../lib/supabase/patience'
+import { clearShelves } from '../../lib/supabase/rowShelf'
+import { tableWritten } from '../../lib/supabase/writeMarks'
 import { errorText, OFFLINE_TEXT } from '../../lib/errorText'
 import { publishUpdate, requestDocument } from '../customerBridgeService'
 import { saveThreadPost } from '../marketing/threads'
@@ -667,6 +669,106 @@ const fees = (id: string) => stored(id).fees.map((f) => f.amount)
   check('R11 답이 오지 않으면 접고 답을 못 받은 것으로 친다', !!err && answerLost(err) && errorText(err, '-') === OFFLINE_TEXT, String(err))
   check('R12 파일 올리기 · 로그인은 건드리지 않는다 · 긴 글은 더 기다린다', waitFor('https://x.test/storage/v1/object/a') === 0 && waitFor('https://x.test/auth/v1/token') === 0 && waitFor('https://x.test/rest/v1/a', { body: 'x'.repeat(1024 * 100) }) > patience.ms)
   Object.assign(patience, keep)
+}
+
+/* D-1085 목록을 부를 때마다 처음부터 받지 않는다 — 그래도 늘 지금 서버와 같다 */
+{
+  clearShelves()
+  const WS = 'ws-shelf'
+  const J = 'ops_journal_entries'
+  const C = 'operations_clients'
+  const jt = tableOf(J)
+  const ct = tableOf(C)
+  const at = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 3_600_000).toISOString()
+  for (let i = 0; i < 2600; i += 1) {
+    const id = `s${String((i * 7919) % 2600).padStart(5, '0')}`
+    jt.set(id, { id, workspace_id: WS, owner_id: 'u1', entry_date: at(i).slice(0, 10), entry_type: 'note', content: `줄 ${i}`, client_id: null, completed: false, created_at: at(i), updated_at: at(i) })
+  }
+  for (let i = 0; i < 40; i += 1) ct.set(`sc${i}`, { id: `sc${i}`, workspace_id: WS, company_name: `업체 ${i}`, status: 'active', payload: { contactName: '처음', fees: [] }, created_at: at(i), updated_at: at(i) })
+  const serverJ = () =>
+    [...jt.values()]
+      .filter((r) => r.workspace_id === WS)
+      .sort((a, b) => String(b.entry_date).localeCompare(String(a.entry_date)) || String(b.created_at).localeCompare(String(a.created_at)))
+      .map((r) => `${r.id}:${r.content}:${r.completed}`)
+      .join('|')
+  const gotJ = async () => (await listJournal(WS)).map((e) => `${e.id}:${e.content}:${e.completed}`).join('|')
+  const from = () => seen.length
+  const rowsSince = (n: number, table: string) => seen.slice(n).filter((s) => s.table === table && s.op === 'select')
+  const sum = (l: { rows: number }[]) => l.reduce((n, s) => n + s.rows, 0)
+
+  let n = from()
+  check('D1 1,000줄이 넘어도 끝까지 · 예전과 같은 차례', (await gotJ()) === serverJ() && sum(rowsSince(n, J)) === 2600)
+  n = from()
+  check('D2 다시 부르면 바뀐 줄만 — 아무것도 안 바뀌었으면 거의 안 받는다', (await gotJ()) === serverJ() && sum(rowsSince(n, J)) < 10 && rowsSince(n, J).length === 2, rowsSince(n, J))
+  const made = await createJournalEntry(WS, 'u1', { content: '새로 적은 할 일', entryType: 'follow_up', dueDate: '2027-01-05' })
+  n = from()
+  check('D3 내가 적은 줄이 바로 보인다', (await listJournal(WS)).some((e) => e.id === made.id) && (await gotJ()) === serverJ() && sum(rowsSince(n, J)) < 10)
+  await getSupabaseClient().from(J).update({ id: 's00007', completed: true } as never).eq('id', 's00007')
+  check('D4 다른 기기에서 고친 오래된 줄도', (await gotJ()) === serverJ() && (await listJournal(WS)).find((e) => e.id === 's00007')?.completed === true)
+  jt.delete('s00100')
+  n = from()
+  check('D5 다른 기기에서 지운 줄은 빠진다 — 수가 안 맞으면 처음부터', (await gotJ()) === serverJ() && sum(rowsSince(n, J)) > 2000)
+  jt.delete('s00101')
+  await getSupabaseClient().from(J).insert({ id: 'znew', workspace_id: WS, owner_id: 'u1', entry_date: '2026-01-05', entry_type: 'note', content: '하나 지우고 하나 넣기', completed: false } as never)
+  check('D6 하나 지우고 하나 넣어 수가 같아도', (await gotJ()) === serverJ())
+  ctl.count = false
+  check('D7 몇 줄인지 못 들었으면 늘 처음부터(밀리지 않게 번호 차례로)', (await gotJ()) === serverJ())
+  ctl.count = true
+
+  // 한꺼번에 여럿이
+  n = from()
+  ctl.delay = 5
+  const [a, b, c] = await Promise.all([listClients(WS), listClients(WS), listClients(WS)])
+  check('D8 같은 순간 셋이 불러도 한 번만 받는다 · 받은 기록은 저마다 따로', rowsSince(n, C).length === 1 && a.length === 40 && a[0] !== b[0] && b[0].fees !== c[0].fees, rowsSince(n, C))
+  a[0].contactName = '화면이 고치다 만 것'
+  a[0].fees.push({ id: 'x' } as never)
+  check('D9 화면이 고치다 만 것이 다음 읽기에 섞이지 않는다', (await listClients(WS)).every((r) => r.contactName === '처음' && r.fees.length === 0))
+  ctl.delay = 0
+  ctl.slow = 80 // 서버는 저장 전 것을 읽었는데 답이 늦게 온다
+  const early = listClients(WS)
+  await new Promise((r) => setTimeout(r, 5))
+  ctl.slow = 0
+  await saveClient({ ...b.find((r) => r.id === 'sc3')!, contactName: '방금 저장' })
+  check('D10 저장하기 전에 떠난 읽기를 저장한 뒤에 이어 쓰지 않는다', (await listClients(WS)).find((r) => r.id === 'sc3')?.contactName === '방금 저장')
+  check('D10b 앞서 떠난 읽기는 그때 것', (await early).find((r) => r.id === 'sc3')?.contactName === '처음')
+  check('D11 늦게 온 옛 답이 새 답을 덮지 않는다', (await listClients(WS)).find((r) => r.id === 'sc3')?.contactName === '방금 저장')
+  n = from()
+  await listClients(WS)
+  check('D12 업체도 바뀐 곳만', sum(rowsSince(n, C)) <= 2, rowsSince(n, C))
+  check('D13 고친 차례(최근 고친 곳 먼저) 그대로', (await listClients(WS))[0].id === 'sc3')
+  ctl.delay = 0
+
+  // 사람 · 작업공간이 바뀌면
+  for (const r of [...jt.values()].filter((x) => x.workspace_id === WS).slice(0, 2400)) r.workspace_id = 'ws-other'
+  check('D14 다른 작업공간 · 다른 사람 것을 섞지 않는다', (await listJournal('ws-other')).length === 2400 && (await gotJ()) === serverJ())
+  n = from()
+  ctl.user = 'u2'
+  await listJournal('ws-other')
+  check('D15 사람이 바뀌면 처음부터', sum(rowsSince(n, J)) === 2400)
+  ctl.user = ''
+  n = from()
+  await listJournal('ws-other')
+  await listJournal('ws-other')
+  check('D16 누구인지 모르면 들고 있지 않는다', sum(rowsSince(n, J)) === 4800)
+  ctl.user = 'u1'
+  await listJournal('ws-other')
+  ctl.failNext = 2
+  const lost = await listJournal('ws-other').then(() => null, (e: unknown) => e)
+  check('D17 못 읽었으면 못 읽었다고(들고 있던 것으로 답하지 않는다) · 그 다음은 예전처럼', !!lost && (await listJournal('ws-other')).length === 2400)
+  ctl.failNext = 0
+
+  // 쪽을 받는 사이 줄이 끼어들면
+  clearShelves()
+  ctl.delay = 4
+  const reading = listJournal('ws-other')
+  await new Promise((r) => setTimeout(r, 6))
+  jt.set('s00000a', { id: 's00000a', workspace_id: 'ws-other', owner_id: 'u1', entry_date: '2026-02-01', entry_type: 'note', content: '받는 사이 들어온 줄', completed: false, created_at: at(1), updated_at: at(9000) })
+  const ids = (await reading).map((e) => e.id)
+  ctl.delay = 0
+  check('D18 받는 사이 줄이 끼어들어도 빠지는 줄 0 · 두 번 0', ids.length === new Set(ids).size && [...jt.values()].filter((r) => r.workspace_id === 'ws-other' && r.id !== 's00000a').every((r) => ids.includes(r.id)))
+  clearShelves()
+
+  check('D19 표를 고치는 요청만 표시한다', tableWritten('https://x.supabase.co/rest/v1/operations_clients?id=eq.1', 'PATCH') === 'operations_clients' && tableWritten('https://x.supabase.co/rest/v1/operations_clients?select=*', 'GET') === '' && tableWritten('https://x.supabase.co/rest/v1/rpc/my_os_access', 'POST') === '' && tableWritten('https://x.supabase.co/storage/v1/object/a', 'POST') === '' && tableWritten('https://x.supabase.co/rest/v1/operations_clients', 'HEAD') === '')
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -1040,11 +1040,14 @@ async function run() {
     const app = staticImports(src('src/App.tsx'))
     const supa = staticImports(src('src/app/SupabaseApp.tsx'))
     const routes = staticImports(src('src/app/appRouteChildren.tsx'))
-    const chunks = src('src/app/shellChunks.ts')
+    const whole = src('src/app/shellChunks.ts')
+    // D-1085 매일 여는 세 화면(오늘 · 고객 관리 · 일정)은 로그인해 둔 브라우저가 그 주소로 들어올 때만 같이 받는다 — 뼈대가 기다리는 묶음과 따로 본다
+    const daily = whole.slice(whole.indexOf('const DAILY'), whole.indexOf('\n]\n'))
+    const chunks = whole.replace(daily, '')
     const heavy = (list: string[]) => list.filter((p) => /layout\/AppShell|appRouteChildren|toolClientContext|ModuleRoute|chat\/ChatFirst|pages\/AxOpenPage|pages\/EmptyModulePage/.test(p))
     check(
       'K28 첫 조각(App.tsx)은 앱 뼈대 · 화면 목록을 바로 받지 않음 · 로그인 앱(SupabaseApp)은 뼈대를 바로 받지 않음 · 화면 목록은 화면 틀을 바로 받지 않음(전부 필요할 때) · 뼈대와 함께 받는 조각 4개',
-      heavy(app).length === 0 && !supa.some((p) => /layout\/AppShell/.test(p)) && heavy(routes).length === 0 && (chunks.match(/import\('/g) ?? []).length === 4 && /layout\/AppShell/.test(chunks) && /toolClientContext/.test(chunks) && /ModuleRoute/.test(chunks) && /ChatFirst/.test(chunks),
+      heavy(app).length === 0 && !supa.some((p) => /layout\/AppShell/.test(p)) && heavy(routes).length === 0 && (chunks.match(/import\('/g) ?? []).length === 4 && /layout\/AppShell/.test(chunks) && /toolClientContext/.test(chunks) && /ModuleRoute/.test(chunks) && /ChatFirst/.test(chunks) && (daily.match(/import\('\.\.\/pages\//g) ?? []).length === 4 && whole.indexOf('if (!hasSavedSignIn()) return') > 0 && whole.indexOf('if (!hasSavedSignIn()) return') < whole.indexOf('DAILY.find('),
       JSON.stringify({ app: heavy(app), supa: supa.filter((p) => /AppShell/.test(p)), routes: heavy(routes) }),
     )
     // 로그인해 둔 브라우저만 미리 받는다 — 저장된 로그인 표(sb-…-auth-token)의 이름만 본다(값은 읽지 않는다)

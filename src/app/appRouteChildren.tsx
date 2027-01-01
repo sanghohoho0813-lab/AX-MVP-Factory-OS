@@ -5,6 +5,7 @@
 import { RouteErrorScreen } from '../components/layout/RouteErrorScreen'
 import { Suspense, lazy, type ReactElement } from 'react'
 import { Navigate } from 'react-router-dom'
+import { soonPage } from './soonPage'
 import { MODULE_PAGES } from '../data/modules'
 
 /*
@@ -50,13 +51,13 @@ const SettingsPage = lazy(() =>
 const TodayOpsPage = lazy(() =>
   import('../pages/TodayOpsPage').then((m) => ({ default: m.TodayOpsPage })),
 )
-const OperationsHubPage = lazy(() => import('../pages/OperationsHubPage').then((m) => ({ default: m.OperationsHubPage })))
-const OperationsClientDetailPage = lazy(() => import('../pages/OperationsClientDetailPage').then((m) => ({ default: m.OperationsClientDetailPage })))
+const OperationsHubPage = soonPage('hub', () => import('../pages/OperationsHubPage').then((m) => ({ default: m.OperationsHubPage })))
+const OperationsClientDetailPage = soonPage('client', () => import('../pages/OperationsClientDetailPage').then((m) => ({ default: m.OperationsClientDetailPage })))
 // D-683 고객 화면 보기(대표만 — 화면 안에서 막는다)
 const CustomerViewPage = lazy(() => import('../pages/CustomerViewPage').then((m) => ({ default: m.CustomerViewPage })))
 // 중앙 성장관리 센터(G6-6) — 대표만(화면 · 서버 둘 다 막음)
 const GrowthCenterPage = lazy(() => import('../pages/GrowthCenterPage').then((m) => ({ default: m.GrowthCenterPage })))
-const OpsCalendarPage = lazy(() => import('../pages/OpsCalendarPage').then((m) => ({ default: m.OpsCalendarPage })))
+const OpsCalendarPage = soonPage('calendar', () => import('../pages/OpsCalendarPage').then((m) => ({ default: m.OpsCalendarPage })))
 const OpsDecidePage = lazy(() => import('../pages/OpsDecidePage').then((m) => ({ default: m.OpsDecidePage })))
 // D-711 AI 비서 — Claude 처럼 대화 · 모든 대화가 같이 쓰는 기억 · 업체 자료를 보고 답(구독 고객에게는 닫힘)
 const AssistantPage = lazy(() => import('../pages/AssistantPage').then((m) => ({ default: m.AssistantPage })))
@@ -100,7 +101,7 @@ const PolicyFundingPage = lazy(() => import('../tools/policyFunding/PolicyFundin
 const HomepagePage = lazy(() => import('../tools/homepage/HomepagePage').then((m) => ({ default: m.HomepagePage })))
 const ContentPage = lazy(() => import('../tools/content/ContentPage').then((m) => ({ default: m.ContentPage })))
 const SalesKitPage = lazy(() => import('../tools/salesKit/SalesKitPage').then((m) => ({ default: m.SalesKitPage })))
-const TodayCommandCenterPage = lazy(() => import('../pages/TodayCommandCenterPage').then((m) => ({ default: m.TodayCommandCenterPage })))
+const TodayCommandCenterPage = soonPage('today', () => import('../pages/TodayCommandCenterPage').then((m) => ({ default: m.TodayCommandCenterPage })))
 const WhyAxPage = lazy(() => import('../pages/WhyAxPage').then((m) => ({ default: m.WhyAxPage })))
 const KpiPage = lazy(() => import('../pages/KpiPage').then((m) => ({ default: m.KpiPage })))
 const RoadmapPage = lazy(() => import('../pages/RoadmapPage').then((m) => ({ default: m.RoadmapPage })))

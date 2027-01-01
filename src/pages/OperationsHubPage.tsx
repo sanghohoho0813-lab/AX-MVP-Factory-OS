@@ -57,7 +57,7 @@ import { BottomSheet, ScreenTitle, type Tone } from '../components/ui/primitives
 import { SummaryChip } from '../components/ui/SummaryChip'
 import { usePageLayout, visibilityOf } from '../lib/pageLayout'
 import { ArrangeArea, ArrangeItem } from '../components/ui/arrange'
-import { loadCustomServicesIntoCatalog } from '../services/customServiceService'
+import { loadCustomServicesIntoCatalog, readItemsSoon } from '../services/customServiceService'
 import { withNewProspect } from '../services/salesPipeline'
 import { findClientForCretop } from '../services/clientMatch'
 import { getDataModeConfig } from '../data/dataMode'
@@ -363,8 +363,9 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
       setLoading(true)
       // D-122: 업체를 먼저 읽고, 직접 만든 업무 항목을 목록에 올린 '바로 그 자리에서' 새 칸까지 채워 넣는다.
       // 예전 순서(목록 먼저 → 업체 읽기)는 그 사이에 화면이 다시 그려지면 새 칸이 없는 예전 기록을 읽다 멈출 수 있었다.
+      const items = readItemsSoon(workspaceId)
       const all = await listClients(workspaceId)
-      await loadCustomServicesIntoCatalog(workspaceId)
+      await loadCustomServicesIntoCatalog(workspaceId, items)
       setRecords(all.map((r) => normalizeClientOps(r)))
       setError('')
       readDone()

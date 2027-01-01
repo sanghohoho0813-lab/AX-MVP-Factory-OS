@@ -267,10 +267,12 @@ export async function restoreCustomService(service: CustomService): Promise<Cust
  */
 export async function loadCustomServicesIntoCatalog(
   workspaceId: string | null,
+  /** D-1085 미리 받기 시작한 목록(readItemsSoon) — 업체를 받는 동안 같이 받고, 올리는 것은 업체를 읽은 뒤 그 자리에서 */
+  soon?: Promise<CustomService[]>,
 ): Promise<CustomService[]> {
   let list: CustomService[] = []
   try {
-    list = await listCustomServices(workspaceId)
+    list = await (soon ?? listCustomServices(workspaceId))
   } catch {
     // D-1013 잠깐 끊겨 못 읽은 것이면 이 작업공간에서 이미 읽어 둔 항목을 비우지 않는다 — 비우면 하던 업무가 화면에서 사라졌다
     if (catalogWorkspace === workspaceId && loadedWorkspace === workspaceId) return list
@@ -279,6 +281,13 @@ export async function loadCustomServicesIntoCatalog(
   }
   putInCatalog(workspaceId, list)
   return list
+}
+
+/** D-1085 업무 항목을 미리 받기 시작한다 — 실패는 loadCustomServicesIntoCatalog 가 받아 처리한다 */
+export function readItemsSoon(workspaceId: string | null): Promise<CustomService[]> {
+  const soon = listCustomServices(workspaceId)
+  soon.catch(() => undefined)
+  return soon
 }
 
 /**

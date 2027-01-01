@@ -222,6 +222,7 @@
     "qa:greet": "node e2e/greet.mjs",
     "qa:yearnews": "node e2e/yearnews.mjs",
     "qa:doctransfer": "node e2e/doctransfer-cloud.mjs",
+    "qa:reread": "node e2e/reread-cloud.mjs",
     "qa:yeardocs": "node e2e/yeardocs.mjs",
     "qa:go": "node e2e/go.mjs",
     "test:partaccept": "vite build --config vite.partaccept.config.mjs && node .partaccept-out/partAccept.mjs",

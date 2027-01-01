@@ -10,6 +10,7 @@ import { cleanRefunds } from './feeRefund'
 import { answerLost, insertOnce, lookAgain, sameContent, sameSig } from './insertOnce'
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
+import { readShelf } from '../lib/supabase/rowShelf'
 import { generateId, notifyStoreChanged, readJson, STORAGE_KEYS, writeJson } from '../storage/localStore'
 import { localDateOf, nowIso, todayLocalDate } from '../lib/appClock'
 import { withStartFees } from './contractStart'
@@ -776,8 +777,10 @@ const SNAPSHOT_MAX = 600
 function rememberSnapshot(record: ClientOpsRecord): void {
   if (!record.updatedAt) return
   const key = `${record.id}|${record.updatedAt}`
+  // 같은 판은 이미 적어 둔 것 그대로(목록을 읽을 때마다 모든 업체를 다시 베끼지 않는다)
+  const kept = snapshots.get(key) ?? structuredClone(record)
   snapshots.delete(key)
-  snapshots.set(key, structuredClone(record))
+  snapshots.set(key, kept)
   while (snapshots.size > SNAPSHOT_MAX) {
     const oldest = snapshots.keys().next().value
     if (oldest === undefined) break
@@ -833,39 +836,13 @@ function isLocal(): boolean {
 /* 공개 API                                                             */
 /* ------------------------------------------------------------------ */
 
-/** 한 번에 받는 업체 수 — 서버가 그 뒤를 조용히 자른다 */
-const CLIENT_PAGE = 1000
-
-/**
- * D-1025 업체가 1,000곳을 넘으면 오래 안 고친 곳이 말없이 목록 · 백업 · 겹침 찾기에서 빠졌다 — 첫 쪽이 꽉 찼을 때만 나머지를 이어 받는다.
- * 번호 차례로 받는다(읽는 사이 누가 고쳐도 건너뛰는 업체가 없게).
- */
-async function restOfClients(workspaceId: string, have: Set<string>): Promise<ClientOpsRecord[]> {
-  const more: ClientOpsRecord[] = []
-  let last = ''
-  for (let page = 0; page < 50; page += 1) {
-    const q = getSupabaseClient().from('operations_clients').select('*').eq('workspace_id', workspaceId)
-    const { data, error } = await (last ? q.gt('id', last) : q).order('id').limit(CLIENT_PAGE)
-    if (error) throw error
-    const rows = (data ?? []).map((row) => fromRow(row as Record<string, unknown>))
-    for (const r of rows) if (!have.has(r.id)) more.push(r)
-    if (rows.length < CLIENT_PAGE) break
-    last = rows[rows.length - 1].id
-  }
-  return more.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-}
-
 export async function listClients(workspaceId: string | null): Promise<ClientOpsRecord[]> {
   if (isLocal()) return readLocal().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
-  const { data, error } = await getSupabaseClient()
-    .from('operations_clients')
-    .select('*')
-    .eq('workspace_id', workspaceId)
-    .order('updated_at', { ascending: false })
-  if (error) throw error
-  const list = (data ?? []).map((row) => fromRow(row as Record<string, unknown>))
-  if (list.length >= CLIENT_PAGE) list.push(...(await restOfClients(workspaceId, new Set(list.map((r) => r.id)))))
+  // D-1025 1,000곳이 넘어도 끝까지 · D-1085 부를 때마다 처음부터 받지 않는다(그 뒤 고친 업체만 · 수를 맞춰 본다).
+  // 여럿이 같은 줄을 나눠 보므로 옮겨 적어 쓴다(화면이 고친 것이 다음 읽기에 섞이지 않게).
+  const rows = await readShelf({ table: 'operations_clients', workspaceId, small: 8 })
+  const list = rows.map((row) => fromRow(structuredClone(row))).sort((a, b) => (a.updatedAt === b.updatedAt ? 0 : a.updatedAt < b.updatedAt ? 1 : -1))
   for (const r of list) rememberSnapshot(r)
   // D-188: 팀장 화면에서 숨긴 기본 6종이라도 적어 둔 기록이 있으면 다시 보이게
   noteBuiltinServiceUse(list)

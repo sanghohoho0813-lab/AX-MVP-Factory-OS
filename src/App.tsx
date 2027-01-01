@@ -31,7 +31,7 @@ const brokenLink = typeof window !== 'undefined' && isBrokenPublicPath(window.lo
 
 // D-590 로그인해 둔 브라우저는 앱 뼈대를 기다리지 않게 — 첫 조각을 읽자마자 받기 시작한다(로그인 화면만 볼 사람은 받지 않는다)
 try {
-  if (getDataModeConfig().mode === 'supabase' && !askSlug && !upSlug && !brokenLink) preloadShellIfSignedIn()
+  if (getDataModeConfig().mode === 'supabase' && !askSlug && !upSlug && !brokenLink) preloadShellIfSignedIn(window.location.pathname)
 } catch {
   /* 설정을 못 읽으면 미리 받지 않는다 — 화면이 필요할 때 받는다 */
 }

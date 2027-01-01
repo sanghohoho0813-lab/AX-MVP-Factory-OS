@@ -72,6 +72,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return
       }
       try {
+        // D-1085 내 작업공간 목록은 등급을 묻는 동안 같이 받아 둔다(읽기만 — 누구 것이 보이는지는 서버가 정한다). 쓰는 것은 등급을 확인한 뒤.
+        // 예전에는 넷을 하나씩 차례로 물어, 휴대폰에서는 앱을 열 때마다 그만큼 더 기다렸다
+        const mineSoon = listMyWorkspaces()
+        mineSoon.catch(() => undefined)
         // D-162: 이 계정이 내부 OS 를 쓸 수 있는가(서버가 정한다) — 이메일로 비교하지 않는다
         const tier = await fetchMyAccess()
         if (!mounted.current) return
@@ -93,14 +97,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           window.location.reload()
           return
         }
+        const [rows, views, caps, audience] = await Promise.all([
+          mineSoon,
+          // D-164: 대표면 바로 볼 수 있는 팀장 화면 목록(0020 전이면 빈 목록)
+          tier === 'full' ? fetchPilotViews() : [],
+          // 대표 AI 전략실 등 기능 권한(0021) — full 만 묻는다(Pilot 은 서버도 빈 목록)
+          tier === 'full' ? fetchMyCapabilities() : [],
+          // D-562 외부 구독 고객이면 전문 모듈 묶음을 메뉴 · 주소에서 닫는다(Pilot 등급만 묻는다 — 대표 · 내부 팀장은 그대로)
+          tier === 'pilot' ? fetchMyAudience() : ('internal' as const),
+        ])
         // 같은 작업공간의 다른 구성원 줄도 읽히므로 내 줄만(대표가 팀장 작업공간에 들어가 있어도 역할이 섞이지 않게)
-        const memberships = (await listMyWorkspaces()).filter((m) => m.userId === nextSession.user.id)
-        // D-164: 대표면 바로 볼 수 있는 팀장 화면 목록(0020 전이면 빈 목록)
-        const views = tier === 'full' ? await fetchPilotViews() : []
-        // 대표 AI 전략실 등 기능 권한(0021) — full 만 묻는다(Pilot 은 서버도 빈 목록)
-        const caps = tier === 'full' ? await fetchMyCapabilities() : []
-        // D-562 외부 구독 고객이면 전문 모듈 묶음을 메뉴 · 주소에서 닫는다(Pilot 등급만 묻는다 — 대표 · 내부 팀장은 그대로)
-        const audience = tier === 'pilot' ? await fetchMyAudience() : 'internal'
+        const memberships = rows.filter((m) => m.userId === nextSession.user.id)
         if (!mounted.current) return
         setCustomerAudience(audience === 'customer')
         setWorkspaces(memberships)

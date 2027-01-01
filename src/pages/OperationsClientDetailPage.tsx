@@ -256,7 +256,7 @@ import {
   Surface,
   type Tone,
 } from '../components/ui/primitives'
-import { loadCustomServicesIntoCatalog } from '../services/customServiceService'
+import { loadCustomServicesIntoCatalog, readItemsSoon } from '../services/customServiceService'
 import { useKakao } from '../components/ops/useKakao'
 import { takeKakao } from '../services/kakaoHand'
 import { DocFileActions } from '../components/ops/DocFileActions'
@@ -760,9 +760,10 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       try {
         // 저장 실패 뒤 다시 읽을 때는 화면을 '불러오는 중' 으로 바꾸지 않는다 — 열어 둔 칸 · 적던 글이 사라지지 않게
         if (!quiet) setLoading(true)
+        const items = readItemsSoon(workspaceId)
         const all = await listClients(workspaceId)
         // D-122: 업체를 읽은 뒤 직접 만든 업무 항목을 올리고, 같은 자리에서 새 칸을 채운다(목록 · 기록이 어긋나는 틈을 없앤다)
-        await loadCustomServicesIntoCatalog(workspaceId)
+        await loadCustomServicesIntoCatalog(workspaceId, items)
         if (seq !== loadSeq.current) return
         setPeers(all)
         const hit = all.find((r) => r.id === clientId)

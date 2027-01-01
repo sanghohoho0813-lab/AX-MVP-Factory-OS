@@ -6,6 +6,7 @@
 
 import type { Session, User } from '@supabase/supabase-js'
 import { getSupabaseClient } from '../lib/supabase/client'
+import { clearShelves } from '../lib/supabase/rowShelf'
 import { toFriendlyAuthError, type FriendlyAuthError } from './authErrors'
 
 export interface AuthResult {
@@ -110,6 +111,7 @@ export async function setTutorialHidden(hidden: boolean): Promise<{ ok: boolean 
 }
 
 export async function signOut(): Promise<void> {
+  clearShelves()
   try {
     await getSupabaseClient().auth.signOut()
   } catch {

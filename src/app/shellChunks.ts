@@ -1,4 +1,10 @@
+import type { ComponentType } from 'react'
 import { preloadLater } from '../lib/preloadLater'
+
+/** 미리 받아 둔 화면 — 이미 와 있으면 '불러오는 중' 을 그리지 않고 바로 그린다(soonPage) */
+export type SoonKey = 'shell' | 'today' | 'hub' | 'client' | 'calendar'
+const arrived = new Map<SoonKey, ComponentType>()
+export const arrivedPage = (key: SoonKey): ComponentType | undefined => arrived.get(key)
 
 /**
  * D-590 앱 뼈대와 함께 받는 조각들 — 뼈대(AppShell) + 화면을 감싸는 틀(업체로 열기 · 모듈 목차).
@@ -17,7 +23,10 @@ export function loadShellChunks() {
     import('../components/layout/AppShell'),
     import('../tools/shared/toolClientContext'),
     import('../tools/shared/ModuleRoute'),
-  ]).then(([shell]) => ({ default: shell.AppShell }))
+  ]).then(([shell]) => {
+    arrived.set('shell', shell.AppShell)
+    return { default: shell.AppShell }
+  })
   void ready.then(() => warmChatFirstLater()).catch(() => {})
   return ready
 }
@@ -42,7 +51,24 @@ export function hasSavedSignIn(): boolean {
   return false
 }
 
-/** 로그인해 둔 브라우저면 앱 뼈대를 미리 받기 시작한다(실패해도 조용히 — 필요할 때 다시 받는다) */
-export function preloadShellIfSignedIn(): void {
-  if (hasSavedSignIn()) void loadShellChunks().catch(() => {})
+/**
+ * D-1085 지금 열려는 화면도 같이 — 예전에는 '누구인지 · 쓸 수 있는지' 를 다 확인한 뒤에야 그 화면 조각을 받기 시작해 그만큼 더 기다렸다.
+ * 매일 여는 세 화면만(나머지는 열 때 받는다). 조각을 받아 둘 뿐이고, 화면을 여는 것은 확인이 끝난 뒤다.
+ */
+const DAILY: [RegExp, SoonKey, () => Promise<ComponentType>][] = [
+  [/^\/$/, 'today', () => import('../pages/TodayCommandCenterPage').then((m) => m.TodayCommandCenterPage)],
+  [/^\/ops\/clients\/?$/, 'hub', () => import('../pages/OperationsHubPage').then((m) => m.OperationsHubPage)],
+  [/^\/ops\/clients\/[^/]+\/?$/, 'client', () => import('../pages/OperationsClientDetailPage').then((m) => m.OperationsClientDetailPage)],
+  [/^\/ops\/calendar\/?$/, 'calendar', () => import('../pages/OpsCalendarPage').then((m) => m.OpsCalendarPage)],
+]
+
+/** 로그인해 둔 브라우저면 앱 뼈대 · 열려는 화면을 미리 받기 시작한다(실패해도 조용히 — 필요할 때 다시 받는다) */
+export function preloadShellIfSignedIn(path = ''): void {
+  if (!hasSavedSignIn()) return
+  void loadShellChunks().catch(() => {})
+  const page = DAILY.find(([at]) => at.test(path))
+  if (page)
+    void page[2]()
+      .then((screen) => arrived.set(page[1], screen))
+      .catch(() => {})
 }

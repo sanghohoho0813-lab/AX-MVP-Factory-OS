@@ -8,6 +8,7 @@
 import { answerLost, insertOnce, sameSig } from './insertOnce'
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
+import { readShelf } from '../lib/supabase/rowShelf'
 import { nowIso, todayLocalDate } from '../lib/appClock'
 import { generateId, notifyStoreChanged, readJson, STORAGE_KEYS, writeJson } from '../storage/localStore'
 import type { JournalEntry, JournalEntryType } from '../types/bridge'
@@ -239,26 +240,15 @@ export const TODO_PRESETS: { label: string; text: string }[] = [
 export async function listJournal(workspaceId: string | null): Promise<JournalEntry[]> {
   if (isLocal()) return readLocal()
   if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
-  // D-122: 예전에는 새 것 1000건에서 끊겨, 몇 달 쓰면 오래된 업체 기록 · 오래 밀린 할 일이 조용히 사라졌다.
-  // 1000건씩 끝까지 읽는다(안전 상한 20,000건).
-  const PAGE = 1000
-  const out: JournalEntry[] = []
-  for (let from = 0; from < 20_000; from += PAGE) {
-    const { data, error } = await getSupabaseClient()
-      .from('ops_journal_entries')
-      .select('*')
-      .eq('workspace_id', workspaceId)
-      .order('entry_date', { ascending: false })
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false })
-      .range(from, from + PAGE - 1)
-    if (error) throw error
-    const rows = data ?? []
-    out.push(...rows.map((r) => fromRow(r as Record<string, unknown>)))
-    if (rows.length < PAGE) break
-  }
-  return out
+  // D-122: 예전에는 새 것 1000건에서 끊겨, 몇 달 쓰면 오래된 업체 기록 · 오래 밀린 할 일이 조용히 사라졌다 — 끝까지 읽는다.
+  // D-1085: 끝까지 읽되 부를 때마다 처음부터 받지 않는다(그 뒤 고친 줄만 · 줄 수를 맞춰 본다).
+  const rows = await readShelf({ table: 'ops_journal_entries', workspaceId, small: 150 })
+  return rows.map(fromRow).sort(newestFirst)
 }
+
+const down = (a: string, b: string): number => (a === b ? 0 : a < b ? 1 : -1)
+/** 적은 날 → 적은 때 → 번호, 새 것부터(서버에서 차례를 받던 것과 같은 차례) */
+const newestFirst = (a: JournalEntry, b: JournalEntry): number => down(a.entryDate, b.entryDate) || down(a.createdAt, b.createdAt) || down(a.id, b.id)
 
 /** D-1025 답을 못 받은 글의 번호 — 이미 들어가 있을 수 있다 */
 const lostDrafts = new Set<string>()

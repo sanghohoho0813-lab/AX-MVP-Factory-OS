@@ -2,11 +2,17 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { getDataModeConfig } from '../../data/dataMode'
 import { CLOUD_WRITE_EVENT } from '../deviceView'
 import { publicWaitFor, withPatience } from './patience'
+import { markWrite, tableWritten } from './writeMarks'
 
 /** 자료를 쓰는 요청이 끝나면 창에 알린다(D-164 보기 무대 — PC · 휴대폰 화면이 서로 새로 읽게). 요청 자체는 그대로. */
 const patientFetch = withPatience((input, init) => fetch(input, init))
 const notifyingFetch: typeof fetch = async (input, init) => {
-  const res = await patientFetch(input, init)
+  // D-1085 표를 고치는 요청은 떠날 때 · 끝날 때 표시한다 — 고치기 전에 떠난 읽기를 고친 뒤에 이어 쓰지 않게(rowShelf)
+  const table = tableWritten(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase())
+  if (table) markWrite(table)
+  const res = await patientFetch(input, init).finally(() => {
+    if (table) markWrite(table)
+  })
   try {
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
