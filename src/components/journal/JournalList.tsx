@@ -8,6 +8,10 @@ import { DropdownMenu } from '../ui/DropdownMenu'
 import { useToast } from '../ui/toastContext'
 import { keepDraft, keptDraft, useDraftState } from '../../lib/useSessionDraft'
 
+/** D-1086 처음 그리는 줄 · 더 볼 때마다 늘어나는 줄 — 한 해치(3,600줄)를 한꺼번에 그리면 여는 데만 10초가 넘었다 */
+const FIRST = 20
+const STEP = 60
+
 /** 고치던 글을 남기는 곳 */
 const EDIT_DRAFT = 'axmvp.draft.journalEdit'
 
@@ -57,6 +61,9 @@ export function JournalList({
     })
   const [busyId, setBusyId] = useState<string | null>(null)
   const { showToast } = useToast()
+  const [limit, setLimit] = useState(FIRST)
+  // 고치던 글이 있는 줄은 뒤에 있어도 그린다 — 남겨 둔 글이 [더 보기] 뒤로 숨지 않게
+  const rows = entries.length <= limit ? entries : entries.filter((e, i) => i < limit || edits[e.id] !== undefined)
   // 되돌리기는 누르는 순간의 가장 새 기록으로(알림이 떠 있는 동안 목록이 다시 읽힌다)
   const latest = useRef(entries)
   useEffect(() => {
@@ -114,9 +121,9 @@ export function JournalList({
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
   }
 
-  return (
+  const list = (
     <ol className="flex flex-col gap-2">
-      {entries.map((e) => {
+      {rows.map((e) => {
         const editing = edits[e.id] !== undefined
         const draft = edits[e.id] ?? ''
         const clientName = e.clientId ? clientNames.get(e.clientId) : undefined
@@ -232,5 +239,14 @@ export function JournalList({
         )
       })}
     </ol>
+  )
+  if (entries.length <= limit) return list
+  return (
+    <div className="flex flex-col gap-2">
+      {list}
+      <button type="button" onClick={() => setLimit((n) => n + STEP)} data-testid="journal-more" className="tap t-sub min-h-11 self-center px-4 font-semibold text-brand-700 hover:underline">
+        {(entries.length - limit).toLocaleString('ko-KR')}건 더 보기
+      </button>
+    </div>
   )
 }

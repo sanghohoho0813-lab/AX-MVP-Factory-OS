@@ -42,6 +42,8 @@ export const PITCH_FOLLOW_KEY = 'pitch:follow'
 export const GRANT_FOLLOW_KEY = 'pitch:grants'
 /** D-1011 영업 관리에서 고객에게 나간 제안(상품 · 제안 화면에서 저장)의 반응 확인 할 일 */
 export const OFFER_FOLLOW_KEY = 'pitch:offer'
+/** D-1086 끝내는 것이 곧 '고객 반응을 확인했다' 는 기록이 되는 할 일 — 여럿을 한꺼번에 끝낼 때는 뺀다 */
+export const isReplyTodo = (e: { serviceKey?: string | null }): boolean => [PITCH_FOLLOW_KEY, GRANT_FOLLOW_KEY, OFFER_FOLLOW_KEY].includes(e.serviceKey ?? '')
 /** 무엇에 대한 반응인가 — 맞춤 진단서 · 맞는 공고 안내 · 영업 제안 */
 export type PitchKind = 'diag' | 'grants' | 'offer'
 /** D-975 확인한 반응 메모(업무 일기 메모 한 줄) · 반응 뒤의 다음 할 일 */

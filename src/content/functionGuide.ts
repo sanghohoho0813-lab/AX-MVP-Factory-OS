@@ -636,6 +636,14 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     effect: '적은 일이 오늘 목록과 달력에 같이 올라와요.',
     next: '말로 불러서 적게 해요.',
   },
+  'fn-today-tidy': {
+    label: '밀린 할 일 한 번에 정리',
+    menu: 'today',
+    what: '한 달 넘게 밀린 할 일은 한 줄로 접어 두고, 누르면 한 창에서 골라 끝낸 것으로 두거나 오늘로 옮겨요.',
+    why: '몇 달 쓰면 오래전 할 일이 맨 앞을 차지해 어제 못 한 일이 잘 안 보여서 있어요.',
+    effect: '오늘 화면에는 지금 볼 일만 남아요. 정리한 것도 기록은 그대로 있고, 바로 되돌릴 수 있어요.',
+    next: '같은 할 일이 여러 번 적혀 있으면 묶어서 보여 줄게요.',
+  },
   'fn-ask-voice': {
     label: '말로 적기',
     menu: 'today',

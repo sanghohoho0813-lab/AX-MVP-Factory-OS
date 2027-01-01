@@ -44,6 +44,8 @@ import { pitchReplyHistory, pitchReplyShort, pitchReplyText } from '../pitchStat
 import { commandHandoff } from '../command/handoff'
 import { __resetJobs, hydrateJobs, jobsSnapshot, markJobSeen, runningJobs, startJob, stopJob, unseenFinished } from '../jobs/jobBus'
 import type { JournalEntry } from '../../types/bridge'
+import { splitLate } from '../tidyTodos'
+import { firstAppts } from '../apptDue'
 import { matchTodoEdit, todoEditCommand, todoEditDoneText, todoEditPatch } from '../homeAsk/todoEdit'
 import { registerCommand, registerPath, registerPrefill } from '../command/registerCommand'
 import { clientAsk, clientInfoResult, clientTextResult, clientVerdictResult } from '../command/clientCommand'
@@ -7345,6 +7347,31 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const not = ['정책자금 얼마 받았어', '월급 얼마 받았어', '컨설팅비 얼마 받아', '못 받은 서류 있어', '고객 계좌번호 적어 줘', '한솔테크 계좌번호 적어 줘 123-456-78901', '계좌 등록하지 마']
   const wrong = not.filter((q) => /^money|^open:\/me/.test(say(q, true))).map((q) => `${q} → ${say(q, true)}`)
   check('D-1030 받지 않는 말 — 정책자금 · 월급 · 얼마 받을지(가격) · 서류 · 고객 계좌 · 번호를 같이 말한 것 · 하지 말라는 말', wrong.length === 0, wrong.join(' / '))
+}
+
+// ---------- D-1086 오래 쓴 분의 오늘 — 묵은 할 일은 한 줄 · 한꺼번에 끝내도 고객 반응 확인은 남는다 · 내일 약속이 지난 약속에 가리지 않게 ----------
+{
+  const T = '2027-01-04'
+  const at = (n: number) => new Date(Date.parse(T) + n * 86_400_000).toISOString().slice(0, 10)
+  const todo = (id: string, due: string, serviceKey = '') => ({ id, workspaceId: null, ownerId: 'me', entryDate: due, entryType: 'follow_up', content: `할 일 ${id}`, clientId: null, serviceKey, dueDate: due, completed: false, completedAt: null, pinned: false, createdAt: `${due}T00:00:00.000Z`, updatedAt: '' }) as unknown as Parameters<typeof splitLate>[0][number]
+  const many = [todo('a', at(-367)), todo('b', at(-90)), todo('c', at(-31)), todo('d', at(-30)), todo('e', at(-1))]
+  const cut = splitLate(many, T)
+  check('D-1086 한 달(30일) 넘은 것이 셋이면 나눈다 — 30일째는 아직 최근 것', cut.old.map((e) => e.id).join('') === 'abc' && cut.recent.map((e) => e.id).join('') === 'de', cut)
+  const two = splitLate(many.slice(1), T)
+  check('D-1086 둘뿐이면 나누지 않는다', two.old.length === 0 && two.recent.length === 4, two)
+  const withReply = [...many, todo('f', at(-40), 'pitch:follow'), todo('g', at(-40), 'pitch:grants'), todo('h', at(-40), 'pitch:offer')]
+  const planned = planCommand('밀린 거 다 끝낸 걸로 해 줘', { today: T, clients: [] } as never)
+  const moved = planCommand('밀린 일 다 오늘로 옮겨 줘', { today: T, clients: [] } as never)
+  const picked = planned?.kind === 'todo-edit' ? matchTodoEdit(planned.cmd, withReply, T).picked.map((e) => e.id).sort().join('') : ''
+  const shifted = moved?.kind === 'todo-edit' ? matchTodoEdit(moved.cmd, withReply, T).picked.length : 0
+  check("D-1086 '밀린 거 다 끝낸 걸로' 는 반응 확인 셋을 빼고 · '다 오늘로' 는 모두", picked === 'abcde' && shifted === 8, { picked, shifted })
+  const ap = (d: string, t = '미팅') => ({ date: d, title: t })
+  const late = Array.from({ length: 11 }, (_, i) => ap(at(-1 - i)))
+  const list = [ap(T), ...late, ap(at(1)), ap(at(1))]
+  const three = firstAppts(list, T, 3).map((e) => e.date)
+  check('D-1086 처음 보이는 약속 — 오늘 것은 모두 · 남는 자리는 지난 것과 내일 것이 나눈다', three.join() === [T, at(-1), at(1)].join() && firstAppts(list, T, 8).filter((e) => e.date === at(1)).length === 2 && firstAppts([ap(T), ap(T), ap(T), ap(T), ap(at(1))], T, 3).length === 4 && firstAppts(list.slice(0, 2), T, 3).length === 2, three)
+  const how = (q: string) => { const p = planCommand(q, { today: T, clients: [], basic: true } as never); return p?.kind === 'how' ? p.ask.key : p?.kind ?? 'AI' }
+  check("D-1086 '밀린 할 일 어떻게 정리해' → 안내 · '밀린 일 정리해 줘' → 밀린 일 한 장(단추 [한 번에 정리])", how('밀린 할 일 어떻게 정리해') === 'fn-today-tidy' && how('밀린 일 정리해 줘') === 'schedule' && how('묵은 할 일 정리해 줘') === 'schedule', [how('밀린 할 일 어떻게 정리해'), how('밀린 일 정리해 줘')])
 }
 
 // D-1081 해 · 달 · 주가 바뀐 뒤

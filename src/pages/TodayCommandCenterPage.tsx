@@ -91,7 +91,8 @@ import { takeKakao } from '../services/kakaoHand'
 import { useApptResult } from '../components/ops/useApptResult'
 import { useGoOut } from '../components/ops/useGoOut'
 import { calStale, goKindOf } from '../services/goOut'
-import { apptDue, apptOrder, minutesNow } from '../services/apptDue'
+import { apptDue, apptOrder, firstAppts, minutesNow } from '../services/apptDue'
+import { splitLate } from '../services/tidyTodos'
 import { apptName, isMeetingAppt } from '../services/apptKind'
 import { isFirstCall, leftWords } from '../services/leftWords'
 import { missKindOf, missWord, missesOf } from '../services/missed'
@@ -136,6 +137,7 @@ const OFFER_WORDS = /2차|제안|견적/
 const AiAssist = lazy(() => import('../components/ai/AiAssist').then((m) => ({ default: m.AiAssist })))
 
 /** D-1053 카드에서 [고객 연결] 을 누를 때만 */
+const TidyTodosSheet = lazy(() => import('../components/journal/TidyTodosSheet').then((m) => ({ default: m.TidyTodosSheet })))
 const LinkCustomerModal = lazy(() => import('../components/ops/LinkCustomerModal').then((m) => ({ default: m.LinkCustomerModal })))
 
 /** D-360 오늘 올릴 것(마케팅) — 마케팅 코드는 첫 화면 묶음에 넣지 않는다 */
@@ -205,6 +207,8 @@ type SectionAccent = 'todo' | 'urgent' | 'journal' | 'event' | 'client' | 'money
 
 /** 휴대폰에서 처음 보여 줄 줄 수(D-166) */
 const PHONE_ROWS = 3
+/** D-1086 PC 에서 처음 보이는 업체 약속 줄 — 두 줄 넘게 많을 때만 접는다 */
+const WIDE_ROWS = 8
 
 /** D-238: 오늘 화면은 업체마다 공고를 대 보지 않는다 — 모듈 판정만 센다 */
 const noGrantFit = () => 0
@@ -375,6 +379,21 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       { replace: true },
     )
   }, [noticesParam, setSearchParams])
+  // D-1086 밀린 할 일 한 번에 정리 — 오늘 한 줄 · 말로 물은 '밀린 일' 한 장의 단추(/?tidy=1)
+  const [tidy, setTidy] = useState(false)
+  const tidyParam = searchParams.get('tidy') === '1'
+  useEffect(() => {
+    if (!tidyParam) return
+    setTidy(true)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('tidy')
+        return next
+      },
+      { replace: true },
+    )
+  }, [tidyParam, setSearchParams])
   // D-1044 말로 연 '새해 인사 보낼래' — /?greet=1(다음에 올 인사) · year · seol · chuseok
   const [greetSignal, setGreetSignal] = useState<{ n: number; kind: GreetKind | 'holiday' | null }>({ n: 0, kind: null })
   const greetParam = searchParams.get('greet')
@@ -511,7 +530,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   )
   /** 휴대폰에서 처음 보이는 줄 — 오늘 약속은 몇 건이든 접지 않는다 */
   const todayAppts = appointments.filter((e) => e.daysLeft === 0).length
-  const apptRows = Math.max(PHONE_ROWS, todayAppts)
+  const shownAppts = showAllAppts ? appointments : firstAppts(appointments, today, phone ? PHONE_ROWS : appointments.length > WIDE_ROWS + 2 ? WIDE_ROWS : appointments.length)
   /** D-971 '먼저 제안할 것' 줄의 '왜 지금' — 업체마다 다가오는 약속(오늘 ~ 7일) 가운데 가장 이른 날 */
   const pitchMeets = useMemo(() => {
     const out = new Map<string, string>()
@@ -634,7 +653,9 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   // D-752 매일 고정 할 일 — 기한이 없어 위 목록에 안 걸린다. 맨 위에 따로 · 오늘 아직인 것은 할 일 수에도 센다
   const dailyList = useMemo(() => dailyTodos(journal, today), [journal, today])
   const dailyOpen = useMemo(() => dailyList.filter((e) => !dailyDoneOn(e, today)).length, [dailyList, today])
-  const todoCount = openTodos.length + dailyOpen
+  // D-1086 한 달 넘게 밀린 것이 쌓이면 한 줄로 접는다 — 어제 밀린 일 · 오늘 일이 화면 밖으로 밀리지 않게(정리는 한 창에서)
+  const late = useMemo(() => splitLate(overdueTodos, today), [overdueTodos, today])
+  const todoCount = openTodos.length - late.old.length + dailyOpen
   // D-282 맨 위 KPI — 화면이 이미 센 것만(확인할 것은 아래 '확인할 것' 칸과 같은 판정)
   // D-479 업체가 많으면 나눠 계산(다 모이기 전엔 0) — 결과는 아래 '확인할 것' 목록과 함께 쓴다
   // 아직 모으는 중이면 null — 숫자 칸에 지어낸 0 대신 '–'
@@ -1130,11 +1151,11 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             )}
 
             {/* 밀린 것 — 어제까지가 기한인데 아직 안 끝난 것 */}
-            {overdueTodos.length > 0 && (
+            {late.recent.length > 0 && (
               <div className="flex flex-col gap-2">
-                <p className="t-sub font-semibold text-danger-700">밀린 것 {overdueTodos.length}건</p>
-                <ul className={todoGridClass(overdueTodos.length)} data-testid="today-todo-grid">
-                  {overdueTodos.map((e, i) => (
+                <p className="t-sub font-semibold text-danger-700">밀린 것 {late.recent.length}건</p>
+                <ul className={todoGridClass(late.recent.length)} data-testid="today-todo-grid">
+                  {late.recent.map((e, i) => (
                     <TodoRow
                       key={e.id}
                       number={i + 1}
@@ -1155,7 +1176,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                 {todayTodos.map((e, i) => (
                   <TodoRow
                     key={e.id}
-                    number={overdueTodos.length + i + 1}
+                    number={late.recent.length + i + 1}
                     entry={e}
                     today={today}
                     clientName={e.clientId ? clientNames.get(e.clientId) : undefined}
@@ -1165,6 +1186,14 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                   />
                 ))}
               </ul>
+            )}
+            {late.old.length > 0 && (
+              <button type="button" onClick={() => setTidy(true)} data-testid="today-old-todos" data-guide="fn-today-tidy" className="tap flex min-h-12 w-full items-center gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-4 py-2 text-left hover:border-slate-300">
+                <span className="t-body min-w-0 flex-1 break-keep text-slate-700">
+                  한 달 넘게 밀린 것 <b className="font-semibold text-danger-700">{late.old.length}건</b>
+                </span>
+                <span className="t-sub shrink-0 font-semibold text-brand-700">한 번에 정리 ›</span>
+              </button>
             )}
 
             {/* D-142: PC 에서는 기한 · 지원사업 · 결제 · 약속을 두 칸으로 — 한 줄씩 쌓이면 아래 '다가오는 마감 · 약속' 이 화면 밖으로 밀렸다
@@ -1201,7 +1230,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                 <div data-testid="today-appointments" id="today-appointments" className="scroll-mt-24 flex flex-col gap-2">
                   <p className="t-sub font-semibold text-slate-700">업체 약속 {appointments.length}건</p>
                   <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200 bg-white">
-                    {(phone && !showAllAppts ? appointments.slice(0, apptRows) : appointments).map((e) => {
+                    {shownAppts.map((e) => {
                       const late = (e.daysLeft ?? 0) < 0
                       // D-1007 지났거나(날짜 · 오늘 시각) 오늘 시각 없이 적은 약속이면 결과를 남길 때
                       const due = appt.enabled ? apptDue(e.date, e.title, today, minutesNow(now)) : null
@@ -1267,9 +1296,9 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                       )
                     })}
                   </ul>
-                  {phone && !showAllAppts && appointments.length > apptRows && (
+                  {appointments.length > shownAppts.length && (
                     <button type="button" onClick={() => setShowAllAppts(true)} className="tap t-sub self-start font-semibold text-brand-700 hover:underline" data-testid="today-appointments-more">
-                      업체 약속 {appointments.length - apptRows}건 더 보기
+                      업체 약속 {appointments.length - shownAppts.length}건 더 보기
                     </button>
                   )}
                 </div>
@@ -1649,6 +1678,20 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       </Modal>
 
 
+      {/* 여기서 여는 반응 창 · 할 일 창이 위에 오도록 먼저 그린다 */}
+      {tidy && !loading && (
+        <Suspense fallback={null}>
+          <TidyTodosSheet
+            entries={overdueTodos}
+            today={today}
+            clientNames={clientNames}
+            canReply={pitchReply.canReplyTodo}
+            onPickOne={(e) => (pitchReply.canReplyTodo(e) ? pitchReply.openTodo(e) : setTodoPick(e))}
+            onChanged={() => listJournal(workspaceId).then(setJournal, () => undefined)}
+            onClose={() => setTidy(false)}
+          />
+        </Suspense>
+      )}
       {pitchReply.sheet}
       {appt.sheet}
       {goOut.sheet}

@@ -90,6 +90,7 @@
     "qa:public": "node e2e/public.mjs",
     "qa:fundmoney": "node e2e/fundmoney.mjs",
     "qa:phoneday": "node e2e/phoneday.mjs",
+    "qa:tidy": "node e2e/tidytodos.mjs",
     "qa:outbound": "node e2e/outbound.mjs",
     "qa:taxplan": "node e2e/taxplan.mjs",
     "qa:ventureplan": "node e2e/ventureplan.mjs",

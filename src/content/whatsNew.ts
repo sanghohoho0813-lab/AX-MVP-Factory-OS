@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'tidy-todos',
+    date: '2027-01-01',
+    title: '오래 밀린 할 일을 한 번에 정리해요',
+    how: '한 달 넘게 밀린 할 일은 오늘 화면에서 한 줄로 접혀요. [한 번에 정리] 를 누르고 골라서 끝낸 것으로 두거나 오늘로 옮기세요. 지난 기록은 일정 › [전체 기록] › [거르기] 에서 낱말로 찾을 수 있어요.',
+    path: '/?tidy=1',
+    cta: '밀린 할 일 보기',
+  },
+  {
     id: 'doc-transfer',
     date: '2027-01-01',
     title: '다른 회사 서류가 섞이면 알려 주고, 한 번에 옮겨요',
@@ -97,15 +105,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "고객 화면 › 업무에서 업무를 펼치고 [하는 순서 적기] 를 누르세요. 끝낸 걸음을 누르면 날짜가 남고 다음 걸음이 다음 할 일이 돼요. 다음에 같은 업무를 맡으면 지난번 순서가 먼저 적혀 있어요.",
     path: '/ops/clients',
     cta: '고객 관리 열기',
-  },
-  {
-    id: 'post-leads',
-    date: '2026-12-30',
-    title: '어느 글을 보고 상담을 신청했는지 알 수 있어요',
-    how: "상담 신청 링크를 만들고 [끝인사에 넣기] 를 눌러 두세요. 그 뒤로 새로 쓰는 글마다 주소가 달라져, 신청이 오면 '본 글' 이 같이 보여요. 스레드 [기록표] 에서는 글마다 몇 곳이 신청했는지 세어 줘요.",
-    path: '/marketing/basics?open=intake',
-    cta: '상담 신청 링크 보기',
-    marketing: true,
   },
 ]
 

@@ -46,6 +46,17 @@ const errs = []
 page.on('pageerror', (e) => errs.push(String(e)))
 await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' })
 await page.evaluate(seedScript())
+// '올해 끝낸 업무' 를 재는 시험이다 — 견본의 끝낸 날(2026-03-02)은 해가 바뀌면 지난해가 되므로 어제로(1월 1일이면 오늘)
+await page.evaluate(() => {
+  const now = new Date()
+  const y = now.getFullYear()
+  const day = new Date(now.getTime() - 86_400_000)
+  const at = (day.getFullYear() === y ? day : now).toISOString()
+  const k = 'axmvp.v1.operations_clients'
+  const list = JSON.parse(localStorage.getItem(k) ?? '[]')
+  for (const c of list) if (c.services?.incorporation?.completedAt === '2026-03-02T00:00:00.000Z') c.services.incorporation.completedAt = at
+  localStorage.setItem(k, JSON.stringify(list))
+})
 // 직원이 적은 '다음 단계'(내부 글) · 수수료 메모 — 초안에서 꺼진 채 · 고객 화면에는 0 이어야 한다
 await page.evaluate(() => {
   const k = 'axmvp.v1.operations_clients'

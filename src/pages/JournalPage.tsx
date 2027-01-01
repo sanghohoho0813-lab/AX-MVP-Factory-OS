@@ -53,6 +53,8 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
   const [clientFilter, setClientFilter] = useState('')
   const [typeFilter, setTypeFilter] = useState<JournalEntryType | ''>('')
   const [openOnly, setOpenOnly] = useState(false)
+  const [find, setFind] = useState('')
+  const word = find.trim().toLowerCase()
   /** 거르기 칸은 접어 둔다 — 기록을 보러 온 화면이지 거르러 온 화면이 아니다 */
   const [filterOpen, setFilterOpen] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<JournalEntry | null>(null)
@@ -62,11 +64,14 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
 
   // D-1068 처음 읽기에 실패했으면 '기록된 업무가 없습니다' 대신 [다시 불러오기]
   const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
+  /** 이 작업공간을 한 번 읽은 뒤로는 다시 읽는 동안에도 목록을 그대로 둔다 — 한 줄 끝낼 때마다 목록이 사라졌다 처음부터 그려지지 않게 */
+  const [readFor, setReadFor] = useState<string | null | undefined>(undefined)
   const load = useCallback(async () => {
     try {
       setLoading(true)
       const [j, c] = await Promise.all([listJournal(workspaceId), listClients(workspaceId)])
       setEntries(j)
+      setReadFor(workspaceId)
       setWeek((w) => w ?? startWeek(j, todayLocalDate()))
       setClients(c.filter((r) => r.archivedAt === null))
       readDone()
@@ -100,8 +105,8 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
         entries,
         { range, clientId: clientFilter || null, type: typeFilter || null, openFollowUpsOnly: openOnly },
         listDay,
-      ),
-    [entries, range, clientFilter, typeFilter, openOnly, listDay],
+      ).filter((e) => !word || `${e.content} ${e.clientId ? (clientNames.get(e.clientId) ?? '') : ''}`.toLowerCase().includes(word)),
+    [entries, range, clientFilter, typeFilter, openOnly, listDay, word, clientNames],
   )
 
   const counts = useMemo(() => {
@@ -177,7 +182,7 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
           aria-expanded={filterOpen}
           onClick={() => setFilterOpen((v) => !v)}
           className={`tap t-sub rounded-(--radius-control) border px-3 py-2 font-medium ${
-            clientFilter || typeFilter || openOnly
+            clientFilter || typeFilter || openOnly || word
               ? 'border-brand-300 bg-brand-50 text-brand-700'
               : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
           }`}
@@ -190,6 +195,15 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
 
       {filterOpen && (
         <div className="flex flex-wrap items-center gap-2 rounded-(--radius-panel) border border-slate-200 bg-white p-3">
+          <input
+            type="search"
+            value={find}
+            onChange={(e) => setFind(e.target.value)}
+            placeholder="기록에서 찾기"
+            aria-label="기록에서 찾기"
+            data-testid="journal-find"
+            className="t-sub h-11 w-full rounded-(--radius-control) border border-slate-300 px-3 text-slate-900 sm:h-10 sm:w-56"
+          />
           <select
             value={clientFilter}
             onChange={(e) => setClientFilter(e.target.value)}
@@ -221,10 +235,11 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
 
       {missed ? (
         <LoadFailed busy={loading} onRetry={() => void load()} />
-      ) : loading ? (
+      ) : loading && readFor !== workspaceId ? (
         <p className="py-8 text-center text-[0.9375rem] text-slate-500">불러오는 중…</p>
       ) : (
         <JournalList
+          key={`${range}|${clientFilter}|${typeFilter}|${openOnly}|${word}`}
           entries={visible}
           clientNames={clientNames}
           today={today}
@@ -233,7 +248,7 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
           onTogglePin={(e) => mutate(() => updateJournalEntry(e, { pinned: !e.pinned }))}
           onEdit={(e, content) => mutate(() => updateJournalEntry(e, { content }), '수정했습니다.')}
           onDelete={(e) => setPendingDelete(e)}
-          emptyTitle={range === 'today' ? '오늘 기록된 업무가 없습니다.' : '이 기간에 기록이 없습니다.'}
+          emptyTitle={word ? '찾는 낱말이 든 기록이 없습니다.' : range === 'today' ? '오늘 기록된 업무가 없습니다.' : '이 기간에 기록이 없습니다.'}
         />
       )}
 

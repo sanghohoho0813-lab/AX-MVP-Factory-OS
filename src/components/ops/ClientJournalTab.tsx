@@ -48,10 +48,13 @@ export function ClientJournalTab({
   const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
   const [pendingDelete, setPendingDelete] = useState<JournalEntry | null>(null)
 
+  /** 한 번 읽은 뒤로는 다시 읽는 동안에도 목록을 그대로 둔다(끝낼 때마다 처음부터 그려지지 않게) */
+  const [readFor, setReadFor] = useState<string | null | undefined>(undefined)
   const load = useCallback(async () => {
     try {
       setLoading(true)
       setEntries(await listJournal(workspaceId))
+      setReadFor(workspaceId)
       readDone()
     } catch (cause) {
       if (readFail()) return
@@ -105,7 +108,7 @@ export function ClientJournalTab({
       )}
       {missed ? (
         <LoadFailed busy={loading} onRetry={() => void load()} />
-      ) : loading ? (
+      ) : loading && readFor !== workspaceId ? (
         <p className="py-6 text-center text-[0.9375rem] text-slate-500">불러오는 중…</p>
       ) : (
         <JournalList

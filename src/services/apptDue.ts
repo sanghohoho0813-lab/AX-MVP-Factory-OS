@@ -31,6 +31,20 @@ export function apptOrder(a: { date: string; title: string }, b: { date: string;
   return (meetClock(a.title)?.clock ?? 1440) - (meetClock(b.title)?.clock ?? 1440)
 }
 
+/**
+ * D-1086 처음 보이는 약속 줄 — 오늘 것은 몇 건이든 모두, 남는 자리는 지난 것과 내일 것이 나눈다.
+ * 결과를 안 적은 지난 약속이 쌓이면 줄을 다 차지해 내일 만날 곳이 [더 보기] 뒤로 숨었다. 차례는 apptOrder 그대로다.
+ */
+export function firstAppts<T extends { date: string }>(sorted: readonly T[], today: string, max: number): T[] {
+  if (sorted.length <= max) return [...sorted]
+  const now = sorted.filter((e) => e.date === today)
+  const late = sorted.filter((e) => e.date < today)
+  const next = sorted.filter((e) => e.date > today)
+  const room = Math.max(0, max - now.length)
+  const nextN = Math.min(next.length, Math.max(room - late.length, Math.ceil(room / 2)))
+  return [...now, ...late.slice(0, room - nextN), ...next.slice(0, nextN)]
+}
+
 /** 말로 들은 시각을 시각 고르기 칸과 같은 꼴로 — '3시' → '오후 3시' · '2시 30분' → '오후 2시 반'(알림이 읽는 시각과 같은 규칙) */
 export function tidyTime(time: string): string {
   const c = time.trim() ? meetClock(`약속 · ${time.trim()}`) : null

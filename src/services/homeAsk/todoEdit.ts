@@ -15,6 +15,7 @@ import { findClients, normName, type NamedClient } from './homeAsk'
 import { dropLeadFiller, dropWordParticle, leadWord, stripTodoWords } from './todoCommand'
 import type { JournalEntry } from '../../types/bridge'
 import { isDailyTodo, todoDoneOn } from '../journalKind'
+import { isReplyTodo } from '../pitchState'
 import { askish, negated } from '../command/spoken'
 import { clockLabel, todoClock } from '../notify/notifyPlan'
 
@@ -405,7 +406,8 @@ function matchTodo(cmd: TodoEditCommand, entries: readonly JournalEntry[], today
     .filter((x) => x.s >= (want.length >= 3 ? 0.6 : want.length === 2 ? 0.5 : 1))
     .sort((a, b) => b.s - a.s || (reopen ? String(b.e.completedAt ?? '').localeCompare(String(a.e.completedAt ?? '')) : near(a.e) - near(b.e)) || a.e.createdAt.localeCompare(b.e.createdAt))
   if (!scored.length) return { picked: [], choices: [] }
-  if (cmd.all) return { picked: scored.slice(0, 30).map((x) => x.e), choices: [] }
+  // D-1086 한꺼번에 끝내는 말에서 고객 반응을 확인하는 할 일은 뺀다 — 끝내면 묻지도 않은 고객이 '반응 확인함' 이 된다(D-974)
+  if (cmd.all) return { picked: scored.filter((x) => !(cmd.action === 'done' && isReplyTodo(x.e))).slice(0, 30).map((x) => x.e), choices: [] }
   const top = scored[0]
   const ties = scored.filter((x) => x.s === top.s)
   // D-866 무엇인지 하나도 말하지 않은 끝내기('완료해 줘 · 끝내 줘 · 체크해 줘' — 낱말 · 업체 · 날 없음)는 남은 할 일이 하나뿐이어도 바로 끝내지 않는다 — 한 번 누르게
