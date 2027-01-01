@@ -1035,6 +1035,8 @@ export interface ClientOpsRecord {
    * D-656 열린 서류 올리기 링크의 사본(주소 20자리 · 열려 있는 마지막 날) — 다시 부탁 문구 · 요청 문구에 주소 한 줄을 붙인다.
    * 진짜 상태는 서버(0031). 링크를 만들거나 · 바꾸거나 · 닫을 때 같이 적는다(services/uploadHint). payload 에 함께 저장(DB 변경 없음).
    */
+  /** D-1083 서류에 적힌 다른 이름 가운데 '이 업체 것이 맞아요' 한 것(가게 이름으로 적어 둔 업체의 법인 이름 등) — 다시 묻지 않는다 */
+  docNames?: string[]
   uploadHint?: { slug: string; until: string; again?: Record<string, string> }
   /**
    * D-1043 다음 약속에 나설 때 — 회사 주소가 아닌 다른 곳에서 만나면 그 곳 · 달력에 넣는 화면을 연 때(services/goOut).
@@ -1134,9 +1136,9 @@ export interface DocUploadLog {
   at: string
   files: number
   /** 파일마다 서류함 어느 칸에 넣었나 */
-  placed: { fileName: string; label: string; other: boolean; numbered: boolean; same?: boolean }[]
+  placed: { fileName: string; label: string; other: boolean; numbered: boolean; same?: boolean; /** 넣은 칸 */ key?: string }[]
   /** 바로 넣은 회사 정보(값은 저장한 그대로 — '아니요' 를 누르면 이 값일 때만 되돌린다) */
-  entered: { key: string; label: string; display: string; value?: string; fileName: string }[]
+  entered: { key: string; label: string; display: string; value?: string; fileName: string; /** D-1083 바꾸기 전 값 — 잘못 온 서류를 옮길 때 되돌린다 */ was?: { value: string; source?: FactSource; status?: FactStatus; asOf?: string } }[]
   /** 확인을 물은 정보(까닭) */
   flagged: { key: string; label: string; display: string; fileName: string; note: string }[]
   cretop?: { fileName: string; filled: string[] }

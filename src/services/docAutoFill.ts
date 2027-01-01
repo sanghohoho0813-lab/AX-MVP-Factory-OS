@@ -415,7 +415,7 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
       if (isAgreed && !note) return { key: c.key, value: c.value, source: c.source, asOf: c.asOf, ref: c.ref, ...(c.label ? { label: c.label } : {}), ...(c.group ? { group: c.group } : {}) }
       return note ? { ...c, note } : c
     })
-    if (doc.text && found.some((c) => c.key === TREND_KEY && c.source === 'vatCertificate')) vatTrendLines.push(found.find((c) => c.key === TREND_KEY && c.source === 'vatCertificate')!.value)
+    if (doc.text && !stranger && found.some((c) => c.key === TREND_KEY && c.source === 'vatCertificate')) vatTrendLines.push(found.find((c) => c.key === TREND_KEY && c.source === 'vatCertificate')!.value)
     const kept = found.filter((c) => !docYields(rec, c))
     if (kept.length === 0) return
     rec = withFactCandidates(rec, kept, now, makeId)
@@ -470,7 +470,9 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
     entered.push({ key: held.key, label: held.label, display: held.display, fileName: v.fileName })
   }
   // D-403 원천세 신고서 여러 달(이번에 · 예전에) → '원천세 인원 추이' 칸(달이 둘 이상일 때) — 작년 같은 달과 비교해 고용 증가를 본다
-  const whReads = docs.map((d) => readWithholdingReport(d.text)).filter((r): r is NonNullable<typeof r> => !!r && !!r.yearMonth && !r.until)
+  // D-1083 회사 이름이 다른 서류의 숫자는 추이 줄에도 쓰지 않는다
+  const ownDocs = docs.filter((d) => !otherNameOf(d, record))
+  const whReads = ownDocs.map((d) => readWithholdingReport(d.text)).filter((r): r is NonNullable<typeof r> => !!r && !!r.yearMonth && !r.until)
   if (whReads.length) {
     const cur = rec.customFields.find((f) => f.label === '원천세 인원 추이')
     // 올리기 전 '원천세 신고 인원' 칸의 달(예: '2025년 9월분 근로자 9명')도 씨앗으로 — 이번 서류가 그 칸을 새 달로 바꿨어도 지난 달이 남게
@@ -480,7 +482,7 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
     if (merged && merged !== cur?.value) rec = withCustomField(rec, { id: cur?.id, group: cur?.group ?? 'people', label: '원천세 인원 추이', value: merged })
   }
   // D-405 부가세 신고서 여러 기간(이번에 · 예전에) → '부가세 신고 추이' 칸 — 작년 같은 기간과 비교해 올해 매출 흐름을 본다
-  const vrReads = docs.map((d) => readVatReturn(d.text)).filter((r): r is VatReturnRead => !!r && !!r.from && !!r.to)
+  const vrReads = ownDocs.map((d) => readVatReturn(d.text)).filter((r): r is VatReturnRead => !!r && !!r.from && !!r.to)
   if (vrReads.length) {
     const curT = rec.customFields.find((f) => f.label === '부가세 신고 추이')
     const seedP = periodOfReturnValue(customFactValue(record, '부가세 신고 매출'))
@@ -491,7 +493,7 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
   }
   // D-407 면세사업자 사업장현황신고서 — 올리기 전 매출이 같은 서류의 바로 앞 해면 '매출 추이'(작년보다 +N%). 재무제표가 없는 병원 · 학원도 매출 성장세를 본다
   //        과세표준증명 · 소득금액증명 · 재무제표 줄이 이미 있으면 그것이 먼저
-  const sr = docs.map((d) => readSiteReport(d.text)).filter((r): r is NonNullable<typeof r> => !!r).sort((a, b) => a.year - b.year)
+  const sr = ownDocs.map((d) => readSiteReport(d.text)).filter((r): r is NonNullable<typeof r> => !!r).sort((a, b) => a.year - b.year)
   if (sr.length) {
     const before = readFact(record, 'revenue')
     const pts = new Map<number, number>()
@@ -518,7 +520,7 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
   }
   // D-412 소득금액증명을 한 해씩 따로 떼어 올려도(2025 한 장 · 2024 한 장) — 올리기 전 매출(소득금액증명 · 바로 앞 해)이나 같은 묶음의 다른 해와 이어 '매출 추이'.
   //        검산이 맞는(sure) 증명만. 이미 다른 서류로 만든 더 최근 해 줄 · 사람이 적은 줄이 있으면 그대로
-  const incs = docs.filter((d) => looksLikeIncomeCert(d.text, d.fileName)).map((d) => readIncomeCert(d.text)).filter((r): r is NonNullable<typeof r> => !!r && r.sure)
+  const incs = ownDocs.filter((d) => looksLikeIncomeCert(d.text, d.fileName)).map((d) => readIncomeCert(d.text)).filter((r): r is NonNullable<typeof r> => !!r && r.sure)
   if (incs.length) {
     const ys = new Map<number, IncomeYear>()
     const before = readFact(record, 'revenue')

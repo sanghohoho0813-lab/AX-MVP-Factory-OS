@@ -559,7 +559,9 @@ export function withFactDecisions(record: ClientOpsRecord, given: FactDecision[]
   const decisions = [...given]
   for (const d of given) {
     const name = pending.find((x) => x.id === d.id)
-    if (name?.key !== 'companyName' || d.action === 'reject') continue
+    // D-1083 재무제표처럼 이름 줄이 따로 없는 서류는 그 서류의 값 하나를 맞다고 하면 나머지도 같이(묻는 까닭이 '이 업체 서류인가' 하나뿐이다)
+    const noName = name?.note === NOTE_OTHER_NAME && !pending.some((x) => x.ref === name.ref && x.key === 'companyName')
+    if (!name || (name.key !== 'companyName' && !noName) || d.action === 'reject') continue
     for (const p of pending) if (p.ref === name.ref && p.note === NOTE_OTHER_NAME && p.current === '' && !decisions.some((x) => x.id === p.id)) decisions.push({ id: p.id, action: 'accept' })
   }
   let next = record

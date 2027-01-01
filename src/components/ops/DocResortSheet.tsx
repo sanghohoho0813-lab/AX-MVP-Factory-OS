@@ -12,7 +12,8 @@
  * 규칙 계산이다 — 외부 호출 없음. 클라우드가 아니면 파일이 없으니 파일 이름으로만 본다.
  */
 
-import { companyNoAnchor, foreignDocOf } from '../../services/foreignDoc'
+import { companyNoAnchor, foreignDocOf, otherNameOf } from '../../services/foreignDoc'
+import { memoOwner, strangerMemo } from '../../services/docOwner'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Loader2 } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -31,6 +32,8 @@ import { nowIso, todayLocalDate } from '../../lib/appClock'
 interface Read extends ResortItem {
   text: string
   method: ReadMethod
+  /** D-1083 이 업체와 다른 회사 이름이 적혀 있다 */
+  stranger?: string
 }
 
 export function DocResortSheet({
@@ -41,7 +44,7 @@ export function DocResortSheet({
   record: ClientOpsRecord
   onClose: () => void
   /** 옮긴 뒤의 기록 — 저장은 부르는 쪽 */
-  onApply: (next: ClientOpsRecord, movedCount: number) => void
+  onApply: (next: ClientOpsRecord, movedCount: number, markedCount: number) => void
 }) {
   const [items, setItems] = useState<Read[]>([])
   const [reading, setReading] = useState<{ done: number; total: number } | null>(null)
@@ -75,8 +78,14 @@ export function DocResortSheet({
         const f = x.move ? foreignDocOf({ key: x.fromKey, text: x.text, method: x.method }, anchor, record.companyName) : null
         return f ? { ...x, move: false, why: `다른 회사 서류 같아 그대로 둠 — 사업자등록번호 ${f.no}${f.name ? `(${f.name})` : ''}` } : x
       })
-      setItems(marked)
-      setPicked(new Set(marked.filter((x) => x.move).map((x) => x.fromKey)))
+      // D-1083 이름이 다른 회사의 재무제표 · 명부 · 주주명부 — 예전에는 값이 말없이 들어갔다. 표시해 두면 서류함 맨 위에서 옮기거나 '이 업체 것이 맞아요'
+      const named = marked.map((x) => {
+        if (x.move || memoOwner(record.documents[x.fromKey]?.note ?? '')) return x
+        const stranger = otherNameOf({ key: x.placement.kind === 'existing' ? x.placement.key : x.fromKey, text: x.text, method: x.method }, record)
+        return stranger ? { ...x, stranger } : x
+      })
+      setItems(named)
+      setPicked(new Set(named.filter((x) => x.move || x.stranger).map((x) => x.fromKey)))
       setReading(null)
     }
     void run()
@@ -87,11 +96,13 @@ export function DocResortSheet({
   }, [])
 
   const moves = items.filter((x) => x.move)
-  const stays = items.filter((x) => !x.move)
+  const strangers = items.filter((x) => x.stranger)
+  const stays = items.filter((x) => !x.move && !x.stranger)
   const chosen = moves.filter((x) => picked.has(x.fromKey))
+  const marks = strangers.filter((x) => picked.has(x.fromKey))
 
   const apply = async () => {
-    if (chosen.length === 0) return
+    if (chosen.length + marks.length === 0) return
     setBusy(true)
     const out = applyResort(record, chosen, { withDoc: withDocument, withoutCustom: withoutCustomDocument })
     let rec = out.record
@@ -109,8 +120,12 @@ export function DocResortSheet({
         // 회사 정보 읽기는 덤이다 — 실패해도 옮긴 것은 저장한다
       }
     }
+    for (const m of marks) {
+      const note = rec.documents[m.fromKey]?.note ?? ''
+      rec = withDocument(rec, m.fromKey, { note: [strangerMemo(m.stranger ?? ''), note].filter(Boolean).join(' · ') })
+    }
     setBusy(false)
-    onApply(rec, out.moved.length)
+    onApply(rec, out.moved.length, marks.length)
   }
 
   const toggle = (key: string) =>
@@ -132,9 +147,9 @@ export function DocResortSheet({
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             닫기
           </Button>
-          <Button variant="primary" onClick={() => void apply()} disabled={busy || reading !== null || chosen.length === 0} data-testid="resort-apply">
+          <Button variant="primary" onClick={() => void apply()} disabled={busy || reading !== null || chosen.length + marks.length === 0} data-testid="resort-apply">
             {busy ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : null}
-            {chosen.length > 0 ? `고른 ${chosen.length}개 옮기기` : '옮길 것 없음'}
+            {chosen.length > 0 ? `고른 ${chosen.length + marks.length}개 ${marks.length ? '정리하기' : '옮기기'}` : marks.length > 0 ? `${marks.length}개 표시하기` : '옮길 것 없음'}
           </Button>
         </div>
       }
@@ -158,7 +173,7 @@ export function DocResortSheet({
 
         {!reading && items.length === 0 && <p className="t-body text-slate-600">올려 둔 파일이 없습니다.</p>}
 
-        {!reading && items.length > 0 && moves.length === 0 && (
+        {!reading && items.length > 0 && moves.length + strangers.length === 0 && (
           <p className="t-body rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2 break-keep text-success-800" data-testid="resort-none">
             {items.length}개 모두 맞는 칸에 있습니다.
           </p>
@@ -181,6 +196,27 @@ export function DocResortSheet({
                         {x.placement.kind === 'new' && <span className="t-meta rounded-full border border-brand-200 bg-brand-50 px-1.5 text-brand-700">새 칸</span>}
                       </span>
                       <span className="t-meta break-keep text-slate-500">{x.placement.reason}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {strangers.length > 0 && !reading && (
+          <div className="flex flex-col gap-2" data-testid="resort-strangers">
+            <p className="t-sub font-semibold break-keep text-slate-800">다른 회사 이름이 적힌 것 {strangers.length}개 — 표시해 두면 서류함 맨 위에서 맞는 업체로 옮길 수 있어요</p>
+            <ul className="flex flex-col gap-2">
+              {strangers.map((x) => (
+                <li key={x.fromKey}>
+                  <label className="flex min-h-11 items-start gap-2.5 rounded-(--radius-control) border border-slate-200 bg-white p-3">
+                    <input type="checkbox" checked={picked.has(x.fromKey)} onChange={() => toggle(x.fromKey)} className="mt-1 size-5 shrink-0 accent-brand-600" aria-label={`${x.fileName} 표시하기`} />
+                    <span className="flex min-w-0 flex-col gap-1">
+                      <span className="t-body font-semibold [overflow-wrap:anywhere] text-slate-900">{x.stranger}</span>
+                      <span className="t-sub [overflow-wrap:anywhere] text-slate-600">
+                        {x.fromLabel} · {x.fileName}
+                      </span>
                     </span>
                   </label>
                 </li>

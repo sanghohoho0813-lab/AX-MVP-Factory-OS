@@ -24,6 +24,23 @@ export interface DocBatchSummary {
   before?: ClientOpsRecord
 }
 
+const taxKey = (key: string) => (key.startsWith('taxProfile.') ? key.slice('taxProfile.'.length) : '')
+
+/** 저장된 값 그대로(절세 현황 · 주주표도) — 나중에 '이 서류가 넣은 값 그대로인가' 를 견준다 */
+function enteredValue(record: ClientOpsRecord, e: FilledFact): string {
+  if (taxKey(e.key)) return String(record.taxProfile?.[taxKey(e.key)] ?? '') || e.display
+  if (e.key === 'shareholderRegister') return record.shareholderRegister.filter((r) => r.name.trim() && r.shares > 0).map((r) => `${r.name.trim()}:${r.shares}`).join('|').slice(0, 200) || e.display
+  return readFact(record, e.key)?.value || e.display
+}
+
+/** D-1083 이 서류가 바꾸기 전 값 — 잘못 온 서류를 옮길 때 되돌린다 */
+function wasOf(before: ClientOpsRecord | undefined, key: string): { was?: NonNullable<DocUploadLog['entered'][number]['was']> } {
+  if (!before) return {}
+  const meta = before.factMeta?.[key]
+  const value = taxKey(key) ? String(before.taxProfile?.[taxKey(key)] ?? '') : key.startsWith('cf:') ? (before.customFields.find((f) => f.label === key.slice(3))?.value ?? '') : (readFact(before, key)?.value ?? '')
+  return value ? { was: { value, ...(meta ? { source: meta.source, status: meta.status, asOf: meta.asOf } : {}) } } : {}
+}
+
 /**
  * D-183: 올리기 한 번 → 업체 기록에 남길 모양. 바로 넣은 값은 저장된 값 그대로도 남긴다 —
  * '확인할 것' 에서 [아니요] 를 누르면 지금 값이 이 값일 때만 다시 확인으로 돌린다(그 사이 고친 값은 그대로).
@@ -35,7 +52,7 @@ export function docUploadLogOf(record: ClientOpsRecord, summary: DocBatchSummary
     at: summary.at,
     files: summary.files,
     placed: (summary.placed ?? []).slice(0, 60),
-    entered: summary.entered.slice(0, 40).map((e) => ({ ...e, value: readFact(record, e.key)?.value || e.display })),
+    entered: summary.entered.slice(0, 40).map((e) => ({ ...e, value: enteredValue(record, e), ...wasOf(summary.before, e.key) })),
     flagged: summary.flagged.slice(0, 40),
     ...(summary.cretop ? { cretop: { fileName: summary.cretop.fileName, filled: summary.cretop.filled.slice(0, 20) } } : {}),
     ...(summary.roster ? { roster: summary.roster } : {}),

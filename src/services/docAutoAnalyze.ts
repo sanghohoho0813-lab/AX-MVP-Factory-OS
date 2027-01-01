@@ -21,10 +21,11 @@
  *
  * 무거운 엔진(크레탑 · 명부)은 필요할 때만 불러온다. 규칙 계산 — 외부 호출 없음. 저장은 부르는 쪽.
  */
-import { companyNoAnchor, foreignDocNote, foreignDocOf, otherNameOf } from './foreignDoc'
-import type { ClientOpsRecord } from '../types/clientOps'
+import { companyNoAnchor, foreignDocNote, foreignDocOf, otherNameOf, strangerDocNote } from './foreignDoc'
+import { strangerMemo } from './docOwner'
+import type { ClientOpsRecord, DocumentKey, DocumentState } from '../types/clientOps'
 import { withToolResult } from './clientOpsService'
-import { formatWon, pendingFacts, readFact, usableFactValue, withFactCandidates, withFactDecisions, withFactValue } from './customerFacts'
+import { formatWon, pendingFacts, readFact, usableFactValue, withFactCandidates, withFactDecisions, withFactValue, NOTE_OTHER_NAME } from './customerFacts'
 import { placeOf } from './grants/grantMatch'
 import { NOTE_CONFLICT, autoFillFromDocs, latestFsYear, type FilledFact, type ReadDoc } from './docAutoFill'
 import { holdersLine, looksLikeShareholderRegister, readShareholderDoc, type RegisterRead } from './shareholderDoc'
@@ -65,6 +66,15 @@ function sameCompany(record: ClientOpsRecord, name: string, bizNo: string): bool
   return x.includes(y) || y.includes(x)
 }
 
+/** D-1083 이름이 다른 서류의 칸에 메모 — 서류함 맨 위 '다른 업체 서류 같아요' 가 읽는다(적어 둔 메모는 그대로) */
+function withStrangerMemos(record: ClientOpsRecord, list: readonly { fileName: string; name: string }[]): ClientOpsRecord {
+  let documents = record.documents
+  for (const s of list)
+    for (const [key, v] of Object.entries(documents) as [DocumentKey, DocumentState][])
+      if (v?.fileName === s.fileName && !v.note.trim()) documents = { ...documents, [key]: { ...v, note: strangerMemo(s.name) } }
+  return documents === record.documents ? record : { ...record, documents }
+}
+
 /** 서류 묶음 하나를 읽어 업체 기록에 반영한다 */
 export async function analyzeUploadedDocs(
   record: ClientOpsRecord,
@@ -92,8 +102,13 @@ export async function analyzeUploadedDocs(
   const rosterDocs = readable.filter((d) => !cretopDocs.includes(d) && !holderDocs.includes(d) && !wageDocs.includes(d) && looksLikeRoster(d))
   const factDocs = readable.filter((d) => !cretopDocs.includes(d) && !rosterDocs.includes(d) && !holderDocs.includes(d) && !wageDocs.includes(d))
   // D-473 주주명부는 칸을 채우지 않고 맞춰 보는 데만 — '대표이사' 로 적힌 한 사람 = 사업자등록증 대표자면 두 서류가 같은 값
+  // D-1083 이름이 또렷이 다른 회사 서류(재무제표 · 명부 · 주주명부 · 신고서) — 값은 묻기만 하고 그렇다고 알린다
+  const strangers = new Map(readable.map((d) => [d, otherNameOf(d, record)] as const).filter(([, name]) => name !== ''))
+  for (const [d, name] of strangers) if (!cretopDocs.includes(d)) warnings.push(strangerDocNote(d.fileName, name))
+  /** 여럿이면 이 업체 것 가운데 마지막 */
+  const lastOwn = (list: readonly ReadDoc[]) => [...list].reverse().find((d) => !strangers.has(d)) ?? list[list.length - 1]
   const filled = autoFillFromDocs(record, factDocs, now, makeId, holderDocs)
-  let rec = filled.record
+  let rec = withStrangerMemos(filled.record, [...strangers].map(([d, name]) => ({ fileName: d.fileName, name })))
   const entered = [...filled.entered]
   const flagged = [...filled.flagged]
 
@@ -126,7 +141,7 @@ export async function analyzeUploadedDocs(
 
   // 3. 4대보험 명부 — 가장 마지막에 올린 명부 하나
   let roster: DocBatchSummary['roster'] = null
-  const rDoc = rosterDocs[rosterDocs.length - 1]
+  const rDoc = lastOwn(rosterDocs)
   if (rDoc) {
     try {
       const [core, enroll] = await Promise.all([import('../tools/employment/lib/rosterCore'), import('../tools/employment/lib/rosterEnroll')])
@@ -146,7 +161,9 @@ export async function analyzeUploadedDocs(
         // D-378 신고가 끝난 해(작년)의 늘어난 인원 — 그해 신고서에 통합고용세액공제가 없으면 경정청구 신호. 그만둔 사람까지 있는 명부일 때만
         const past = hc && hc.basis === 'history' ? core.rosterHeadcount(parsed.employees, { baseDate: `${hc.cur.year - 1}-12-31`, issueDate: parsed.meta?.issueDate ?? null }) : null
         // D-1073 구독 고객에게는 고용지원금 모듈이 닫혀 있다 — 후보 · 금액 · 신청 기한을 만들지 않는다(예전에는 도구 결과 · 오늘 '놓치면 끝나는 기한' 에 나오고 누르면 없는 화면이었다)
-        if (!basic) rec = withToolResult(rec, {
+        // D-1083 사업장 이름이 다른 명부 — 지원금 후보 · 신청 기한을 이 업체에 붙이지 않는다(직원 수는 아래에서 묻는다)
+        const ours = !strangers.has(rDoc)
+        if (!basic && ours) rec = withToolResult(rec, {
           toolKey: 'employment',
           title: '4대보험 명부 진단',
           verdict: analysis.candidateSubsidyCount > 0 ? 'candidates' : 'none',
@@ -185,16 +202,19 @@ export async function analyzeUploadedDocs(
         const byHand = !empty && (empNow?.source === 'manual' || empNow?.source === 'meeting')
         const wrote = (rec.factMeta?.employeeCount?.updatedAt ?? '').slice(0, 10)
         const newer = !empty && !!issued && was !== active && (byHand ? !!wrote && wrote < issued : issued > (empNow?.asOf ?? '').slice(0, 10))
-        // 명부에 적힌 사업장 이름이 이 업체와 다르면 바꾸지 않고 묻는다
-        const ours = sameCompany(rec, parsed.meta?.workplace ?? '', parsed.meta?.bizNo ?? '')
-        if (empty || (empNow?.source === 'withholding' && empNow.value !== String(active)) || (newer && !byHand && ours)) {
+        if (!ours) {
+          if (was !== active) {
+            rec = withFactCandidates(rec, [{ key: 'employeeCount', value: String(active), source: 'payrollRoster', asOf: issued, ref: `roster:${issued}:${active}`, note: NOTE_OTHER_NAME }], now, makeId)
+            flagged.push({ key: 'employeeCount', label: '직원 수', display: `${active}명`, fileName: rDoc.fileName, note: NOTE_OTHER_NAME })
+          }
+        } else if (empty || (empNow?.source === 'withholding' && empNow.value !== String(active)) || (newer && !byHand)) {
           rec = withFactValue(rec, 'employeeCount', String(active), { source: 'payrollRoster', status: 'entered', asOf: issued, now })
           entered.push({ key: 'employeeCount', label: '직원 수', display: `${active}명${newer && was !== null ? `(전에는 ${was}명)` : ''}`, fileName: rDoc.fileName })
         } else if (newer) {
           rec = withFactCandidates(rec, [{ key: 'employeeCount', value: String(active), source: 'payrollRoster', asOf: issued, ref: `roster:${issued}:${active}`, note: NOTE_CONFLICT }], now, makeId)
           flagged.push({ key: 'employeeCount', label: '직원 수', display: `${active}명`, fileName: rDoc.fileName, note: NOTE_CONFLICT })
         }
-        roster = { fileName: rDoc.fileName, employees: analysis.counts.totalEmp, active: analysis.counts.activeCount, candidates: basic ? 0 : analysis.candidateSubsidyCount, youthDeadlines: basic ? 0 : youth.length }
+        if (ours) roster = { fileName: rDoc.fileName, employees: analysis.counts.totalEmp, active: analysis.counts.activeCount, candidates: basic ? 0 : analysis.candidateSubsidyCount, youthDeadlines: basic ? 0 : youth.length }
       }
     } catch {
       warnings.push(`${rDoc.fileName}: 명부를 읽지 못했습니다${basic ? ' — 직원 수는 회사 정보에 직접 적어 주세요.' : ` — 고용지원금 '4대보험 명부 진단' 에서 직접 올려 주세요.`}`)
@@ -202,14 +222,16 @@ export async function analyzeUploadedDocs(
   }
 
   // 4. D-303 주주명부 — 가장 마지막에 올린 것 하나. 검산이 맞고 주주표가 비어 있을 때만 바로 넣는다(아니면 확인으로)
-  const hDoc = holderDocs[holderDocs.length - 1]
+  const hDoc = lastOwn(holderDocs)
   if (hDoc) {
     const read = readShareholderDoc(hDoc.text, rec.representativeName)
     const sum = read.holders.reduce((a, h) => a + h.shares, 0)
     const display = `주주 ${read.holders.length}명 · ${sum.toLocaleString('ko-KR')}주(${holdersLine(read)})`
     const empty = rec.shareholderRegister.every((r) => !r.name.trim() && !(r.shares > 0))
     const same = !empty && sameHolders(rec.shareholderRegister, read)
-    if (read.holders.length === 0) {
+    if (strangers.has(hDoc)) {
+      if (read.holders.length) flagged.push({ key: 'shareholderRegister', label: '주주명부', display, fileName: hDoc.fileName, note: NOTE_OTHER_NAME })
+    } else if (read.holders.length === 0) {
       warnings.push(`${hDoc.fileName}: 주주명부에서 주주를 찾지 못했습니다 — 절세 설계 › 주주명부에 직접 적어 주세요.`)
     } else if (!read.sure) {
       const why =
@@ -270,7 +292,7 @@ export async function analyzeUploadedDocs(
   const sureCeoInBatch = factDocs.some((d) => { const r = regOf(d); return !!r?.ceoStart && r.ceoStartSure })
   for (const d of factDocs) {
     // D-1073 회사 이름이 다른 서류(번호를 모르는 업체)는 회사 정보에서 먼저 묻는다 — 절세 현황에도 쓰지 않는다
-    if (otherNameOf(d, record)) continue
+    if (strangers.has(d)) continue
     // D-311 부가세 과세표준증명 · 면세 수입금액증명 — 매출은 1번(회사 정보)에서 넣었다. 여기서는 넣은 줄에 해마다 · 전년 대비를 붙인다
     const vat = looksLikeVatCert(d.text, d.fileName) ? readVatCert(d.text) : null
     if (vat) {

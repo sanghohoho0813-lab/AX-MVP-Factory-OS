@@ -9,6 +9,7 @@
  *  - 저장은 업체 기록(payload) 안의 선택 칸 하나(docRequests) — DB 변경 없음. 할 일은 예전처럼 업무 일기(D-314).
  *  - '받음' 판단은 규칙(서류 칸 이름 짝)이다 — AI 아님. 확실하지 않은 줄은 사람이 체크한다. 칸을 지우거나 덮지 않는다.
  */
+import { notOurs } from './docOwner'
 import { sayName } from './sayName'
 import { customerWho } from './customerWho'
 import type { ClientOpsRecord, DocRequest, DocRequestItem, DocumentKey } from '../types/clientOps'
@@ -147,7 +148,7 @@ export function newDocRequest(
   if (!lines.length) return null
   const items: DocRequestItem[] = lines.map((l) => {
     const keys = slotsFor(record, l.label)
-    const had = l.renew || keys.some((k) => record.documents[k]?.received)
+    const had = l.renew || keys.some((k) => record.documents[k]?.received && !notOurs(record.documents[k]?.note))
     return { label: l.label, where: l.where, ...(had ? { had: true } : {}) }
   })
   return {
@@ -179,7 +180,7 @@ export function itemView(record: Pick<ClientOpsRecord, 'customDocuments' | 'docu
   const keys = slotsFor(record, item.label)
   const hit = keys.find((k) => {
     const st = record.documents[k]
-    if (!st?.received) return false
+    if (!st?.received || notOurs(st.note)) return false
     return !item.had || stampOf(st) >= req.sentAtIso
   })
   if (hit) {

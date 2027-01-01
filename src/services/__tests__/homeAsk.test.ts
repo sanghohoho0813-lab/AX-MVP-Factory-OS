@@ -1557,6 +1557,9 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['앱 있어?', 'fn-home-howto'],
     ['말로도 돼?', 'fn-ask-voice'],
     ['업체가 두 번 등록됐어', 'fn-gather'],
+    ['잘못 올린 서류 어떻게 옮겨', 'fn-doc-transfer'],
+    ['다른 회사 서류를 넣었어 어떻게 해', 'fn-doc-transfer'],
+    ['서류를 다른 업체로 옮기려면 어떻게 해', 'fn-doc-transfer'],
     ['같은 업체 합치려면 어떻게 해', 'fn-gather'],
     ['중복된 업체 어떻게 정리해', 'fn-gather'],
   ]

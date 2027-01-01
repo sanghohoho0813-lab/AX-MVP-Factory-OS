@@ -5,6 +5,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, CircleAlert, Copy, FileWarning, FileX, ListChecks, Paperclip } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { josa } from '../../lib/josa'
+import { clientOfMemo, memoOwner } from '../../services/docOwner'
 import type { DocShelfSummary } from '../../services/docShelf'
 import { allDocumentMetas } from '../../services/clientOpsDocuments'
 import { isOtherCell, moveDocTo, moveTargets } from '../../services/docShelf'
@@ -92,6 +94,70 @@ export function DocShelfBar({ summary, onJump, onReview }: { summary: DocShelfSu
 }
 
 /**
+ * D-1083 '다른 업체 서류 같아요' — 서류에 적힌 회사 이름 · 번호가 이 업체와 다른 칸을 맨 위에 한 줄씩.
+ * 새로 올린 것은 값을 넣지 않고 묻는 중이다. 옮기거나 · 이 업체 것이 맞다고 하거나 — 둘 중 하나만 고르면 끝난다.
+ */
+export function StrangerDocsPanel({
+  record,
+  others,
+  busyKey,
+  onTransfer,
+  onKeep,
+  onDetail,
+}: {
+  record: ClientOpsRecord
+  /** 옮길 수 있는 업체 — 비어 있으면 옮기기 단추를 내지 않는다 */
+  others: readonly ClientOpsRecord[]
+  busyKey: string
+  onTransfer: (key: DocumentKey, toId: string) => void
+  onKeep: (key: DocumentKey) => void
+  onDetail: (key: DocumentKey) => void
+}) {
+  const items = allDocumentMetas(record).flatMap((m) => {
+    const d = record.documents[m.key]
+    const owner = d?.fileName ? memoOwner(d.note) : null
+    return owner && d ? [{ key: m.key, label: m.label, file: d.fileName, owner, to: clientOfMemo(owner, others, record.id) }] : []
+  })
+  if (items.length === 0) return null
+  return (
+    <section aria-labelledby="stranger-docs-title" data-testid="stranger-docs" data-guide="fn-doc-transfer" className="flex flex-col rounded-(--radius-panel) border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-4 pt-3 pb-2">
+        <h3 id="stranger-docs-title" className="t-body font-bold text-slate-900">
+          다른 업체 서류 같아요 <span className="text-danger-700">{items.length}개</span>
+        </h3>
+        <p className="t-sub break-keep text-slate-500">적힌 회사가 이 업체와 달라요</p>
+      </div>
+      <ul className="flex flex-col divide-y divide-slate-100 border-t border-slate-100">
+        {items.map((x) => (
+          <li key={x.key} data-stranger-row={x.key} className="flex flex-col gap-2 px-4 py-3">
+            <p className="min-w-0">
+              <span className="t-body block font-semibold [overflow-wrap:anywhere] text-slate-900">{x.owner.name || x.owner.no}</span>
+              <span className="t-sub block [overflow-wrap:anywhere] text-slate-600">{x.owner.sure ? x.file : `${x.label} · ${x.file}`}</span>
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {others.length > 0 && (
+                <button type="button" disabled={busyKey !== ''} onClick={() => onTransfer(x.key, x.to?.id ?? '')} data-testid={`stranger-move-${x.key}`} className="tap t-sub min-h-11 rounded-(--radius-control) border border-slate-300 bg-white px-3 font-semibold break-keep text-slate-900 hover:bg-slate-50 disabled:opacity-50">
+                  {x.to ? `${josa(x.to.companyName || '그 업체', '으로/로')} 옮기기` : '다른 업체로 옮기기'}
+                </button>
+              )}
+              {x.owner.sure ? (
+                <button type="button" onClick={() => onDetail(x.key)} className="tap t-sub min-h-11 px-2 font-semibold text-slate-600 hover:underline" data-testid={`stranger-detail-${x.key}`}>
+                  자세히
+                </button>
+              ) : (
+                <button type="button" disabled={busyKey !== ''} onClick={() => onKeep(x.key)} data-testid={`stranger-keep-${x.key}`} className="tap t-sub min-h-11 px-2 font-semibold text-slate-600 hover:underline disabled:opacity-50">
+                  {busyKey === x.key ? '읽는 중…' : '이 업체 것이 맞아요'}
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/**
  * D-488 '무슨 서류인지 확인' 모음 — 기타 칸마다 큰 카드(PC 약 310px · 휴대폰 약 670px)가 하나씩이라 여러 개면 한참 내려야 했다(대표).
  * 목차 보기 맨 위 판 하나에 한 줄씩(파일 이름 · 고르기 · 자세히). 고르면 맞는 칸으로 옮기고 그 줄은 사라진다.
  * [자세히] 를 누르면 예전 카드가 목차에 펼쳐진다(파일 교체 · 지우기 · 이름 고치기). 지운 기능 없음.
@@ -108,7 +174,8 @@ export function OtherDocsPanel({
   onMove: (next: ClientOpsRecord, to: string, key: DocumentKey) => void
   onDetail: (key: DocumentKey) => void
 }) {
-  const items = allDocumentMetas(record).filter((m) => isOtherCell(m.label) && !!record.documents[m.key]?.fileName)
+  // D-1083 다른 회사 서류로 보이는 것은 바로 위 '다른 업체 서류 같아요' 판에
+  const items = allDocumentMetas(record).filter((m) => isOtherCell(m.label) && !!record.documents[m.key]?.fileName && !memoOwner(record.documents[m.key]?.note ?? ''))
   if (items.length === 0) return null
   return (
     <section aria-labelledby="other-docs-title" data-testid="other-docs" className="flex flex-col rounded-(--radius-panel) border border-slate-200 bg-white">

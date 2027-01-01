@@ -192,13 +192,13 @@ export async function placeReadFile(record: ClientOpsRecord, file: UploadedFile,
     placed.push({ fileName: where, label: c.label, other: other(c.label), numbered: c.numbered, key: c.key })
     docs.push({ key: at.kind === 'existing' ? at.key : c.key, fileName: where, text: p.text, method, docSure: p.placement.sure })
   }
-  const none: DocBatchSummary = { files: 1, entered: [], flagged: [], cretop: null, roster: null, warnings: [], at: nowIso(), placed }
+  const none: DocBatchSummary = { files: 1, entered: [], flagged: [], cretop: null, roster: null, warnings: [], at: nowIso(), placed, before: record }
   const base = { key: put.key, label: put.label, askedAs, foreign: Boolean(foreign) }
   if (read.text.replace(/\s/g, '').length < 10) return { ...base, record: rec, entered: 0, summary: none }
   try {
     const { analyzeUploadedDocs } = await import('./docAutoAnalyze')
     const out = await analyzeUploadedDocs(rec, docs, { now: nowIso(), today: todayLocalDate(), makeId: generateId })
-    return { ...base, record: out.record, entered: out.summary.entered.length, summary: { ...out.summary, files: 1, placed } }
+    return { ...base, record: out.record, entered: out.summary.entered.length, summary: { ...out.summary, files: 1, placed, before: record } }
   } catch {
     return { ...base, record: rec, entered: 0, summary: none }
   }
@@ -215,6 +215,7 @@ export function joinUploads(list: readonly DocBatchSummary[]): DocBatchSummary {
     warnings: list.flatMap((x) => x.warnings),
     at: nowIso(),
     placed: list.flatMap((x) => x.placed ?? []),
+    ...(list[0]?.before ? { before: list[0].before } : {}),
   }
 }
 

@@ -92,6 +92,8 @@ const TOPICS: readonly Topic[] = [
   { key: 'fn-receipt', path: '/money?receipt=1', heard: '영수증으로 비용 적는 법', re: /영수증.{0,12}(적|넣|올리|올려|찍|등록|정리|입력|읽|스캔)/, says: ['영수증 찍어서 비용으로 적을래'], strict: true, not: /보관|몇\s*년|발행|발급|끊|세금\s*계산서|얼마/ },
   { key: 'fn-card', path: '/sales/board?card=1', heard: '명함으로 등록하는 법', re: /명함.{0,10}(등록|추가|저장|입력|넣|찍|읽|스캔)/, says: ['오늘 받은 명함 등록해 줘'], strict: true },
   { key: 'fn-clients-add', path: '/ops/clients?new=1', heard: '업체 등록하는 법', re: /(업체|고객|거래처|회사).{0,8}(등록|추가)/, says: ['새 업체 ○○ 등록해 줘'] },
+  // D-1083 다른 회사 서류가 섞였다는 말 · 옮기는 법
+  { key: 'fn-doc-transfer', path: '/ops/clients', heard: '잘못 온 서류 옮기는 법', re: /(?:잘못|다른\s*(?:업체|회사|고객)\s*(?:것|거|꺼)?)\s*(?:올린|올렸|넣은|넣었|보낸|온|받은)\s*(?:서류|파일|자료)|(?:서류|파일)(?:를|을)?.{0,10}(?:다른|딴|맞는)\s*(?:업체|회사|고객).{0,8}(?:옮기|옮겨|옮길|이동)|(?:서류|파일).{0,10}잘못\s*(?:올리|올렸|넣|보냈|왔)|(?:다른|딴)\s*(?:업체|회사|고객)\s*(?:서류|파일).{0,4}(?:올렸|넣었|들어|왔|섞)/, strict: true },
   { key: 'fn-docs-request', path: '/ops/clients', heard: '서류 요청하는 법', re: /서류.{0,12}(요청|부탁|달라)/, says: ['○○ 서류 요청해 줘'] },
   { key: 'fn-docs-uplink', path: '/ops/clients', heard: '고객에게 서류 받는 법', re: /서류.{0,12}(받|모으|걷)/, says: ['○○ 서류 올리기 링크 줘'] },
   { key: 'fn-docs-upload', path: '/ops/clients', heard: '서류 올리는 법', re: /서류.{0,12}(올리|올려|올릴|넣|등록|저장|찍어)/ },

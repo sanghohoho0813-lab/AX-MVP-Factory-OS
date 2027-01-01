@@ -427,6 +427,13 @@ function normalizeDecided(value: unknown): { decided?: Record<string, { a: 'yes'
 
 /** D-183: 서류 올리기 기록 — 모양이 맞는 것만, 최근 5번 · 줄 수 상한(기록이 끝없이 커지지 않게) */
 export const DOC_UPLOAD_LIMIT = 5
+/** D-1083 서류가 바꾸기 전 값 */
+function factWas(v: unknown): { was?: NonNullable<DocUploadLog['entered'][number]['was']> } {
+  if (!v || typeof v !== 'object') return {}
+  const w = v as Record<string, unknown>
+  if (typeof w.value !== 'string' || w.value === '') return {}
+  return { was: { value: w.value.slice(0, 200), ...(isFactSource(w.source) ? { source: w.source } : {}), ...(w.status === 'entered' || w.status === 'confirmed' || w.status === 'estimated' ? { status: w.status } : {}), ...(typeof w.asOf === 'string' ? { asOf: w.asOf.slice(0, 20) } : {}) } }
+}
 function normalizeDocUploads(value: unknown): { docUploads?: DocUploadLog[] } {
   if (!Array.isArray(value)) return {}
   const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.slice(0, max) : '')
@@ -444,8 +451,8 @@ function normalizeDocUploads(value: unknown): { docUploads?: DocUploadLog[] } {
       id: v.id,
       at: v.at,
       files: n(v.files),
-      placed: arr(v.placed, 60, (x) => (typeof x.fileName === 'string' ? { fileName: str(x.fileName), label: str(x.label), other: x.other === true, numbered: x.numbered === true, ...(x.same === true ? { same: true } : {}) } : null)),
-      entered: arr(v.entered, 40, (x) => (typeof x.key === 'string' ? { key: str(x.key, 80), label: str(x.label, 80), display: str(x.display), ...(typeof x.value === 'string' ? { value: str(x.value) } : {}), fileName: str(x.fileName) } : null)),
+      placed: arr(v.placed, 60, (x) => (typeof x.fileName === 'string' ? { fileName: str(x.fileName), label: str(x.label), other: x.other === true, numbered: x.numbered === true, ...(x.same === true ? { same: true } : {}), ...(typeof x.key === 'string' && x.key ? { key: str(x.key) } : {}) } : null)),
+      entered: arr(v.entered, 40, (x) => (typeof x.key === 'string' ? { key: str(x.key, 80), label: str(x.label, 80), display: str(x.display), ...(typeof x.value === 'string' ? { value: str(x.value) } : {}), ...factWas(x.was), fileName: str(x.fileName) } : null)),
       flagged: arr(v.flagged, 40, (x) => (typeof x.key === 'string' ? { key: str(x.key, 80), label: str(x.label, 80), display: str(x.display), fileName: str(x.fileName), note: str(x.note) } : null)),
       ...(cretop && typeof cretop.fileName === 'string' ? { cretop: { fileName: str(cretop.fileName), filled: Array.isArray(cretop.filled) ? cretop.filled.filter((s): s is string => typeof s === 'string').slice(0, 20) : [] } } : {}),
       ...(roster && typeof roster.fileName === 'string' ? { roster: { fileName: str(roster.fileName), employees: n(roster.employees), active: n(roster.active), candidates: n(roster.candidates), youthDeadlines: n(roster.youthDeadlines) } } : {}),
@@ -653,6 +660,7 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
     ...normalizeDocRequests(value.docRequests),
     ...normalizeNotices(value.notices),
     ...normalizeUploadHint(value.uploadHint),
+    ...(Array.isArray(value.docNames) && value.docNames.some((x) => typeof x === 'string' && x.trim()) ? { docNames: value.docNames.filter((x): x is string => typeof x === 'string' && x.trim() !== '').slice(0, 10).map((x) => x.slice(0, 60)) } : {}),
     ...normalizeApptGo(value.apptGo),
     ...normalizeCaseConsent(value.caseConsent),
     ...normalizeReviews(value.reviews),

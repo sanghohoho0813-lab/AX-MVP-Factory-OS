@@ -171,6 +171,7 @@ const ClientAiTab = lazy(() => import('./ownerAi/ClientAiTab'))
 const loadDocImport = () => import('../components/ops/DocImportModal')
 const loadBulkSheet = () => import('../components/ops/BulkDocUploadSheet')
 const DocResortSheet = lazy(() => import('../components/ops/DocResortSheet').then((m) => ({ default: m.DocResortSheet })))
+const DocTransferSheet = lazy(() => import('../components/ops/DocTransferSheet').then((m) => ({ default: m.DocTransferSheet })))
 const BulkDocUploadSheet = lazy(() => loadBulkSheet().then((m) => ({ default: m.BulkDocUploadSheet })))
 const DocImportModal = lazy(() => loadDocImport().then((m) => ({ default: m.DocImportModal })))
 // D-1055 탭 · 창은 열 때 받는다 — 업체 화면이 처음 열릴 때 보이지도 않는 수금 · 고객 플랫폼 · 보고서 · 계산 규칙까지 받아 가장 늦게 떴다
@@ -259,7 +260,7 @@ import { loadCustomServicesIntoCatalog } from '../services/customServiceService'
 import { useKakao } from '../components/ops/useKakao'
 import { takeKakao } from '../services/kakaoHand'
 import { DocFileActions } from '../components/ops/DocFileActions'
-import { DocKindPicker, DocShelfBar, OtherDocsPanel } from '../components/ops/DocShelfBar'
+import { DocKindPicker, DocShelfBar, OtherDocsPanel, StrangerDocsPanel } from '../components/ops/DocShelfBar'
 import { CriticalIdCheck } from '../components/ops/CriticalIdCheck'
 import { docReviewCounts, docShelfSummary, isOtherCell } from '../services/docShelf'
 import { serviceLine } from '../services/serviceLine'
@@ -473,6 +474,9 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const [bulkShow, setBulkShow] = useState(0)
   /* D-146: 올려 둔 파일 다시 읽어 칸 옮기기 */
   const [resortOpen, setResortOpen] = useState(false)
+  // D-1083 잘못 온 서류를 맞는 업체로 · '이 업체 것이 맞아요'
+  const [transfer, setTransfer] = useState<{ key: DocumentKey; toId: string } | null>(null)
+  const [keepingDoc, setKeepingDoc] = useState('')
   const [autoUploadOpen, setAutoUploadOpen] = useState(false)
   // D-157: 창을 숨기고 뒤에서 올리는 중에 [서류 올리기] 를 또 누르면 그 창을 다시 보인다
   const [uploadShow, setUploadShow] = useState(0)
@@ -610,6 +614,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   // D-1018 같은 분의 다른 기록(신청 링크로 또 들어옴 · 엑셀로 또 옮김) — 팀장 화면을 볼 때는 모으지 않는다(업무 일기는 본인 것만 읽힌다)
   const [peers, setPeers] = useState<ClientOpsRecord[]>([])
   const twins = useMemo(() => (record && !viewingPilot ? twinsOf(record, peers) : []), [record, peers, viewingPilot])
+  /** D-1083 잘못 온 서류를 옮길 수 있는 업체 — 팀장 화면을 볼 때는 없음 */
+  const movableTo = useMemo(() => (record && !viewingPilot ? peers.filter((c) => c.id !== record.id && !c.archivedAt).sort((x, y) => x.companyName.localeCompare(y.companyName, 'ko')) : []), [record, peers, viewingPilot])
   const [gather, setGather] = useState<{ a: ClientOpsRecord; others: ClientOpsRecord[]; manual?: boolean } | null>(null)
   // D-1021 이번 달 한 일 알리기 — 지금 할 것 · [더보기] · ?news=1(말로) 이 같은 창
   const monthNews = useMonthNews({ workspaceId, onSaved: adoptSaved })
@@ -958,6 +964,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
    * D-489 '무슨 서류인가요?' 로 맞는 칸에 옮기면 그 파일을 다시 읽어 회사 정보로(사업자등록증 → 번호 · 설립일 …).
    * 값 넣기 규칙(검산 · 다른 회사 · 이미 적힌 값과 다르면 묻기)은 서류 올리기와 같다. 파일이 클라우드에 있을 때만.
    */
+  /** D-1083 이 업체 것이 맞다 — 그 이름을 기억하고 서류를 다시 읽는다 */
+  const keepHere = async (key: DocumentKey) => {
+    if (keepingDoc || !clientId) return
+    setKeepingDoc(key)
+    try {
+      const { keepDocHere } = await import('../services/docTransfer')
+      const out = await keepDocHere(workspaceId, clientId, key)
+      adoptSaved(out.record)
+      showToast(out.entered ? `이 업체 서류로 읽어 회사 정보 ${out.entered}개를 채웠어요.` : '이 업체 서류로 뒀어요 — 다음부터 이 이름은 묻지 않아요.')
+    } catch {
+      showToast('저장하지 못했어요 — 다시 눌러 주세요.')
+    } finally {
+      setKeepingDoc('')
+    }
+  }
+
   const moveAndReread = (next: ClientOpsRecord, to: string, key: DocumentKey) => {
     void commit(next).then(async (ok) => {
       if (!ok) return
@@ -1556,6 +1578,23 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           }}
           onClose={() => setGather(null)}
         /></Suspense>
+      )}
+
+      {/* D-1083 다른 회사 이름이 적힌 서류 — 올리고 나면 맞춤 추천으로 오니 두 탭 맨 위에 같이(평소에는 안 그림) */}
+      {(tab === 'smart' || tab === 'docs') && (
+        <StrangerDocsPanel
+          record={record}
+          others={movableTo}
+          busyKey={keepingDoc}
+          onTransfer={(key, toId) => setTransfer({ key, toId })}
+          onKeep={(key) => void keepHere(key)}
+          onDetail={(key) => navigate(`/ops/clients/${record.id}?tab=docs&doc=${encodeURIComponent(key)}`)}
+        />
+      )}
+      {transfer && (
+        <Suspense fallback={null}>
+          <DocTransferSheet key={`${record.id}:${transfer.key}`} workspaceId={workspaceId} record={record} docKey={transfer.key} toId={transfer.toId} others={movableTo} onSaved={(next) => adoptSaved(next)} onClose={() => setTransfer(null)} />
+        </Suspense>
       )}
 
       {tab === 'smart' && (
@@ -2279,10 +2318,10 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             <DocResortSheet
               record={record}
               onClose={() => setResortOpen(false)}
-              onApply={(next, moved) => {
+              onApply={(next, moved, marked) => {
                 setResortOpen(false)
                 void commit(next).then((ok) => {
-                  if (ok) showToast(`서류 ${moved}개를 맞는 칸으로 옮겼습니다.`)
+                  if (ok) showToast([moved ? `서류 ${moved}개를 맞는 칸으로 옮겼습니다.` : '', marked ? `다른 회사 이름이 적힌 서류 ${marked}개를 표시했어요 — 서류함 맨 위에서 옮겨 주세요.` : ''].filter(Boolean).join(' '))
                 })
               }}
             />
@@ -2699,6 +2738,11 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                                   })
                                 }}
                               />
+                            )}
+                            {state.fileName && movableTo.length > 0 && (
+                              <button type="button" onClick={() => setTransfer({ key: meta.key, toId: '' })} data-testid={`doc-transfer-${meta.key}`} className="tap t-sub inline-flex min-h-10 items-center px-2 font-medium text-slate-500 hover:text-brand-700 hover:underline">
+                                다른 업체로 옮기기
+                              </button>
                             )}
                           </span>
                           {!uploadable && !state.fileName && (

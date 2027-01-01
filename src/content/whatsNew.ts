@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'doc-transfer',
+    date: '2027-01-01',
+    title: '다른 회사 서류가 섞이면 알려 주고, 한 번에 옮겨요',
+    how: '재무제표 · 가입자 명부 · 주주명부에 적힌 회사 이름이 이 업체와 다르면 값을 바로 넣지 않고 물어봐요. ‘○○로 옮기기’ 를 누르면 파일은 그대로, 숫자까지 맞는 업체로 가요.',
+    path: '/ops/clients',
+    cta: '고객 관리 열기',
+  },
+  {
     id: 'year-docs',
     date: '2027-01-01',
     title: '지난해 서류를 고객마다 골라 부탁해요',
@@ -98,14 +106,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     path: '/marketing/basics?open=intake',
     cta: '상담 신청 링크 보기',
     marketing: true,
-  },
-  {
-    id: 'tax-pack',
-    date: '2026-12-30',
-    title: '부가세 신고 때 세무사에게 보낼 엑셀을 한 번에 만들어요',
-    how: "매출 · 비용의 [적기] › '세무사에게 보낼 자료' 를 누르세요. 들어온 돈 · 쓴 돈이 여섯 달 치 한 파일로 모이고, 계산서를 안 끊은 돈처럼 확인할 것도 짚어 줘요.",
-    path: '/money?tax=1',
-    cta: '자료 만들기',
   },
 ]
 

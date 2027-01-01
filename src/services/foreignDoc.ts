@@ -10,6 +10,7 @@
  * 규칙 계산 — 외부 호출 없음.
  */
 import { bizNoChecksumOk, formatBizNoDigits, readBusinessNumber } from './bizNoRead'
+import { companyKey, nameKey } from './docOwner'
 import { isBizRegCertificate, parseKoreanBusinessDocument } from './koreanDocParser'
 
 /** 회사 이름 · 번호 · 대표자 · 주소가 같이 적힌 증명서 · 확인서(사업자등록증 · 등기부 말고) — D-475 맞춰 보기 · D-476 다른 회사 가려내기 */
@@ -33,13 +34,6 @@ interface DocLike {
 }
 
 const digits = (v: string) => v.replace(/\D/g, '')
-
-function companyKey(name: string): string {
-  return name
-    .replace(/\(\s*주\s*\)|㈜|주식회사|\(\s*유\s*\)|유한회사/g, '')
-    .replace(/\s+/g, '')
-    .toLowerCase()
-}
 
 /** 서류 주인의 번호가 적힌 서류인가 */
 function namesHolder(doc: DocLike): boolean {
@@ -85,13 +79,77 @@ export function foreignDocOf(doc: DocLike, anchor: string, companyName = ''): Fo
   return { no: formatBizNoDigits(no), name }
 }
 
+/** D-1083 회사 숫자가 들어 있는 서류 — 재무제표 · 가입자 명부 · 주주명부 · 세금 신고서(번호가 없거나 작게 적혀 있어 이름으로 가린다) */
+const VALUE_DOC_KEYS = new Set(['financialStatements', 'payrollRoster', 'healthInsurance'])
+const VALUE_DOC_TITLE =
+  /재\s*무\s*상\s*태\s*표|대\s*차\s*대\s*조\s*표|손\s*익\s*계\s*산\s*서|가\s*입\s*자\s*명\s*부|피\s*보\s*험\s*자\s*명\s*부|주\s*주\s*명\s*부|원\s*천\s*징\s*수\s*이\s*행\s*상\s*황|부\s*가\s*가\s*치\s*세[^\n]{0,16}신\s*고\s*서|법\s*인\s*세[^\n]{0,24}신\s*고\s*서|사\s*업\s*장\s*현\s*황\s*신\s*고|세\s*무\s*조\s*정\s*계\s*산\s*서/
+
+const OWNER_LABEL = /(?:^|[\s(（\[|])(?:회\s*사\s*명|상\s*호\s*(?:\(\s*법\s*인\s*명\s*\)|명)?|법\s*인\s*명(?:\s*\(\s*상\s*호\s*\))?|사\s*업\s*장\s*명(?:\s*칭)?|업\s*체\s*명)[ ]*(?:[:：]|[ \t])[ \t]*([^\n\t]{2,60})/gm
+/** '주식회사 한솔테크 (단위 : 원)' — 재무제표 머리의 이름표 없는 줄 */
+const OWNER_UNIT_LINE = /^[ \t]*((?:주식회사|㈜|\(주\))[ ]*[가-힣A-Za-z0-9&·.]{2,20}|[가-힣A-Za-z0-9&·.]{2,20}[ ]*(?:주식회사|㈜|\(주\)))[ \t]*[(（]?[ ]*단\s*위/m
+const NOT_A_NAME = /^(?:성\s*명|이름|주민|자격|번호|사업|취득|상실|입사|단\s*위|과\s*목|제\s*\d|소재지|주\s*소|업태|종목|대표|구분|전화|국민연금|건강보험|고용보험|산재보험|기준|\d)/
+
+/** 서류에 이름표('회사명 : …')와 함께 적힌 회사 이름들 — 없으면 [] */
+export function writtenOwners(text: string): string[] {
+  const out: string[] = []
+  const add = (raw: string) => {
+    const v = raw
+      .split(/[(（]\s*단\s*위|\s단\s*위\s*[:：]|\s{2,}|사업자|사업장|관리\s*번호|등록\s*번호|법인\s*등록|성\s*명|대\s*표|작\s*성|기\s*준\s*일|전\s*화|주\s*소|소\s*재\s*지|\d{3,}/)[0]
+      .replace(/[:：|,·\s]+$/g, '')
+      .trim()
+      .slice(0, 30)
+    if (!v || NOT_A_NAME.test(v) || nameKey(v).length < 2) return
+    out.push(v)
+  }
+  const head = text.slice(0, 6000)
+  for (const m of head.matchAll(OWNER_LABEL)) add(m[1])
+  const unit = OWNER_UNIT_LINE.exec(head)
+  if (unit) add(unit[1])
+  return out
+}
+
+/** 한 글자만 다른 이름인가 — 사진 · 스캔은 글자 하나를 잘못 읽기도 한다 */
+function nearName(a: string, b: string): boolean {
+  if (a.length < 3 || b.length < 3 || Math.abs(a.length - b.length) > 1) return false
+  if (a.length === b.length) return [...a].filter((c, i) => c !== b[i]).length <= 1
+  const [s, l] = a.length < b.length ? [a, b] : [b, a]
+  return [...l].some((_, i) => l.slice(0, i) + l.slice(i + 1) === s)
+}
+
+/**
+ * D-1083 재무제표 · 명부 · 주주명부 · 신고서에 이름표와 함께 적힌 회사 이름이 이 업체와 다르면 그 이름(아니면 '').
+ * 예전에는 번호가 적힌 증명서만 가려서, 다른 회사 재무제표를 넣으면 그 회사 매출 · 직원 수 · 주주표가 말없이 이 업체 것이 됐다.
+ * 가게 이름 · 줄인 이름으로 적어 둔 업체일 수도 있어 '다른 회사' 라고 단정하지 않고 묻는다. 대표자가 같은 것은 근거로 보지 않는다(한 분이 회사 둘인 경우가 바로 섞이는 경우다).
+ */
+function strangerOwner(doc: DocLike, record: { businessNumber: string; companyName: string; representativeName?: string; contactName?: string; docNames?: readonly string[] }): string {
+  if (!(VALUE_DOC_KEYS.has(doc.key) || VALUE_DOC_TITLE.test(doc.text.slice(0, 3000)))) return ''
+  const mine = nameKey(record.companyName)
+  if (mine.length < 2) return ''
+  // 상담 신청으로 들어와 아직 사람 이름뿐인 기록은 회사 이름을 모르는 것이다 — 견주지 않는다
+  if ([record.representativeName, record.contactName].some((v) => v && nameKey(v) === mine)) return ''
+  const own = digits(record.businessNumber)
+  if (own.length === 10 && digits(doc.text).includes(own)) return ''
+  const owners = writtenOwners(doc.text)
+  if (owners.length === 0) return ''
+  const known = new Set((record.docNames ?? []).map(nameKey))
+  const same = (name: string) => {
+    const k = nameKey(name)
+    if (known.has(k)) return true
+    return k.includes(mine) || mine.includes(k) || (doc.method === 'ocr' && nearName(k, mine))
+  }
+  if (owners.some(same) || nameKey(doc.text.slice(0, 600)).includes(mine)) return ''
+  return owners[0]
+}
+
 /**
  * D-1073 업체 번호를 아직 모를 때 — 서류에 적힌 회사 이름이 이 업체 이름과 다르면 그 이름(아니면 '').
  * 다른 회사 서류일 수도 · 가게 이름으로 적어 둔 새 고객일 수도 있다. 그래서 '다른 회사' 라고 하지 않고, 그 서류의 값은 바로 넣지 않고 묻는다
  * (예전에는 번호가 빈 새 고객에게 다른 회사 사업자등록증을 넣으면 번호 · 대표자 · 주소가 말없이 그 회사 것이 됐다).
  * 대표자가 같거나 글 안에 이 업체 이름이 있으면 같은 곳으로 본다.
  */
-export function otherNameOf(doc: DocLike, record: { businessNumber: string; companyName: string; representativeName?: string }): string {
+export function otherNameOf(doc: DocLike, record: { businessNumber: string; companyName: string; representativeName?: string; contactName?: string; docNames?: readonly string[] }): string {
+  const stranger = strangerOwner(doc, record)
+  if (stranger) return stranger
   const own = digits(record.businessNumber)
   if (own.length === 10 && bizNoChecksumOk(own)) return ''
   if (!(namesHolder(doc) || doc.key === 'corporateRegistry')) return ''
@@ -107,6 +165,10 @@ export function otherNameOf(doc: DocLike, record: { businessNumber: string; comp
   return name
 }
 
+/** D-1083 이름이 다른 서류 — 화면 한 줄 · 서류 칸 메모 */
+export function strangerDocNote(fileName: string, name: string): string {
+  return `${fileName}: 서류에 적힌 회사 이름이 '${name}' 이라 바로 넣지 않았어요 — 이 업체 것이 맞으면 '확인할 정보' 에서 맞다고 하고, 아니면 서류함에서 그 업체로 옮겨 주세요.`
+}
 /** 화면 한 줄 */
 export function foreignDocNote(fileName: string, f: ForeignDoc, anchor: string): string {
   return `${fileName}: 다른 회사(${f.name ? `${f.name} · ` : ''}${f.no}) 서류 같아 회사 정보에 쓰지 않았어요(이 업체 ${formatBizNoDigits(anchor)}). 다른 회사 것이면 서류 탭에서 지워 주세요.`

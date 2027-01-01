@@ -13,6 +13,7 @@
  *  6) 진행 중인데 다음 할 일이 비어 있음
  */
 
+import { notOurs } from './docOwner'
 import { fundingFactsOf, isWaiting, lateTogether, laterOfSameMonthly, notDueYet, quietMonth } from './feeStatus'
 import type {
   AlertSeverity,
@@ -139,7 +140,8 @@ export function documentStatus(
     daysLeft,
     expired,
     expiringSoon,
-    usable: state.received && !expired,
+    // D-1083 다른 회사 서류로 표시된 칸은 이 업체 서류로 쓰지 않는다
+    usable: state.received && !expired && !notOurs(state.note),
   }
 }
 
