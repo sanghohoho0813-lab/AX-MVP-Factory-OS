@@ -24,7 +24,7 @@ import { NOTICE_KIND_WORD, againNoticeNow, outboundNotices, type OutboundNotice 
 import { recontactOf } from '../../services/recontact'
 import { referAskedNotice } from '../../services/referral'
 import { reviewAskedNotice } from '../../services/clientReviews'
-import { contractStageOf, type ClientOpsRecord, type DocumentKey, type FeeItem } from '../../types/clientOps'
+import { contractStageOf, isGrantApp, type ClientOpsRecord, type DocumentKey, type FeeItem } from '../../types/clientOps'
 import { useToast } from '../ui/toastContext'
 
 export interface ClientActState {
@@ -60,7 +60,7 @@ export function useClientAct(deps: {
   const pendingDoc = useRef<{ cmd: DocTick; clientId: string; targets: DocTarget[] } | null>(null)
   const pendingDate = useRef<{ cmd: DocDate; clientId: string } | null>(null)
   /** D-904 한 번 누르면 할 영업 단계 · 업체 정보 고치기(가리키는 말로 이어받은 것) — 누를 때 그때의 기록으로 다시 정한다 */
-  const pendingApply = useRef<{ clientId: string; pick: (m: typeof import('../../services/command/clientEditResult'), record: ClientOpsRecord) => ActOutcome } | null>(null)
+  const pendingApply = useRef<{ clientId: string; pick: (m: typeof import('../../services/command/clientEditResult'), record: ClientOpsRecord) => ActOutcome | Promise<ActOutcome> } | null>(null)
   const clearPending = () => {
     pending.current = null
     pendingSent.current = null
@@ -170,12 +170,12 @@ export function useClientAct(deps: {
   }
 
   /** D-775 · D-776 영업 단계 · 업체 정보 — 무엇을 할지는 clientEditResult 가 정한다(여기는 저장 · 되돌리기만) */
-  const apply = async (q: string, pick: (m: typeof import('../../services/command/clientEditResult')) => ActOutcome, ask?: { clientId: string; name: string; pick: (m: typeof import('../../services/command/clientEditResult'), record: ClientOpsRecord) => ActOutcome }) => {
+  const apply = async (q: string, pick: (m: typeof import('../../services/command/clientEditResult')) => ActOutcome | Promise<ActOutcome>, ask?: { clientId: string; name: string; pick: (m: typeof import('../../services/command/clientEditResult'), record: ClientOpsRecord) => ActOutcome | Promise<ActOutcome> }) => {
     clearPending()
     setState({ q, result: null, busy: true })
     try {
       const mod = await import('../../services/command/clientEditResult')
-      const out = pick(mod)
+      const out = await pick(mod)
       // D-904 가리키는 말로 이어받은 것 — 바로 저장하지 않고 무엇이 어떻게 바뀌는지 보여 준 뒤 한 번 누르게(이미 그 값 · 막힌 단계 · 계약 완료 창은 저장이 아니라 그대로)
       if (ask && out.type === 'write') {
         pendingApply.current = { clientId: ask.clientId, pick: ask.pick }
@@ -222,10 +222,18 @@ export function useClientAct(deps: {
     void apply(raw.trim(), (m) => m.stageOutcome(cmd, record), cmd.ask ? { clientId: record.id, name: record.companyName, pick: (m, r) => m.stageOutcome(cmd, r) } : undefined)
     return true
   }
+  /** D-1080 '○○ 정책자금 접수했어' — 준비 중인 정책자금 건이 있나(없으면 그 말의 다음 뜻 — 할 일 끝내기로) */
+  const fundWaits = (cmd: ClientEditCommand): boolean => !!depsRef.current.records().find((r) => r.id === cmd.clientId)?.fundingApplications.some((a) => (a.status === 'watching' || a.status === 'preparing') && !isGrantApp(a))
   const runEdit = (raw: string, cmd: ClientEditCommand): boolean => {
     const record = depsRef.current.records().find((r) => r.id === cmd.clientId)
     if (!record) return false
     const basic = depsRef.current.basic?.() ?? false
+    // D-1080 정책자금 신청 준비 · 접수 — 판정을 부르므로 말했을 때만 들여온다
+    if (cmd.fund) {
+      const fund = async (r: ClientOpsRecord) => (await import('../../services/command/fundAct')).fundOutcome(cmd, r, todayLocalDate())
+      void apply(raw.trim(), () => fund(record), cmd.ask ? { clientId: record.id, name: record.companyName, pick: (_m, r) => fund(r) } : undefined)
+      return true
+    }
     void apply(raw.trim(), (m) => m.editOutcome(cmd, record, undefined, basic), cmd.ask ? { clientId: record.id, name: record.companyName, pick: (m, r) => m.editOutcome(cmd, r, undefined, basic) } : undefined)
     return true
   }
@@ -456,6 +464,7 @@ export function useClientAct(deps: {
     runFee: run,
     runStage,
     runEdit,
+    fundWaits,
     runSent,
     runDoc,
     runDate,

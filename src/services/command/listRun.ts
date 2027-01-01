@@ -5,8 +5,11 @@
  *  - 영업 단계 · 현황 = 영업 보드(groupBySalesStage)
  * 줄에는 회사 이름과 그 화면의 값만(사람 이름 · 전화 없음). 무거운 판정을 부르므로 runner 가 그때 import 한다.
  */
-import type { ClientOpsRecord, SalesStage } from '../../types/clientOps'
-import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, serviceStateOf } from '../../types/clientOps'
+import type { ClientOpsRecord, FundingApplication, SalesStage } from '../../types/clientOps'
+import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, isGrantApp, isGrantBookmark, serviceStateOf } from '../../types/clientOps'
+import { isFundOrg } from '../fundApply'
+import { applyRunText, applyStage } from '../grants/grantApply'
+import { sayName } from '../sayName'
 import { SERVICES, SERVICE_STATUS_LABEL, isServiceTouched } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, documentsWithExpiry, missingDocumentsFor } from '../clientOpsAlerts'
 import { allDocumentMetas } from '../clientOpsDocuments'
@@ -274,6 +277,22 @@ function workResult(ask: ListAsk, live: readonly ClientOpsRecord[]): CommandResu
   }
 }
 
+/** D-1080 신청 준비 중 · 결과를 기다리는 곳 — 신청 탭의 값 그대로(신청하는 날이 가까운 것부터) */
+function applyResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
+  const want = ask.apply ?? { at: 'preparing' as const, of: '' as const }
+  const mine = (a: FundingApplication) => (want.of === '' ? true : want.of === 'grant' ? isGrantApp(a) : want.of === 'fund' ? !isGrantApp(a) : isFundOrg(a, want.of))
+  const rows = live.flatMap((r) =>
+    r.fundingApplications
+      .filter((a) => !isGrantBookmark(a) && applyStage(a) === want.at && mine(a))
+      .map((a) => {
+        const on = want.at === 'waiting' ? a.resultDueDate || a.submittedAt : a.applyOpenDate && a.applyOpenDate >= today ? a.applyOpenDate : a.applyDueDate
+        return { name: r.companyName, value: `${sayName(a.programName) || '신청'} · ${applyRunText(r, a, today)}`, rank: on ? -Date.parse(`${on.slice(0, 10)}T00:00:00Z`) : -8e15 }
+      }),
+  )
+  const res = listResult(ask, rows, ask.heard.replace(/\s*업체$/, ''), { label: '지원사업 신청 준비 열기', path: '/grants?view=applying' }, '', `${ask.heard}가 없어요 — 업체 화면 › 신청 탭에 적어 둔 것만 세요`)
+  return { ...res, links: want.of === 'kosme' || want.of === 'semas' || want.of === 'fund' ? [{ label: '정책자금 공고 · 내 업체 열기', path: `/tools/policy-funding/notice${want.of === 'semas' ? '?of=semas' : ''}` }] : res.links, notes: ['업체 화면 › 신청 탭에 적어 둔 상태 그대로예요(보관한 업체는 뺌)'] }
+}
+
 function rankResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
   if (ask.by === 'signedIn' || ask.by === 'addedIn') return spanResult(ask, live, today)
   const by = ask.by ?? 'contract'
@@ -432,6 +451,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'rank') return rankResult(ask, live, today)
   if (ask.key === 'seg') return segResult(ask, live, today)
   if (ask.key === 'work') return workResult(ask, live)
+  if (ask.key === 'apply') return applyResult(ask, live, today)
   if (ask.key === 'docq') return docQueryResult(ask, live, today)
   if (ask.key === 'cert') return certResult(ask, live, today)
   if (ask.key === 'care' && ask.care === 'loose') {

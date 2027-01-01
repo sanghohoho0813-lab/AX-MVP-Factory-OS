@@ -10,7 +10,7 @@
  */
 
 import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
-import { isCustomDocumentKey, isGrantBookmark } from '../types/clientOps'
+import { isCustomDocumentKey, isGrantApp, isGrantBookmark } from '../types/clientOps'
 import { openDoc } from './openDoc'
 import { SERVICE_STATUS_LABEL, serviceFullName } from '../content/clientOpsCatalog'
 import { sayName } from './sayName'
@@ -174,7 +174,7 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
   const selectedApps = record.fundingApplications.filter((a) => a.status === 'selected' && inRange(dayOf(a.resultAt)))
   const selectedCount = selectedApps.length
   // 손으로 적은 건은 정책자금일 수도 · 지원사업일 수도 있다 — 이름에 융자 · 자금 · 보증이 적힌 것만 정책자금으로 본다(모르면 예전처럼 지원사업)
-  const loans = selectedApps.filter((a) => !a.noticeId && !a.docs && /자금|융자|대출|보증/.test(a.programName) && !/지원\s*사업|지원금|보조금|바우처/.test(a.programName)).length
+  const loans = selectedApps.filter((a) => !isGrantApp(a) && /자금|융자|대출|보증/.test(a.programName) && !/지원\s*사업|지원금|보조금|바우처/.test(a.programName)).length
   const selectedWord = !loans ? '지원사업 선정' : loans === selectedCount ? '정책자금 승인' : '자금 · 지원사업 선정'
   const selectedMoneyWord = !loans ? '선정된 지원금' : loans === selectedCount ? '승인된 정책자금' : '선정 · 승인된 자금'
 

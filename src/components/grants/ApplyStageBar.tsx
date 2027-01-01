@@ -6,7 +6,7 @@ import { SmsButton } from '../ops/SmsButton'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Copy, Megaphone, Send, Wallet, XCircle } from 'lucide-react'
-import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
+import { isGrantApp, type ClientOpsRecord, type FundingApplication } from '../../types/clientOps'
 import { applyNews, applyStage, successFeeAmount, withApplyExecuted, withApplyResult, withApplySubmitted, withResultDueDate, withSuccessFee, type ApplyNewsKind } from '../../services/grants/grantApply'
 import { depositsOf } from '../../services/grants/deposits'
 import { feeFamily, openFirst } from '../../services/feeParts'
@@ -52,7 +52,7 @@ export function ApplyStageBar({
 }) {
   const stage = applyStage(app)
   // D-1032 손으로 적은 건(정책자금 등) — 접수 · 결과 · 알리기는 같이 쓰고, 성공보수 걸기만 없다(계약의 성공보수가 따로 있어 받을 돈이 두 번 생긴다 D-211). 들어온 돈은 위 '실제 입금액' 칸에
-  const byHand = !app.docs && !app.noticeId
+  const byHand = !isGrantApp(app)
   const [resultDue, setResultDue] = useState(app.resultDueDate ?? '')
   const [amount, setAmount] = useApproved(app)
   const [rate, setRate] = useState<number | null>(10)

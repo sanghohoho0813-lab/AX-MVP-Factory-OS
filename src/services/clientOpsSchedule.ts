@@ -168,6 +168,23 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
     })
   }
 
+  // D-1080 신청을 받기 시작하는 날(정책자금) — 그날 낼 수 있게
+  for (const app of record.fundingApplications) {
+    if (!app.applyOpenDate || app.applyOpenDate === app.applyDueDate || !(app.status === 'watching' || app.status === 'preparing') || app.applyOpenDate < today) continue
+    out.push({
+      id: `${record.id}:funding-open:${app.id}`,
+      date: app.applyOpenDate,
+      kind: 'funding',
+      clientId: record.id,
+      clientName: name,
+      title: `신청 시작 — ${app.programName || '정책자금'}`,
+      detail: fundingDetail(record, app, today, true),
+      serviceKey: 'policyFund',
+      done: false,
+      daysLeft: daysLeftFrom(today, app.applyOpenDate),
+    })
+  }
+
   // D-152: 접수한 신청의 결과 발표 예정일 — 지나면 '결과 적기' 를 챙기게 남는다
   for (const app of record.fundingApplications) {
     if (!app.resultDueDate || !(app.status === 'submitted' || app.status === 'reviewing')) continue

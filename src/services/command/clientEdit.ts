@@ -80,7 +80,7 @@ export function stageCommand(text: string, clients: readonly NamedClient[] = [],
   return { clientId: ids[0], stage: hit[0], heard: `${name} 영업 단계 → ${SALES_STAGE_LABEL[hit[0]]}` }
 }
 
-export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail' | 'industry' | 'salesSource' | 'salesReferrer' | 'salesInterest' | 'salesFee' | 'feeDue' | 'service' | 'monthlyFee'
+export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail' | 'industry' | 'salesSource' | 'salesReferrer' | 'salesInterest' | 'salesFee' | 'feeDue' | 'service' | 'monthlyFee' | 'fund'
 
 /** 사실 창고 칸에 적는 값 — 회사 숫자(D-800 `TalkNumber`)와 회사 기본 정보(D-839 주소 · 설립일 · 사업자등록번호) */
 export interface EditFact {
@@ -115,11 +115,13 @@ export interface ClientEditCommand {
   svc?: { key: string; label: string; status: ServiceStatus }
   /** D-1019 매달 받는 돈 — 며칠인지 안 말했으면 day 는 null(넣지 않고 물어본다) */
   monthly?: { name: string; amount: number; day: number | null; months?: number; from?: number | 'next'; until?: number }
+  /** D-1080 정책자금 신청 준비 · 접수 — org '' = 기관을 말하지 않음 */
+  fund?: { do: 'start' | 'submitted'; org: 'kosme' | 'semas' | '' }
   /** 'N월분' 이라고 말한 달(받기로 한 날 고치기) */
   feeMonth?: number
 }
 
-export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일', industry: '업종', salesSource: '유입 경로', salesReferrer: '소개한 사람', salesInterest: '관심 분야', salesFee: '예상 수수료', feeDue: '받기로 한 날', service: '업무 상태', monthlyFee: '매달 받는 돈' }
+export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일', industry: '업종', salesSource: '유입 경로', salesReferrer: '소개한 사람', salesInterest: '관심 분야', salesFee: '예상 수수료', feeDue: '받기로 한 날', service: '업무 상태', monthlyFee: '매달 받는 돈', fund: '정책자금 신청' }
 
 const EDIT_VERB = /(바꿔|고쳐|수정|변경|정정|업데이트|(?:로|으로)\s*(?:해\s*줘|해줘|해\s*주세요|적어|넣어))/
 const PHONE = /(0\d{1,2})[-\s.]?(\d{3,4})[-\s.]?(\d{4})/
@@ -373,4 +375,31 @@ export function serviceStatusCommand(text: string, clients: readonly NamedClient
     svc: { key: svc.key, label: svc.label, status: svc.status },
     ...(SVC_ORDER.test(t) ? {} : { ask: true }),
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* D-1080 말로 정책자금 신청 — '○○ 중진공 신청 준비해 줘' · '○○ 정책자금 접수했어'                        */
+/* ------------------------------------------------------------------ */
+
+const FUND_KOSME = /중진공|중소\s*벤처\s*기업\s*진흥/
+const FUND_SEMAS = /소진공|소상공인\s*(?:시장\s*진흥|정책\s*자금|자금|대출)|성장\s*촉진\s*자금|신용\s*취약/
+const FUND_ANY = /정책\s*자금/
+/** 준비를 시키는 말 — '신청해 줘' 도 준비까지만 한다(신청은 대표님이 직접 낸다) */
+const FUND_START = /신청\s*(?:준비\s*)?(?:를|을|좀)?\s*(?:시작\s*)?(?:해\s*줘|해줘|해\s*주세요|하자|할게|걸어\s*줘|넣어\s*줘|해\s*(?:놔|둬))/
+const FUND_SENT = /(?:신청서?|접수|제출)\s*(?:를|을|도|까지)?\s*(?:했|냈|넣었|마쳤|완료\s*했|끝냈)(?:어|다|음|어요|습니다)?\s*[.!~]*$/
+const FUND_NOT = /서류|문구|문자|카톡|안내|알려|보여|메모|기록|일정|할\s*일|약속|미팅|전화|까지|때|면\s|언제|얼마/
+
+export function fundCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, basic = false): ClientEditCommand | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 8 || t.length > 50 || FUND_NOT.test(t) || HAS_DATE.test(t) || negated(t) || askish(t)) return null
+  const org = FUND_SEMAS.test(t) ? 'semas' : FUND_KOSME.test(t) ? 'kosme' : ''
+  if (!org && !FUND_ANY.test(t)) return null
+  const sent = FUND_SENT.test(t)
+  // 구독 고객 계정에는 정책자금 판정이 닫혀 있다 — 접수했다는 말(손으로 적은 건)만
+  if (!sent && (basic || !FUND_START.test(t))) return null
+  const ids = findClients(t, clients, aliases)
+  if (ids.length !== 1) return null
+  const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
+  const what = org === 'kosme' ? '중진공' : org === 'semas' ? '소상공인 자금' : '정책자금'
+  return { clientId: ids[0], field: 'fund', value: sent ? 'submitted' : 'start', heard: sent ? `${name} ${what} 접수` : `${name} ${what} 신청 준비`, fund: { do: sent ? 'submitted' : 'start', org }, ...(sent ? { ask: true } : {}) }
 }

@@ -329,6 +329,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       if (!keep) for (const f of fs) f()
     }
     let plan = planCommand(raw, planCtx)
+    if (plan?.kind === 'client-edit' && plan.cmd.fund?.do === 'submitted' && !clientAct.fundWaits(plan.cmd)) plan = planCommand(raw, { ...planCtx, skip: ['client-edit'] })
     // D-797 · D-798 '○○ 안내 보냈어' · '○○ 사업자등록증 받았어' — 맞는 안내 · 서류가 없으면 가로채지 않고 그 말의 다음 뜻(할 일 끝내기 · 보통 물음)으로
     if (plan?.kind === 'sent-tick' || plan?.kind === 'doc-tick') {
       const took = plan.kind === 'sent-tick' ? clientAct.runSent(raw, plan.cmd) : clientAct.runDoc(raw, plan.cmd)

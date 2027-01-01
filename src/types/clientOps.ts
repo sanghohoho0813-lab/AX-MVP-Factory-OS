@@ -340,6 +340,13 @@ export interface FundingApplication {
   retryPlan?: 'retry' | 'skip'
   /** D-641 다시 도전 건 — 지난번 떨어진 건의 id(그 까닭 · '이번엔 이것부터' 를 보여 준다) */
   retryOf?: string
+  /**
+   * D-1080 정책자금 공고에서 만든 건 — 기관 · 자금 · 공고의 해. 지원사업이 아니라 융자라서 계약의 '정책자금 조건' 성공보수와 이어진다
+   * (지원사업인지 가르는 것은 `isGrantApp` 한 곳).
+   */
+  fund?: { org: 'kosme' | 'semas'; key: string; year: number }
+  /** D-1080 신청을 받기 시작하는 날(YYYY-MM-DD) */
+  applyOpenDate?: string
   createdAt: string
   updatedAt: string
 }
@@ -399,6 +406,14 @@ export const CONTRACT_STAGE_CHOICES: ContractStage[] = ['pre', 'signed']
  */
 export function isGrantBookmark(a: Pick<FundingApplication, 'status' | 'noticeId' | 'docs'>): boolean {
   return a.status === 'watching' && !!a.noticeId && !a.docs
+}
+
+/**
+ * 지원사업 공고로 만든 신청 건인가 — 아니면 정책자금(융자 · 보증 · 손으로 적은 건).
+ * 지원금은 정책자금 조달이 아니어서(D-211) 성공보수 · 진행판 · 보고서가 둘을 따로 센다. D-1080 정책자금 건에도 낼 서류(docs)가 생겨 서류만으로는 가르지 못한다.
+ */
+export function isGrantApp(a: Pick<FundingApplication, 'noticeId' | 'docs' | 'fund'>): boolean {
+  return !a.fund && (!!a.noticeId || !!a.docs)
 }
 
 export function contractStageOf(status: ClientOpsStatus): ContractStage {

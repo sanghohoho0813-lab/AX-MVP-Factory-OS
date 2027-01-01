@@ -10,7 +10,9 @@
  * 전문 모듈 판정은 고객 계정(기본 OS)에 닫는다(길잡이가 막는다 — D-563).
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { serviceStateOf } from '../../types/clientOps'
+import { isGrantApp, isGrantBookmark, serviceStateOf } from '../../types/clientOps'
+import { applyRunText, applyStage } from '../grants/grantApply'
+import { sayName } from '../sayName'
 import { josa } from '../../lib/josa'
 import { SERVICES, SERVICE_STATUS_LABEL, isServiceTouched } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, documentStatus, documentsWithExpiry } from '../clientOpsAlerts'
@@ -52,6 +54,7 @@ const TEXT_DO = /(줘|주세요|보여|알려|뭐|복사|만들어|써|작성|�
 const TEXT_FREE = /(감사|축하|사과|거절|견적|제안서|소개|홍보|후기|명절|새해|추석|설날|답장|위로|안부)/
 /** 말한 낱말 → 안내 종류(보낼 문구 D-773 · 말로 [보냈어요] D-797 이 같이 쓴다) */
 export const TEXT_KINDS: readonly [NoticeKind[], RegExp, string][] = [
+  [['apply'], /신청\s*(?:하는\s*)?(?:날|일)\s*(?:안내|알림|문자|문구|카톡)|접수일?\s*(?:안내|문자|문구|카톡)/, '신청하는 날 안내'],
   [['meet'], /약속|미팅|방문|상담\s*(?:일정|안내)|일정\s*안내/, '약속 안내'],
   [['docs', 'got'], /서류/, '서류'],
   [['fee'], /입금|잔금|계약금|성공\s*보수|수금|미수|청구|돈/, '입금 안내'],
@@ -271,6 +274,10 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
         rows.push({ label: m.label, value: `${SERVICE_STATUS_LABEL[st.status]}${due ? ` · 목표 ${due}` : ''}${count ? ` · ${count.all}개 중 ${count.done}개 끝` : ''}${st.nextStep.trim() ? ` · 다음: ${st.nextStep.trim().slice(0, 40)}${md(count?.next?.due ?? '') ? ` (${md(count?.next?.due ?? '')}까지)` : ''}` : ''}`, strong: picked(m) || (only && sorted.length === 1) })
       }
       if (sorted.length > 8) notes.push(`그 밖에 ${sorted.length - 8}개 — 업무 탭에서 볼 수 있어요`)
+      // D-1080 진행 중인 신청(정책자금 · 지원사업) — '정책자금 어디까지 됐어' 에 신청하는 날 · 서류 수까지
+      for (const a of record.fundingApplications.filter((x) => !isGrantBookmark(x) && (applyStage(x) === 'preparing' || applyStage(x) === 'waiting')).slice(0, 4)) {
+        rows.push({ label: sayName(a.programName) || '신청', value: applyRunText(record, a, today), strong: only && !isGrantApp(a) && /정책자금|중진공|소상공인|신청/.test(said) })
+      }
       if (!touched.length && fields.length > 1) heads.push('시작한 업무 없음')
       if (!touched.length && fields.length === 1) notes.push('업무 칸에 적어 둔 것이 아직 없어요 — 업체 화면 › 업무 탭에서 상태 · 다음 할 일을 적으면 여기서 보여요')
       const doing = touched.filter((m) => serviceStateOf(record.services, m.key).status === 'in_progress' || serviceStateOf(record.services, m.key).status === 'waiting_client').length

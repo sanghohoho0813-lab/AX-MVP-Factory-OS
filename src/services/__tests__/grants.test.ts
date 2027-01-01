@@ -71,6 +71,7 @@ import { strandedFee, withFundingEdit, withoutFundingMoney, withoutStranded } fr
 import { DECISION_BULK_KINDS, buildDecisions, paymentReminderMessage, undoDecision, weekdayOnOrAfter, withDecisionAnswer } from '../decisions'
 import { buildClientAlerts } from '../clientOpsAlerts'
 import { applyAsks } from '../grants/applyFollow'
+import { runFundApply, runFundSay } from './fundApplyCases'
 import { clip, grantBriefOf } from '../grants/grantBrief'
 import { digestAiContext, readDigestAi, safeOpinion } from '../grants/digestAi'
 import { DIGEST_LIMIT, defaultDigestPicks, digestCandidates, digestExtra, digestHistory, digestMessage, digestSheet, digestSummary, noticeDay, sentIndexOf, type DigestItem } from '../grants/grantDigest'
@@ -1841,6 +1842,10 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   const ctx = JSON.stringify(digestAiContext(ms, '경기 화성시 · 제조업 · 업력 5년', '12월 31일'))
   check('AO6 보내는 것 — 공고 글과 지역 · 업종 · 업력만 · 확인할 조건', ctx.includes('화성시') && ctx.includes('직원 수') && ctx.includes('"g3"') && !/010-|대표자/.test(ctx), ctx.slice(0, 400))
 }
+
+// D-1080 정책자금 신청 준비
+runFundApply(check)
+await runFundSay(check)
 
 console.log(`\ngrants: ${pass} passed, ${fail} failed`)
 if (fail > 0) process.exit(1)

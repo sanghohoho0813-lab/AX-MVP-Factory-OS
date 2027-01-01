@@ -604,6 +604,9 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
           // D-151: 공고에서 만든 신청 준비 — 없던 기록은 그대로 없다
           ...(typeof a.noticeId === 'string' && a.noticeId ? { noticeId: a.noticeId.slice(0, 80) } : {}),
           ...(typeof a.noticeUrl === 'string' && /^https?:\/\//.test(a.noticeUrl) ? { noticeUrl: a.noticeUrl.slice(0, 500) } : {}),
+          // D-1080 정책자금 공고에서 만든 건 — 없던 기록은 그대로 없다
+          ...(a.fund && (a.fund.org === 'kosme' || a.fund.org === 'semas') && typeof a.fund.key === 'string' && Number.isInteger(a.fund.year) ? { fund: { org: a.fund.org, key: a.fund.key.slice(0, 40), year: a.fund.year } } : {}),
+          ...(typeof a.applyOpenDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.applyOpenDate) ? { applyOpenDate: a.applyOpenDate } : {}),
           ...(typeof a.applyDueTime === 'string' && /^\d{2}:\d{2}$/.test(a.applyDueTime) ? { applyDueTime: a.applyDueTime } : {}),
           ...(typeof a.resultDueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.resultDueDate) ? { resultDueDate: a.resultDueDate } : {}),
           ...(typeof a.successFeeId === 'string' && a.successFeeId ? { successFeeId: a.successFeeId } : {}),

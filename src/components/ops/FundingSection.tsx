@@ -14,6 +14,7 @@ import { Button } from '../ui/Button'
 import { WonInput } from '../ui/WonInput'
 import { HelpHeading } from '../ui/fold'
 import { Panel } from '../ui/Panel'
+import { fundDayShort } from '../../services/fundDay'
 import { GrantApplyChecklist } from '../grants/GrantApplyChecklist'
 import { ApplyStageBar } from '../grants/ApplyStageBar'
 import { RejectRetryRow, RetryOfLine } from '../grants/RejectRetryRow'
@@ -60,7 +61,7 @@ function removeAsk(record: ClientOpsRecord, app: FundingApplication): string {
 }
 
 /** 날짜 한 칸 — 비우거나 못 읽은 날은 넘기지 않는다 */
-function DayField({ label, name, value, max, onDay, testId }: { label: string; name: string; value: string | null | undefined; max: string; onDay: (day: string) => void; testId: string }) {
+function DayField({ label, name, value, max = '2099-12-31', onDay, testId }: { label: string; name: string; value: string | null | undefined; /** 지난 날만 받는 칸 — 안 넘기면 앞날도 */ max?: string; onDay: (day: string) => void; testId: string }) {
   return (
     <label className="text-[0.875rem] font-medium text-slate-600">
       {label}
@@ -298,6 +299,9 @@ export function FundingSection({
                         <span className={`rounded-full border px-2 py-0.5 text-[0.875rem] font-semibold ${STATUS_CLASS[a.status]}`}>
                           {FUNDING_STATUS_LABEL[a.status]}
                         </span>
+                        {a.fund && openStage && left === null && fundDayShort(a, today) && (
+                          <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[0.875rem] font-bold text-slate-500" data-testid="fund-open-chip">신청 {fundDayShort(a, today)}</span>
+                        )}
                         {openStage && left !== null && (
                           <span
                             className={`rounded-full border px-2 py-0.5 text-[0.875rem] font-bold ${
@@ -334,8 +338,10 @@ export function FundingSection({
                   </div>
 
                   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    {/* D-1080 정책자금은 신청을 받는 날이 정해져 있다 — 다음 달 날짜도 여기에 적으면 일정 · 안내가 따라온다 */}
+                    {a.fund && openStage && <DayField label="신청 시작" name={`${a.programName} 신청 시작`} value={a.applyOpenDate} onDay={(applyOpenDate) => onChange(a.id, { applyOpenDate })} testId="fund-open-day" />}
                     <label className="text-[0.875rem] font-medium text-slate-600">
-                      신청 마감
+                      {a.fund ? '신청 마지막 날' : '신청 마감'}
                       <input
                         type="date"
                         value={a.applyDueDate}

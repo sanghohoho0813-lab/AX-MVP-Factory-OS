@@ -73,7 +73,7 @@ const text = async (loc) => ((await loc.count()) ? (await loc.first().innerText(
   const { ctx, page } = await open({ width: 1440, height: 1000 })
   await go(page, '/tools/policy-funding/notice')
   await page.getByTestId('kosme-clients').waitFor()
-  check('K1 수 — 신청할 곳 2 · 확인할 곳 1 · 안 되는 곳 4', (await text(page.getByTestId('kosme-clients').getByRole('group'))) === '신청할 곳 2 확인할 곳 1 안 되는 곳 4', await text(page.getByTestId('kosme-clients').getByRole('group')))
+  check('K1 수 — 신청할 곳 2 · 진행 중 1 · 확인할 곳 1 · 안 되는 곳 4', (await text(page.getByTestId('kosme-clients').getByRole('group'))) === '신청할 곳 2 진행 · 받음 1 확인할 곳 1 안 되는 곳 4', await text(page.getByTestId('kosme-clients').getByRole('group')))
   const first = await rows(page)
   check('K1 지난해 떨어진 곳이 먼저 · 올해 다시', first[0]?.startsWith('가람기계') && first[0].includes('지난해 떨어짐 · 올해 다시') && first[1]?.includes('창업기업지원융자'), first)
   await shot(page, 'K1-1440')

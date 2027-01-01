@@ -17,7 +17,7 @@ import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { STAGE_WORDS } from './clientEdit'
 import { SERVICES } from '../../content/clientOpsCatalog'
 
-export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert'
+export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply'
 /** D-885 서류로 여러 업체 묻기 — 만료(지난 · 곧 · 이번 달 · 다음 달 · 다시 받아야) · 그 서류를 받은/없는 업체 · 서류를 다 받은 업체 */
 export type DocQuery = 'expired' | 'soon' | 'month' | 'nextMonth' | 'renew' | 'have' | 'lack' | 'allIn' | 'recent'
 /** D-887 받은 날로 서류 묻기의 기간 */
@@ -72,6 +72,8 @@ export interface ListAsk {
   seg?: ListSeg
   /** key = work — 업무 탭의 칸으로 여러 업체를(D-878) */
   work?: { /** 말한 업무 낱말('정책자금') — 없으면 모든 업무 */ service?: string; status: WorkStatusAsk }
+  /** key = apply — 신청 준비 중 · 접수하고 결과를 기다리는 곳(D-1080 — 정책자금 · 지원사업) */
+  apply?: { at: 'preparing' | 'waiting'; of: 'kosme' | 'semas' | 'fund' | 'grant' | '' }
   /** key = docq — 서류함의 받음 · 유효기간으로 여러 업체를(D-885) */
   doc?: { q: DocQuery; /** 말한 서류 낱말('납세증명서' · '벤처') — 없으면 모든 서류 */ word?: string; /** q = recent — 서류함에 넣은 날 */ span?: DocSpan }
   /** key = cert — 보유 인증으로 여러 업체를(D-885 · 비면 '인증이 하나도') */
@@ -526,6 +528,13 @@ export function listAsk(text: string): ListAsk | null {
   if (CARE.test(t)) {
     const care = /재계약|계약\s*(?:이\s*)?(?:끝나|만료|종료)/.test(t) ? 'renewal' : /주년/.test(t) ? 'anniversary' : /(오래|조용|연락\s*(?:이\s*)?(?:안|못|뜸|끊|없))/.test(t) ? 'quiet' : undefined
     return { key: 'care', ...(care ? { care } : {}), heard: care === 'renewal' ? '재계약을 챙길 업체' : care === 'anniversary' ? '계약 1주년이 가까운 업체' : care === 'quiet' ? '오래 조용한 계약 고객' : '챙길 계약 고객' }
+  }
+  // D-1080 '신청 준비 중인 업체 어디야 · 정책자금 접수하고 기다리는 곳 · 심사 중인 업체' — 신청 건의 상태로 거르기만
+  const apply = /신청\s*(?:을\s*)?준비\s*(?:중|하는|하고\s*있는)/.test(t) ? 'preparing' : /(?:접수|신청)\s*(?:을\s*)?(?:하고|해\s*놓고|해서|한\s*뒤)\s*(?:결과\s*(?:를\s*)?)?기다리|(?:심사|결과)\s*(?:를\s*)?(?:중인|받는\s*중|받고\s*있는|기다리|대기)/.test(t) ? 'waiting' : ''
+  if (apply) {
+    const of = /소진공|소상공인|성장\s*촉진/.test(t) ? 'semas' : /중진공|벤처\s*기업\s*진흥/.test(t) ? 'kosme' : /정책\s*자금|융자|대출/.test(t) ? 'fund' : /지원\s*사업|공고/.test(t) ? 'grant' : ''
+    const what = of === 'semas' ? '소상공인 자금 ' : of === 'kosme' ? '중진공 ' : of === 'fund' ? '정책자금 ' : of === 'grant' ? '지원사업 ' : ''
+    return { key: 'apply', apply: { at: apply, of }, heard: `${what}${apply === 'preparing' ? '신청을 준비 중인' : '결과를 기다리는'} 업체` }
   }
   // '중진공 신청할 수 있는 업체 어디야 · 중진공 올해 다시 낼 수 있는 곳' — [중진공 공고] › 내 업체와 같은 목록(정책자금 전체 판정이 아니라 올해 공고에 대어 본 것)
   if (/중진공|중소\s*벤처\s*기업\s*진흥/.test(t) && (MODULE_FIT.test(t) || /신청|다시\s*(?:낼|넣)|떨어/.test(t))) return { key: 'module', modules: ['policy-funding'], kosme: /다시|떨어/.test(t) ? 'again' : 'open', heard: /다시|떨어/.test(t) ? '올해 중진공에 다시 낼 수 있는 업체' : '올해 중진공에 신청할 업체' }

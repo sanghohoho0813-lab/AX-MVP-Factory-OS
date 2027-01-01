@@ -29,7 +29,7 @@ import { savedOfferLine } from '../../services/offerSheet'
 import { salesStageOf, stageReached } from '../../services/salesPipeline'
 import { useIsPilot } from '../../auth/osAccess'
 import { useCustomerAudience } from '../../config/customerAudience'
-import type { ClientOpsRecord, OpsAlert } from '../../types/clientOps'
+import { isGrantApp, type ClientOpsRecord, type OpsAlert } from '../../types/clientOps'
 import { Button } from '../ui/Button'
 import { Badge, Section, Surface, type Tone } from '../ui/primitives'
 import { AlertRow } from './opsParts'
@@ -140,7 +140,7 @@ export default function ClientSmartTab({
       }),
     [record, today],
   )
-  const feeToSet = useMemo(() => activeApplications(record).filter((a) => applyStage(a) === 'selected').map((a) => a.programName || '지원사업'), [record])
+  const feeToSet = useMemo(() => activeApplications(record).filter((a) => isGrantApp(a) && applyStage(a) === 'selected').map((a) => a.programName || '지원사업'), [record])
   const steps = useMemo(() => recommendNextSteps(insights, pending, shelf, applying, feeToSet), [insights, pending, shelf, applying, feeToSet])
   // D-158: 확인할 것 — 이 업체 것만(자료에서 읽은 정보는 위 '확인이 필요한 정보' 칸이 맡는다)
   const decisions = useMemo(() => buildDecisions(record, today, notices, usable, touch).filter((d) => d.kind !== 'fact'), [record, today, notices, ent, touch]) // eslint-disable-line react-hooks/exhaustive-deps

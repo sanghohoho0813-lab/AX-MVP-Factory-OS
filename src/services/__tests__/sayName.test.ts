@@ -110,6 +110,11 @@ check('고객 없이 하는 만남', ['세무사 미팅', '팀 회의', '내부 
   check('마감이 내일 · 오늘 · 며칠 뒤 · 지남', /마감이 내일이라/.test(msg('2026-12-29')) && /마감이 오늘이라/.test(msg(T)) && /1월 1일\(금\)까지 부탁/.test(msg('2027-01-02')) && !/마감/.test(msg('2026-12-20')) && ![msg('2026-12-29'), msg('2027-01-02')].some((x) => /이번 주 안에/.test(x)), [msg('2026-12-29'), msg('2027-01-02'), msg('2026-12-20')])
   check('지난 발표일은 예정이라고 하지 않는다', !/예정/.test(applyNews(rec(), app({ resultDueDate: '2026-12-20' }), 'submitted', T).kakao) && /1월 5일\(화\) 예정/.test(applyNews(rec(), app({ resultDueDate: '2027-01-05' }), 'submitted', T).kakao))
   check('사업 이름의 메모 0', /'수출바우처'/.test(applyNews(rec(), app({}), 'selected', T).kakao))
+  // D-1080 정책자금 신청 준비 — 서류 부탁 · 신청하는 날 안내 · 접수 소식에 우리끼리 하는 말 0
+  const fund = (over: object = {}) => app({ programName: '중진공 창업자금(대표 신용 애매 — 수수료 3%)', fund: { org: 'kosme', key: 'startup', year: 2027 }, applyOpenDate: '2026-12-29', applyDueDate: '2026-12-30', docs: [{ label: '사업자등록증', done: false }], ...over })
+  const day = outboundNotices([rec({ fundingApplications: [fund()] })], T, '이민수').find((n) => n.kind === 'apply')
+  const all = [grantDocRequestMessage(rec(), fund() as never, T), applyNews(rec(), fund({ status: 'submitted' }) as never, 'submitted', T).kakao, day?.text ?? '', day?.title ?? '', ...(day?.piece?.lines ?? [])]
+  check('정책자금 글 — 이름의 메모 · 내부 말 0 · 직접 내신다고', !!day && all.every((x) => x.includes('중진공 창업자금') || !x.includes('창업자금')) && !all.some((x) => LEAK.test(x) || /신용|3%/.test(x)) && day.text.includes('직접 내셔야'), all)
 }
 /* 판정 · 보고서 */
 {

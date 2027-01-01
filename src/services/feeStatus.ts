@@ -18,7 +18,7 @@ import { feeRoot } from './feeParts'
 import { refundedOf } from './feeRefund'
 import { liveCash } from './leftClient'
 import type { ClientOpsRecord, FeeConditionKind, FeeItem, FundingApplication } from '../types/clientOps'
-import { FEE_CONDITION_LABEL } from '../types/clientOps'
+import { FEE_CONDITION_LABEL, isGrantApp } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
 import { depositsOf } from './grants/deposits'
 
@@ -52,12 +52,12 @@ export interface FundingFacts {
 
 export const NO_FUNDING: FundingFacts = { executedTotal: 0, executedAny: false }
 
-export function fundingFactsOf(apps: readonly (Pick<FundingApplication, 'executedAmount' | 'noticeId' | 'docs'> & Partial<Pick<FundingApplication, 'executedAt' | 'moreDeposits'>>)[] | undefined): FundingFacts {
+export function fundingFactsOf(apps: readonly (Pick<FundingApplication, 'executedAmount' | 'noticeId' | 'docs' | 'fund'> & Partial<Pick<FundingApplication, 'executedAt' | 'moreDeposits'>>)[] | undefined): FundingFacts {
   let total = 0
   const rows: { on: string; amount: number }[] = []
   for (const a of apps ?? []) {
     // D-211: 지원사업(공고로 만든 신청 건)의 지원금은 정책자금 조달이 아니다 — 그 건에 걸린 성공보수만 따로 충족된다(withApplyExecuted)
-    if (a.noticeId || a.docs) continue
+    if (isGrantApp(a)) continue
     if (typeof a.executedAmount === 'number' && Number.isFinite(a.executedAmount) && a.executedAmount > 0) {
       total += a.executedAmount
       rows.push(...depositsOf({ executedAmount: a.executedAmount, executedAt: a.executedAt ?? null, moreDeposits: a.moreDeposits }))
@@ -84,11 +84,11 @@ export function autoConditionMet(kind: FeeConditionKind | '' | undefined, f: Fun
  * 입금액을 적은 건 가운데 입금일을 모르는 것이 하나라도 있으면 '' (차례를 모른다 — 날을 지어내지 않는다) · 아직 못 넘었으면 '' · 정책자금 조건이 아니면 ''.
  * 지원사업(공고로 만든 신청 건)은 세지 않는다(fundingFactsOf 와 같은 규칙).
  */
-export function autoMetOn(kind: FeeConditionKind | '' | undefined, apps: readonly Pick<FundingApplication, 'executedAmount' | 'executedAt' | 'moreDeposits' | 'noticeId' | 'docs'>[] | undefined, from = ''): string {
+export function autoMetOn(kind: FeeConditionKind | '' | undefined, apps: readonly Pick<FundingApplication, 'executedAmount' | 'executedAt' | 'moreDeposits' | 'noticeId' | 'docs' | 'fund'>[] | undefined, from = ''): string {
   const need = kind === 'funding_executed' ? 1 : kind === 'funding_50m' ? 50_000_000 : kind === 'funding_100m' ? 100_000_000 : 0
   if (!need) return ''
   // D-1065 나눠 들어온 건은 들어온 날마다 — 기준을 넘긴 그 입금의 날이 받을 때다
-  const rows = (apps ?? []).filter((a) => !a.noticeId && !a.docs).flatMap((a) => depositsOf(a)).filter((d) => !from || (d.on !== '' && d.on >= from))
+  const rows = (apps ?? []).filter((a) => !isGrantApp(a)).flatMap((a) => depositsOf(a)).filter((d) => !from || (d.on !== '' && d.on >= from))
   if (!rows.length || rows.some((d) => !d.on)) return ''
   const order = rows.map((d) => ({ amount: d.amount, day: d.on })).sort((a, b) => a.day.localeCompare(b.day))
   let total = 0
@@ -225,7 +225,7 @@ export function doneClaimsOf(record: Pick<ClientOpsRecord, 'fees' | 'services' |
    * 손으로 적은 정책자금 신청 건 — 있으면 그 건의 결과 · 입금으로 본다(지원사업 공고 건은 정책자금이 아니다).
    * 안 하기로 한 건 · 마감도 안 적은 '지켜보는 중' 은 아무도 때맞춰 묻지 않으니 세지 않는다. 떨어진 건은 결과를 아는 것이라 다시 묻지 않는다.
    */
-  const handApps = (record.fundingApplications ?? []).some((a) => !a.noticeId && !a.docs && a.status !== 'given_up' && !((a.status === 'watching' || a.status === 'preparing') && !a.applyDueDate))
+  const handApps = (record.fundingApplications ?? []).some((a) => !isGrantApp(a) && a.status !== 'given_up' && !(!a.fund && (a.status === 'watching' || a.status === 'preparing') && !a.applyDueDate))
   const out: DoneClaim[] = []
   for (const fee of record.fees ?? []) {
     if (fee.receivedAt || appFees.has(feeRoot(fee)) || !isConditional(fee) || conditionMet(fee, f)) continue

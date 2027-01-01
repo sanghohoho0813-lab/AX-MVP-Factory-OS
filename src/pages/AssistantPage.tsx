@@ -857,6 +857,7 @@ export function AssistantPage() {
       }
     }
     let plan: CommandPlan | null = (attach.length || plain) && !isKakaoTalk(question) ? null : planCommand(question, planCtx)
+    if (plan?.kind === 'client-edit' && plan.cmd.fund?.do === 'submitted' && !clientAct.fundWaits(plan.cmd)) plan = planCommand(question, { ...planCtx, skip: ['client-edit'] })
     // D-797 · D-798 '보냈어 · 받았어' — 맞는 안내 · 서류가 없으면 가로채지 않고 그 말의 다음 뜻으로
     if (plan?.kind === 'sent-tick' || plan?.kind === 'doc-tick') {
       if (plan.kind === 'sent-tick' ? clientAct.runSent(question, plan.cmd) : clientAct.runDoc(question, plan.cmd)) {

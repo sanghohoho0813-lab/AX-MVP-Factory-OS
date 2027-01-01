@@ -424,19 +424,36 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
       const full = a.programName || '신청 건'
       const name = full.length > 30 ? `${full.slice(0, 30)}…` : full
       const path = `/ops/clients/${encodeURIComponent(record.id)}?tab=funding`
-      if (q.kind === 'submit') {
+      // D-1080 정책자금은 못 냈어도 그만두는 것이 아니다 — 중진공은 다음 달 초에, 여는 날만 있는 자금은 예산이 남아 있는 동안
+      const openOnly = q.kind === 'submit' && !a.applyDueDate
+      if (q.kind === 'round') {
+        shown = push({
+          id: `apply:round:${a.id}@${q.on}`,
+          kind: 'apply',
+          title: `'${name}' — ${Number(q.on.slice(5, 7))}월 신청에 낼까요?`,
+          why: '중진공은 매월 초에 신청을 받아요 — 이번 달 날짜는 중진공 누리집에서 확인하세요',
+          yesLabel: '낼게요 — 날짜 적기',
+          noLabel: '이번 달은 안 내요',
+          effect: { type: 'apply', ask: 'round', appId: a.id },
+          yesPath: path,
+          openPath: path,
+          rank: 14,
+          doneText: '신청하는 날을 적어 두면 그날 챙겨요',
+          noText: '다음 달 초에 다시 물어요',
+        })
+      } else if (q.kind === 'submit') {
         shown = push({
           id: `apply:submit:${a.id}@${q.on}`,
           kind: 'apply',
           title: `'${name}' 신청서를 냈나요?`,
-          why: `신청 마감(${md(q.on)})이 ${q.days}일 지났는데 아직 준비 중으로 있어요`,
+          why: openOnly ? `${md(q.on)}부터 신청을 받고 있는데 아직 준비 중으로 있어요 — 예산이 다 쓰이면 닫혀요` : `신청 마감(${md(q.on)})이 ${q.days}일 지났는데 아직 준비 중으로 있어요`,
           yesLabel: '냈어요',
-          noLabel: '안 냈어요',
+          noLabel: openOnly ? '아직이에요' : a.fund ? '못 냈어요 — 다음에' : '안 냈어요',
           effect: { type: 'apply', ask: 'submit', appId: a.id },
           openPath: path,
           rank: 14,
-          doneText: `접수로 적었어요(접수일은 마감일 ${md(q.on)}로) — 결과가 나올 때쯤 다시 물어요`,
-          noText: '신청 안 함으로 적었어요 — 신청 건에서 언제든 바꿀 수 있어요',
+          doneText: openOnly ? `접수로 적었어요(접수일은 ${md(q.on)}로 — 다르면 신청 건에서 고쳐 주세요)` : `접수로 적었어요(접수일은 마감일 ${md(q.on)}로) — 결과가 나올 때쯤 다시 물어요`,
+          noText: openOnly ? '그대로 두었어요 — 2주 뒤에 다시 물어요' : a.fund ? '준비 중으로 두었어요 — 다음 달 초에 다시 물어요' : '신청 안 함으로 적었어요 — 신청 건에서 언제든 바꿀 수 있어요',
         })
       } else if (q.kind === 'result') {
         shown = push({
@@ -816,7 +833,7 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
     if (answer === 'yes' && ((d.effect.ask === 'result' && !d.effect.result) || (d.effect.ask === 'paid' && !d.effect.amount))) return record
     const after = withApplyAnswer(next, d.effect, answer, localDateOf(now))
     // 그 사이 다른 곳에서 정리했으면 답도 남기지 않는다(다음 물음을 막지 않게) — [아직이에요] 는 바꾸는 것이 없어 답만 남는다
-    if (after === next && (answer === 'yes' || d.effect.ask === 'submit')) return record
+    if (after === next && d.effect.ask !== 'round' && (answer === 'yes' || (d.effect.ask === 'submit' && !next.fundingApplications.some((a) => a.id === (d.effect as { appId: string }).appId && !!a.fund && !a.applyDueDate)))) return record
     next = after
   } else if (d.effect.type === 'recheck' && answer === 'no') {
     next = withRecheckFacts(next, d.effect.items, d.effect.logId, now)

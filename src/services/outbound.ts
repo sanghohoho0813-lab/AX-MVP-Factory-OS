@@ -42,8 +42,9 @@ import { feeFamily, feeSayName, feeToldOn, lastPartPaid } from './feeParts'
 import { lateFeeAsk, wonShortText } from './feeAsk'
 import { startBody, startParts } from './startNotice'
 import { waitingUploads } from './uploadWaiting'
+import { FUND_ORG, fundDayWindow, fundSayName } from './fundDay'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -54,6 +55,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   fee: '입금 안내',
   start: '계약 첫 안내',
   done: '완료 안내',
+  apply: '신청하는 날 안내',
   reply: '회신 부탁',
   news: '한 일 알리기',
   greet: '인사',
@@ -555,6 +557,45 @@ function doneNotice(record: ClientOpsRecord, today: string, sender: string): Out
   }
 }
 
+/**
+ * D-1080 정책자금 신청하는 날 — 준비 중인 건에 여는 날이 적혀 있으면 사흘 전부터(마지막 날까지 · 마지막 날이 없으면 연 지 사흘까지) 한 줄.
+ * 신청은 회사가 직접 내는 것이 원칙이라(소상공인 공고 '본인 신청을 원칙' · 중진공 공고 ⑥ 제3자 부당개입) 대표님이 그날을 아셔야 한다.
+ *   - 글은 날짜 · 어디서 · 직접 내신다는 것까지 — 한도 · 금리 · 가능성 · 금액은 쓰지 않는다
+ *   - 열쇠 'apply:<여는 날>@<신청 건>' — 날짜가 바뀌면 다시
+ */
+function fundDayNotices(record: ClientOpsRecord, today: string, sender: string): OutboundNotice[] {
+  const out: OutboundNotice[] = []
+  for (const a of record.fundingApplications ?? []) {
+    if (!a.fund || !(a.status === 'preparing' || a.status === 'watching')) continue
+    const w = fundDayWindow(a, today)
+    const id = w ? `apply:${w.open}@${a.id}` : ''
+    if (!w || record.notices?.[id]) continue
+    const org = FUND_ORG[a.fund.org]
+    const name = fundSayName(a)
+    const span = w.due && w.due !== w.open ? `${friendlyDate(w.open)} ~ ${friendlyDate(w.due)}` : w.due ? friendlyDate(w.open) : `${friendlyDate(w.open)}부터`
+    const when = w.toOpen > 1 ? `${w.toOpen}일 뒤부터` : w.toOpen === 1 ? '내일부터' : w.due === today ? '오늘까지' : w.toOpen === 0 ? '오늘부터' : '받는 중'
+    const lines = [
+      `· 신청하는 날: ${span}${w.due ? '' : ' (예산이 다 쓰이면 일찍 닫힐 수 있습니다)'}`,
+      `· 신청하는 곳: ${org.short} 누리집(${org.site})`,
+      '· 신청서는 대표님께서 직접 내셔야 합니다. 작성하시다 막히는 곳이 있으면 바로 연락 주세요.',
+    ]
+    out.push({
+      key: `${record.id}|${id}`,
+      kind: 'apply',
+      clientId: record.id,
+      companyName: record.companyName || '(이름 없음)',
+      title: `${name} 신청 · ${when}`,
+      text: [greet(record, sender), `준비하고 있는 ${name} 신청일을 알려 드립니다.`, '', ...lines, '', '감사합니다.'].join('\n'),
+      piece: { head: '신청하는 날', lines: [`준비하고 있는 ${name} 신청일입니다.`, ...lines] },
+      phone: record.contactPhone ?? '',
+      mark: { type: 'notice', id },
+      // 날짜가 정해진 일 — 내일부터 · 이미 받는 중이면 오늘 약속 다음, 아니면 지난 돈 다음
+      rank: w.toOpen <= 1 ? 1.5 : 3.5,
+    })
+  }
+  return out
+}
+
 /** D-997 고객 회신을 이만큼 넘게 기다린 업무는 여기 말고 확인함에서만(오래된 줄이 매일 쌓이지 않게) */
 export const REPLY_STALE_DAYS = 60
 
@@ -769,6 +810,7 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     }
     const docs = docsNotices(c, today, sender, gotReqs)
     out.push(...got, ...docs, ...feeNotices(c, today, sender, bank, start?.fees))
+    out.push(...fundDayNotices(c, today, sender))
     const done = doneNotice(c, today, sender)
     if (done) out.push(done)
     // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다
@@ -909,12 +951,12 @@ export function normalizeSentTrace(value: unknown): { sent?: SentTrace } {
   }
 }
 
-/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' · 'start:' · 'greet:' 열쇠 · 날짜만 */
+/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' · 'start:' · 'greet:' · 'apply:' 열쇠 · 날짜만 */
 export function normalizeNotices(value: unknown): { notices?: Record<string, string> } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}

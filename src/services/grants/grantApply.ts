@@ -16,7 +16,8 @@
 import { keptOf } from '../feeRefund'
 import { feeFamily } from '../feeParts'
 import type { ApplyDoc, ClientOpsRecord, DocumentKey, FundingApplication } from '../../types/clientOps'
-import { isGrantBookmark } from '../../types/clientOps'
+import { fundDayShort, fundSayName } from '../fundDay'
+import { isGrantApp, isGrantBookmark } from '../../types/clientOps'
 import { allDocumentMetas } from '../clientOpsDocuments'
 import { daysLeftFrom, documentStatus } from '../clientOpsAlerts'
 import { withFee, withFunding, withNewFee, withNewFunding, withoutFunding } from '../clientOpsService'
@@ -56,6 +57,8 @@ const SAME_DOC: ReadonlyArray<{ name: string; alias: readonly string[] }> = [
   { name: '벤처기업확인서', alias: ['벤처기업확인', '벤처확인'] },
   { name: '기업부설연구소인정서', alias: ['연구소인정', '연구개발전담부서'] },
   { name: '재무제표', alias: ['재무제표', '재무제표증명'] },
+  // D-1080 '표준' 은 squash 가 뗀다 — 지방세 '세목별 과세증명서' 와 섞이지 않게 부가세만
+  { name: '부가세과세표준증명', alias: ['부가세과세증명', '부가가치세과세증명'] },
   { name: '사업자등록증', alias: ['사업자등록증'] },
   { name: '대표자신분증', alias: ['신분증'] },
   { name: '주주명부', alias: ['주주명부'] },
@@ -133,14 +136,16 @@ const rank = (v: { usable: boolean; received: boolean; expiresOn: string | null 
 const SHELF_KINDS = new Set(SAME_DOC.map((d) => d.name))
 
 /** 낼 서류 하나하나를 마감일 기준으로 본다 */
-export function applyDocViews(record: ClientOpsRecord, app: Pick<FundingApplication, 'docs' | 'applyDueDate'>, today: string): ApplyDocView[] {
-  const due = app.applyDueDate && app.applyDueDate >= today ? app.applyDueDate : today
+export function applyDocViews(record: ClientOpsRecord, app: Pick<FundingApplication, 'docs' | 'applyDueDate' | 'applyOpenDate' | 'fund'>, today: string): ApplyDocView[] {
+  // D-1080 여는 날만 있는 정책자금은 그날까지 쓸 수 있어야 한다
+  const due = app.applyDueDate && app.applyDueDate >= today ? app.applyDueDate : app.applyOpenDate && app.applyOpenDate >= today ? app.applyOpenDate : today
   return (app.docs ?? []).map((d) => {
     const hit = shelfMatch(record, d.label, today)
     // D-152: 서류함에 올리지 않고 카톡 · 메일로 받은 것 — 손으로 '받았어요' 표시하면 준비된 것으로 센다
     const outside = { label: d.label, state: 'manual_done' as const, docKey: null, docLabel: '', expiresOn: null, note: '받았다고 표시함(서류함에는 없음)' }
     if (!hit) {
-      if (SHELF_KINDS.has(docIdentity(d.label))) {
+      // D-1080 정책자금에 내는 것(임대차계약서 · 견적서 …)은 모두 고객에게 받는다 — 우리가 챙길 것은 신청서뿐
+      if (SHELF_KINDS.has(docIdentity(d.label)) || (app.fund && !/신청서|계획서/.test(d.label))) {
         return d.done ? outside : { label: d.label, state: 'missing', docKey: null, docLabel: '', expiresOn: null, note: '서류함에 없음' }
       }
       return d.done
@@ -326,6 +331,7 @@ export const GRANT_DOC_WHERE: Readonly<Record<string, string>> = {
   법인인감증명서: '등기소 · 무인발급기',
   중소기업확인서: '중소기업현황정보시스템',
   재무제표: '홈택스(표준재무제표증명)',
+  부가세과세표준증명: '홈택스',
   사업자등록증: '홈택스',
   벤처기업확인서: '벤처확인종합관리시스템',
 }
@@ -334,6 +340,7 @@ export const GRANT_DOC_WHERE: Readonly<Record<string, string>> = {
 export function grantDocRequestMessage(record: ClientOpsRecord, app: FundingApplication, today: string): string {
   const r = applyReadiness(record, app, today)
   const who = customerWho(record, `${record.companyName} 담당자님`)
+  if (app.fund) return fundDocRequest(app, r, who, today)
   const due = dueLine(app, today)
   const past = r.daysLeft !== null && r.daysLeft < 0
   const head = [`안녕하세요, ${who}.`, `'${sayName(app.programName) || '지원사업'}' 신청을 준비하고 있습니다.${due && !past ? `\n마감: ${due}` : ''}`]
@@ -362,6 +369,38 @@ export function grantDocRequestMessage(record: ClientOpsRecord, app: FundingAppl
   ].join('\n')
 }
 
+/** D-1080 정책자금 — 서류를 모아 두어야 하는 날(아직 안 열렸으면 여는 날, 열렸으면 마지막 날). 모르거나 지났으면 '' */
+export function fundReadyBy(app: Pick<FundingApplication, 'applyDueDate' | 'applyOpenDate'>, today: string): string {
+  if (app.applyOpenDate && app.applyOpenDate > today) return app.applyOpenDate
+  return app.applyDueDate && app.applyDueDate >= today ? app.applyDueDate : ''
+}
+
+/** D-1080 정책자금 서류 부탁 — 신청하는 날(마감이 아니다) 전에 모은다. 신청은 대표님이 직접 내시므로 '신청서를 써 드린다' 고 하지 않는다 */
+function fundDocRequest(app: FundingApplication, r: ApplyReadiness, who: string, today: string): string {
+  const day = (iso: string) => dayBefore(addDaysLocal(iso, 1))
+  const open = app.applyOpenDate ?? ''
+  const due = app.applyDueDate
+  const when = due && due >= today ? (open && open !== due && open > today ? `${day(open)} ~ ${day(due)}` : open === due ? day(due) : `${day(due)}까지`) : open && open > today ? `${day(open)}부터` : ''
+  const head = [`안녕하세요, ${who}.`, `'${fundSayName(app)}' 신청을 준비하고 있습니다.${when ? `\n신청하는 날: ${when}` : ''}`]
+  if (r.needFromClient.length === 0) return [...head, '', `필요한 서류는 모두 받았습니다. ${when ? '신청하는 날에 맞춰 다시 안내드리겠습니다.' : '신청하는 날이 정해지면 바로 안내드리겠습니다.'}`].join('\n')
+  const have = r.views.filter((v) => v.state === 'ok').map((v) => v.label)
+  const by = fundReadyBy(app, today)
+  const left = by ? daysLeftFrom(today, by) : null
+  return [
+    ...head,
+    '',
+    '아래 서류를 보내 주세요.',
+    ...r.needFromClient.map((v, i) => {
+      const where = GRANT_DOC_WHERE[docIdentity(v.label)]
+      const why = v.state === 'expires_before_due' ? ' — 신청하는 날 전에 유효기간이 끝나 새로 발급이 필요합니다' : v.state === 'expired' ? ' — 갖고 있는 것이 만료되어 새로 발급이 필요합니다' : ''
+      return `${i + 1}. ${v.label}${where ? ` (발급: ${where})` : ''}${why}`
+    }),
+    ...(have.length ? ['', `이미 받은 서류: ${have.join(' · ')}`] : []),
+    '',
+    left === null || left > 7 ? '감사합니다.' : left <= 1 ? '신청하는 날이 바로라 가능하시면 지금 부탁드립니다. 감사합니다.' : `신청하는 날에 맞출 수 있게 가능하면 ${dayBefore(by)}까지 부탁드립니다. 감사합니다.`,
+  ].join('\n')
+}
+
 /**
  * D-1065 서류 요청 문구를 보냈다고 남길 때의 줄 — 서류함 '요청한 서류' 가 읽는 꼴(이름 · 어디서 떼는지 · 새 발급본인지).
  * 예전에는 신청 건에서 부탁한 서류가 서류함에도 · 3일 뒤 확인할 할 일에도 안 남아, 부탁한 것을 잊거나 같은 서류를 다시 부탁했다.
@@ -378,7 +417,8 @@ export function grantDocRequestLines(record: ClientOpsRecord, app: FundingApplic
     .join('\n')
   // 확인할 날 — 보통 3일 뒤, 마감이 더 가까우면 마감 하루 전(이미 하루 안이면 오늘)
   const three = addDaysLocal(today, 3)
-  const before = app.applyDueDate && r.daysLeft !== null && r.daysLeft >= 0 ? addDaysLocal(app.applyDueDate, -1) : ''
+  const target = app.fund ? fundReadyBy(app, today) : app.applyDueDate
+  const before = target && (app.fund || (r.daysLeft !== null && r.daysLeft >= 0)) ? addDaysLocal(target, -1) : ''
   const due = before && before < three ? (before > today ? before : today) : three
   return { title: `${sayName(app.programName) || '지원사업'} 신청 서류`, text, names: need.map((v) => v.label), due }
 }
@@ -386,6 +426,18 @@ export function grantDocRequestLines(record: ClientOpsRecord, app: FundingApplic
 /** 진행 중인 신청 준비(접수 전)만 — 오늘 · 맞춤 추천에서 쓴다 */
 export function openApplications(record: Pick<ClientOpsRecord, 'fundingApplications'>): FundingApplication[] {
   return record.fundingApplications.filter((a) => (a.status === 'watching' || a.status === 'preparing') && Array.isArray(a.docs))
+}
+
+/** D-1080 신청 건이 지금 어디까지 — '신청 준비 중 · 신청 1/4 ~ 1/5 · 서류 3/10' · '접수 1/5 · 결과 기다림'(카드 · 말 · 업체 한 줄이 같이) */
+export function applyRunText(record: ClientOpsRecord, app: FundingApplication, today: string): string {
+  const stage = applyStage(app)
+  if (stage === 'waiting') return [app.submittedAt ? `접수 ${md(app.submittedAt)}` : '접수함', app.resultDueDate && app.resultDueDate >= today ? `결과 ${md(app.resultDueDate)}` : '결과 기다림'].join(' · ')
+  if (stage === 'selected') return `승인 · 선정${app.resultAt ? ` ${md(app.resultAt)}` : ''}`
+  if (stage === 'closed') return app.status === 'rejected' ? '안 됨' : '그만둠'
+  const day = app.fund ? fundDayShort(app, today) : ''
+  const due = !app.fund && app.applyDueDate ? `마감 ${md(app.applyDueDate)}` : ''
+  const docs = app.docs ? applyReadiness(record, app, today) : null
+  return ['신청 준비 중', day ? `신청 ${day}` : due, docs?.total ? `서류 ${docs.ready}/${docs.total}` : ''].filter(Boolean).join(' · ')
 }
 
 /* ------------------------------------------------------------------ */
@@ -489,7 +541,7 @@ export function applicationBoard(records: readonly ClientOpsRecord[], today: str
     if (r.archivedAt) continue
     for (const app of r.fundingApplications) {
       // D-211: 손으로 적은 정책자금 건은 지원사업 신청 진행판에 없다(activeApplications 와 같은 기준)
-      if (!app.docs && !app.noticeId) continue
+      if (!isGrantApp(app)) continue
       const stage = applyStage(app)
       const base = { clientId: r.id, clientName: r.companyName, app, stage }
       if (isGrantBookmark(app)) {
@@ -534,6 +586,8 @@ export function activeApplications(record: Pick<ClientOpsRecord, 'fundingApplica
     if (!a.docs && !a.noticeId) return false
     const st = applyStage(a)
     if (st === 'preparing' || st === 'waiting') return true
+    // D-1080 정책자금은 성공보수가 계약에 걸려 있다 — 들어온 돈을 적을 때까지 탭을 둔다
+    if (a.fund) return st === 'selected' && !a.executedAmount
     return st === 'selected' && !(a.successFeeId && record.fees.some((f) => f.id === a.successFeeId))
   })
 }
@@ -563,7 +617,7 @@ export type ApplyNewsKind = 'submitted' | 'selected' | 'rejected'
  */
 export function applyNews(record: Pick<ClientOpsRecord, 'representativeName' | 'companyName'> & WhoRecord, app: FundingApplication, kind: ApplyNewsKind, today?: string): { title: string; body: string; kakao: string } {
   // D-1032 손으로 적은 건은 정책자금(대출 · 보증)일 수 있다 — '협약 · 지원금 수령' 이라고 하지 않는다
-  const byHand = !app.docs && !app.noticeId
+  const byHand = !isGrantApp(app)
   const name = sayName(app.programName) || '지원사업'
   const dayText = (iso?: string | null) => {
     if (!iso) return ''
@@ -573,7 +627,8 @@ export function applyNews(record: Pick<ClientOpsRecord, 'representativeName' | '
   let title = ''
   let body = ''
   if (kind === 'submitted') {
-    title = `'${name}' 신청을 접수했습니다`
+    // D-1080 정책자금은 대표님이 직접 내신다 — 우리가 접수했다고 쓰지 않는다
+    title = app.fund ? `'${fundSayName(app)}' 신청이 접수되었습니다` : `'${name}' 신청을 접수했습니다`
     // 발표일이 지났으면 '예정입니다' 라고 하지 않는다
     body = app.resultDueDate && (!today || app.resultDueDate >= today) ? `결과 발표는 ${dayText(app.resultDueDate)} 예정입니다. 결과가 나오면 바로 알려 드리겠습니다.` : '결과가 나오면 바로 알려 드리겠습니다.'
   } else if (kind === 'selected' && byHand) {
@@ -614,7 +669,7 @@ export function grantYearStats(records: readonly ClientOpsRecord[], year: number
   const s: GrantYearStats = { year, submitted: 0, selected: 0, rejected: 0, selectionRate: null, approvedTotal: 0, feeTotal: 0, feeReceived: 0 }
   for (const r of records) {
     for (const a of r.fundingApplications) {
-      if (!a.docs && !a.noticeId) continue
+      if (!isGrantApp(a)) continue
       if (a.submittedAt?.startsWith(y)) s.submitted += 1
       if (!a.resultAt?.startsWith(y)) continue
       if (a.status === 'selected') {

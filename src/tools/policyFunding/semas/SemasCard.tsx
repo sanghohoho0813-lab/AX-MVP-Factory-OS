@@ -6,8 +6,10 @@ import { Link } from 'react-router-dom'
 import { useToolClient } from '../../shared/toolClientContext'
 import { usableFactValue } from '../../../services/customerFacts'
 import { todayLocalDate } from '../../../lib/appClock'
+import { runningFund } from '../../../services/fundApply'
+import { FundStartRow, useFundStart } from '../kosme/FundStart'
 import { KosmeFundRow } from '../kosme/KosmeCard'
-import { semasInYear, semasOfficesOf, semasOpenText, semasWait, type SemasJudgement } from './judge'
+import { semasFirstOpen, semasInYear, semasOfficesOf, semasOpenText, semasWait, type SemasJudgement } from './judge'
 import { SEMAS_SOURCE, SEMAS_YEAR } from './notice2027'
 
 const HEAD: Record<SemasJudgement['state'], { text: string; cls: string }> = {
@@ -19,6 +21,7 @@ const HEAD: Record<SemasJudgement['state'], { text: string; cls: string }> = {
 
 export function SemasCard({ semas }: { semas: SemasJudgement }) {
   const { clientRecord, clientId } = useToolClient()
+  const { start } = useFundStart()
   const today = todayLocalDate()
   if (!semasInYear(today) || semas.state === 'none') return null
   const own = clientRecord && clientRecord.id === clientId ? clientRecord : null
@@ -26,6 +29,8 @@ export function SemasCard({ semas }: { semas: SemasJudgement }) {
   const wait = semasWait(own, today)
   const checks = [...(wait ? [wait] : []), ...semas.checks]
   const head = HEAD[semas.state]
+  const canStart = own && !runningFund(own, 'semas')?.docs ? own : null
+  const first = semas.state === 'open' && !wait ? semasFirstOpen(semas, today)?.fund ?? null : null
   return (
     <div className="rounded-3xl border border-slate-200 bg-white p-6" data-testid="semas-card" data-state={semas.state}>
       <h3 className="text-lg font-bold break-keep text-slate-900">소상공인 자금 {SEMAS_YEAR}년 공고로 보면</h3>
@@ -46,10 +51,11 @@ export function SemasCard({ semas }: { semas: SemasJudgement }) {
       {semas.state !== 'closed' && semas.fits.length > 0 && (
         <ul className="mt-4 flex flex-col gap-2" data-testid="semas-fits">
           {semas.fits.map((f) => (
-            <KosmeFundRow key={f.fund.key} fund={f.fund} why={f.why} note={semasOpenText(f.fund, today) || (f.state === 'maybe' ? '확인' : undefined)} testId={`semas-fit-${f.fund.key}`} />
+            <KosmeFundRow key={f.fund.key} fund={f.fund} why={f.why} note={semasOpenText(f.fund, today) || (f.state === 'maybe' ? '확인' : undefined)} testId={`semas-fit-${f.fund.key}`} onStart={canStart && f.fund.key !== first?.key ? () => void start(canStart, { org: 'semas', key: f.fund.key }) : undefined} />
           ))}
         </ul>
       )}
+      <FundStartRow org="semas" client={own} first={first} />
       {checks.length > 0 && (
         <ul className="mt-4 flex flex-col gap-1 text-sm" data-testid="semas-checks">
           {checks.map((c) => (

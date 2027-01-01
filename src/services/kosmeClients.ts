@@ -30,6 +30,8 @@ export interface KosmeClientRow {
   offices: string[]
   /** 먼저 말할 자금 이름(첫 신청 날 `round` 이 가리키는 그 자금) — 맞는 자금이 없으면 '' */
   fund: string
+  /** 그 자금의 열쇠(신청 준비를 걸 때) — 없으면 '' */
+  fundKey: string
   /** 첫 신청 날(짧게) — 지났거나 주소를 모르면 '' */
   round: string
   /** 지난해 떨어졌지만 올해 다시 낼 수 있음 */
@@ -73,11 +75,12 @@ export function kosmeClients(clients: readonly ClientOpsRecord[], today: string,
         continue
       }
       const first = semasFirstOpen(judgement, today)
-      row = { client, judgement, offices: semasOfficesOf(facts.address), fund: first?.fund.name ?? '', round: first?.when ?? '', again: '', wait: semasWait(client, today), busy: now?.text ?? '' }
+      row = { client, judgement, offices: semasOfficesOf(facts.address), fund: first?.fund.name ?? '', fundKey: first?.fund.key ?? '', round: first?.when ?? '', again: '', wait: semasWait(client, today), busy: now?.text ?? '' }
     } else {
       const past = kosmeHistory(client, today)
       const kosme = judgeKosme(buildProfile(got.input))
-      row = { client, judgement: kosme, offices: kosmeOfficesOf(facts.address), fund: kosme.fits.find((f) => f.state === 'fit')?.fund.name.replace(/\(.*\)$/, '') ?? '', round: kosmeRoundShort(facts.address, today), again: past.again, wait: past.check, busy: now?.text ?? '' }
+      const fit = kosme.fits.find((f) => f.state === 'fit')?.fund
+      row = { client, judgement: kosme, offices: kosmeOfficesOf(facts.address), fund: fit?.name.replace(/\(.*\)$/, '') ?? '', fundKey: fit?.key ?? '', round: kosmeRoundShort(facts.address, today), again: past.again, wait: past.check, busy: now?.text ?? '' }
     }
     const judgement = row.judgement
     if (judgement.state === 'closed') out.closed.push(row)

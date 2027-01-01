@@ -8,11 +8,12 @@
  * 더 받을 수 있는지는 단정하지 않는다('한도 · 기간부터 확인').
  * 손으로 적은 신청 건 가운데 이름에 자금 · 융자 · 대출 · 보증이 든 것만 본다(지원사업 신청 건 · 이름을 모르는 건은 정책자금이라고 하지 않는다). 순수 함수.
  */
-import type { ClientOpsRecord } from '../types/clientOps'
+import { isGrantApp, type ClientOpsRecord } from '../types/clientOps'
 import { formatKrwCompact } from '../lib/format'
 import { josa } from '../lib/josa'
 import { depositsOf } from './grants/deposits'
 import { sayName } from './sayName'
+import { fundDayShort } from './fundDay'
 
 export interface PolicyOngoing {
   /** 준비 중 · 심사 중 · 승인(입금 전) · 나온 지 1년 안 */
@@ -32,7 +33,7 @@ const day10 = (v: string | null | undefined): string => (/^\d{4}-\d{2}-\d{2}/.te
 const when = (d: string, today: string): string => (d.slice(0, 4) === today.slice(0, 4) ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : `${d.slice(0, 4)}.${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`)
 
 export function policyOngoing(record: Pick<ClientOpsRecord, 'fundingApplications'>, today: string): PolicyOngoing | null {
-  const apps = (record.fundingApplications ?? []).filter((a) => !a.noticeId && !a.docs && LOAN.test(a.programName) && !GRANT.test(a.programName))
+  const apps = (record.fundingApplications ?? []).filter((a) => !!a.fund || (!isGrantApp(a) && LOAN.test(a.programName) && !GRANT.test(a.programName)))
   const name = (a: (typeof apps)[number]) => sayName(a.programName).trim() || '정책자금'
   /** 오래 손대지 않은 진행 중 건은 지금 이야기가 아니다(반년) */
   const fresh = (d: string) => !d || daysFrom(d, today) <= 183
@@ -47,7 +48,7 @@ export function policyOngoing(record: Pick<ClientOpsRecord, 'fundingApplications
   const waiting = unpaid.find((a) => (a.status === 'submitted' || a.status === 'reviewing') && fresh(day10(a.submittedAt)))
   if (waiting) return { state: 'waiting', text: `${name(waiting)} 심사 결과를 기다리는 중이에요 — 결과가 나온 뒤에`, customer: `${name(waiting)} — 심사 결과를 기다리고 있습니다` }
   const preparing = unpaid.find((a) => a.status === 'preparing' && fresh(day10(a.updatedAt)))
-  if (preparing) return { state: 'preparing', text: `${josa(name(preparing), '을/를')} 신청 준비하는 중이에요`, customer: `${name(preparing)} — 신청을 준비하고 있습니다` }
+  if (preparing) return { state: 'preparing', text: `${josa(name(preparing), '을/를')} 신청 준비하는 중이에요${fundDayShort(preparing, today) ? ` · 신청 ${fundDayShort(preparing, today)}` : ''}`, customer: `${name(preparing)} — 신청을 준비하고 있습니다` }
   if (paid) return { state: 'paid', text: `${when(paid.last, today)} ${name(paid.a)}${paid.a.executedAmount ? ` ${josa(formatKrwCompact(paid.a.executedAmount), '이/가')}` : '이'} 나왔어요 — 더 받을 수 있는 한도 · 기간부터 확인`, customer: `${name(paid.a)} — ${when(paid.last, today)}에 받으셨습니다. 더 받을 수 있는지는 확인해 드리겠습니다` }
   return null
 }

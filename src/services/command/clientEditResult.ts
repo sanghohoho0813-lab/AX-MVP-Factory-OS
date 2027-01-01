@@ -344,6 +344,8 @@ export function editOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now
   if (cmd.field === 'salesSource' || cmd.field === 'salesReferrer' || cmd.field === 'salesInterest' || cmd.field === 'salesFee') return salesOutcome(cmd as ClientEditCommand & { field: keyof typeof SALES_KEY }, record, now)
   const name = record.companyName
   const field = cmd.field
+  // D-1080 정책자금 신청은 fundAct 가 한다(판정을 부르므로 따로 들여온다)
+  if (field === 'fund') return { type: 'info', result: { kind: 'client-edit', ok: false, title: `${name} — 신청 탭에서 해 주세요`, heard: [cmd.heard], rows: [], links: [{ label: '신청 건 열기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=funding` }], aiText: '' } }
   const label = EDIT_FIELD_LABEL[field]
   const before = String(record[field] ?? '').trim()
   const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }

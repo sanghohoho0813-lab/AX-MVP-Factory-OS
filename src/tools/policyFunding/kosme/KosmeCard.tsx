@@ -11,6 +11,8 @@ import { todayLocalDate } from '../../../lib/appClock'
 import type { KosmeJudgement } from './judge'
 import { kosmeInYear, kosmeOfficesOf, kosmeOpensText } from './judge'
 import { kosmeHistory } from './history'
+import { FundStartRow, useFundStart } from './FundStart'
+import { runningFund } from '../../../services/fundApply'
 import { KOSME_NEXT_ROUND, KOSME_SOURCE, KOSME_YEAR, type KosmeFund } from './notice2027'
 
 const HEAD: Record<KosmeJudgement['state'], { text: string; cls: string }> = {
@@ -20,7 +22,7 @@ const HEAD: Record<KosmeJudgement['state'], { text: string; cls: string }> = {
 }
 
 /** 공고의 자금 한 줄(중진공 · 소상공인 같이) — 누르면 한도 · 금리 · 기간 · (있으면) 어디에 내나 */
-export function KosmeFundRow({ fund, why, note, testId }: { fund: Omit<KosmeFund, 'key'> & { way?: string }; why: string; note?: string; testId?: string }) {
+export function KosmeFundRow({ fund, why, note, testId, onStart }: { fund: Omit<KosmeFund, 'key'> & { way?: string }; why: string; note?: string; testId?: string; /** D-1080 [이 자금으로 신청 준비] — 업체를 물고 온 화면에서만 */ onStart?: () => void }) {
   const [open, setOpen] = useState(false)
   return (
     <li className="rounded-xl border border-slate-200 bg-white">
@@ -50,6 +52,13 @@ export function KosmeFundRow({ fund, why, note, testId }: { fund: Omit<KosmeFund
           )}
           <dt className="text-slate-500">공고</dt>
           <dd className="break-keep text-slate-500">{fund.page}쪽 · 한도는 공고 기준이고 실제 금액은 평가로 정해요</dd>
+          {onStart && (
+            <dd className="col-span-2 pt-1">
+              <button type="button" onClick={onStart} className="tap inline-flex min-h-11 items-center rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-800" data-testid="fund-row-start">
+                이 자금으로 신청 준비
+              </button>
+            </dd>
+          )}
         </dl>
       )}
     </li>
@@ -58,6 +67,7 @@ export function KosmeFundRow({ fund, why, note, testId }: { fund: Omit<KosmeFund
 
 export function KosmeCard({ kosme }: { kosme: KosmeJudgement }) {
   const { clientRecord, clientId } = useToolClient()
+  const { start } = useFundStart()
   const today = todayLocalDate()
   if (!kosmeInYear(today)) return null
   const own = clientRecord && clientRecord.id === clientId ? clientRecord : null
@@ -67,6 +77,9 @@ export function KosmeCard({ kosme }: { kosme: KosmeJudgement }) {
   const checks = [...(past.check ? [past.check] : []), ...kosme.checks]
   const opens = kosmeOpensText(today, address) || KOSME_NEXT_ROUND
   const head = HEAD[kosme.state]
+  // D-1080 신청 준비 — 이 업체로 열었고 아직 진행 중인 건이 없을 때만 자금마다 단추
+  const canStart = own && !runningFund(own, 'kosme')?.docs ? own : null
+  const fit = kosme.state === 'open' && !past.check ? kosme.fits.find((f) => f.state === 'fit')?.fund ?? null : null
   return (
     <div className="rounded-3xl border border-slate-200 bg-white p-6" data-testid="kosme-card" data-state={kosme.state}>
       <h3 className="text-lg font-bold break-keep text-slate-900">중진공 {KOSME_YEAR}년 공고로 보면</h3>
@@ -96,10 +109,12 @@ export function KosmeCard({ kosme }: { kosme: KosmeJudgement }) {
       {kosme.state !== 'closed' && kosme.fits.length > 0 && (
         <ul className="mt-4 flex flex-col gap-2" data-testid="kosme-fits">
           {kosme.fits.map((f) => (
-            <KosmeFundRow key={f.fund.key} fund={f.fund} why={f.why} note={f.state === 'maybe' ? '확인' : undefined} testId={`kosme-fit-${f.fund.key}`} />
+            <KosmeFundRow key={f.fund.key} fund={f.fund} why={f.why} note={f.state === 'maybe' ? '확인' : undefined} testId={`kosme-fit-${f.fund.key}`} onStart={canStart && f.fund.key !== fit?.key ? () => void start(canStart, { org: 'kosme', key: f.fund.key }) : undefined} />
           ))}
         </ul>
       )}
+
+      <FundStartRow org="kosme" client={own} first={fit} />
 
       {checks.length > 0 && (
         <ul className="mt-4 flex flex-col gap-1 text-sm" data-testid="kosme-checks">

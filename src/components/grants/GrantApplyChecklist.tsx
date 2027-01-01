@@ -12,6 +12,7 @@ import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
 import { awaitedNames, requestsWaiting } from '../../services/docRequests'
 import { withUploadLine } from '../../services/uploadHint'
 import { applyReadiness, grantDocRequestLines, grantDocRequestMessage, portalRequestTitles, type ApplyDocView } from '../../services/grants/grantApply'
+import { FUND_ORG } from '../../services/fundDay'
 import { copyText } from '../../lib/copyText'
 import { errorText } from '../../lib/errorText'
 import { useToast } from '../ui/toastContext'
@@ -93,6 +94,7 @@ export function GrantApplyChecklist({
           낼 서류 {r.ready === r.total ? <span className="text-success-700">다 모음 ({r.total}가지)</span> : `${r.ready}/${r.total}`}
           {app.applyDueTime && app.applyDueDate && <span className="t-sub font-normal text-slate-600"> · 마감 {app.applyDueDate.slice(5).replace('-', '/')} {app.applyDueTime}</span>}
         </p>
+        {app.fund && <span className="t-sub break-keep text-slate-500" data-testid="apply-fund-note">공고에 서류 목록이 없어 흔히 내는 서류예요 — {FUND_ORG[app.fund.org].short} 누리집에서 한 번 더 보세요</span>}
         {app.noticeUrl && (
           <a href={app.noticeUrl} target="_blank" rel="noreferrer" className="tap t-sub inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline">
             공고 원문 <ExternalLink aria-hidden="true" className="size-3.5" />

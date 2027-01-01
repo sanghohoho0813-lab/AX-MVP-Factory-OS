@@ -37,7 +37,7 @@ import { briefAsk, helpAsk, invoiceAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, 
 import { bestMonthAsk, compareAsk, monthsOf, periodMoneyAsk, topSpendAsk } from './moneyCompare'
 import { refundSaid, feeCommand, type FeeCommand } from './feeCommand'
 import { monthlyFeeCommand } from './monthlyCommand'
-import { clientEditCommand, factChangedSay, stageCommand, type ClientEditCommand, type StageCommand, serviceStatusCommand } from './clientEdit'
+import { clientEditCommand, factChangedSay, stageCommand, type ClientEditCommand, type StageCommand, serviceStatusCommand, fundCommand } from './clientEdit'
 import { calcCommand, type CalcCommand } from './calcCommand'
 import { designCommand, type DesignCommand } from './designCommand'
 import { listAsk, type ListAsk, workListAsk } from './listCommand'
@@ -706,6 +706,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 1°′ 영업 단계 옮기기(D-775 — 날짜가 있는 말은 할 일 옮기기라 받지 않는다) · 업체 정보 고치기(D-776)
   // D-941 '계약 완료' 만 말한 것(업체 이름 없이 · 골라 둔 업체만)은 영업 단계가 아니라 예전처럼 '계약' 할 일 끝내기 — 이름을 말한 '○○ 계약 완료(했어)' 만 계약 완료 창
   // D-988 업무 상태 — '○○ 정책자금 업무 시작해 줘 · ○○ 벤처 끝났어 · ○○ 특허 보류해 줘'(업무 이름이 분명할 때만 · 영업 단계 '보류' 보다 먼저)
+  // D-1080 '○○ 중진공 신청 준비해 줘 · ○○ 정책자금 접수했어' — 신청 건 만들기 · 접수(할 일 끝내기보다 먼저)
+  const fundCmd = ctx.skip?.includes('client-edit') ? null : fundCommand(scoped, ctx.clients, ctx.aliases ?? {}, !!ctx.basic)
+  if (fundCmd) return { kind: 'client-edit', cmd: fundCmd }
   const svcCmd = serviceStatusCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (svcCmd) return { kind: 'client-edit', cmd: svcCmd }
   const stage = !named.length && /^계약\s*완료\s*[.!~]*$/.test(text) ? null : stageCommand(scoped, ctx.clients, ctx.aliases ?? {})
