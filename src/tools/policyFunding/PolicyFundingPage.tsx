@@ -25,6 +25,7 @@ import { useToolClient } from '../shared/toolClientContext'
 import { useModuleReady } from '../shared/useModuleReady'
 import { nowIso, todayLocalDate } from '../../lib/appClock'
 import { PolicyDashboardExtra } from './screens/DashboardExtra'
+import { KosmeNoticeScreen } from './kosme/NoticeScreen'
 import { usePrefillFromClient } from '../shared/usePrefill'
 import { PrefillNote } from '../shared/PrefillNote'
 import { DEFAULT_INPUT } from './diagnosis'
@@ -137,11 +138,12 @@ function DiagnosisScreen() {
     prefillPolicyInput(base0, facts, { touched: touched.current.keys, record: clientRecord && clientRecord.id === clientId ? clientRecord : null, today: todayLocalDate() })
   const { note: prefillNote } = usePrefillFromClient((facts) => {
     const { filled } = fillFrom(seed.input, facts)
-    if (filled.length > 0)
-      setSeed((s) => {
-        const r = fillFrom(s.input, facts)
-        return r.filled.length > 0 ? { input: r.next, key: s.key + 1 } : s
-      })
+    setSeed((s) => {
+      const r = fillFrom(s.input, facts)
+      // 사람이 고르는 칸이 아닌 것(부채비율 · 직원 수를 모르고 셌다는 표시)만 달라져도 진단에 넣는다 — 맞춤 추천 카드와 같은 입력이 되게
+      const quiet = r.next.debtRatioPct !== s.input.debtRatioPct || r.next.employeesAssumed !== s.input.employeesAssumed
+      return r.filled.length > 0 || quiet ? { input: r.next, key: s.key + 1 } : s
+    })
     return filled
   })
 
@@ -345,6 +347,7 @@ export function PolicyFundingPage() {
   const cid = params.get('cid')
 
   if (section === 'diagnosis') return <DiagnosisScreen />
+  if (section === 'notice') return <KosmeNoticeScreen />
   if (section === 'customers') {
     return <OrigPolicy key={cid ?? ''}>{cid ? <CustomerDetailView id={cid} initialCustomer={null} /> : <DashboardView />}</OrigPolicy>
   }

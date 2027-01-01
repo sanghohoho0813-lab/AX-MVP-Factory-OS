@@ -1044,6 +1044,17 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-784 영업 단계 — 보드 그 칸의 업체 · 머문 날 / 없으면 '없어요' 한 줄(빈 목록을 지어내지 않음) / 고객 수 = 계약 고객 · 잠재고객", stage.rows.map((r) => `${r.label}=${r.value}`).join() === '대성정밀=2일째' && stage.links[0].path === '/sales/board' && none.ok && none.rows.length === 0 && /없어요/.test(none.title) && count.title === '계약 고객 1곳 · 잠재고객 2곳' && count.rows[2].value === '3곳', { stage: stage.rows, none: none.title, count: count.title })
   check('D-785 영업 현황 — 진행 중 n곳 · 칸마다 몇 곳(업체 이름) · 이번 달 계약 · 영업 보드로', sales.title === '진행 중인 영업 2곳 · 이번 달 계약 0곳' && sales.rows.some((r) => r.label === '2차 미팅' && r.value.startsWith('1곳 — 대성정밀')) && sales.rows.some((r) => r.label === '잠재 고객' && r.value.startsWith('1곳 — 한솔테크')) && sales.links[0].path === '/sales/board', { title: sales.title, rows: sales.rows })
   const many = Array.from({ length: 11 }, (_, i) => normalizeClientOps({ id: `m${i}`, companyName: `많은업체${i}`, fees: [fee(`mf${i}`, '잔금', (i + 1) * 100_000, '2026-12-30')] } as never))
+  {
+    // D-1075 올해 중진공 공고에 대어 본 내 업체 — [중진공 공고] › 내 업체와 같은 목록
+    const say: [string, string | undefined][] = [['중진공 신청할 수 있는 업체 어디야', 'open'], ['중진공 되는 업체 알려 줘', 'open'], ['중진공 신청할 업체 어디야', 'open'], ['중진공 공고에 맞는 업체 어디야', 'open'], ['올해 중진공 다시 낼 수 있는 업체 어디야', 'again'], ['작년에 중진공 떨어진 업체 어디야', 'again'], ['정책자금 되는 업체 어디야', undefined]]
+    const bad = say.filter(([q, want]) => { const a = listAsk(q); return a?.key !== 'module' || a.kosme !== want })
+    check('D-1075 중진공을 말한 여러 업체 묻기 — 올해 공고 목록 · 다시 낼 곳 · 그냥 정책자금은 예전 그대로', bad.length === 0, JSON.stringify(bad.map(([q]) => [q, listAsk(q)])))
+    const mk = (id: string, name: string, over: object = {}) => normalizeClientOps({ id, companyName: name, establishedAt: '2022-03-02', employeeCount: '12명', industry: '금속가공 제조업', businessCategory: '제조업', businessAddress: '경기도 화성시 동탄대로 1', ...over } as never)
+    const all = [mk('k1', '한솔금속'), mk('k2', '가람기계', { fundingApplications: [{ id: 'a', programName: '중진공 창업기업자금', institution: '', status: 'rejected', submittedAt: '2026-09-01', resultAt: '2026-10-20', updatedAt: '2026-10-20T00:00:00.000Z' }] }), mk('k3', '나래유통', { industry: '생활용품 도매업', businessCategory: '도소매업', employeeCount: '2명' })]
+    const r = runListAsk(listAsk('중진공 신청할 수 있는 업체 어디야')!, all, '2027-01-04')
+    check('D-1075 지난해 떨어진 곳 먼저 · 자금 · 맡는 지부 · 안 되는 곳 수 · 통과를 뜻하지 않는다고', r.title.includes('2곳') && r.rows[0].label === '가람기계' && /올해 다시 · 경기남부지부/.test(r.rows[0].value) && (r.notes ?? []).some((n) => n.includes('안 되는 곳 1')) && (r.notes ?? []).some((n) => n.includes('뜻하지 않아요')), JSON.stringify([r.title, r.rows, r.notes]))
+    check('D-1075 다시 낼 곳만 · 닫힌 계정은 목록 0 · 2028년에는 예전 목록', runListAsk(listAsk('작년에 중진공 떨어진 업체 어디야')!, all, '2027-01-04').rows.length === 1 && runListAsk(listAsk('중진공 신청할 수 있는 업체 어디야')!, all, '2027-01-04', () => false).rows.length === 0 && !(runListAsk(listAsk('중진공 신청할 수 있는 업체 어디야')!, all, '2028-01-04').notes ?? []).some((n) => n.includes('2027년')))
+  }
   const big = runListAsk(listAsk('미수금 있는 업체 알려 줘')!, many, T)
   check("D-784 많으면 8곳까지 · '그 밖에 n곳' 한 줄 · 머리 글의 수 · 합계는 전체", big.rows.length === 8 && big.rows[0].label === '많은업체10' && (big.notes ?? []).some((n) => /그 밖에 3곳/.test(n)) && big.title === '받을 돈이 있는 업체 11곳 · 모두 6,600,000원', { n: big.rows.length, title: big.title })
   {

@@ -1,6 +1,7 @@
 
 
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import type { DiagnosisInput, DiagnosisResult, LikelihoodLevel } from "../../types";
 import { likelihoodOf, lowerLikelihood } from "../../types";
 import {
@@ -12,6 +13,7 @@ import {
 } from "../../coach";
 import ChatBubble from "./ChatBubble";
 import PlanChecklistCard from "./PlanChecklistCard";
+import { KosmeCard } from "../../kosme/KosmeCard";
 
 // 심사 포인트 별점 (1~5)
 function FocusStars({ n }: { n: number }) {
@@ -76,6 +78,48 @@ function Card({
       </h3>
       <div className="mt-4">{children}</div>
     </div>
+  );
+}
+
+/**
+ * 결과 아래쪽 묶음 — 처음에는 접어 둔다(휴대폰에서 스물여덟 화면이던 결과를 결론 · 기관 · 올해 공고만 먼저 보이게).
+ * 내용은 그대로 두고 접기만 한다. 인쇄할 때는 예전처럼 모두 펼쳐진다.
+ */
+function ResultGroup({ id, title, hint, children }: { id: string; title: string; hint: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        data-testid={`pf-fold-${id}`}
+        className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-left"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block font-bold break-keep text-slate-900">{title}</span>
+          <span className="block text-sm break-keep text-slate-500">{hint}</span>
+        </span>
+        <ChevronDown aria-hidden="true" className={`size-5 shrink-0 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      <div className={open ? "mt-4 space-y-6" : "mt-4 hidden space-y-6 print:block"}>{children}</div>
+    </section>
+  );
+}
+
+/** 기관마다 좋은 이유 · 주의 — 1순위만 펼쳐 두고 2 · 3순위는 눌러서 */
+function AgencyWhy({ first, children }: { first: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(first);
+  const body = "mt-3 gap-3 @min-[640px]:grid-cols-2";
+  return (
+    <>
+      {!first && (
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="mt-1 min-h-10 text-sm font-semibold text-blue-700" data-testid="pf-agency-why">
+          {open ? "접기" : "좋은 이유 · 주의 보기"}
+        </button>
+      )}
+      <div className={open ? `grid ${body}` : `hidden print:grid ${body}`}>{children}</div>
+    </>
   );
 }
 
@@ -220,6 +264,9 @@ export default function ResultCard({
         </div>
       )}
 
+      {/* 중진공 — 그해 공고에 대어 본 것(낼 수 있는 자금 · 막히는 것 · 맡는 지부) */}
+      {result.kosme && <KosmeCard kosme={result.kosme} />}
+
       {/* ── ② 추천 기관 & 세부 자금 트랙 ───────────────────────── */}
       <SectionLabel step="②" title="추천 기관 & 세부 자금 트랙" />
 
@@ -251,7 +298,7 @@ export default function ResultCard({
                   {a.exceptionalNote}
                 </p>
               )}
-              <div className="mt-3 grid gap-3 @min-[640px]:grid-cols-2">
+              <AgencyWhy first={idx === 0}>
                 <div className="rounded-lg border border-slate-200 bg-white p-3">
                   <p className="text-xs font-bold text-green-700">👍 좋은 이유</p>
                   <ul className="mt-1.5 space-y-1 text-sm text-slate-700">
@@ -274,7 +321,7 @@ export default function ResultCard({
                     ))}
                   </ul>
                 </div>
-              </div>
+              </AgencyWhy>
             </div>
           ))}
         </div>
@@ -345,7 +392,7 @@ export default function ResultCard({
       )}
 
       {/* ── ③ 왜 이렇게 판단했는지 ───────────────────────── */}
-      <SectionLabel step="③" title="왜 이렇게 판단했을까요" />
+      <ResultGroup id="why" title="왜 이렇게 판단했을까요" hint="핵심 전략 · 리스크 · 먼저 확인할 것">
 
       <div className="grid gap-3 @min-[640px]:grid-cols-2">
         <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
@@ -434,8 +481,10 @@ export default function ResultCard({
         </div>
       </Card>
 
+      </ResultGroup>
+
       {/* ── ④ 세부 내용 ───────────────────────── */}
-      <SectionLabel step="④" title="세부 내용" />
+      <ResultGroup id="talk" title="상담할 때" hint={`이렇게 말하기 · 받을 서류 ${result.documents.length} · 비슷한 사례`}>
 
       {/* AI 상담 코치 (채팅형) */}
       <Card title="상담 코치" emoji="🎯">
@@ -522,11 +571,10 @@ export default function ResultCard({
         </div>
       </Card>
 
-      {/* ── ④ 사업계획 & 심사 대비 (10차) ───────────────────────── */}
-      {(result.planScore || result.reviewSim) && (
-        <SectionLabel step="⑤" title="사업계획 & 심사 대비" />
-      )}
+      </ResultGroup>
 
+      {/* ── ⑤ 사업계획 & 심사 대비 (10차) ───────────────────────── */}
+      <ResultGroup id="plan" title="사업계획 · 심사 대비" hint="물어볼 것 · 심사 질문 · 부족한 자료 · 진행 순서">
       {/* 사업계획 완성도 */}
       {result.planScore && (
         <Card title="사업계획 완성도" emoji="📝">
@@ -689,11 +737,10 @@ export default function ResultCard({
         </Card>
       )}
 
-      {/* ── ⑥ AI 사업계획 전략 (12차) ───────────────────────── */}
-      {result.planStrategy && (
-        <SectionLabel step="⑥" title="사업계획 전략" />
-      )}
+      </ResultGroup>
 
+      {/* ── ⑥ 사업계획 전략 (12차) ───────────────────────── */}
+      <ResultGroup id="strategy" title="사업계획 전략" hint="강조할 논리 · 추천 이야기 · 체크리스트">
       {/* 1. 핵심 전략 (작업1) */}
       {result.planStrategy && (
         <Card
@@ -904,6 +951,8 @@ export default function ResultCard({
       <PlanChecklistCard
         storageKey={`${result.companyName}-${result.topAgency}`}
       />
+
+      </ResultGroup>
 
       {/* 다음 연락 메시지 */}
       <Card title="다음 연락 메시지" emoji="💬">

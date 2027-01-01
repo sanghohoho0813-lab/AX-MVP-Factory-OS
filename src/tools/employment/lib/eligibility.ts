@@ -4,11 +4,12 @@
  * 점수·차단 사유·정렬 순서를 원본 그대로 두었다. 결과는 "가능성" 이지 확정이 아니다.
  */
 
-import { BOSU_FLOOR_2026, ELIG, EXCL, MIN_WAGE_2026 } from './constants'
+import { bosuFloorOn, bosuFloorText, ELIG, EXCL, minWageOn } from './constants'
 import { hireWindowBlocks, hireWindowOf } from './hireWindow'
 import { layoffRuleOf } from './claimRules'
 import { YOUTH_MAX_AGE, youthAgeAt, youthByYears, youthLimitLabel } from './dates'
 import { programForRegion, type EmpType, type Gender, type Program } from './programs'
+import { todayLocalDate } from '../../../lib/appClock'
 
 export type Situation = 'new' | 'retain' | 'childcare'
 export type Region = '수도권' | '비수도권'
@@ -74,7 +75,20 @@ export function layoffEffect(programId: string): { blocker: string; caution: str
   return { blocker: '', caution: '' }
 }
 
-export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[]): DiagnosisRow[] {
+/**
+ * D-1076 새로 신청을 받지 않는 지원금 — 이미 등록한 직원 · 저장된 표는 그대로 두고 진단에서만 권하지 않는다.
+ * (저장된 예전 표로 진단해도 걸리게 표가 아니라 id 로 본다)
+ */
+export const CLOSED_PROGRAMS: Record<string, string> = {
+  // 고용노동부고시 제2026-126호 별표 3 '24.1.1. 이후 신규 지원 종료' · 2027년도 고용창출 · 고용안정장려금 공고(제2026-680호)에도 없다
+  job_sharing: '새로 신청을 받지 않아요 — 2024년 1월부터 신규 지원이 끝났어요(고용노동부 고시)',
+}
+
+/** 정규직 전환 지원 — 30인 이상은 우선지원대상 · 중견기업이 비정규직 청년을 바꿀 때만(2027년 참여신청부터 · 공고 제2026-680호) */
+export const CONVERT_SMALL_MAX = 30
+export const CONVERT_YOUTH = { min: 15, max: 34 }
+
+export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[], today: string = todayLocalDate()): DiagnosisRow[] {
   const results: DiagnosisRow[] = []
   programs.forEach((p0) => {
     // D-334: 비수도권이면 그 지역 금액으로(고령자 계속고용 월 40만)
@@ -87,6 +101,10 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[]): 
     let capped = false
     if (m.deprecated) {
       results.push({ program: p, status: 'exclude', score: 0, reasons: ['2026년 신규 종료'], blockers: [], cautions: [] })
+      return
+    }
+    if (CLOSED_PROGRAMS[p.id]) {
+      results.push({ program: p, status: 'exclude', score: 0, reasons: [], blockers: [CLOSED_PROGRAMS[p.id]], cautions: [] })
       return
     }
     // D-334 계속고용장려금은 정년에 이른 기존 직원을 계속 쓸 때 — 새로 뽑는 사람에게는 대상이 아니다
@@ -142,7 +160,19 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[]): 
       if (m.empTypes.indexOf(a.empType) < 0) blockers.push('채용형태(' + m.empTypes.join('/') + ') 요건')
       else score += 8
     }
-    if (m.companyMax != null && a.companySize != null && a.companySize >= m.companyMax) {
+    if (p.id === 'regular_convert') {
+      if (a.companySize != null && a.companySize < 5) blockers.push('피보험자 5인 미만 사업장 제외')
+      if (a.companySize != null && a.companySize >= CONVERT_SMALL_MAX) {
+        if (today < '2027-01-01') blockers.push(CONVERT_SMALL_MAX + '인 미만 대상')
+        else if (a.age != null && (a.age < CONVERT_YOUTH.min || a.age > CONVERT_YOUTH.max)) blockers.push(`30인 이상 회사는 비정규직 청년(만 ${CONVERT_YOUTH.min}~${CONVERT_YOUTH.max}세)을 바꿀 때만`)
+        else {
+          const ageKnown = a.age != null
+          cautions.push(`★ 30인 이상 회사는 우선지원대상 · 중견기업이 비정규직 청년(만 ${CONVERT_YOUTH.min}~${CONVERT_YOUTH.max}세)을 바꿀 때만 — ${ageKnown ? '' : '직원 나이 · '}기업 규모 확인`)
+          // 나이를 모르면 '가능성 높음' 이라고 하지 않는다
+          if (!ageKnown) capped = true
+        }
+      }
+    } else if (m.companyMax != null && a.companySize != null && a.companySize >= m.companyMax) {
       blockers.push(m.companyMax + '인 미만 대상')
     }
     if (m.companyMin != null && a.companySize != null && a.companySize < m.companyMin) {
@@ -158,7 +188,7 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[]): 
       }
     }
     if (m.bosuFloor && a.aboveFloor === false) {
-      blockers.push('월보수 124만↑ 필요')
+      blockers.push(`월보수 ${bosuFloorText(today)}↑ 필요`)
     }
     if (a.noLayoff === false) {
       // 감원 제한은 제도마다 다르다 — 제한 규정이 있는 지원금만 막고, 없는 지원금은 낮추지 않는다
@@ -261,6 +291,8 @@ export interface WageCheck {
   monthlyHours: number
   minMonthly: number
   minHourly: number
+  /** 견준 최저임금의 해 */
+  year: number
   isAboveMin: boolean
   isAboveFloor: boolean
   gap: number
@@ -276,21 +308,24 @@ export function monthlyHoursOf(weeklyHours?: number | null): number {
  * 월급·주 소정근로시간 → 시급 환산과 최저임금·보수하한 비교.
  * D-136: 반올림한 시급으로 비교하지 않는다 — 월급 ≥ 최저시급 × 월 시간 을 그대로 비교한다
  * (2,156,879원 / 209시간 은 반올림하면 10,320원이지만 미달이다). 표시 시급은 버림.
+ * D-1076: 최저임금은 그해 값으로(asOf — 기본은 오늘).
  */
-export function checkWage(monthlyPay: number | null | undefined, weeklyHours?: number | null): WageCheck | null {
+export function checkWage(monthlyPay: number | null | undefined, weeklyHours?: number | null, asOf: string = todayLocalDate()): WageCheck | null {
   const pay = Number(monthlyPay)
   if (!Number.isFinite(pay) || pay <= 0) return null
   const mh = monthlyHoursOf(weeklyHours)
   const hourlyWage = Math.floor(pay / mh)
-  const minMonthly = MIN_WAGE_2026 * mh
+  const wage = minWageOn(asOf)
+  const minMonthly = wage.hourly * mh
   return {
     hourlyWage: hourlyWage,
     monthlyHours: mh,
     minMonthly: minMonthly,
-    minHourly: MIN_WAGE_2026,
+    minHourly: wage.hourly,
+    year: wage.year,
     isAboveMin: pay >= minMonthly,
-    isAboveFloor: pay >= BOSU_FLOOR_2026,
-    gap: hourlyWage - MIN_WAGE_2026,
+    isAboveFloor: pay >= bosuFloorOn(asOf),
+    gap: hourlyWage - wage.hourly,
   }
 }
 

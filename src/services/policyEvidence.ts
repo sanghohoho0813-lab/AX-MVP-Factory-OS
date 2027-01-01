@@ -29,10 +29,11 @@ import { latestEmploymentRoster } from './toolResultGroups'
 import { headcountOf, headText } from '../tools/employment/lib/taxCredit'
 import { creditBandOf, creditScoreDateOf, lowestScoreOf } from './creditScoreDoc'
 import { wonOf } from './taxPlan'
+import { DEBT_RATIO_NO_EQUITY } from '../tools/policyFunding/kosme/notice2027'
 
 export interface PolicyEvidence {
   /** 진단 입력에 덮어쓸 값(미확인을 채우는 것만) */
-  input: Partial<Pick<DiagnosisInput, 'taxArrears' | 'insuranceArrears' | 'debtRatioStatus' | 'bonusItems' | 'strengths' | 'youthEmployment' | 'haveDocs' | 'revenueTrend3y' | 'thisYearTrend' | 'creditBand'>>
+  input: Partial<Pick<DiagnosisInput, 'taxArrears' | 'insuranceArrears' | 'debtRatioStatus' | 'bonusItems' | 'strengths' | 'youthEmployment' | 'haveDocs' | 'revenueTrend3y' | 'thisYearTrend' | 'creditBand' | 'debtRatioPct'>>
   /** 무엇으로 채웠는지 한 줄씩 */
   notes: string[]
   /** 받으면 확인되는 서류(있으면 더 정확) */
@@ -98,6 +99,8 @@ export function policyEvidence(record: ClientOpsRecord, facts: Pick<ClientFacts,
   // 자본잠식 — 자산 ≤ 부채. 적어 둔 값 · 확인된 값만(예상값은 쓰지 않는다)
   const a = facts.totalAssets && !facts.totalAssets.estimated ? facts.totalAssets.won : null
   const l = facts.totalLiabilities && !facts.totalLiabilities.estimated ? facts.totalLiabilities.won : null
+  // 부채비율(%) — 중진공 업종별 제한과 견주는 값. 자본잠식은 9999
+  if (a !== null && l !== null && a > 0 && l >= 0) input.debtRatioPct = l >= a ? DEBT_RATIO_NO_EQUITY : Math.round((l / (a - l)) * 1000) / 10
   if (a !== null && l !== null && a > 0 && l >= a) {
     input.debtRatioStatus = '높음'
     notes.push(`자본잠식(자산 ${Math.round(a / 1e6).toLocaleString('ko-KR')}백만 ≤ 부채 ${Math.round(l / 1e6).toLocaleString('ko-KR')}백만) — 부결의 흔한 원인`)

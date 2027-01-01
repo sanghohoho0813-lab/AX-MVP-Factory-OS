@@ -81,15 +81,16 @@ export function undoPartialFee(record: ClientOpsRecord, before: FeeItem, restId:
 
 /**
  * 들어온 금액과 적어 둔 금액 견주기 —
- *  same 같음 · vat 부가세 10%를 더한 금액 · withheld 3.3%(사업소득 원천징수)를 뗀 금액 · part 적어 둔 것보다 적음 · over 더 많음 · unknown 적어 둔 금액이 없음
+ *  same 같음 · vat 부가세 10%를 더한 금액 · withheld 3.3%(사업소득 원천징수)를 뗀 금액 · withheld22 2.2%를 뗀 금액(2027년 지급분부터) · part 적어 둔 것보다 적음 · over 더 많음 · unknown 적어 둔 금액이 없음
  */
-export type AmountSay = 'same' | 'vat' | 'withheld' | 'part' | 'over' | 'unknown'
+export type AmountSay = 'same' | 'vat' | 'withheld' | 'withheld22' | 'part' | 'over' | 'unknown'
 export function amountSay(fee: Pick<FeeItem, 'amount'>, got: number | null): AmountSay {
   if (got === null) return 'same'
   if (!fee.amount) return 'unknown'
   if (got === fee.amount) return 'same'
   if (Math.abs(got - fee.amount * 1.1) < 1) return 'vat'
   // '96만 7천 원 들어왔어' — 100만 원을 다 받은 것이다(남은 3만 3천 원을 미수로 남기지 않는다)
-  if (fitOf(got, fee.amount) === 'withheld') return 'withheld'
+  const cut = fitOf(got, fee.amount)
+  if (cut === 'withheld' || cut === 'withheld22') return cut
   return got < fee.amount ? 'part' : 'over'
 }

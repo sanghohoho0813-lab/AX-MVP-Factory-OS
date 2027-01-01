@@ -7,6 +7,7 @@ import type { AgencyRule, KnowledgeBase, Profile } from "./knowledgeEngine";
 import type { AgencyRecommendation, DeprioritizedAgency } from "../types";
 import exclusionJson from "../knowledge/agency-exclusion-rules.json";
 import { smallBizNote, smallBizStatus } from "./eligibility";
+import { judgeKosme } from "../kosme/judge";
 
 const clamp = (n: number, min = 0, max = 100) =>
   Math.max(min, Math.min(max, Math.round(n)));
@@ -309,7 +310,12 @@ export function selectAgencies(
 
   // D-136: 소상공인 기준을 확실히 넘으면 소진공은 "대상 아님" — 순위에 넣지 않는다
   const sbStatus = smallBizStatus(profile);
-  const notEligible = all.filter((x) => x.rule.key === "semas" && sbStatus === "no");
+  // 중진공 — 그해 공고의 융자제한(제외 업종 · 소상공인 · 부채비율 · 체납)에 분명히 걸리면 순위에 넣지 않는다.
+  // 모르는 것이 남아 있으면('확인') 그대로 둔다. 까닭은 후순위 목록에 공고 글로.
+  const kosme = judgeKosme(profile);
+  const notEligible = all.filter(
+    (x) => (x.rule.key === "semas" && sbStatus === "no") || (x.rule.key === "kosme" && kosme.state === "closed"),
+  );
   const scored = all
     .filter((x) => !notEligible.includes(x))
     // 같은 점수(100 에서 잘린 경우 포함)면 JSON 순서가 아니라:
@@ -349,7 +355,9 @@ export function selectAgencies(
     .map((x) => ({
       name: x.rule.name,
       reason: notEligible.includes(x)
-        ? smallBizNote(profile)
+        ? x.rule.key === "kosme"
+          ? `${kosme.stops[0].text}(2027년 공고 ${kosme.stops[0].rule})`
+          : smallBizNote(profile)
         : (x.deprioritizedReason ?? genericDeprioritizedReason(x.rule, profile)),
     }))
     .filter((d): d is DeprioritizedAgency => Boolean(d.reason));

@@ -105,16 +105,16 @@
     },
     {
       "key": "startup-base",
-      "name": "창업기반지원자금",
+      "name": "창업기업지원융자",
       "agencies": ["중소벤처기업진흥공단"],
       "recommendConditions": ["업력 7년 미만 중소기업"],
       "signals": { "all": ["under7y"], "boost": ["manufacturing", "tech"] },
-      "requires": { "maxYears": 7 },
+      "requires": { "maxYears": 7, "kosme": "startup" },
       "checkQuestions": ["사업 개시일(업력)이 7년 미만인가요?", "올해 공고의 제외 업종·한도를 확인했나요?"],
       "requiredDocuments": ["사업자등록증(개업일 확인)", "사업계획서"],
       "favorableIndustries": ["제조", "IT/지식서비스"],
-      "cautions": ["업력 7년 미만만 해당", "세부 요건·한도는 2026 공고 ★확인"],
-      "consultingScript": "업력 7년 미만이면 중진공 창업기반지원자금을 함께 확인하겠습니다. 세부 요건은 올해 공고로 먼저 확인합니다."
+      "cautions": ["업력 7년 미만만 해당(신산업 창업분야는 10년)", "공고 한도는 한 해 60억 원(운전자금 5억 원)까지 — 실제 금액은 평가로 정해요"],
+      "consultingScript": "업력 7년 미만이면 중진공 창업기업지원융자를 함께 확인하겠습니다. 온라인으로 신청하고 평가를 거쳐 금액이 정해집니다."
     },
     {
       "key": "women",

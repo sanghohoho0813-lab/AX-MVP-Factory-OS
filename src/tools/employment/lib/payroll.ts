@@ -6,7 +6,7 @@
  * 소득세는 간이세액표 산식을 따라 근사한다 — 간이세액표 금액과 다를 수 있다(화면에 '근사치' 로 적는다).
  */
 
-import { BOSU_FLOOR_2026, MIN_WAGE_2026 } from './constants'
+import { bosuFloorOn, minWageOn } from './constants'
 import { monthlyHoursOf } from './eligibility'
 import { todayLocalDate } from '../../../lib/appClock'
 
@@ -32,6 +32,45 @@ export const RATES_2026 = {
   injuryEr: 0.0143,
 } as const
 
+export interface PayRates {
+  label: string
+  pensionEach: number
+  pensionBaseCap: number
+  pensionBaseFloor: number
+  healthEach: number
+  careOfHealth: number
+  employEach: number
+  employStabilityEr: number
+  injuryEr: number
+}
+
+/* ── D-1076 2027 기준(2027.1.1 ~) — 법령 · 고시 원문으로 확인(2027-01-01) ─────────
+ * 국민연금: 10.0%(각 5.0%) — 국민연금법 부칙(법률 제20903호) 제4조① '2027년은 1만분의 500' · 상 · 하한 659만 · 41만은 2027년 6월분까지(복지부고시 제2026-31호)
+ * 건강보험: 7.19%(각 3.595%) 그대로 — 국민건강보험법 시행령 제44조① · 보수월액보험료 상한 9,431,580원 · 하한 20,160원(노사 합 · 복지부고시 제2026-280호)
+ * 장기요양: 건강보험료의 13.90%(보수의 0.9994%) — 노인장기요양보험법 시행령 제4조(대통령령 제37003호)
+ * 고용보험: 실업급여 2.0%(각 1.0%) · 고용안정 0.25%(150명 미만) 그대로 — 징수법 시행령 제12조①(대통령령 제37053호)
+ * 산재: 업종마다 다르다 — 기본값은 업종 평균 1.47%(출퇴근재해 0.06% 포함 · 고용노동부고시 제2026-88호 보도자료)
+ */
+export const RATES_2027: PayRates = {
+  label: '2027 기준 — 법령 · 고시 확인(2027.1.1)',
+  pensionEach: 0.05,
+  pensionBaseCap: 6590000,
+  pensionBaseFloor: 410000,
+  healthEach: 0.03595,
+  careOfHealth: 0.139,
+  employEach: 0.01,
+  employStabilityEr: 0.0025,
+  injuryEr: 0.0147,
+}
+
+/** 2027년 건강보험 보수월액보험료 상 · 하한(한쪽 몫) — 2026년 값은 확인하지 않아 걸지 않는다 */
+const HEALTH_LIMIT_2027 = { cap: 4715790, floor: 10080 }
+
+/** 그날 급여에 쓰는 요율 — 2026년까지는 2026 표, 2027년부터 2027 표(새해 고시가 나오면 한 줄 더) */
+export function payRatesOn(asOf: string): PayRates {
+  return asOf >= '2027-01-01' ? RATES_2027 : RATES_2026
+}
+
 /** 옛 이름 (다른 곳에서 읽을 수 있어 남긴다) */
 export const PENSION_BASE_CAP = RATES_2026.pensionBaseCap
 export const RATE_PENSION = RATES_2026.pensionEach
@@ -43,16 +82,22 @@ export const RATE_INJURY_ER = RATES_2026.injuryEr
 
 /** 화면 표시용 요율 글자 (계산과 같은 숫자에서 만든다) */
 const pct = (r: number) => `${Math.round(r * 100000) / 1000}%`
-export const RATE_LABELS = {
-  pension: pct(RATES_2026.pensionEach),
-  health: pct(RATES_2026.healthEach),
-  care: `건보×${pct(RATES_2026.careOfHealth)}`,
-  employ: pct(RATES_2026.employEach),
-  employStability: `${pct(RATES_2026.employStabilityEr)} (150인 미만)`,
-  injury: `업종별 — 기본 ${pct(RATES_2026.injuryEr)}(★확인)`,
-  note: '★ 2026년 요율 기준 · 고시로 확인',
+const labelsOf = (r: PayRates, note: string) => ({
+  pension: pct(r.pensionEach),
+  health: pct(r.healthEach),
+  care: `건보×${pct(r.careOfHealth)}`,
+  employ: pct(r.employEach),
+  employStability: `${pct(r.employStabilityEr)} (150인 미만)`,
+  injury: `업종별 — 기본 ${pct(r.injuryEr)}(★확인)`,
+  note,
   incomeTax: '근사치(간이세액표와 다를 수 있음)',
-} as const
+})
+export const RATE_LABELS = labelsOf(RATES_2026, '★ 2026년 요율 기준 · 고시로 확인')
+const RATE_LABELS_2027 = labelsOf(RATES_2027, '2027년 요율 기준(1월 1일부터) · 국민연금 상한은 7월에 다시 바뀌어요')
+/** 그날 급여에 쓴 요율 글자 */
+export function rateLabelsOn(asOf: string): typeof RATE_LABELS {
+  return payRatesOn(asOf) === RATES_2027 ? RATE_LABELS_2027 : RATE_LABELS
+}
 
 export interface PayrollResult {
   hourlyWage: number
@@ -140,15 +185,17 @@ export function computePayroll(monthlyPay: number, weeklyHours: number, dependen
   // 음수·글자는 0 으로 본다
   const monthly = Number.isFinite(raw) && raw > 0 ? raw : 0
   if (!monthly) return null
-  const R = RATES_2026
+  const R = payRatesOn(asOf)
+  const wage = minWageOn(asOf)
   const mh = monthlyHoursOf(weeklyHours)
   const hourlyWage = Math.floor(monthly / mh)
-  const minMonthly = MIN_WAGE_2026 * mh
+  const minMonthly = wage.hourly * mh
   // 4대보험 근로자 (원 단위 반올림 근사 ★ 실제 고지는 절사 규칙이 있다)
   const lim = pensionBaseLimits(asOf)
   const pensionBase = Math.min(Math.max(monthly, lim.floor), lim.cap)
   const pension_ee = Math.round(pensionBase * R.pensionEach)
-  const health_ee = Math.round(monthly * R.healthEach)
+  const healthRaw = Math.round(monthly * R.healthEach)
+  const health_ee = R === RATES_2027 ? Math.min(Math.max(healthRaw, HEALTH_LIMIT_2027.floor), HEALTH_LIMIT_2027.cap) : healthRaw
   const care_ee = Math.round(health_ee * R.careOfHealth)
   const employ_ee = Math.round(monthly * R.employEach)
   const total4_ee = pension_ee + health_ee + care_ee + employ_ee
@@ -173,8 +220,8 @@ export function computePayroll(monthlyPay: number, weeklyHours: number, dependen
     monthlyHours: mh,
     minMonthly: minMonthly,
     isAboveMin: monthly >= minMonthly,
-    isAboveFloor: monthly >= BOSU_FLOOR_2026,
-    gap: hourlyWage - MIN_WAGE_2026,
+    isAboveFloor: monthly >= bosuFloorOn(asOf),
+    gap: hourlyWage - wage.hourly,
     pension_ee: pension_ee,
     health_ee: health_ee,
     care_ee: care_ee,

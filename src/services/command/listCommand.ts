@@ -52,6 +52,8 @@ export interface ListAsk {
   key: ListKey
   /** key = module — 모듈 키(맞춤 추천 판정 key 와 같다) */
   modules?: string[]
+  /** key = module — 중진공을 말했을 때(올해 공고에 대어 본 내 업체 목록 · again = 지난해 떨어진 곳만) */
+  kosme?: 'open' | 'again'
   /** key = stage */
   stage?: SalesStage
   /** D-952 key = stage — 그 단계에 오래(영업 보드 '오래 머묾' 과 같은 날 수) 머문 곳만 */
@@ -525,6 +527,8 @@ export function listAsk(text: string): ListAsk | null {
     const care = /재계약|계약\s*(?:이\s*)?(?:끝나|만료|종료)/.test(t) ? 'renewal' : /주년/.test(t) ? 'anniversary' : /(오래|조용|연락\s*(?:이\s*)?(?:안|못|뜸|끊|없))/.test(t) ? 'quiet' : undefined
     return { key: 'care', ...(care ? { care } : {}), heard: care === 'renewal' ? '재계약을 챙길 업체' : care === 'anniversary' ? '계약 1주년이 가까운 업체' : care === 'quiet' ? '오래 조용한 계약 고객' : '챙길 계약 고객' }
   }
+  // '중진공 신청할 수 있는 업체 어디야 · 중진공 올해 다시 낼 수 있는 곳' — [중진공 공고] › 내 업체와 같은 목록(정책자금 전체 판정이 아니라 올해 공고에 대어 본 것)
+  if (/중진공|중소\s*벤처\s*기업\s*진흥/.test(t) && (MODULE_FIT.test(t) || /신청|다시\s*(?:낼|넣)|떨어/.test(t))) return { key: 'module', modules: ['policy-funding'], kosme: /다시|떨어/.test(t) ? 'again' : 'open', heard: /다시|떨어/.test(t) ? '올해 중진공에 다시 낼 수 있는 업체' : '올해 중진공에 신청할 업체' }
   const modules = [...new Set(intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []))]
   // D-860 사정을 말하며 제도를 묻는 말('직원 10명인데 받을 수 있는 지원금 뭐 있어')은 업체 목록을 묻는 말이 아니다 — 업체 · 고객 · 어디 · 누구를 말했을 때만
   if (modules.length && MODULE_FIT.test(t) && (/(업체|고객|거래처|회사|곳|어디|누구|누가|몇\s*(?:곳|군데|개))/.test(t) || !/(인데|이면|라면|\d+\s*(?:명|억|만|년))/.test(t))) return { key: 'module', modules, heard: `${modules.map((m) => MODULE_LABEL[m] ?? m).join(' · ')} 되는 업체` }

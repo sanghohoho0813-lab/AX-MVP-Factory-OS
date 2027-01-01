@@ -242,9 +242,9 @@ function runTax(s: ScenarioPreset, record: ClientOpsRecord, today: string): Omit
 /* 고용지원금 — 채용 진단                                                 */
 /* ------------------------------------------------------------------ */
 
-function runHiring(s: ScenarioPreset, facts: ClientFacts): ReturnType<typeof runTax> {
+function runHiring(s: ScenarioPreset, facts: ClientFacts, today: string): ReturnType<typeof runTax> {
   const h = s.hiring!
-  const { rows, rec, maybe, region, known } = hiringPlanOf(h, facts)
+  const { rows, rec, maybe, region, known } = hiringPlanOf(h, facts, today)
   const needs = [need('직원 수', facts.employeeCount === null ? '' : `${facts.employeeCount}명`), need('회사 주소(수도권 여부)', known ? `${region}` : '')]
   const top = rec[0] ?? maybe[0] ?? null
   const lines = [...rec, ...maybe].slice(0, 3).map((r) => `${r.status === 'recommend' ? '가능성 높음' : '검토'} · ${r.program.name} — 1명 최대 ${manwonText(r.program.totalAmount) || '금액 공고 확인'}${r.cautions[0] ? ` (★ ${r.cautions[0]})` : ''}`)
@@ -408,7 +408,7 @@ export function runScenario(s: ScenarioPreset, record: ClientOpsRecord, today: s
   const facts = clientFacts(record, new Date(`${today}T00:00:00`))
   const f = facts.industryText ? facts : { ...facts, industryText: [record.businessCategory, record.businessItem].map((v) => (v ?? '').trim()).filter(Boolean).join(' ') }
   const body =
-    s.calc ? runCalcScenario(s, record, today) : s.module === 'tax' ? runTax(s, record, today) : s.module === 'employment' ? runHiring(s, f) : s.module === 'labcare' ? runLab(s, f) : s.module === 'startup-tax' ? runStartup(s, f, today) : runPolicy(s, f, record, today)
+    s.calc ? runCalcScenario(s, record, today) : s.module === 'tax' ? runTax(s, record, today) : s.module === 'employment' ? runHiring(s, f, today) : s.module === 'labcare' ? runLab(s, f) : s.module === 'startup-tax' ? runStartup(s, f, today) : runPolicy(s, f, record, today)
   const moduleLabel = SCENARIO_MODULE_LABEL[s.module]
   const items = body.needs.filter((n) => !n.ok).map((n) => requestItemFor(n.label, `${moduleLabel} · ${s.title}`)).filter((x): x is RequestItem => x !== null)
   return {

@@ -7,7 +7,7 @@
  *  - 계좌번호 · 잔액은 읽어도 남기지 않는다(잔액은 같은 금액 두 줄을 가르는 데만 쓴다). 파일은 이 기기 안에서만 읽는다.
  * 순수 함수 · 규칙 코드다(AI 아님).
  */
-import { fitOf, type AmountFit } from './feeParts'
+import { AMOUNT_FITS, fitOf, type AmountFit } from './feeParts'
 import { contractStageOf, type ClientOpsRecord, type FeeItem } from '../types/clientOps'
 import { companyKey } from './clientMatch'
 import { splitPaste } from './clientBulkPaste'
@@ -281,8 +281,8 @@ export const nameHit = (record: NameSource, who: string, note = ''): NameHit => 
 /** 다음부터 알아보게 남길 이름 — 은행 말('현금입금 · 스마트당행')과 여럿이 같이 쓰는 이름('카카오페이 · 토스')은 배우지 않는다 */
 export const learnable = (row: Pick<BankRow, 'who'>): string => (isDull(row.who) || SHARED.test(flat(row.who)) ? '' : row.who)
 
-/** 들어온 금액이 받을 돈과 맞는 꼴 — 그대로 · 부가세 10% 더함 · 3.3% 뗌 */
-export const FIT_LABEL: Record<AmountFit, string> = { same: '', vat: '부가세 10% 더한 금액', withheld: '3.3% 뗀 금액' }
+/** 들어온 금액이 받을 돈과 맞는 꼴 — 그대로 · 부가세 10% 더함 · 3.3% 뗌 · 2.2% 뗌(2027년부터) */
+export const FIT_LABEL: Record<AmountFit, string> = { same: '', vat: '부가세 10% 더한 금액', withheld: '3.3% 뗀 금액', withheld22: '2.2% 뗀 금액' }
 export { fitOf }
 export type { AmountFit }
 
@@ -492,7 +492,7 @@ export function matchIns(rows: readonly BankRow[], input: BankInput): BankIn[] {
   for (const row of rest()) {
     const { hits, level } = hitsOf(row)
     const ids = new Set(hits.map((r) => r.id))
-    const g = level >= 2 ? gots.find((v) => ids.has(v.clientId) && v.on === row.date && loose(v) && fitOf(row.amount, v.amount)) : undefined
+    const g = level >= 2 ? gots.find((v) => ids.has(v.clientId) && v.on === row.date && loose(v) && fitOf(row.amount, v.amount, row.date)) : undefined
     if (g) doneBy(row, g)
   }
 
@@ -506,10 +506,10 @@ export function matchIns(rows: readonly BankRow[], input: BankInput): BankIn[] {
       const fees = free(r).filter((f) => dueWithin(f.dueDate ?? '', row.date, EARLY_DAYS))
       const groups = [fees, ...[...new Set(fees.map((f) => f.monthly).filter(Boolean))].map((m) => fees.filter((f) => f.monthly === m))]
       const all = groups.flatMap(windows)
-      for (const want of ['same', 'vat', 'withheld'] as const) {
+      for (const want of AMOUNT_FITS) {
         const seen = new Set<string>()
         const fits = all.flatMap((w): Cand[] => {
-          if (fitOf(row.amount, w.reduce((n, f) => n + f.amount, 0)) !== want) return []
+          if (fitOf(row.amount, w.reduce((n, f) => n + f.amount, 0), row.date) !== want) return []
           const opt = feeOption(w.map((f) => asFee(r, f)))
           if (seen.has(opt.key)) return []
           seen.add(opt.key)
@@ -531,7 +531,7 @@ export function matchIns(rows: readonly BankRow[], input: BankInput): BankIn[] {
     const ids = new Set(hitsOf(row).hits.map((r) => r.id))
     return (
       [...gots, ...paid]
-        .filter((g) => loose(g) && gapOf(g.on, row.date) <= (g.bank ? 0 : within) && !!fitOf(row.amount, g.amount) && (ids.has(g.clientId) || (!!g.name && incomeName(g.name, row.who) > 0)))
+        .filter((g) => loose(g) && gapOf(g.on, row.date) <= (g.bank ? 0 : within) && !!fitOf(row.amount, g.amount, row.date) && (ids.has(g.clientId) || (!!g.name && incomeName(g.name, row.who) > 0)))
         .sort(nearestFirst(row))[0] ?? null
     )
   }
@@ -546,7 +546,7 @@ export function matchIns(rows: readonly BankRow[], input: BankInput): BankIn[] {
     const { hits, level } = hitsOf(row)
     const ids = new Set(level === 3 ? hits.map((r) => r.id) : [])
     const g = [...gots, ...paid]
-      .filter((v) => !v.bank && loose(v) && ((v.on >= from && v.on <= to) || v.on.slice(0, 7) === row.date.slice(0, 7)) && fitOf(row.amount, v.amount) && (v.name ? gapOf(v.on, row.date) <= 3 && (ids.has(v.clientId) || incomeName(v.name, row.who) === 3) : gapOf(v.on, row.date) <= WROTE_DAYS && ids.has(v.clientId)))
+      .filter((v) => !v.bank && loose(v) && ((v.on >= from && v.on <= to) || v.on.slice(0, 7) === row.date.slice(0, 7)) && fitOf(row.amount, v.amount, row.date) && (v.name ? gapOf(v.on, row.date) <= 3 && (ids.has(v.clientId) || incomeName(v.name, row.who) === 3) : gapOf(v.on, row.date) <= WROTE_DAYS && ids.has(v.clientId)))
       .sort(nearestFirst(row))[0]
     if (g) doneBy(row, g)
   }
@@ -569,11 +569,11 @@ export function matchIns(rows: readonly BankRow[], input: BankInput): BankIn[] {
     if (!pick && soon.length > 1 && sureOwner && soon.every((c) => c.opt.fees.length === 1 && c.fit === soon[0].fit)) {
       // 밀린 달이 여럿 — 같은 금액의 줄이 그만큼 다 있을 때만 앞 달부터 하나씩. 모자라면 어느 달인지 묻는다
       const client = hits.find((r) => r.id === soon[0].opt.fees[0].clientId)
-      const mates = todo.filter((r) => (out.get(r.key)?.kind ?? 'maybe') !== 'match' && hitsOf(r).hits.some((h) => h.id === client?.id) && fitOf(r.amount, soon[0].opt.fees[0].amount) === soon[0].fit)
+      const mates = todo.filter((r) => (out.get(r.key)?.kind ?? 'maybe') !== 'match' && hitsOf(r).hits.some((h) => h.id === client?.id) && fitOf(r.amount, soon[0].opt.fees[0].amount, r.date) === soon[0].fit)
       const last = mates[mates.length - 1]?.date ?? row.date
-      const open = client ? free(client).filter((f) => fitOf(row.amount, f.amount) === soon[0].fit && dueWithin(f.dueDate ?? '', last, SOON_DAYS)) : []
+      const open = client ? free(client).filter((f) => fitOf(row.amount, f.amount, row.date) === soon[0].fit && dueWithin(f.dueDate ?? '', last, SOON_DAYS)) : []
       // 이미 받았다고 적어 둔 달의 줄이 이 가운데 섞여 있을 수 있다
-      const noted = gots.filter((g) => single(g) && g.clientId === client?.id && !settled.has(g.parts[0]) && fitOf(row.amount, g.amount) === soon[0].fit && daysBetween(mates[0]?.date ?? row.date, g.on) >= -WROTE_DAYS && daysBetween(last, g.on) <= WROTE_DAYS).length
+      const noted = gots.filter((g) => single(g) && g.clientId === client?.id && !settled.has(g.parts[0]) && fitOf(row.amount, g.amount, row.date) === soon[0].fit && daysBetween(mates[0]?.date ?? row.date, g.on) >= -WROTE_DAYS && daysBetween(last, g.on) <= WROTE_DAYS).length
       if (open.length + noted <= mates.length) pick = soon.find((c) => !isHeld(c)) ?? null
     }
     const wrote = wroteNear(row, 45)

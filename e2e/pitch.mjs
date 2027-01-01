@@ -724,7 +724,7 @@ await page.keyboard.press('Escape')
   const cliffRow = r9.find((r) => r.id === 'cli_cliff')
   const label = cliffDay.slice(0, 4) === today9.slice(0, 4) ? md(cliffDay) : `${cliffDay.slice(0, 4)}.${Number(cliffDay.slice(5, 7))}.${Number(cliffDay.slice(8, 10))}`
   check(`P24 D-999 업력 7년이 50일 뒤인 업체 — 오늘 줄 '아직 제안 전 · ${label} 업력 7년 — 그 전에 … 볼 때'(문턱이 지난 한솔테크는 없음)`,
-    !!cliffRow && cliffRow.stage === 'new' && cliffRow.text.includes(`아직 제안 전 · ${label} 업력 7년 — 그 전에 `) && / 볼 때/.test(cliffRow.text) && !(r9.find((r) => r.id === 'cli_hansol')?.text ?? '').includes('업력'), { r9, est })
+    !!cliffRow && cliffRow.stage === 'new' && (cliffRow.text.includes(`아직 제안 전 · ${label} 업력 7년 — 그 전에 `) && / 볼 때/.test(cliffRow.text) || (/아직 제안 전 · 중진공 \S+ 신청 /.test(cliffRow.text) && cliffRow.text.includes(` · ${label} 업력 7년 되기 전`))) && !(r9.find((r) => r.id === 'cli_hansol')?.text ?? '').includes('업력'), { r9, est })
   // D-1002 이미 진단서를 드리고 반응까지 확인한 업체라도 — 문턱이 두 달 안이면 다시 줄 맨 앞('다시 드릴 때')
   await p9.evaluate((today) => {
     const all = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')

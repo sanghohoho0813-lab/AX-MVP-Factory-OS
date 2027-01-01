@@ -2,12 +2,65 @@
  * 고용지원금 매니저 Pro — 상수표.
  *
  * 원본(SubsidyApp.jsx 12~14, 15~20, 51, 110, 112~150, 494 줄)에서 글자 하나 바꾸지 않고 옮겼다.
- * 여기 있는 값은 규칙표다 — 화면에서 고쳐 쓰지 않는다.
+ * 여기 있는 값은 규칙표다 — 화면에서 고쳐 쓰지 않는다. 2027년 줄은 D-1076 에서 고시 원문으로 더했다.
  */
 
 export const MIN_WAGE_2026 = 10320
 export const MIN_WAGE_MONTH_2026 = 2156880
 export const BOSU_FLOOR_2026 = 1240000
+
+/**
+ * D-1076 해마다 바뀌는 값 — '언제 일한 급여인지 · 언제 뽑은 사람인지' 로 고른다(화면 · 점검이 모두 아래 함수로).
+ *  - 최저임금 2027년: 시간급 10,700원 · 월 환산 2,236,300원(209시간) — 고용노동부고시 제2026-60호(2026.8.5 · 2027.1.1 시행)
+ *  - 지원 제외 보수 2027년: 월 보수 126만원 미만 — 고용노동부고시 제2026-126호 제12조①3나 · 제16조3(2027.1.1 시행 · 고용촉진은 그날부터 고용한 사람 · 그 전 고용은 124만원)
+ *    고령자 계속고용장려금은 아직 124만원이다(고시 제2026-36호) — 같이 올리지 않는다.
+ * 새해 고시가 나오면 아래 표에 한 줄만 더한다(지난해 줄은 지우지 않는다 — 지난해 급여 · 지난해 채용은 그해 값으로 본다).
+ */
+export interface MinWage {
+  year: number
+  /** 시간급 */
+  hourly: number
+  /** 월 환산(주 40시간 · 209시간) */
+  monthly: number
+  doc: string
+}
+export const MIN_WAGE_TABLE: readonly MinWage[] = [
+  { year: 2026, hourly: MIN_WAGE_2026, monthly: MIN_WAGE_MONTH_2026, doc: '2026년 적용 최저임금 고시' },
+  { year: 2027, hourly: 10700, monthly: 2236300, doc: '고용노동부고시 제2026-60호' },
+]
+export const BOSU_FLOOR_2027 = 1260000
+
+const yearOf = (day: string): number => Number(String(day || '').slice(0, 4)) || 0
+
+/** 그날의 최저임금 — 표보다 앞이면 첫 줄, 뒤면 가장 새 줄 */
+export function minWageOn(day: string): MinWage {
+  const y = yearOf(day)
+  let hit = MIN_WAGE_TABLE[0]
+  for (const w of MIN_WAGE_TABLE) if (w.year <= y) hit = w
+  return hit
+}
+
+/** 그날 뽑은 사람(시작한 휴직)의 지원 제외 보수 — 월 보수가 이보다 적으면 지원에서 빠진다 */
+export function bosuFloorOn(day: string): number {
+  return yearOf(day) >= 2027 ? BOSU_FLOOR_2027 : BOSU_FLOOR_2026
+}
+
+/**
+ * 직원 한 명의 지원 제외 보수 — 지원금마다 보는 날이 다르다.
+ *  - 고용촉진장려금: 고용한 날(2026년까지 고용 124만 · 2027년부터 고용 126만)
+ *  - 고령자 계속고용장려금: 아직 124만(고시 제2026-36호)
+ *  - 그 밖(출산 · 육아 · 정규직 전환 등): 지금 하한
+ */
+export function bosuFloorFor(programId: string, hireDay: string | null | undefined, asOf: string): number {
+  if (programId === 'senior_continue') return BOSU_FLOOR_2026
+  if (programId === 'emp_promo' && hireDay) return bosuFloorOn(hireDay)
+  return bosuFloorOn(asOf)
+}
+
+/** '126만' */
+export function bosuFloorText(day: string): string {
+  return `${bosuFloorOn(day) / 10000}만`
+}
 /** 100억 — 비정상 입력 방지 상한 */
 export const MAX_MONEY = 10000000000
 

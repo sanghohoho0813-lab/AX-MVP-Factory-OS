@@ -184,7 +184,8 @@ export function coverRoundPlan(
   }
   notes.push(`★ ${CHILDCARE.noOverlap[0]}`)
   // 휴직이 2026년 전에 시작했으면 그해 기준일 수 있다(이 화면은 휴직 시작일을 모른다 — 설계서는 휴직 시작일로 가른다)
-  if (span.start.slice(0, 4) === String(CHILDCARE.knownYear)) notes.push(`★ 휴직이 ${CHILDCARE.knownYear}년 전에 시작했으면 그해 기준일 수 있어요 — 고용센터 확인`)
+  const firstYear = CHILDCARE.appliesFrom.slice(0, 4)
+  if (span.start.slice(0, 4) === firstYear) notes.push(`★ 휴직이 ${firstYear}년 전에 시작했으면 그해 기준일 수 있어요 — 고용센터 확인`)
   // 육아휴직은 1년 6개월까지 — 끝 해를 잘못 넣으면 금액 · 기한이 조용히 늘어난다
   if (spanMonths(span) > CHILDCARE.leave.maxMonths) notes.push(`★ 넣은 기간이 ${spanText(span.months, span.restDays)}예요 — 육아휴직은 1년 6개월까지라 끝나는 날을 다시 보세요(넣은 기간 그대로 셌어요)`)
   const lastDayCounted = rounds.length ? addDays(rounds[rounds.length - 1].date, -1) : span.end

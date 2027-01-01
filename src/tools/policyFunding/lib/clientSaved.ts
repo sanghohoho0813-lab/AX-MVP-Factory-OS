@@ -98,6 +98,9 @@ export function prefillPolicyInput(base0: DiagnosisInput, facts: ClientFacts, op
     next.employees = emp
     filled.push('직원 수')
   }
+  // 직원 수를 모르면 기본값으로 센 것이라고 적어 둔다 — 업체 기록에 생기거나 사람이 고르면 지운다
+  if (!emp && isUntouched('employees') && next.employees === DEFAULT_INPUT.employees) next.employeesAssumed = next.employees
+  else delete next.employeesAssumed
   // D-128: 매출 · 순이익은 사실 창고에서 — 확인됨 · 적어 둔 값만(예상값은 넣지 않는다)
   const rev = facts.revenue && !facts.revenue.estimated ? facts.revenue.won : null
   if (rev !== null) {
@@ -148,6 +151,9 @@ export function prefillPolicyInput(base0: DiagnosisInput, facts: ClientFacts, op
       next.haveDocs = docs
       if (docs.length) filled.push(`준비 서류 ${docs.length}가지(서류함)`)
     }
+    // 재무제표로 셈한 부채비율 — 사람이 고르는 칸이 아니라 늘 지금 기록대로
+    if (ev.input.debtRatioPct === undefined) delete next.debtRatioPct
+    else next.debtRatioPct = ev.input.debtRatioPct
     // D-307 가점(특허 · 연구소 · 벤처 · 이노비즈 …) — 아직 아무것도 고르지 않았을 때만
     if (ev.input.bonusItems?.length && isUntouched('bonusItems') && (next.bonusItems ?? []).filter((b) => b !== '없음').length === 0) {
       next.bonusItems = ev.input.bonusItems

@@ -11,8 +11,9 @@
  */
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { ClientFacts } from '../tools/shared/clientPrefill'
-import { diagnoseHiring, type HiringAnswers } from '../tools/employment/lib/eligibility'
+import { CONVERT_SMALL_MAX, CONVERT_YOUTH, diagnoseHiring, type HiringAnswers } from '../tools/employment/lib/eligibility'
 import { DEFAULT_PROGRAMS } from '../tools/employment/lib/programs'
+import { todayLocalDate } from '../lib/appClock'
 import { josa } from '../lib/josa'
 import { wonOf } from './customerFacts'
 import { placeOf } from './grants/grantMatch'
@@ -29,10 +30,10 @@ function regionOf(facts: ClientFacts): { region: HiringAnswers['region']; known:
 }
 
 /** 채용 상황 하나 → 채용 진단(상황 예시 · 먼저 제안할 것이 같이 쓴다) */
-export function hiringPlanOf(h: NonNullable<ScenarioPreset['hiring']>, facts: ClientFacts) {
+export function hiringPlanOf(h: NonNullable<ScenarioPreset['hiring']>, facts: ClientFacts, today: string = todayLocalDate()) {
   const { region, known } = regionOf(facts)
   const answers: HiringAnswers = { ...h, milMonths: 0, region, companySize: facts.employeeCount, preApply: true, noLayoff: true, aboveFloor: true, youthEligible: true }
-  const rows = diagnoseHiring(answers, Object.values(DEFAULT_PROGRAMS))
+  const rows = diagnoseHiring(answers, Object.values(DEFAULT_PROGRAMS), today)
   const rec = rows.filter((r) => r.status === 'recommend')
   const maybe = rows.filter((r) => r.status === 'maybe')
   return { rows, rec, maybe, region, known }
@@ -78,27 +79,29 @@ export interface HeardNeed {
   say: string
 }
 
-export function heardHiring(record: Pick<ClientOpsRecord, 'decided'>, facts: ClientFacts): HeardNeed | null {
+export function heardHiring(record: Pick<ClientOpsRecord, 'decided'>, facts: ClientFacts, today: string = todayLocalDate()): HeardNeed | null {
   const said = HIRES.filter((h) => scenarioAnswer(record, h.q) === 'yes' && (h.hire || facts.employeeCount !== 0))
   for (const h of said) {
     const s = scenarioPreset(h.preset)
     if (!s?.hiring) continue
-    const { rec, maybe } = hiringPlanOf(s.hiring, facts)
+    const { rec, maybe } = hiringPlanOf(s.hiring, facts, today)
     // 걸리는 조건이 있으면(정규직 전환 지원금은 30인 미만 …) 후보라고 말하지 않는다
     const row = [...rec, ...maybe].find((r) => r.program.id === h.program && !r.blockers.length)
     if (!row) continue
     const hit = row.program
     const care = row.cautions.find((c) => !c.includes('나이 미입력'))?.replace(/\([^)]*\)/g, '') ?? ''
+    // D-1076 2027년 참여신청부터 30인 이상 회사는 비정규직 '청년' 을 바꿀 때만 — 나이를 모르니 그 말을 붙인다
+    const when = h.program === 'regular_convert' && (facts.employeeCount ?? 0) >= CONVERT_SMALL_MAX ? `만 ${CONVERT_YOUTH.max}세 이하를 ${h.when}` : (h.when ?? '')
     const others = said.filter((x) => x !== h).map((x) => x.label)
     // 규칙표가 '채용 전 신청' 이라고 한 지원금만 — 뽑은 뒤 신청하는 것(장애인 고용장려금)에 그렇게 말하지 않는다
     const before = !!h.hire && hit.match.preApply
     return {
       label: h.label,
-      headline: `말씀하신 ${h.label} — ${h.when ?? ''}${hit.name} 후보예요`,
+      headline: `말씀하신 ${h.label} — ${when}${hit.name} 후보예요`,
       detail: [before ? '뽑기 전에 신청할 것부터 확인' : '', care, others.length ? `그 밖에 말씀하신 것 · ${others.join(' · ')}` : '', '요건 · 금액은 상황 예시에서 · 1차 후보'].filter(Boolean).join(' · '),
       missing: ['4대보험 가입자 명부'],
       preset: h.preset,
-      say: `대표님, 지난번에 ${h.label}이 있다고 하셨죠. ${h.when ?? ''}${josa(hit.name, '을/를')} 검토해 볼 만해요.${before ? ' 뽑기 전에 신청할 것이 있어서 시기부터 맞춰야 해요.' : ''}`,
+      say: `대표님, 지난번에 ${h.label}이 있다고 하셨죠. ${when}${josa(hit.name, '을/를')} 검토해 볼 만해요.${before ? ' 뽑기 전에 신청할 것이 있어서 시기부터 맞춰야 해요.' : ''}`,
     }
   }
   return null

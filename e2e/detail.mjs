@@ -767,7 +767,9 @@ for (const width of [1440, 390]) {
   page.on('pageerror', (e) => errors.push(String(e)))
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.evaluate(seedScript())
-  const year = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 4)
+  // 견본 입금일(5/20)이 아직 오지 않은 때(1 ~ 5월)에는 지난해 것으로 — 앞날의 입금은 성과로 세지 않는다
+  const kst = new Date(Date.now() + 9 * 3600_000).toISOString()
+  const year = kst.slice(5, 10) > '05-20' ? kst.slice(0, 4) : String(Number(kst.slice(0, 4)) - 1)
   await page.evaluate((y) => {
     const list = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]')
     const c = list.find((x) => x.id === 'cli_hansol')
@@ -1533,6 +1535,9 @@ for (const vp of [{ tag: '1440', w: 1440, h: 900 }, { tag: '390', w: 390, h: 844
   // 진단 결과(자료 체크)는 [진단 결과 보기] 를 눌러야 나온다
   await page.getByRole('button', { name: '진단 결과 보기' }).first().click()
   await page.waitForTimeout(1200)
+  // 자료 체크는 '사업계획 · 심사 대비' 묶음 안(처음엔 접힘)
+  await page.getByTestId('pf-fold-plan').click()
+  await page.waitForTimeout(300)
   const main = ((await page.locator('main').innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ')
   const vatRow = /부가세과세표준증명원 확보/.test(main) && /사업자등록증 (요청 필요|확보)/.test(main)
   if (vp.tag === '390') await page.getByText('자료 체크 (부족 자료 자동 탐지)').first().locator('xpath=ancestor::*[.//ul][1]').screenshot({ path: '/tmp/claude-0/shot311-checks-390.png' }).catch(() => {})

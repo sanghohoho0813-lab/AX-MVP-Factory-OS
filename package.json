@@ -237,6 +237,7 @@
     "qa:refer": "node e2e/refer.mjs",
     "qa:again": "node e2e/again.mjs",
     "qa:weekback": "node e2e/weekback.mjs",
+    "qa:kosme": "node e2e/kosme.mjs",
     "qa:kakao": "node e2e/kakao.mjs",
     "qa:card": "node e2e/card.mjs",
     "qa:receipt": "node e2e/receipt.mjs",

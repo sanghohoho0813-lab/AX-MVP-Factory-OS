@@ -7,6 +7,7 @@
  * 실행: npm run test:tools
  */
 
+import { kosmeCases } from './kosmeCases'
 import { buildAgenda, contentAgenda } from '../../services/upcomingAgenda'
 import { DEFAULT_INPUT, SAMPLE_INPUT, runDiagnosis } from '../policyFunding/diagnosis'
 import { subjectMismatch } from '../shared/toolSubject'
@@ -366,9 +367,9 @@ function check(name: string, cond: boolean, detail?: string): void {
 
   // 10) 트랙 요건
   const youthOld = runDiagnosis(mk(DEFAULT_INPUT, { industry: 'IT 플랫폼', years: '7년 이상', ceoAge: '만 39세 이하', strengths: ['청년대표'] }))
-  check('정책자금 D-136: 업력 7년 이상이면 청년창업·창업기반지원자금 없음', !(youthOld.specialTracks ?? []).some((t) => /청년창업|창업기반/.test(t.name)), (youthOld.specialTracks ?? []).map((t) => t.name).join())
-  const young = runDiagnosis(mk(DEFAULT_INPUT, { industry: 'IT 플랫폼', years: '1~3년', taxArrears: '없음', insuranceArrears: '없음' }))
-  check('정책자금 D-136: 업력 7년 미만이면 창업기반지원자금 후보', (young.specialTracks ?? []).some((t) => t.name === '창업기반지원자금'), (young.specialTracks ?? []).map((t) => t.name).join())
+  check('정책자금 D-136: 업력 7년 이상이면 청년창업·창업기업지원융자 없음', !(youthOld.specialTracks ?? []).some((t) => /청년창업|창업기업지원/.test(t.name)), (youthOld.specialTracks ?? []).map((t) => t.name).join())
+  const young = runDiagnosis(mk(DEFAULT_INPUT, { industry: 'IT 플랫폼', employees: '5~9명', years: '1~3년', taxArrears: '없음', insuranceArrears: '없음' }))
+  check('정책자금 D-136: 업력 7년 미만이면 창업기업지원융자 후보', (young.specialTracks ?? []).some((t) => t.name === '창업기업지원융자'), (young.specialTracks ?? []).map((t) => t.name).join())
   const restart = runDiagnosis(mk(DEFAULT_INPUT, { debtRelief: '파산' }))
   const restartTrack = (restart.specialTracks ?? []).find((t) => t.name === '재창업')
   check('정책자금 D-136: 파산 진행 중이면 재창업 트랙은 높음이 아니고 ★확인', !!restartTrack && restartTrack.level !== '높음', JSON.stringify(restartTrack))
@@ -391,6 +392,9 @@ function check(name: string, cond: boolean, detail?: string): void {
   check('정책자금 D-136: 진단 전 고객 → 가능성 "진단 전" · 점수·별 없음', undiag.likelihood === '진단 전' && undiag.score === null && undiag.stars === null && !undiag.diagnosed && undiag.riskKeyword === '진단 전', JSON.stringify({ l: undiag.likelihood, s: undiag.score, st: undiag.stars }))
   check('정책자금 D-136: 모듈 기록에서 점수 없이 읽은 고객도 진단 전', buildReportModel(customerFromRow('cli_z', { stage: '신규 DB' })).likelihood === '진단 전')
   check('정책자금 D-136: 체납 결과 리포트는 이유를 싣는다', withResult(mk(SAMPLE_INPUT, { taxArrears: '있음' })).verdictReasons.some((t) => /체납/.test(t)))
+
+  // 중진공 2027년 공고
+  kosmeCases(check)
 
   // 12) 빈 값이 와도 멈추지 않는다
   const messy = { ...DEFAULT_INPUT, strengths: null, industry: undefined, memo: null, companyName: null, bonusItems: undefined } as unknown as DiagnosisInput

@@ -8,7 +8,8 @@
  */
 import { computeSalary } from '../taxCalc'
 import { parseGoalText, salaryPlan, viewProfile, type SalaryGoal } from '../taxPlan'
-import { computePayroll } from '../../tools/employment/lib/payroll'
+import { minWageOn } from '../../tools/employment/lib/constants'
+import { computePayroll, payRatesOn, RATES_2027 } from '../../tools/employment/lib/payroll'
 import { moneyOf, normalizeSpoken, percentOf } from './spoken'
 import { manWon, pctText, won, type CommandResult } from './types'
 
@@ -71,13 +72,14 @@ export function runSalaryCommand(cmd: SalaryCommand, today: string): CommandResu
   if (cmd.kind === 'staff') {
     const r = computePayroll(cmd.monthly, cmd.weeklyHours, cmd.dependents, today)
     if (!r) return { kind: 'salary-staff', ok: false, title: '급여를 계산하지 못했어요 — 월 급여와 주 근무시간을 다시 말해 주세요', heard: cmd.heard, rows: [], links: [{ label: '고용지원금 · 급여 열기', path: '/tools/employment' }], aiText: '' }
+    const wage = minWageOn(today)
     const rows = [
       { label: '세후 실수령(월)', value: won(r.netPay), strong: true },
       { label: '4대보험(직원 몫)', value: won(r.total4_ee) },
       { label: '소득세 + 지방소득세', value: won(r.incomeTax + r.localTax) },
       { label: '회사가 내는 4대보험', value: won(r.total4_er) },
       { label: '회사 총 부담(월)', value: won(r.totalEmployerCost), strong: true },
-      { label: '최저임금', value: r.isAboveMin ? '넘어요' : `모자라요 — ${won(r.gap)} 더 줘야 해요` },
+      { label: '최저임금', value: r.isAboveMin ? `넘어요(${wage.year}년 시급 ${won(wage.hourly)})` : `모자라요 — ${wage.year}년은 월 ${won(r.minMonthly)} 이상(시급 ${won(wage.hourly)})` },
     ]
     return {
       kind: 'salary-staff',
@@ -85,7 +87,7 @@ export function runSalaryCommand(cmd: SalaryCommand, today: string): CommandResu
       title: `월 ${manWon(cmd.monthly)}이면 직원 실수령은 ${manWon(r.netPay)} · 회사 부담은 ${manWon(r.totalEmployerCost)}이에요`,
       heard: cmd.heard,
       rows,
-      notes: [`${today.slice(0, 4)}년 4대보험 요율 · 간이세액 기준(고용지원금 모듈 급여 계산 그대로)`, '비과세 수당 · 상여는 넣지 않았어요'],
+      notes: [`${payRatesOn(today) === RATES_2027 ? 2027 : 2026}년 4대보험 요율 · 소득세는 간이세액 근사(고용지원금 모듈 급여 계산 그대로)`, '비과세 수당 · 상여는 넣지 않았어요'],
       links: [{ label: '고용지원금 · 급여 계산 열기', path: '/tools/employment' }],
       aiText: [`[직원 급여 계산 — 규칙 계산 결과 · 숫자 그대로 옮길 것]`, ...cmd.heard, ...rows.map((x) => `${x.label}: ${x.value}`)].join('\n'),
     }

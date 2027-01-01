@@ -74,7 +74,10 @@ export function policyInputFromFacts(facts: ClientFacts): { input: DiagnosisInpu
   if (emp) {
     input.employees = emp
     filled.push('직원 수')
-  } else assumed.push('직원 수')
+  } else {
+    assumed.push('직원 수')
+    input.employeesAssumed = input.employees
+  }
   const rev = facts.revenue && !facts.revenue.estimated ? facts.revenue.won : null
   if (rev !== null) {
     input.revenue = revenueBand(rev)

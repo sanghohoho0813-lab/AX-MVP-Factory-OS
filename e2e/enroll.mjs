@@ -133,7 +133,7 @@ for (const vp of [
   const seniorSoon = Number.isFinite(seniorDday) && seniorDday <= 60
   check(`${vp.tag} D-978 대상인지 모르는 줄(고용촉진 · 계속고용)은 기한이 가까워도 '임박' 이 아니라 '추가 증빙 필요'`, (await rowsOf('urgent').locator('xpath=self::*[@data-program!="youth_jump"]').count()) === 0 && (await up.locator('[data-testid="unclaimed-row"][data-program="senior_continue"]').first().getAttribute('data-status')) === 'evidence')
   check(`${vp.tag} D-978 3년 전 입사 청년은 '끝났거나 이미 신청한 것' 에(접힌 채) — 지금 챙길 줄에 없음`, !allOpen.includes('오래된청년') && upTxt.includes('끝났거나 이미 신청한 것'))
-  check(`${vp.tag} D-978 판에 금액을 크게 쓰지 않는다(만원 · 억원 0)`, !/[\d,]+\s*(만원|억원)/.test(upTxt.replace(/124만 원/g, '')), (upTxt.match(/[\d,]+\s*(만원|억원)[^\n]{0,20}/) ?? [''])[0])
+  check(`${vp.tag} D-978 판에 금액을 크게 쓰지 않는다(만원 · 억원 0)`, !/[\d,]+\s*(만원|억원)/.test(upTxt.replace(/12[46]만 원/g, '')), (upTxt.match(/[\d,]+\s*(만원|억원)[^\n]{0,20}/) ?? [''])[0])
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {})
   await up.getByTestId('unclaimed-copy-asks').click()
   await page.waitForTimeout(250)

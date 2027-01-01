@@ -6,12 +6,13 @@
  *  - 신청기한은 claimRules endWindow 한 표(종료일부터 12개월 · 나머지는 6개월이 지난 날부터 12개월).
  *  - 3개월마다 그 기간 몫의 절반 · 나머지 절반은 끝난 뒤 6개월 계속 고용하면(고용보험법 시행령 제29조 · 고시 별지 서식 작성방법).
  *  - 한 달이 안 되는 끝 기간은 그 일수를 남은 날이 시작하는 달의 날 수로 나눠 센다(고시 별표 5 ※).
- *  - 특례(만 12개월 이내 자녀 첫 3개월 월 100만) · 남성 추가 · 단축 인센티브 · 우선지원대상 여부는 이 화면이 모른다 — 기본 월 금액으로 세고 ★ 글로만.
+ *  - D-1076 어느 해 표인지는 시작일로(`childcareFor`) — 2027년에 시작하면 특례 · 단축 인센티브가 없고 남성 추가가 월 20만이다(기본 월 30만은 그대로라 회차 금액은 같다).
+ *  - 특례(만 12개월 이내 자녀 첫 3개월 월 100만 · 2026년 시작분까지) · 남성 추가 · 단축 인센티브 · 우선지원대상 여부는 이 화면이 모른다 — 기본 월 금액으로 세고 ★ 글로만.
  *  - 세지 않는 것: 2026.1.1 전에 시작한 휴직 · 단축(그해 기준) · 30일보다 짧은 기간 · 끝날이 시작일보다 앞선 것.
  *  - 한도: 육아휴직은 1년 6개월까지 · 단축은 기본 1년까지(그 뒤는 그 직원의 육아휴직 사용을 알아야 해서 ★ — 세지 않는다).
  */
 
-import { CHILDCARE } from './childcareRules'
+import { CHILDCARE, childcareFor, maleBonusText } from './childcareRules'
 import { claimRuleOf, dayBefore, endWindowExpiresOn, type ClaimDeadline } from './claimRules'
 import { addDays, daysInMonth, getDdayFrom, localDate, parseYMD, periodEnd, toYMD } from './dates'
 
@@ -171,7 +172,8 @@ export interface LeaveRoundPlan {
 export function leaveRoundPlan(id: LeaveProgramId, start: string | null | undefined, end: string | null | undefined): LeaveRoundPlan | null {
   const span = leaveSpan(start, end)
   if (!span) return null
-  const L = CHILDCARE.leave
+  const rules = childcareFor(span.start)
+  const L = rules.leave
   const what = LEAVE_WORD[id]
   const limit = leaveLimitMonths(id)
   const full = spanMonths(span)
@@ -202,15 +204,15 @@ export function leaveRoundPlan(id: LeaveProgramId, start: string | null | undefi
   if (id === 'parental_leave') {
     if (capped) notes.push(`육아휴직 지원금은 휴직 ${limit}개월(1년 6개월)까지만 — 그 뒤 기간은 세지 않았어요`)
     else if (full > 12) notes.push('★ 1년이 넘는 육아휴직 — 늘어난 휴직(최대 1년 6개월)을 쓸 수 있는 직원인지 확인')
-    if (full >= L.special.months) notes.push(`★ ${L.special.when} 첫 ${L.special.months}개월은 월 ${L.special.monthly / 10_000}만 원 — 이 일정은 기본 월 ${L.monthly / 10_000}만 원으로 셌어요 · ${L.special.blocks}`)
-    notes.push(`★ ${L.maleBonus.when} 월 ${L.maleBonus.monthly / 10_000}만 원 더 — 이 일정에는 넣지 않았어요`)
+    if (L.special && full >= L.special.months) notes.push(`★ ${L.special.when} 첫 ${L.special.months}개월은 월 ${L.special.monthly / 10_000}만 원 — 이 일정은 기본 월 ${L.monthly / 10_000}만 원으로 셌어요 · ${L.special.blocks}`)
+    notes.push(`★ ${maleBonusText(rules, span.end, (w) => `${w / 10_000}만 원`)} — 이 일정에는 넣지 않았어요`)
   } else {
     if (capped) notes.push(`★ 단축 지원은 기본 1년까지 셌어요 — 육아휴직을 안 쓴 기간이 있으면 그 두 배를 더해 최대 ${CHILDCARE.reduceMonths.max / 12}년(그 직원의 육아휴직 사용을 확인)`)
-    notes.push(`★ ${CHILDCARE.reduceIncentive.when} 월 ${CHILDCARE.reduceIncentive.monthly / 10_000}만 원 더 — 이 일정에는 넣지 않았어요`)
+    if (rules.reduceIncentive) notes.push(`★ ${rules.reduceIncentive.when} 월 ${rules.reduceIncentive.monthly / 10_000}만 원 더 — 이 일정에는 넣지 않았어요`)
   }
   // 한도는 그 직원 · 그 자녀 기준 누적 — 이 화면은 이 기간만 안다
   notes.push(`★ 같은 자녀로 이미 쓴 ${id === 'parental_leave' ? '육아휴직' : '단축'}이 있으면 그만큼 지원 한도(${id === 'parental_leave' ? '1년 6개월' : '기본 1년'})에서 빠져요`)
-  if (Number(span.end.slice(0, 4)) > CHILDCARE.knownYear) notes.push(`${CHILDCARE.knownYear + 1}년 이후 몫은 그해 기준이 나오면 다시 — 지금은 ${CHILDCARE.knownYear}년 기준으로 본 참고(★)`)
+  if (Number(span.end.slice(0, 4)) > rules.knownYear) notes.push(`${rules.knownYear + 1}년 이후 몫은 그해 기준이 나오면 다시 — 지금은 ${rules.knownYear}년 기준으로 본 참고(★)`)
   return { ...base, rounds, total: rounds.reduce((a, r) => a + r.amount, 0), hold: '', notes }
 }
 

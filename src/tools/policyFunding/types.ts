@@ -165,6 +165,10 @@ export interface DiagnosisInput {
   salesEvidenceReady?: YesNoUnknown; // 매출 증빙 가능
   // D-311 업체 서류함에 이미 있는 자료(knowledge/document-library.json 의 key) — 업체로 열면 채운다. 자료 체크가 '확보' 로 본다
   haveDocs?: string[];
+  // 재무제표로 셈한 부채비율(%) — 업체로 열면 채운다(사람이 고르는 칸이 아니다). 자본잠식은 9999. 업종별 제한 비율과 견준다
+  debtRatioPct?: number;
+  // 업체 기록에 직원 수가 없어 기본값으로 센 칸 — 그때의 값(사람이 바꾸면 employees 와 달라져 더는 가정이 아니다)
+  employeesAssumed?: Employees;
 }
 
 export interface AgencyRecommendation {
@@ -346,6 +350,10 @@ export interface HeadlineAssessment {
   firstFix: string | null;
 }
 
+/** 중진공 그해 공고에 대어 본 것 — kosme/judge 한 함수 */
+import type { KosmeJudgement } from "./kosme/judge";
+export type { KosmeJudgement };
+
 export interface SpecialTrackCandidate {
   key: string;
   name: string;
@@ -457,6 +465,8 @@ export interface DiagnosisResult {
   summary: DiagnosisSummary;
   coachInsight: CoachInsight;
   agencies: AgencyRecommendation[];
+  /** 중진공 2027년 공고에 대어 본 것(낼 수 있는 자금 · 막히는 것 · 확인할 것) */
+  kosme?: KosmeJudgement;
   coach: CoachContent;
   documents: string[];
   cases: SimilarCase[];

@@ -1102,7 +1102,12 @@ const formatWonText = (v: string) => formatWon(Number(v.replace(/[^\d-]/g, '')) 
   const lv = (start: string, months: number) => buildSituationPlan('childcare', full, today, 1, undefined, { start, months }).leave!
   check('CC22 없는 날짜(2027-02-30 · 0202-01-01)는 시작일로 받지 않음(한 달 뒤로 보고 그렇다고 적음) · NaN 0', lv('2027-02-30', 12).assumed && lv('0202-01-01', 12).assumed && !JSON.stringify(buildSituationPlan('childcare', full, today, 1, undefined, { start: '2027-02-30', months: 12 })).includes('NaN'))
   check('CC23 기간 끝날(민법 — 끝 달에 같은 날이 없으면 그 달 말일): 11/30 + 3개월 → 2/28 · 2027-08-31 + 6 → 2028-02-29(윤년) · 2028-02-29 + 12 → 2029-02-28 · 3/1 + 3 → 5/31 · 반쪽 개월(0.5)은 1개월', lv('2026-11-30', 3).end === '2027-02-28' && lv('2027-08-31', 6).end === '2028-02-29' && lv('2028-02-29', 12).end === '2029-02-28' && lv('2027-03-01', 3).end === '2027-05-31' && lv('2026-11-02', 0.5).months === 1, [lv('2026-11-30', 3).end, lv('2027-08-31', 6).end, lv('2028-02-29', 12).end, lv('2027-03-01', 3).end])
-  check('CC24 2027년에 걸친 휴직 — 그해 기준이 나오면 다시(2026년 기준으로 본 참고 ★) · 2026년 안에 끝나면 그 말 없음', c1.blocks[0].assumptions.some((x) => x.includes('2027년 이후 몫')) && !buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-03-02', months: 3 }).blocks[0].assumptions.some((x) => x.includes('2027년 이후 몫')))
+  // D-1076 2027년 몫은 고시로 확인 — '그해 기준이 나오면 다시' 는 2028년에 걸칠 때부터
+  const cc28 = buildSituationPlan('childcare', full, today, 1, undefined, { start: '2027-03-02', months: 12 })
+  check('CC24 2028년에 걸친 휴직 — 그해 기준이 나오면 다시(★) · 2026 ~ 2027년 안에 끝나면 그 말 없음', cc28.blocks[0].assumptions.some((x) => x.includes('2028년 이후 몫')) && !c1.blocks[0].assumptions.some((x) => x.includes('이후 몫')) && !buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-03-02', months: 3 }).blocks[0].assumptions.some((x) => x.includes('이후 몫')))
+  // D-1076 2027년에 시작한 휴직 — 특례(월 100만)가 없고 남성 추가가 월 20만 · 기본 금액은 그대로
+  const cc27 = JSON.stringify(cc28)
+  check('CC24b 2027년에 시작하면 특례 글 없음 · 남성 추가 월 20만 · 출처 제2026-126호 · 2026년에 시작하면 특례 글 그대로', !cc27.includes('월 100만') && !cc27.includes('특례') && cc27.includes('월 20만원 더') && cc27.includes('제2026-126호') && JSON.stringify(c1).includes('월 100만'), [cc27.match(/.{30}(100만|특례).{40}/g), cc27.includes('월 20만원 더'), cc27.match(/남성.{60}/g), cc27.match(/제2026-.{10}/g)])
   check('CC25 말로 — 알리는 말("김대리 다음 달 출산휴가 받아") · 직원 급여("육아휴직 급여 얼마야")는 받지 않음 · "육아휴직 끝난 경력단절 여성 뽑으면 얼마" 는 경력단절 채용 · "육아휴직 지원금 얼마" 는 이 설계서', designCommand('한솔정밀 김대리 다음 달 출산휴가 받아', clients) === null && designCommand('한솔정밀 직원 육아휴직 급여 얼마야', clients) === null && designCommand('한솔정밀 육아휴직 끝난 경력단절 여성 뽑으면 얼마', clients)?.plan === 'hire-woman' && designCommand('한솔정밀 육아휴직 지원금 얼마 받아', clients)?.plan === 'childcare')
   check('CC16 같은 업체 · 같은 입력이면 같은 결과(저장하지 않고 볼 때마다 계산)', JSON.stringify(buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-11-02', months: 12 })) === JSON.stringify(c1))
 }
@@ -1127,7 +1132,10 @@ const formatWonText = (v: string) => formatWon(Number(v.replace(/[^\d-]/g, '')) 
   })
   check('HN-02 말한 사정마다 — 상황 예시도 맞음 · 카드의 지원금 이름이 상황 예시 결과에 있음', same.every((x) => x.ok && x.fit === 'fit'), same)
   const fifty = card(said(normalizeClientOps({ ...bare, employeeCount: '50' } as unknown as Partial<ClientOpsRecord>), 'contract'), 'employment')
-  check('HN-03 그 지원금이 안 맞는 회사(정규직 전환 — 30명 미만만)에 다른 지원금을 대신 말하지 않는다', fifty.tone === 'need' && !fifty.headline.includes('말씀하신'), fifty.headline)
+  check('HN-03 그 지원금이 안 맞는 회사(2026년 정규직 전환 — 30명 미만만)에 다른 지원금을 대신 말하지 않는다', fifty.tone === 'need' && !fifty.headline.includes('말씀하신'), fifty.headline)
+  // D-1076 2027년 참여신청부터 30명 이상도 '비정규직 청년' 을 바꾸면 — 나이를 모르니 그 조건을 같이 말한다
+  const fifty27 = buildInsights(said(normalizeClientOps({ ...bare, employeeCount: '50' } as unknown as Partial<ClientOpsRecord>), 'contract'), '2027-01-04', [], () => true, false).find((x) => x.key === 'employment')!
+  check('HN-03c 2027년 50명 회사 — 만 34세 이하를 바꾸면 후보 · 30인 이상 조건도 같이', fifty27.tone === 'maybe' && fifty27.headline === '말씀하신 계약직 직원 — 만 34세 이하를 정규직으로 바꾸면 정규직 전환 지원금 후보예요' && fifty27.detail.includes('30인 이상'), [fifty27.headline, fifty27.detail])
   const tiny = card(said(normalizeClientOps({ ...bare, employeeCount: '3' } as unknown as Partial<ClientOpsRecord>), 'hireYouth'), 'employment')
   check('HN-03b 직원 5명 미만이면 예외 기업인지 확인하라고 같이 말한다', tiny.tone === 'maybe' && tiny.detail.includes('5인 미만'), tiny.detail)
   const two = card(said(bare, 'contract', 'hireSenior', 'hireYouth'), 'employment')

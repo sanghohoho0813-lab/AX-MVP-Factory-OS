@@ -15,6 +15,7 @@
  */
 import { addMo, parseYMD, toYMD } from './dates'
 import { claimDeadlineOf, claimRuleOf, claimWindowFor, firstClaimDeadlineOf, sourceLine } from './claimRules'
+import { bosuFloorText } from './constants'
 import { hireWindowOf } from './hireWindow'
 import { DEFAULT_PROGRAMS, programForRegion } from './programs'
 import type { EmployeeDiag, RosterEmployee } from './rosterCore'
@@ -239,7 +240,8 @@ function youthAsks(region?: '수도권' | '비수도권' | null): string[] {
   ]
 }
 
-const PROMO_ASKS = ['취업지원프로그램 이수 · 중증장애인 · 가족부양 여성 실업자 가운데 해당하는지(이수증 · 구직등록 확인)', '6개월 이상 고용 유지 · 보수 월 124만 원 이상', '고용 3개월 전부터 감원이 없었는지']
+/** 보수 기준은 고용한 날로 — 2026년까지 124만 · 2027년부터 126만(고시 제2026-126호 부칙 제2조) */
+const promoAsks = (hireDate: string) => ['취업지원프로그램 이수 · 중증장애인 · 가족부양 여성 실업자 가운데 해당하는지(이수증 · 구직등록 확인)', `6개월 이상 고용 유지 · 보수 월 ${bosuFloorText(hireDate)} 원 이상`, '고용 3개월 전부터 감원이 없었는지']
 const SENIOR_ASKS = [
   '회사 정년(취업규칙 · 단체협약에 적힌 나이)과 이 직원의 정년 도달일',
   '계속고용제도(정년 1년 이상 연장 · 폐지 · 재고용)를 취업규칙에 적고 시행한 날',
@@ -368,7 +370,7 @@ export function findUnclaimed(input: UnclaimedInput): UnclaimedItem[] {
           deadline: dl.known ? dl.date : '',
           dday: dday != null && dday >= 0 ? dday : null,
           deadlineLabel: '첫 신청',
-          asks: PROMO_ASKS,
+          asks: promoAsks(hire),
           estimate: null,
         })
       }
@@ -446,7 +448,7 @@ const COMPANY_CHECKS: readonly { programId: string; name: string; why: string; a
     programId: 'parental_leave',
     name: '육아휴직 · 육아기 근로시간 단축 지원금',
     why: '명부로는 휴직 · 단축 여부를 알 수 없어요 — 끝난 날부터 12개월 안이면 지금도 신청할 수 있어요(나머지 50%는 끝난 뒤 6개월이 지난 날부터 12개월)',
-    asks: ['최근 2년 안에 육아휴직 · 육아기 근로시간 단축을 30일 이상 쓴 직원과 그 시작일 · 종료일', '우선지원대상기업인지', '자녀가 만 12개월 이내일 때 3개월 이상 이어 쓴 휴직인지(특례 — 대체인력 지원금과 함께 받을 수 없음)'],
+    asks: ['최근 2년 안에 육아휴직 · 육아기 근로시간 단축을 30일 이상 쓴 직원과 그 시작일 · 종료일', '우선지원대상기업인지', '2026년까지 시작한 휴직이면 — 자녀가 만 12개월 이내일 때 3개월 이상 이어 썼는지(특례 — 대체인력 지원금과 함께 받을 수 없음)'],
   },
   {
     programId: 'replace_worker',

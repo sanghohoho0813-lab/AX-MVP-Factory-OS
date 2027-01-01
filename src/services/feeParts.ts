@@ -57,13 +57,23 @@ export function lastPartPaid(record: { fees?: readonly FeeItem[] }, fee: FeeItem
   return { on: last.receivedAt as string, amount: last.amount as number }
 }
 
-/** 들어온 돈이 받을 돈과 맞는 까닭 — 그대로 · 부가세 더한 금액 · 3.3% 뗀 금액(통장 · 말이 같이 쓴다) */
-export type AmountFit = 'same' | 'vat' | 'withheld'
-export function fitOf(paid: number, due: number): AmountFit | null {
+/**
+ * 들어온 돈이 받을 돈과 맞는 까닭 — 그대로 · 부가세 더한 금액 · 사업소득세를 뗀 금액(통장 · 말이 같이 쓴다).
+ * 사업소득 원천징수는 2027.1.1 지급분부터 3% → 2%(지방소득세까지 3.3% → 2.2%) — 소득세법 제129조제1항제3호 · 부칙 제16조(법률 제22151호).
+ * 보험 모집 · 방문판매 · 의료보건 용역 등은 그대로 3.3% 라서 그 뒤에도 둘 다 본다.
+ */
+export type AmountFit = 'same' | 'vat' | 'withheld' | 'withheld22'
+/** 견주는 차례 — 앞의 것이 맞으면 뒤는 보지 않는다 */
+export const AMOUNT_FITS: readonly AmountFit[] = ['same', 'vat', 'withheld', 'withheld22']
+export const WITHHOLD_22_FROM = '2027-01-01'
+const cutOf = (due: number, rate: number) => due - Math.floor(due * rate)
+/** on = 들어온 날(모르면 비움 — 그러면 두 비율을 다 본다) */
+export function fitOf(paid: number, due: number, on = ''): AmountFit | null {
   if (!(due > 0)) return null
   if (paid === due) return 'same'
   if (paid === Math.round(due * 1.1)) return 'vat'
   // 소득세 3% + 지방소득세 0.3% — 원 단위 버림이 회사마다 조금 다르다
-  if (due >= 10_000 && Math.abs(paid - (due - Math.floor(due * 0.033))) <= 10) return 'withheld'
+  if (due >= 10_000 && Math.abs(paid - cutOf(due, 0.033)) <= 10) return 'withheld'
+  if (due >= 10_000 && (!on || on >= WITHHOLD_22_FROM) && Math.abs(paid - cutOf(due, 0.022)) <= 10) return 'withheld22'
   return null
 }

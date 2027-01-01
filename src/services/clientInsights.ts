@@ -24,10 +24,10 @@ import { hasDocNamed } from './docRequests'
 import { credentialsOf, profileOfRecord, missingForMatch } from './grants/grantProfile'
 import { grantWhatIfs, whatIfLine } from './grants/grantWhatIf'
 import { DEFAULT_INPUT as DEFAULT_POLICY_INPUT, runDiagnosis } from '../tools/policyFunding/diagnosis'
-import { policyInputFromFacts } from '../tools/policyFunding/clientInput'
-import { prefillPolicyInput, savedPolicyFor } from '../tools/policyFunding/lib/clientSaved'
+import { kosmeInYear, kosmeNowText, kosmeOfficesOf, kosmeOpensText } from '../tools/policyFunding/kosme/judge'
+import { kosmeHistory } from '../tools/policyFunding/kosme/history'
 import { policyCliff } from '../tools/policyFunding/lib/policyCliff'
-import { policyEvidence } from './policyEvidence'
+import { policyInputOf } from './policyInputOf'
 import { policyOngoing } from './policyOngoing'
 import { policyApplyAsk, policyApplyMessage } from './policyApply'
 import { judge } from '../tools/startupTax/lib/judgement'
@@ -73,6 +73,8 @@ export interface Insight {
   /** D-999 곧 넘는 문턱 — 그날 뒤 같은 진단에서 후보가 빠질 때만(정책자금 업력 · 대표 나이). 오늘 '먼저 제안할 것' 의 왜 지금 ·
    *  customer = 고객에게 가는 글(D-1004 연간 보고 — 업력 · 창업 3년 특례만 · 대표 나이는 '') */
   soon?: { on: string; why: string; customer?: string }
+  /** 지금 연락할 까닭(올해 신청이 열림 · 해가 바뀌어 다시 낼 수 있음) — 오늘 '먼저 제안할 것' 의 왜 지금. 그때가 지나면 없다 */
+  now?: string
   /** D-1009 대표님이 상담에서 하신 말로 나온 추천 — 고객에게 읽을 첫 문장(말하기 대본) */
   heard?: string
   /** D-1066 이미 진행 중이거나 얼마 전에 나온 것(정책자금) — 카드 · 판정은 그대로 두고 '먼저 제안할 것' 에서는 뺀다. customer = 고객 종이에 판정 대신 적는 한 줄 */
@@ -154,23 +156,18 @@ export function policyDocsLine(checks: readonly { label: string; status: string 
 }
 
 const policyInsight: Provider = ({ record, facts, today }) => {
-  const { input, missing, assumed } = policyInputFromFacts(facts)
   // D-306 서류함의 납세증명서 · 완납증명서 → 체납 '없음'(미확인이면 엔진이 '높음' 을 막는다) · 자본잠식 → 부채비율 '높음'
-  const ev = policyEvidence(record, facts, today)
-  const open = `/tools/policy-funding/diagnosis${q(record)}`
   // D-620 진단 화면에서 답한 것이 있으면(이 브라우저 · 업체 기록에 붙인 것 가운데 새것) 그 답 + 업체 기록(손대지 않은 칸만)으로 — 진단 화면과 같은 채우기 규칙 · 같은 엔진.
   // (예전에는 카드가 업체 기록만 보고 따로 진단해, 화면에서 매출을 답해 1순위 기관이 바뀌어도 카드는 예전 기관 · '매출을 알면 더 정확해요' 그대로였다)
-  const saved = savedPolicyFor(record)
-  const mod = saved ? prefillPolicyInput(saved.input, facts, { touched: saved.touched, record, today }).next : null
-  const core = mod ? [] : missing.filter((m) => m !== '매출')
+  const { input: inp, saved, core, missing, assumed, ev } = policyInputOf(record, facts, today)
+  const open = `/tools/policy-funding/diagnosis${q(record)}`
   if (core.length) return { key: 'policy-funding', label: '정책자금', tone: 'need', headline: `${josa(core.join(' · '), '을/를')} 알면 바로 판정해요`, detail: '사업자등록증을 올리면 설립일 · 업종이 저절로 들어가요.', missing: core, openPath: open, openLabel: '정책자금 진단', action: null }
-  const inp = mod ?? { ...input, ...ev.input }
   const r = runDiagnosis(inp)
   const level = r.likelihoodLevel ?? r.headline?.level ?? '보통'
   // D-215: 직원 수를 모르면 1~4명(소상공인)으로 계산된다 — '높음' 으로 단정하지 않고 가정이라고 알린다(진단 화면에서 직접 골랐으면 가정이 아니다)
   const noHeadcount = assumed.includes('직원 수') && !saved?.touched.has('employees')
   // 매출 — 진단 화면에서 직접 골랐으면(전년도 매출 구간) 더 묻지 않는다
-  const noRevenue = missing.includes('매출') && !(mod && (saved?.touched.has('revenue') || saved?.touched.has('lastYearRevenue')))
+  const noRevenue = missing.includes('매출') && !(saved && (saved.touched.has('revenue') || saved.touched.has('lastYearRevenue')))
   const tone: InsightTone = level === '높음' ? (noHeadcount ? 'maybe' : 'good') : level === '보통' ? 'maybe' : 'no'
   const why = r.headline?.reasons[0] ?? r.nextAction
   const more = [noRevenue ? '매출' : '', noHeadcount ? '직원 수' : ''].filter(Boolean)
@@ -185,6 +182,15 @@ const policyInsight: Provider = ({ record, facts, today }) => {
   // 저장된 진단 답이 업력 · 대표 나이 칸을 붙들고 있으면(기본값이 아니거나 사람이 고침) 날이 지나도 카드가 그대로 — 그 문턱은 말하지 않는다
   const live = saved ? { years: saved.input.years === DEFAULT_POLICY_INPUT.years && !saved.touched.has('years'), age: (saved.input.ceoAge ?? '미확인') === '미확인' && !saved.touched.has('ceoAge') } : {}
   const cliff = tone === 'good' || tone === 'maybe' ? policyCliff(inp, r, facts, today, live) : null
+  // 중진공 그해 공고에 대어 본 것 — 진단 화면의 '중진공 공고로 보면' 칸과 같은 판정 · 같은 글
+  const kosme = kosmeInYear(today) ? (r.kosme ?? null) : null
+  const past = kosme ? kosmeHistory(record, today) : { again: '', check: '' }
+  const office = kosme && kosme.state !== 'closed' ? kosmeOfficesOf(facts.address) : []
+  const kosmeText = kosme
+    ? [kosme.state !== 'closed' ? past.again || past.check : '', kosme.line + (office.length ? `(맡는 곳 ${office.join(' 또는 ')})` : ''), kosme.state !== 'closed' ? kosmeOpensText(today, facts.address) : ''].filter(Boolean).join(' · ')
+    : ''
+  // 지금 연락할 까닭 — 올해 신청이 열리는 때 · 지난해 떨어졌는데 해가 바뀐 때(진행 중인 업체는 빼고)
+  const openNow = kosme && !now && kosme.state !== 'closed' && !past.check ? kosmeNowText(kosme, past.again, today, facts.address) : ''
   return {
     key: 'policy-funding',
     label: '정책자금',
@@ -193,6 +199,7 @@ const policyInsight: Provider = ({ record, facts, today }) => {
     detail: [
       now?.text ?? '',
       more.length ? `${why} · ${josa(more.join(' · '), '을/를')} 알면 더 정확해요${noHeadcount ? '(지금은 직원 1~4명 · 소상공인으로 가정)' : ''}` : why,
+      kosmeText,
       cliff?.card ?? '',
       ...ev.notes.slice(0, 3),
       docsLine,
@@ -210,6 +217,7 @@ const policyInsight: Provider = ({ record, facts, today }) => {
     action: (tone === 'good' || tone === 'maybe') && !now ? `정책자금 상담 — ${r.topAgency} 쪽으로 준비` : null,
     ...(now ? { busy: { card: now.text, customer: now.customer } } : {}),
     ...(cliff ? { soon: { on: cliff.on, why: cliff.why, customer: cliff.customer } } : {}),
+    ...(openNow ? { now: openNow } : {}),
     ...(ask && askText
       ? {
           request: {
@@ -552,7 +560,7 @@ const employmentInsight: Provider = ({ record, facts, today }) => {
   const open = `/tools/employment/roster${q(record)}`
   const roster = latestEmploymentRoster(record)
   // D-1009 '청년을 뽑을 계획' 처럼 대표님이 말한 것 — 명부가 없어도 그 이야기부터(상황 예시와 같은 채용 진단)
-  const heard = heardHiring(record, facts)
+  const heard = heardHiring(record, facts, today)
   // D-378 올린 신고서에 통합고용세액공제가 없으면 — 명부로 그해 인원을 세면 경정청구 금액까지
   const years = reliefYears(record, facts, today)
   if (!roster) {
@@ -1007,6 +1015,8 @@ export interface RecoChip {
   tone: 'good' | 'maybe'
   /** D-999 곧 넘는 문턱(카드의 soon 그대로) — 오늘 '먼저 제안할 것' 의 왜 지금 */
   soon?: { on: string; why: string }
+  /** 지금 연락할 까닭(카드의 now 그대로) */
+  now?: string
 }
 
 /**
@@ -1017,7 +1027,7 @@ export function cardRecoChips(record: ClientOpsRecord, today: string, grantFit: 
   const ins = buildInsights(record, today, [], (k) => k !== 'grants' && usable(k), true).filter(isOffer)
   // D-384 신고서에 빠진 공제가 드러난 카드(경정청구 세무사와 검토)는 띠에도 '· 경정청구' — 고객 관리에서 돌려받을 세금이 있는 업체가 바로 보이게
   const refund = (i: Insight) => /경정청구 세무사와 검토/.test(i.action ?? '')
-  const chips: RecoChip[] = ins.map((i) => ({ key: i.key, label: refund(i) ? `${i.label} · 경정청구` : i.label, tone: i.tone as RecoChip['tone'], ...(i.soon ? { soon: { on: i.soon.on, why: i.soon.why } } : {}) }))
+  const chips: RecoChip[] = ins.map((i) => ({ key: i.key, label: refund(i) ? `${i.label} · 경정청구` : i.label, tone: i.tone as RecoChip['tone'], ...(i.soon ? { soon: { on: i.soon.on, why: i.soon.why } } : {}), ...(i.now ? { now: i.now } : {}) }))
   return withGrantChip(chips, grantFit, usable)
 }
 

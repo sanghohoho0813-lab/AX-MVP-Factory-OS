@@ -19,6 +19,7 @@ import type { DocumentKey } from '../types/clientOps'
 import type { NavAccent } from './moduleRegistry'
 import {
   BadgeCheck,
+  BookOpen,
   Briefcase,
   Building2,
   CalendarCheck,
@@ -246,6 +247,7 @@ export const TOOLS: ToolDefinition[] = [
       { key: 'diagnosis', label: '진단하기', icon: Target, accent: 'ai', hint: '8문항 빠른 진단 + 심층 진단' },
       { key: 'customers', label: '업체 목록', icon: Building2, accent: 'ops', hint: '단계·다음 액션·체크리스트' },
       { key: 'report', label: '결과서', icon: FileText, accent: 'customer', hint: '대표님 한 페이지 요약 + 11섹션' },
+      { key: 'notice', label: '중진공 공고', icon: BookOpen, hint: '올해 신청할 내 업체 · 자금 13가지 · 한도 · 금리 · 제외 업종' },
     ],
   },
   {

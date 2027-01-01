@@ -11,7 +11,7 @@
 //   3) 깎기·누르기만 있으므로 나쁜 사실이 하나 더 켜져도 점수는 절대 오르지 않는다.
 //
 // 깎는 점수·위 끝은 기관 규정이 아니라 이 도구의 내부 기준이다(보수적으로 잡았다).
-// 기관별 2026 세부 요건이 확실하지 않은 것은 숫자를 만들지 않고 "★ 확인"을 붙인다.
+// 중진공은 그해 공고대로 따로 본다(kosme/judge). 다른 기관의 세부 요건이 확실하지 않은 것은 숫자를 만들지 않고 "★ 확인"을 붙인다.
 
 import type { Profile } from "./knowledgeEngine";
 import type { DiagnosisInput, HeadlineAssessment } from "../types";

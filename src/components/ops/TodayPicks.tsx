@@ -23,7 +23,7 @@ import { serviceCallName } from '../../content/clientOpsCatalog'
 import type { ClientReco } from './useClientReco'
 import { HelpHeading } from '../ui/fold'
 import { improvedSinceGiven } from '../../services/diagnosisGiven'
-import { PITCH_ORDER, pitchActionable, pitchStateOf, soonOfChips, type PitchEntry, type PitchState } from '../../services/pitchState'
+import { PITCH_ORDER, pitchActionable, pitchStateOf, nowOfChips, soonOfChips, type PitchEntry, type PitchState } from '../../services/pitchState'
 import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
 import { localDateOf } from '../../lib/appClock'
 import { koCompare } from '../../lib/koCompare'
@@ -100,7 +100,7 @@ export function TodayPicks({
           return { c, chips, good: chips.filter((x) => x.tone === 'good').length, score: reco.scores.get(c.id) ?? 0 }
         })
         .filter((p) => p.chips.length > 0)
-        .map((p) => ({ ...p, pitch: pitchStateOf(p.c, p.chips, journal, today, { meetOn: meets?.get(p.c.id) ?? '', soon: soonOfChips(p.chips), doneOn: recentDone(p.c, today), docsOn: recentDocsDay(p.c, today), blind }) }))
+        .map((p) => ({ ...p, pitch: pitchStateOf(p.c, p.chips, journal, today, { meetOn: meets?.get(p.c.id) ?? '', soon: soonOfChips(p.chips), now: nowOfChips(p.chips), doneOn: recentDone(p.c, today), docsOn: recentDocsDay(p.c, today), blind }) }))
         // 같은 'follow' 안에서는 기한이 된 할 일이 있는 곳이 확인 기록 없는 곳보다 먼저
         .sort(
           (a, b) =>

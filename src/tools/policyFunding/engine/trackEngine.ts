@@ -6,6 +6,8 @@ import type { Profile } from "./knowledgeEngine";
 import type { LikelihoodLevel, SpecialTrackCandidate } from "../types";
 import tracksJson from "../knowledge/special-funding-tracks.json";
 import { smallBizStatus } from "./eligibility";
+import { judgeKosme } from "../kosme/judge";
+import type { KosmeFundKey } from "../kosme/notice2027";
 
 interface TrackDef {
   key: string;
@@ -14,7 +16,7 @@ interface TrackDef {
   recommendConditions: string[];
   signals: { all?: string[]; any?: string[]; boost?: string[] };
   // D-136: 트랙 요건 — 안 맞으면 후보에서 빼거나 '높음'으로 두지 않는다
-  requires?: { smallBiz?: boolean; maxYears?: number; notInBankruptcy?: boolean };
+  requires?: { smallBiz?: boolean; maxYears?: number; notInBankruptcy?: boolean; kosme?: KosmeFundKey };
   checkQuestions: string[];
   requiredDocuments: string[];
   favorableIndustries: string[];
@@ -97,6 +99,7 @@ export function detectSpecialTracks(profile: Profile, limit = 5): SpecialTrackCa
   const out: SpecialTrackCandidate[] = [];
 
   const sb = smallBizStatus(profile);
+  const kosme = judgeKosme(profile);
   const inBankruptcy =
     profile.input.debtRelief === "파산" || profile.input.debtRelief === "회생";
 
@@ -109,6 +112,15 @@ export function detectSpecialTracks(profile: Profile, limit = 5): SpecialTrackCa
     // D-136: 트랙 요건 먼저
     const req = t.requires ?? {};
     if (req.maxYears === 7 && !(profile.yearsIdx >= 0 && profile.yearsIdx <= 2)) continue; // 업력 7년 미만만
+    // 중진공 자금은 그해 공고에 대어 본 결과에 있을 때만 — 공고에서 막힌 업체에 '후보' 라고 하지 않는다
+    if (req.kosme) {
+      const fit = kosme.state === "closed" ? undefined : kosme.fits.find((f) => f.fund.key === req.kosme);
+      if (!fit) continue;
+      if (fit.state === "maybe") {
+        capLevel = "보통";
+        extraCautions.push(`★ ${kosme.checks[0] ?? fit.why}`);
+      }
+    }
     if (req.smallBiz) {
       if (sb === "no") continue; // 소상공인 전용 — 대상 아님
       if (sb === "unsure") {

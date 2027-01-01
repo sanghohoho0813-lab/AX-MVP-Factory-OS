@@ -7,8 +7,8 @@
  */
 import { CONV_DED9, INC9_BRACKETS, S_RATE, SERVICE_DED9, corpTaxLocal, corpTaxNational, defaultValues, calculatorOf, giftDeduction, inheritGiftTax, oldBracketTax } from './taxCalc'
 import { SME_2026, defaultTaxUnits } from '../tools/employment/lib/taxCredit'
-import { RATES_2026 } from '../tools/employment/lib/payroll'
-import { MIN_WAGE_2026 } from '../tools/employment/lib/constants'
+import { RATES_2026, RATES_2027 } from '../tools/employment/lib/payroll'
+import { MIN_WAGE_TABLE } from '../tools/employment/lib/constants'
 import { DEFAULT_PROGRAMS, programForRegion } from '../tools/employment/lib/programs'
 import { CLAIM_RULES, CLAIM_RULES_CHECKED_ON } from '../tools/employment/lib/claimRules'
 import { VENTURE_STARTUP_RATE, startupRates } from '../tools/startupTax/lib/rules'
@@ -129,14 +129,16 @@ export function lawBasis(): BasisSection[] {
     },
     {
       id: 'insurance',
-      title: '4대보험(근로자 몫) · 근로소득 공제',
-      basis: '2026년 요율',
+      title: '4대보험(근로자 몫) · 최저임금 · 근로소득 공제',
+      basis: '국민연금법 부칙(법률 제20903호) · 건강보험법 시행령 제44조 · 장기요양보험법 시행령 제4조 · 징수법 시행령 제12조 · 최저임금 고시 제2026-60호 — 2027-01-01 확인',
       rows: [
-        { label: '국민연금', value: `${pctOf(S_RATE.natPension)} · 기준소득 월 ${man(S_RATE.natPensionCap)}원 상한(2026년 7월부터 · 그 전 637만)` },
-        { label: '건강보험', value: pctOf(S_RATE.health) },
-        { label: '장기요양', value: `건강보험료의 ${pctOf(S_RATE.ltc)}` },
-        { label: '고용보험(근로자)', value: `${pctOf(RATES_2026.employEach)} · 사업주는 고용안정 ${pctOf(RATES_2026.employStabilityEr)} 더(150인 미만)` },
-        { label: '최저임금', value: `시간당 ${MIN_WAGE_2026.toLocaleString('ko-KR')}원(2026년)` },
+        // D-1076 급여 계산기는 급여를 준 날의 요율로 센다(payRatesOn) — 세금 계산기 01(대표이사 급여)은 검토본 그대로 2026년 요율이라 따로 적는다
+        { label: '국민연금', value: `2027년 ${pctOf(RATES_2027.pensionEach)}(2026년 ${pctOf(RATES_2026.pensionEach)}) · 기준소득 월 ${man(RATES_2027.pensionBaseCap)}원 상한 · ${man(RATES_2027.pensionBaseFloor)}원 하한(2027년 6월까지)` },
+        { label: '건강보험', value: `${pctOf(RATES_2027.healthEach)}(2026년과 같음)` },
+        { label: '장기요양', value: `2027년 건강보험료의 ${pctOf(RATES_2027.careOfHealth)}(2026년 ${pctOf(RATES_2026.careOfHealth)})` },
+        { label: '고용보험(근로자)', value: `2027년 ${pctOf(RATES_2027.employEach)}(2026년 ${pctOf(RATES_2026.employEach)}) · 사업주는 고용안정 ${pctOf(RATES_2027.employStabilityEr)} 더(150인 미만)` },
+        { label: '최저임금', value: [...MIN_WAGE_TABLE].reverse().map((w) => `${w.year}년 시간당 ${w.hourly.toLocaleString('ko-KR')}원 · 월 ${w.monthly.toLocaleString('ko-KR')}원`).join(' / ') },
+        { label: '01 대표이사 급여 계산기', value: `${REVIEWED} — 국민연금 ${pctOf(S_RATE.natPension)} · 장기요양 ${pctOf(S_RATE.ltc)}(2026년 요율)` },
         { label: '근로소득공제 한도', value: `${man(S_RATE.earnedCap)}원` },
         { label: '표준세액공제', value: `${man(S_RATE.stdCredit)}원` },
       ],
@@ -190,14 +192,14 @@ export function lawBasis(): BasisSection[] {
       // D-334 고용지원금 금액도 규칙표(programs.ts)에서 읽는다
       id: 'subsidy',
       title: '고용지원금(사업주 몫 · 1명당)',
-      basis: '고용노동부 2026년 사업 안내 — 예산 · 지역 구분이 해마다 바뀌어 공고로 다시 확인',
+      basis: '고용노동부고시 제2026-126호(2027.1.1) · 2027년도 공고 제2026-680호 · 청년도약은 2026년 지침(2027년 지침은 아직) · 계속고용은 고시 제2026-36호',
       rows: [
-        { label: '청년일자리도약장려금', value: `${man(DEFAULT_PROGRAMS.youth_jump.totalAmount)}(6 · 9 · 12개월) — 수도권은 취업애로 청년만 · 비수도권은 청년 본인에게도 2년간 480만 ~ 720만(따로)` },
+        { label: '청년일자리도약장려금', value: `${man(DEFAULT_PROGRAMS.youth_jump.totalAmount)}(6 · 9 · 12개월) — 수도권은 취업애로 청년만 · 청년 본인 몫(따로 · 2년): 2026년 채용은 비수도권 480만 ~ 720만 · 2027년 채용은 1/25부터 수도권 480만 · 비수도권 1,440만 ~ 1,800만(고용노동부 발표 — 새 지침으로 확인)` },
         { label: '고령자 계속고용장려금', value: `수도권 월 30만 · 비수도권 월 40만, 최대 3년(${man(DEFAULT_PROGRAMS.senior_continue.totalAmount)} · ${man(programForRegion(DEFAULT_PROGRAMS.senior_continue, '비수도권').totalAmount)}) — 정년에 이른 기존 직원` },
         // D-339 요건 — 취업규칙을 올리면 회사 정보 '정년 · 계속고용' 칸으로 읽는다
         { label: '계속고용장려금 요건', value: '정년을 1년 넘게 운영한 회사가 정년 연장 · 폐지 · 정년 뒤 재고용을 취업규칙 등에 두고 시행 · 시행일부터 5년 안에 종전 정년에 이르는 직원(정년 전 2년 넘게 근무) · 60세 이상 피보험자 30% 이하 · 분기마다 피보험자 30%(최대 30명 · 10명 미만은 3명)까지' },
         { label: '시니어 인턴십(만 60세 이상 채용)', value: `최대 ${man(DEFAULT_PROGRAMS.senior_intern.totalAmount)}` },
-        { label: '정규직 전환 지원', value: `최대 ${man(DEFAULT_PROGRAMS.regular_convert.totalAmount)}(30인 미만 · 사전 승인)` },
+        { label: '정규직 전환 지원', value: `최대 ${man(DEFAULT_PROGRAMS.regular_convert.totalAmount)}(피보험자 5인 이상 30인 미만 · 2027년 참여신청부터 30인 이상은 비정규직 청년을 바꿀 때 · 사전 승인)` },
       ],
       usedIn: '고용지원금 › 채용 진단 · 명부 진단 · 상황 예시 · 한 장 설계서 · 맞춤 추천 고용 카드',
       note: '회사 주소로 수도권(서울 · 경기 · 인천) · 비수도권을 정한다. 지원금 관리에서 금액을 직접 고친 표는 그 금액을 쓴다.',
@@ -206,7 +208,7 @@ export function lawBasis(): BasisSection[] {
       // 신청기한 · 감원 제한 — 지원금마다 기준일 · 기한 · 제한이 다르다(값과 출처는 고용지원금 규칙표 claimRules.ts 한 곳)
       id: 'subsidyClaim',
       title: '고용지원금 신청기한 · 감원 제한',
-      basis: `고용보험법 시행령 · 시행규칙, 고용노동부 고시 · 사업운영 지침 — ${CLAIM_RULES_CHECKED_ON} 확인(2027년 기준은 확정 전이라 넣지 않음)`,
+      basis: `고용보험법 시행령 · 시행규칙, 고용노동부 고시 · 사업운영 지침 — ${CLAIM_RULES_CHECKED_ON} 확인(청년도약 2027년 채용분은 새 지침 전이라 넣지 않음)`,
       rows: Object.values(CLAIM_RULES).map((r) => ({
         label: DEFAULT_PROGRAMS[r.programId]?.name ?? r.programId,
         value: `${[r.basis, ...r.claim.map((c) => c.text)].join(' · ')} · 감원 제한: ${r.layoff.kind === 'restricted' ? r.layoff.window : r.layoff.kind === 'none' ? '없음' : '확인 못 함'} · 기준일: ${r.baseLabel} — ${[r.source, ...r.claim.map((c) => c.source)].filter((x, i, a): x is NonNullable<typeof x> => !!x && a.findIndex((y) => y?.doc === x.doc) === i).map((x) => `${x.doc}${x.effective ? `(${x.effective})` : ''}`).join(' · ')}`,

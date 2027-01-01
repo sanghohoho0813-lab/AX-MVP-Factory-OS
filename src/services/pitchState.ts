@@ -68,6 +68,9 @@ export const OFFER_RECENT_DAYS = 90
 /** D-1002 제안을 마친 업체를 곧 넘는 문턱 때문에 다시 줄에 올리는 앞날 수(문턱 날이 이 안이면) */
 export const PITCH_SOON_REOPEN_DAYS = 60
 
+/** 추천 칩에 실린 '지금 연락할 까닭'(올해 신청이 열림 · 해가 바뀌어 다시 낼 수 있음 — 카드의 now 그대로) */
+export const nowOfChips = (chips: readonly { now?: string }[]): string => chips.find((c) => c.now)?.now ?? ''
+
 /** D-999 추천 칩에 실린 곧 넘는 문턱 가운데 가장 이른 것(카드의 soon 그대로 — 오늘 줄 · 업체 화면 · AI 한 장이 같이 쓴다) */
 export function soonOfChips(chips: readonly { soon?: { on: string; why: string } }[]): { on: string; why: string } | undefined {
   return chips.flatMap((c) => (c.soon ? [c.soon] : [])).sort((a, b) => a.on.localeCompare(b.on))[0]
@@ -423,8 +426,10 @@ export interface PitchContext {
   docsOn?: string
   /** D-995 최근(30일 안)에 마친 업무 — 날 · 이름('벤처인증 · 정책자금') · 없으면 비움. '아직 제안 전' 줄의 왜 지금 */
   doneOn?: { day: string; what: string }
-  /** D-999 곧 넘는 문턱(정책자금 카드의 soon — '3/15 업력 7년 — 그 전에 창업기반지원자금 볼 때') · 없으면 비움. 약속 다음 · 마친 일 앞 */
+  /** D-999 곧 넘는 문턱(정책자금 카드의 soon — '3/15 업력 7년 — 그 전에 창업기업지원융자 볼 때') · 없으면 비움. 약속 다음 · 마친 일 앞 */
   soon?: { on: string; why: string }
+  /** 지금 연락할 까닭(카드의 now) — 그때가 지나면 비어 온다. 약속 다음 · 곧 넘는 문턱 앞 */
+  now?: string
   /**
    * 이 화면은 담당자의 업무 일기를 못 읽는다(대표가 팀장 화면을 볼 때 — 업무 일기는 사람마다 따로).
    * 확인 할 일이 '없다' 가 아니라 '안 보인다' — 확인 기록이 없다고 줄에 올리지 않고, 담당자 화면에서 본다고만 적는다.
@@ -455,13 +460,16 @@ export function pitchStateOf(
     // 약속이 가장 급하고 · 그다음 곧 넘는 문턱(D-999 — 그날이 지나면 후보가 빠진다) · 맡은 일을 마친 때(다음 제안의 때 — D-995) · 그다음 새로 받은 서류
     const done = ctx.doneOn && DAY.test(ctx.doneOn.day) ? `${ctx.doneOn.day === today ? '오늘' : md(ctx.doneOn.day)} ${ctx.doneOn.what ? `${ctx.doneOn.what} 일을` : '맡은 일을'} 마쳤어요 — 다음 제안할 때` : ''
     const soon = ctx.soon && DAY.test(ctx.soon.on) && ctx.soon.on > today ? ctx.soon.why : ''
+    // D-1075 신청이 열린 때와 곧 넘는 문턱이 겹치면 둘 다 — '신청 1/4 ~ 1/5 · 2/20 업력 7년 되기 전'(먼저 오는 쪽만 말하면 문턱이 가려진다)
+    const edge = soon.includes(' — 그 전에 ') ? soon.split(' — ')[0] : ''
+    const now = ctx.now ? `${ctx.now}${edge ? ` · ${edge} 되기 전` : ''}` : ''
     // D-1011 영업 화면에서 이미 제안한 업체를 '아직 제안 전' 이라고 하지 않는다(석 달 안 · 글만 — 줄 차례는 그대로).
     // 그 제안으로 계약까지 간 업체는 뺀다(제안 상태를 고치지 않고 단계만 옮긴 때도) — 끝난 제안이라 다음 제안의 상태가 아니다
     const offer = record.sales?.proposal
     const closed = record.sales?.stage === 'contracted' && !!offer && localDateOf(record.sales.movedAt ?? '') >= offer.at
     const recent = !!offer && !closed && offerSent(offer.status) && DAY.test(offer.at) && offer.at <= today && (utc(today) - utc(offer.at)) / 86_400_000 <= OFFER_RECENT_DAYS
     const offered = offer && recent ? `${offerDidOf(offer, today)} — 맞춤 진단서는 아직` : ''
-    const why = ctx.meetOn ? `${ctx.meetOn === today ? '오늘' : md(ctx.meetOn)} 약속 전에 준비할 때` : soon || done || (ctx.docsOn ? `${md(ctx.docsOn)} 받은 서류로 판정이 나왔어요` : '')
+    const why = ctx.meetOn ? `${ctx.meetOn === today ? '오늘' : md(ctx.meetOn)} 약속 전에 준비할 때` : now || soon || done || (ctx.docsOn ? `${md(ctx.docsOn)} 받은 서류로 판정이 나왔어요` : '')
     return { stage: 'new', givenOn: '', days: 0, fresh: [], follow: null, checked: false, reply: '', did: '', text: `${offered || '아직 제안 전'}${why ? ` · ${why}` : ''}` }
   }
   const days = Math.max(0, Math.round((utc(today) - utc(givenOn)) / 86_400_000))

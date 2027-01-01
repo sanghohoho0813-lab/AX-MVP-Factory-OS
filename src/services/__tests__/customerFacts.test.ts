@@ -453,6 +453,13 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
     check("D-971 뽑은 적 없으면 '아직 제안 전' · 약속이 있으면 '○/○ 약속 전에' · 받은 서류가 있으면 그 날", sNew.stage === 'new' && sNew.text === '아직 제안 전' && !sNew.checked && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { meetOn: '2026-12-18' }).text === '아직 제안 전 · 12/18 약속 전에 준비할 때' && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { meetOn: '2026-12-16' }).text === '아직 제안 전 · 오늘 약속 전에 준비할 때' && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { docsOn: '2026-12-10' }).text === '아직 제안 전 · 12/10 받은 서류로 판정이 나왔어요', sNew.text)
     {
       // D-995 맡은 일을 마친 때도 '왜 지금' — 약속보다는 뒤 · 받은 서류보다는 앞
+      // D-1075 신청이 열린 때 + 곧 넘는 문턱 — 둘 다 말한다(먼저 오는 쪽만 말하면 문턱이 가려진다) · 약속이 있으면 약속이 먼저
+      const cliff = { on: '2027-02-20', why: '2/20 업력 7년 — 그 전에 창업기업지원융자 볼 때' }
+      const open = '중진공 창업기업지원융자 신청 1/4 ~ 1/5'
+      const n1 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2027-01-02', { now: open, soon: cliff }).text
+      const n2 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2027-01-02', { now: open }).text
+      const n3 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2027-01-02', { now: open, soon: cliff, meetOn: '2027-01-04' }).text
+      check('D-1075 왜 지금 — 신청 때와 문턱을 같이 · 문턱이 없으면 신청 때만 · 약속이 먼저', n1 === `아직 제안 전 · ${open} · 2/20 업력 7년 되기 전` && n2 === `아직 제안 전 · ${open}` && n3.includes('약속 전에') && !n3.includes('중진공'), [n1, n2, n3])
       const d1 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { doneOn: { day: '2026-12-14', what: '벤처인증' }, docsOn: '2026-12-10' })
       const d2 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { meetOn: '2026-12-18', doneOn: { day: '2026-12-14', what: '벤처인증' } })
       const d3 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { doneOn: { day: '2026-12-16', what: '' } })
@@ -473,14 +480,14 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
         e1.text === `아직 제안 전 · ${soon.why}` && e1.stage === 'new'
         && e2.text === '아직 제안 전 · 12/18 약속 전에 준비할 때'
         && e3.text === '아직 제안 전 · 12/14 벤처인증 일을 마쳤어요 — 다음 제안할 때', `${e1.text} / ${e2.text} / ${e3.text}`)
-      // 같은 엔진을 그 칸만 바꿔 다시 — 업력 3~7년 → 7년 이상이면 창업기반지원자금이 빠진다
+      // 같은 엔진을 그 칸만 바꿔 다시 — 업력 3~7년 → 7년 이상이면 창업기업지원융자이 빠진다
       const T = '2026-12-22'
       const inp = { ...SAMPLE_INPUT, years: '3~7년' as const }
       const base = runDiagnosis(inp)
       const c7 = policyCliff(inp, base, { establishedAt: '2020-02-15', representativeBirth: '' }, T)
-      check("D-999 업력 7년 문턱(55일 뒤) — 그날 · '업력 7년' · 빠지는 후보 창업기반지원자금 · 카드 · 왜 지금 글",
-        !!c7 && c7.on === '2027-02-15' && c7.what === '업력 7년' && c7.lost.includes('창업기반지원자금')
-        && c7.card === '2027.2.15 업력 7년 — 그 뒤엔 창업기반지원자금 후보에서 빠져요' && c7.why === '2027.2.15 업력 7년 — 그 전에 창업기반지원자금 볼 때', JSON.stringify(c7))
+      check("D-999 업력 7년 문턱(55일 뒤) — 그날 · '업력 7년' · 빠지는 후보 창업기업지원융자 · 카드 · 왜 지금 글",
+        !!c7 && c7.on === '2027-02-15' && c7.what === '업력 7년' && c7.lost.includes('창업기업지원융자')
+        && c7.card === '2027.2.15 업력 7년 — 그 뒤엔 창업기업지원융자 후보에서 빠져요' && c7.why === '2027.2.15 업력 7년 — 그 전에 창업기업지원융자 볼 때', JSON.stringify(c7))
       const far = policyCliff(inp, base, { establishedAt: '2020-08-01', representativeBirth: '' }, T)
       const near = policyCliff(inp, base, { establishedAt: '2019-12-30', representativeBirth: '' }, T)
       check('D-999 반년(180일) 넘게 남은 문턱은 없음 · 8일 뒤는 있음(올해면 M/D)', far === null && !!near && near.on === '2026-12-30' && near.card.startsWith('12/30 업력 7년'), JSON.stringify([far, near?.card]))

@@ -114,7 +114,7 @@ export interface ClaimRule {
 }
 
 /** 규칙을 마지막으로 공식 문서와 견준 날 — 기준표 · 화면 꼬리표 */
-export const CLAIM_RULES_CHECKED_ON = '2026-12-17'
+export const CLAIM_RULES_CHECKED_ON = '2027-01-01'
 
 const UNVERIFIED: LayoffRule = { kind: 'unverified', window: '' }
 const NO_LAYOFF_RULE: LayoffRule = { kind: 'none', window: '' }
@@ -123,15 +123,17 @@ const NO_LAYOFF_RULE: LayoffRule = { kind: 'none', window: '' }
 export const EMP_PROMO_18M_FROM = '2026-07-01'
 
 const SRC_GOSI: RuleSource = {
-  doc: '고용창출장려금 · 고용안정장려금의 신청 및 지급에 관한 규정(고용노동부 고시 제2026-52호)',
-  url: 'https://www.moel.go.kr/info/lawinfo/instruction/view.do?bbs_seq=20260700052',
-  effective: '2026.7.1 시행',
+  // D-1076 2027.1.1 시행 고시로 다시 확인 — 신청기한(제19조) · 감원 제한은 제2026-52호와 같다(2027년도 공고 제2026-680호도 같음)
+  doc: '고용창출장려금 · 고용안정장려금의 신청 및 지급에 관한 규정(고용노동부 고시 제2026-126호)',
+  url: 'https://www.moel.go.kr/info/lawinfo/instruction/view.do?bbs_seq=20261201922',
+  effective: '2027.1.1 시행',
   checkedOn: CLAIM_RULES_CHECKED_ON,
 }
 const SRC_RULE51: RuleSource = {
   doc: '고용보험법 시행령 제29조 · 시행규칙 제51조',
   url: 'https://www.law.go.kr/법령/고용보험법시행규칙',
-  effective: '2026.9.18 시행',
+  // D-1076 2027.1.1 개정(대통령령 제37052호 · 고용노동부령 제495호)은 이 두 조를 고치지 않았다
+  effective: '2026.9.18 시행 · 2027.1.1 개정에도 그대로',
   checkedOn: CLAIM_RULES_CHECKED_ON,
 }
 
