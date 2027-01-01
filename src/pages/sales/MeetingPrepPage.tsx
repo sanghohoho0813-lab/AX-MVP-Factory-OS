@@ -98,6 +98,7 @@ const DirectPickPanel = lazy(() => import('../../components/sales/DirectPickPane
 const CretopFollowUp = lazy(() => import('../../components/sales/CretopFollowUp').then((m) => ({ default: m.CretopFollowUp })))
 const MeetingYearNews = lazy(() => import('../../components/sales/MeetingYearNews'))
 const MeetingAgm = lazy(() => import('../../components/sales/MeetingAgm'))
+const MeetingKeep = lazy(() => import('../../components/sales/MeetingKeep'))
 const MeetingStaff = lazy(() => import('../../components/sales/MeetingStaff'))
 const MeetingGrantTalk = lazy(() => import('../../components/grants/MeetingGrantTalk').then((m) => ({ default: m.MeetingGrantTalk })))
 
@@ -982,7 +983,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                 </Link>
                 )}
                 {/* D-1104 새 결산이 들어온 업체 — 만나면 숫자 이야기부터 */}
-                {freshFinYear(record, today) && (
+                {freshFinYear(record, today) > 0 && (
                   <Link to={`/ops/clients/${record.id}?fin=1`} state={fromState(location)} data-testid="meeting-fin" className="tap t-sub inline-flex min-h-10 items-center gap-1.5 self-start font-semibold text-brand-700 hover:underline">
                     <Scale aria-hidden="true" className="size-4" /> {freshFinYear(record, today)}년 결산 — 지난해와 견줘 보기
                   </Link>
@@ -1122,6 +1123,8 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
               {round !== 0 && !ahead && <Suspense fallback={null}><MeetingYearNews record={record} today={today} /></Suspense>}
               {/* D-1109 총회 철이면 — 임원 임기 · 보수 한도 · 배당 */}
               {round !== 0 && !ahead && <Suspense fallback={null}><MeetingAgm record={record} today={today} /></Suspense>}
+              {/* D-1110 곧 다시 신청할 인증 · 연차료 · 날짜를 모르는 인증 */}
+              {round !== 0 && !ahead && <Suspense fallback={null}><MeetingKeep record={record} today={today} /></Suspense>}
               {/* D-1108 직원이 늘면 새로 챙길 것 — 곧 넘거나 지금 해당되는 것만 */}
               {round !== 0 && !ahead && <Suspense fallback={null}><MeetingStaff key={record.id} record={record} today={today} onSave={persist} /></Suspense>}
 

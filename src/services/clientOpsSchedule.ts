@@ -21,6 +21,7 @@ import { customFactValue, directorYearsOf } from './customerFacts'
 import { settleMonthOf } from './fiscalMonth'
 import { isAuditor, officerEndsWith, officerTermsOf } from './registryTax'
 import { planDates } from './hirePlan'
+import { keepDays } from './keepRights'
 
 export type ScheduleKind = 'next' | 'task' | 'funding' | 'payment' | 'document' | 'tool'
 
@@ -259,6 +260,23 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
       serviceKey: null,
       done: false,
       daysLeft: view.daysLeft,
+    })
+  }
+
+  // D-1110 인증 · 확인서를 다시 신청할 마지막 날 · 특허 연차료 내는 날
+  for (const k of keepDays(record, today)) {
+    out.push({
+      id: `${record.id}:keep:${k.id}`,
+      date: k.on,
+      kind: 'document',
+      clientId: record.id,
+      clientName: name,
+      title: k.title,
+      detail: k.detail,
+      serviceKey: null,
+      done: false,
+      daysLeft: daysLeftFrom(today, k.on),
+      hard: true,
     })
   }
 

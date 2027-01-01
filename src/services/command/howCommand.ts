@@ -84,6 +84,7 @@ const TOPICS: readonly Topic[] = [
   { key: 'fn-fin-compare', path: '/ops/clients', heard: '지난해와 결산을 견주는 법', re: /(?:결산|재무\s*제표).{0,10}(?:비교|견주|견줘)/ },
   { key: 'fn-renew-offer', path: '/ops/clients', heard: '재계약 제안서 만드는 법', re: /재계약.{0,10}(?:제안|견적|금액|비용|준비)/ },
   { key: 'fn-agm', path: '/?greet=agm', heard: '주주총회 준비를 알리는 법', re: /(?:주주\s*총회|주총).{0,14}(?:안내|챙기|챙겨|알리|알려|준비)/, strict: true },
+  { key: 'fn-keep-rights', path: '/ops/clients', heard: '인증 · 특허를 끊기지 않게 챙기는 법', re: /(?:인증|확인서|특허|연차료).{0,12}(?:갱신|끊기|이어|연장|만료).{0,10}(?:챙기|챙겨|관리|알리|알려)/, strict: true },
   { key: 'fn-filing-check', path: '/?greet=tax', heard: '세금 신고 전에 세무사께 확인 부탁하는 법', re: /(?:세금|법인세|종합\s*소득세|종소세)\s*신고\s*(?:하기\s*)?전.{0,16}(?:확인|챙기|챙겨|전하|알리)/, strict: true },
   { key: 'fn-greet', path: '/?greet=1', heard: '새해 · 명절 인사 보내는 법', re: /(?:새해|신년|연말|설날?|구정|추석|명절)\s*(?:안부\s*)?인사/, strict: true },
   { key: 'fn-review', path: '/ops/clients', heard: '고객 후기 받는 법', re: /(?:고객|대표님|거래처)\s*후기|후기.{0,8}(?:부탁|요청|받으려면|받는|받고\s*싶)/, says: ['○○ 후기 부탁 글 써 줘', '○○ 후기 받았어'], not: /체험단|블로그|광고|규정|법/ },

@@ -18,7 +18,7 @@ import { STAGE_WORDS } from './clientEdit'
 import { namedSpan } from './moneyCompare'
 import { SERVICES } from '../../content/clientOpsCatalog'
 
-export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire'
+export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep'
 /** D-885 서류로 여러 업체 묻기 — 만료(지난 · 곧 · 이번 달 · 다음 달 · 다시 받아야) · 그 서류를 받은/없는 업체 · 서류를 다 받은 업체 */
 export type DocQuery = 'expired' | 'soon' | 'month' | 'nextMonth' | 'renew' | 'have' | 'lack' | 'allIn' | 'recent'
 /** D-887 받은 날로 서류 묻기의 기간 */
@@ -358,6 +358,14 @@ const CERT_WORDS: readonly [CertName, RegExp][] = [
 ]
 const CERT_HAVE = /(있는|받은|보유|가진|딴|인증\s*(?:업체|기업|고객)|(?:벤처|이노비즈|메인비즈|여성)\s*기업|(?:업체|고객|회사|기업|곳)\s*(?:이|가|은|는)?\s*(?:어디|누구|몇|알려|보여|목록))/
 const CERT_NOT = /(되는|돼\??$|되나|될까|가능|수\s*있|만들|세울|설립|신청|준비|요건|조건|방법|어떻게|왜|만료|유효\s*기간|갱신|확인서|인증서|서류|등록|추가해|넣어|적어|메모|바꿔|지워|문구|문자|써\s*줘|콘텐츠|주제|열어|화면|공고|지원\s*사업|자금|지원금|진행|업무|끝난|하고\s*있)/
+/** '만료되는 …' 는 서류 만료 목록(D-885)이 그대로 받는다. */
+/** D-1110 곧 다시 신청할 인증 · 특허 연차료 — '연차료 낼 업체 어디야 · 인증 갱신할 고객 누구야 · 벤처 곧 끝나는 업체' */
+const KEEP_LIST = /(?:연차료|등록료|(?:인증|벤처|이노비즈|메인비즈|여성\s*기업|직접\s*생산|ISO|아이에스오|특허|상표|확인서)[^?]{0,10}(?:갱신|재확인|다시\s*(?:신청|받)|이어|연장|(?:곧|이제)?\s*끝나))/i
+export function keepListAsk(text: string): ListAsk | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 5 || t.length > 40 || !KEEP_LIST.test(t) || /(끝난|만료된|지난|이번\s*[달주]|다음\s*[달주]|올해|내년)|(?:해|써|적어|넣어|보내)\s*(?:줘|주세요)\s*$/.test(t)) return null
+  return (MANY.test(t) || /(?:인증|특허)\s*(?:이|가|은|는)?\s*(?:뭐|무엇)/.test(t)) && WHICH.test(t) ? { key: 'keep', heard: '곧 챙길 인증 · 특허' } : null
+}
 export function certListAsk(text: string): ListAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 5 || t.length > 40 || CERT_NOT.test(t)) return null
@@ -546,6 +554,9 @@ export function listAsk(text: string, today = ''): ListAsk | null {
   if (span) return span
   // D-873 조건으로 업체 찾기 — 조건을 버리고 고객 수 전체를 내기 전에
   // D-885 서류 · 인증으로 묻는 말 — 조건을 버리고 '다가오는 마감' · 고객 수 전체를 내기 전에
+  // 서류 만료 목록보다 먼저 — 회사 정보 칸에만 적힌 인증 · 연차료까지 본다
+  const keep = keepListAsk(t)
+  if (keep) return keep
   const docq = docListAsk(t)
   if (docq) return docq
   const cert = certListAsk(t)

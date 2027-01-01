@@ -5,6 +5,7 @@
  * 블로그 · 컨설팅 업체 글은 쓰지 않았다. 확인하지 못한 것은 `unverified` 에 적고 화면에 '최신 기준 확인 필요' 로 보인다.
  * 마지막 확인일에서 `FRESH_DAYS` 가 지나면 화면이 '최신 기준 확인 필요' 를 띄운다(Freshness Gate).
  */
+import { RENEWAL_RULES, type RenewalRule } from './renewalRules'
 import type { CertificationKey } from '../core/types'
 
 export interface OfficialSource {
@@ -44,12 +45,7 @@ export interface EvidenceDef {
   why: string
 }
 
-export interface RenewalRule {
-  noticeDays: number
-  todoDays: number
-  graceDaysAfter: number
-  why: string
-}
+export type { RenewalRule } from './renewalRules'
 
 export interface CertRule {
   key: CertificationKey
@@ -119,7 +115,7 @@ const INNOBIZ: CertRule = {
   validYears: 3,
   renewalNote: '확인서 발급일부터 3년(제12조④). 만료 90일 전부터 만료 후 30일까지 연장 신청(제15조①) — 만료 전에 확정되려면 만료 35일 전까지 신청. 연장은 기술 · 경영진단 60점 이상(별표4). 만료 후 30일이 지나면 신규로. 연장되면 번호 앞에 R.',
   prepareDaysBefore: 90,
-  renewal: { noticeDays: 120, todoDays: 90, graceDaysAfter: 30, why: '운영규정 제15조① — 만료 90일 전부터 만료 후 30일까지 연장 신청(만료 전 확정은 35일 전까지 신청)' },
+  renewal: RENEWAL_RULES.innobiz!.rule,
   officialScores: [
     { label: '온라인 자가진단', value: '1,000점 중 650점 이상이어야 현장평가 신청' },
     { label: '현장평가(기술보증기금)', value: '기술혁신시스템 700점 이상 그리고 기술평가등급 B등급 이상' },
@@ -176,7 +172,7 @@ const MAINBIZ: CertRule = {
   validYears: 3,
   renewalNote: '확인서 발급일부터 3년(제12조③). 만료 90일 전부터 만료 후 30일까지 연장 신청(제15조①) — 만료 전에 확정되려면 만료 35일 전까지 신청. 연장은 경영혁신 진단 700점 이상(별표2). 연장되면 번호 앞에 R.',
   prepareDaysBefore: 90,
-  renewal: { noticeDays: 120, todoDays: 90, graceDaysAfter: 30, why: '운영규정 제15조① — 만료 90일 전부터 만료 후 30일까지 연장 신청(만료 전 확정은 35일 전까지 신청)' },
+  renewal: RENEWAL_RULES.mainbiz!.rule,
   officialScores: [
     { label: '자가진단', value: '600점 이상' },
     { label: '현장평가(신용보증기금 · 기술보증기금 · 한국생산성본부 중 선택)', value: '1,000점 중 700점 이상' },
@@ -235,12 +231,8 @@ const VENTURE: CertRule = {
   validYears: 3,
   renewalNote: '확인일부터 3년(시행령 제18조의4). 지금(2027-02-20까지) 고시 기준: 만료 2개월 전 ~ 만료 후 1개월 안에 재확인을 신청하면 만료 다음 날부터 이어짐(확인요령 제19조, 고시 제2025-28호). 2027-02-21부터: 만료 6개월 안에 신청해 만료 전에 확인을 받아야 이어지고, 만료 140일 전까지 요청(고시 제2026-68호 제19조 — 부칙 "고시 후 6개월이 경과한 날", 민법 기간 계산으로 2027-02-21). 처리기간 연구개발 · 혁신성장유형 45일.',
   prepareDaysBefore: 150,
-  // AX Hotfix: 시행일로 갈리는 재확인 규칙 — 판정 날짜에 시행 중인 것만 쓴다(미래 규정을 오늘 규정처럼 쓰지 않는다)
-  renewal: { noticeDays: 120, todoDays: 60, graceDaysAfter: 30, why: '확인요령 제19조(고시 제2025-28호) — 만료 2개월 전 ~ 만료 후 1개월 안에 재확인 신청하면 만료 다음 날부터 이어짐' },
-  renewalRules: [
-    { until: '2027-02-20', noticeDays: 120, todoDays: 60, graceDaysAfter: 30, why: '확인요령 제19조(고시 제2025-28호) — 만료 2개월 전 ~ 만료 후 1개월 안에 재확인 신청하면 만료 다음 날부터 이어짐' },
-    { from: '2027-02-21', noticeDays: 180, todoDays: 150, graceDaysAfter: 0, why: '확인요령 제19조(고시 제2026-68호, 2027-02-21 시행) — 만료 140일 전까지 요청 · 만료 전에 확인을 받아야 이어짐(6개월 전 안내)' },
-  ],
+  renewal: RENEWAL_RULES.venture!.rule,
+  renewalRules: RENEWAL_RULES.venture!.dated,
   procedure: ['유형 고르기(투자 · 연구개발 · 혁신성장 · 예비벤처)', '벤처확인종합관리시스템 신청', '확인기관 평가', '벤처기업확인위원회 심의', '확인서 발급'],
   benefits: [
     { id: 'tax_credit', title: '세제 혜택 검토', detail: '창업벤처 세액감면 등 — 요건 · 시기 확인 필요', tags: ['tax_credit'], conditional: true },
@@ -293,7 +285,7 @@ const LAB: CertRule = {
 const ISO_COMMON = {
   checkedAt: RULES_CHECKED_AT,
   prepareDaysBefore: 90,
-  renewal: { noticeDays: 120, todoDays: 90, graceDaysAfter: 0, why: '인증기관 갱신심사 일정(3년) — 인증기관과 심사 날짜를 먼저 잡기' },
+  renewal: RENEWAL_RULES.iso9001!.rule,
   renewalNote: '인증 후 매년 사후심사 · 3년마다 갱신심사(인증기관 일정).',
   validYears: 3,
   procedure: ['필요한 표준 고르기', '인증기관(KAB 인정) 선택 · 견적', '문서 · 절차 갖추기(매뉴얼 · 기록)', '내부심사 · 경영검토', '인증심사(1 · 2단계)', '인증서 · 매년 사후심사'],

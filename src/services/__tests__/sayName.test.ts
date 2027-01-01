@@ -194,6 +194,9 @@ check('회사 이름과 함께', companyWho(rec()) === '한솔테크(주) 대표
   letters.push(['staff', outboundNotices([withFactValue({ ...base, customFields: [] }, 'employeeCount', '12명', { source: 'meeting', asOf: '', now: '2027-01-05T03:00:00.000Z' })], '2027-01-05', '이민수').find((n) => n.kind === 'staff')?.text ?? ''])
   letters.push(['officer', outboundNotices([base], '2027-01-05', '이민수').find((n) => n.kind === 'officer')?.text ?? ''])
   letters.push(['officer-done', outboundNotices([base], '2027-04-05', '이민수').find((n) => n.kind === 'officer')?.text ?? ''])
+  // D-1110 인증 · 특허 — 회사 정보 칸의 글에 섞인 내부 말이 고객 글로 나가지 않는다
+  const rights = { ...base, customFields: [{ id: 'k1', group: 'credential' as const, label: '벤처기업', value: '확인번호 20240101-01 · 2027-06-10까지 · 수수료 협의 필요' }, { id: 'k2', group: 'credential' as const, label: '특허 (영업자 김부장 소개건)', value: '등록번호 10-1234567 · 등록일 2024-02-20' }] }
+  letters.push(['keep', outboundNotices([rights], '2027-01-05', '이민수').find((n) => n.kind === 'keep')?.text ?? ''])
   letters.push(['agm', agmRows([base], agmSeason('2027-02-10'), '2027-02-10', '이민수')[0]?.text ?? ''])
   for (const [k, t] of letters) check(`새로 생긴 안내 · ${k}`, t.length > 60 && t.includes('김한솔 대표님') && !NO.test(t) && !LEAK.test(t.replace(/세무사|\d+%/g, '')) && !t.includes('깎아'), [t.match(NO)?.[0], t.replace(/세무사|\d+%/g, '').match(LEAK)?.[0], t])
 }

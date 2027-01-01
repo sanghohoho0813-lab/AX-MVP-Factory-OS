@@ -328,7 +328,7 @@ export function policyRecordBonus(record: ClientOpsRecord, facts: Partial<Pick<C
 
 /** 이름 · 칸에서 찾을 가점 — 회사 정보 글(보유 인증 · 특허 · 연구소)과 올린 인증서(cf:이름) */
 const BONUS_RULES: { item: BonusItem; text: RegExp; cert: RegExp }[] = [
-  { item: '특허 보유', text: /특허/, cert: /^특허$/ },
+  { item: '특허 보유', text: /특허/, cert: /^특허(?:$|\s)/ },
   { item: '기업부설연구소 보유', text: /부설\s*연구소|연구소/, cert: /^기업부설연구소$/ },
   { item: '벤처기업', text: /벤처/, cert: /^벤처기업/ },
   { item: '이노비즈', text: /이노\s*비즈|기술\s*혁신형/, cert: /^이노비즈/ },

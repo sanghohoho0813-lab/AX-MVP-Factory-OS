@@ -452,7 +452,10 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
       //        종류가 다르면(부가세 과세표준은 면세 매출이 빠짐 — D-311) · 사람이 적은 값이면 그대로 묻는다
       return FIN_KEYS.has(p.key) && !!m && finFamily(p.source) !== '' && finFamily(p.source) === finFamily(m.source) && /^\d{4}/.test(p.asOf) && /^\d{4}/.test(m.asOf ?? '') && p.asOf.slice(0, 4) > (m.asOf ?? '').slice(0, 4)
     }
-    const auto = mine.filter((p) => !p.note && (p.current === '' || regWins(p) || newerMonth(p)))
+    // D-1110 새로 받은 확인서 — 같은 인증이고 끝나는 날이 더 뒤면 묻지 않고 새것으로(끝난 확인서가 적힌 채 남지 않게)
+    const certEnd = (v: string) => /(\d{4}-\d{2}-\d{2})까지/.exec(v)?.[1] ?? ''
+    const laterCert = (p: PendingFact) => p.source === 'certificate' && p.key.startsWith(CUSTOM_FACT_PREFIX) && certEnd(p.current) !== '' && certEnd(p.value) > certEnd(p.current)
+    const auto = mine.filter((p) => !p.note && (p.current === '' || regWins(p) || newerMonth(p) || laterCert(p)))
     // 다른 값이 이미 적혀 있으면 덮지 않고 묻는다
     const conflicts = mine.filter((p) => !p.note && p.current !== '' && !auto.includes(p))
     if (conflicts.length) {

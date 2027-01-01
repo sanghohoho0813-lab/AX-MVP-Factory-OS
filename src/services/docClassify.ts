@@ -347,9 +347,18 @@ export const KNOWN_EXTRA_DOCS: { label: string; signals: Signal[]; nameHint: Reg
   },
   {
     label: '특허증',
-    signals: [{ re: /특허증|특허\s*제\s*\d+\s*호/, weight: 3, say: "'특허증'" }],
+    // D-1110 등록증은 제목이 '특 허 증' 처럼 띄어 찍히고 안에 '출원번호' 도 있다 — 제목이 먼저
+    signals: [
+      { re: /특\s*허\s*증(?!\s*명)/, weight: 5, say: "제목 '특허증'" },
+      { re: /특허\s*(?:번호\s*[:：]?\s*)?제\s*[\d-]+\s*호/, weight: 3, say: "'특허 제 …호'" },
+    ],
     nameHint: /특허증/,
   },
+  // D-1110 나머지 등록증 셋 · 직접생산확인증명서(2년) — '기타' 대신 제 이름 칸으로(다시 등록할 날 · 연차료를 챙긴다)
+  { label: '상표등록증', signals: [{ re: /상\s*표\s*등\s*록\s*증/, weight: 5, say: "제목 '상표등록증'" }], nameHint: /상표\s*등록/ },
+  { label: '디자인등록증', signals: [{ re: /디\s*자\s*인\s*등\s*록\s*증/, weight: 5, say: "제목 '디자인등록증'" }], nameHint: /디자인\s*등록/ },
+  { label: '실용신안등록증', signals: [{ re: /실\s*용\s*신\s*안\s*등\s*록\s*증/, weight: 5, say: "제목 '실용신안등록증'" }], nameHint: /실용신안/ },
+  { label: '직접생산확인증명서', validMonths: 24, signals: [{ re: /직\s*접\s*생\s*산\s*확\s*인\s*증\s*명\s*서/, weight: 5, say: "제목 '직접생산확인증명서'" }], nameHint: /직접\s*생산/ },
   {
     label: '기업부설연구소 인정서',
     signals: [{ re: /기업부설연구소|연구개발전담부서/, weight: 3, say: "'기업부설연구소'" }],
@@ -831,6 +840,8 @@ function longTitleOf(text: string): string | null {
   const head = (text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 6).join('\n')
   const long = LONG_TITLES.find(([re]) => re.test(head))?.[1] ?? null
   if (long) return long
+  // D-1110 '특 허 증' — 세 글자라 제목 찾기가 지나친다. 그 줄에 그 말만 있고 등록번호(10-1234567)가 있으면 특허증
+  if (/(?:^|\n)\s*특\s*허\s*증\s*(?:\n|$)/.test(head) && /\d{2}-\d{7}(?!\d)/.test(text)) return '특허증'
   // D-381 신용점수 조회서 — 제목('…신용정보 조회서' · '나의 신용') 모양이 제각각이라 '신용점수 812점' + 기관 이름으로 알아본다
   return readCreditScore(text) ? '대표 신용점수 조회' : null
 }

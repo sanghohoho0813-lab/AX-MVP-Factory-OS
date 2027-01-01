@@ -52,11 +52,12 @@ import { afterDates, type AfterKey } from './grants/afterShape'
 import { rateCut } from './grants/rateCut'
 import { planLetter } from './hirePlan'
 import { officerLetter } from './officerLetter'
+import { keepLetter } from './keepRights'
 import { staffLetter, staffWaited } from './staffSteps'
 import { josa } from '../lib/josa'
 import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS } from './noticeShape'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply' | 'fin' | 'renew' | 'hire' | 'staff' | 'officer'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply' | 'fin' | 'renew' | 'hire' | 'staff' | 'officer' | 'keep'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -80,6 +81,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   hire: '뽑기 전에 챙기실 것',
   staff: '직원 수가 늘면 챙기실 것',
   officer: '임원 임기',
+  keep: '인증 · 특허 이어 가기',
 }
 
 export interface OutboundNotice {
@@ -971,6 +973,9 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     // D-1109 임원 임기 — 등기 기한(2주)이 있어 다른 안내가 있어도 뜬다
     const officer = leftAs(c) ? null : officerNotice(c, today, sender)
     if (officer) out.push(officer)
+    // D-1110 인증 · 특허가 끊기기 전에 — 아직 여유가 있으면 다른 안내가 없는 날에, 마지막 날이 다가왔으면 언제든
+    const keep = leftAs(c) ? null : keepNotice(c, today, sender)
+    if (keep && (keep.urgent || !out.some((n) => n.clientId === c.id))) out.push(keep.notice)
     // D-1108 직원 수가 문턱을 넘었으면 — 급한 일이 아니라, 같은 날 다른 안내가 없는 업체에(한 분께 글이 몰리지 않게). 밀린 돈 안내처럼 내내 떠 있는 글이 있으면 두 주 뒤부터는 같이 띄운다
     const crossed = leftAs(c) ? null : staffNotice(c, today, sender)
     if (crossed && (!out.some((n) => n.clientId === c.id) || staffWaited(c, today))) out.push(crossed)
@@ -990,7 +995,7 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
 export function pruneNotices(notices: Record<string, string> | undefined, today: string): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(notices ?? {})) {
-    if (DAY.test(v) && daysBetween(v, today) <= (/^(?:hire|staff):/.test(k) ? 550 : NOTICE_KEEP_DAYS)) out[k] = v
+    if (DAY.test(v) && daysBetween(v, today) <= (/^(?:hire|staff|keep):/.test(k) ? 550 : NOTICE_KEEP_DAYS)) out[k] = v
   }
   return out
 }
@@ -1104,6 +1109,26 @@ export function staffNotice(record: ClientOpsRecord, today: string, sender: stri
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id, ...(rest.length ? { more: { ids: rest, resend: [], close: [] } } : {}) },
     rank: 4.6,
+  }
+}
+
+/** D-1110 인증 · 확인서 · 특허가 끊기기 전에(services/keepRights) — 한 분께 한 통 */
+function keepNotice(record: ClientOpsRecord, today: string, sender: string): { notice: OutboundNotice; urgent: boolean } | null {
+  const l = keepLetter(record, today)
+  if (!l) return null
+  return {
+    urgent: l.urgent,
+    notice: {
+      key: `${record.id}|${l.ids[0]}`,
+      kind: 'keep',
+      clientId: record.id,
+      companyName: record.companyName || '(이름 없음)',
+      title: l.title,
+      text: [greet(record, sender), ...l.lines, '', '감사합니다.'].join('\n'),
+      phone: record.contactPhone ?? '',
+      mark: { type: 'notice', id: l.ids[0], ...(l.ids.length > 1 ? { more: { ids: l.ids.slice(1), resend: [], close: [] } } : {}) },
+      rank: l.urgent ? 4.4 : 4.7,
+    },
   }
 }
 

@@ -7,7 +7,7 @@
  */
 import type { ClientOpsRecord, FundingApplication, HirePlan, SalesStage } from '../../types/clientOps'
 import { openPlans, planEnd, planStart, planTitle } from '../hirePlan'
-import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, isGrantApp, isGrantBookmark, serviceStateOf } from '../../types/clientOps'
+import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, contractStageOf, isGrantApp, isGrantBookmark, serviceStateOf } from '../../types/clientOps'
 import { isFundOrg } from '../fundApply'
 import { applyRunText, applyStage } from '../grants/grantApply'
 import { sayName } from '../sayName'
@@ -38,6 +38,8 @@ import { journalTouch, recontacts } from '../recontact'
 import { journalReview, reviewPeriod } from '../journalReview'
 import type { JournalEntry } from '../../types/bridge'
 import { josa } from '../../lib/josa'
+import { keepDues, keepUnknown } from '../keepRights'
+import { addDaysLocal } from '../clientOpsNextAction'
 import type { ListAsk, ListSeg, ListSpan, SegOp } from './listCommand'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
@@ -470,6 +472,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'hire') return hireResult(ask, live, today)
   if (ask.key === 'docq') return docQueryResult(ask, live, today)
   if (ask.key === 'cert') return certResult(ask, live, today)
+  if (ask.key === 'keep') return keepResult(ask, live, today)
   if (ask.key === 'care' && ask.care === 'loose') {
     if (!journal) return { kind: 'client-list', ok: false, title: '업무 일기를 읽지 못해 지금은 알 수 없어요 — 잠시 뒤 다시 물어봐 주세요', heard: [ask.heard], rows: [], links: [], aiText: '' }
     // 지난주 월요일부터 오늘까지 — 화면의 [지난주] · [이번 주] 를 합친 것
@@ -621,6 +624,36 @@ function docQueryResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: s
     ],
     links: [...(firms === 1 ? [{ label: `${picked[0].r.companyName} 서류함 열기`, path: docsLink(picked[0].r.id) }] : []), { label: '일정 열기', path: '/ops/calendar' }],
     aiText: [`${title}(규칙 계산 · 그대로)`, ...picked.slice(0, 20).map((x) => `- ${x.r.companyName} · ${x.label}: ${x.end}까지(${when(x.left)})`)].join('\n'),
+  }
+}
+
+/** D-1110 곧 다시 신청할 인증 · 내야 할 연차료 — 보낼 안내 · 일정과 같은 날(keepRights). 여섯 달 안의 것을 가까운 차례로 */
+function keepResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
+  const ours = live.filter((r) => contractStageOf(r.status) !== 'pre')
+  const rows = ours
+    .flatMap((r) => keepDues(r, today).filter((d) => !d.done && addDaysLocal(today, 183) >= d.by).map((d) => ({ r, d, on: d.ends < today ? d.graceOn || d.ends : today > d.by ? d.ends : d.by })))
+    .sort((a, b) => a.on.localeCompare(b.on))
+  const blank = ours.filter((r) => keepUnknown(r).length).length
+  const places = new Set(rows.map((x) => x.r.id)).size
+  const say = (x: (typeof rows)[number]): string => {
+    const { d } = x
+    if (d.year) return d.ends < today ? `${d.right.name} ${d.year}년차 연차료 — ${md(d.graceOn)}까지 더 내고 낼 수 있어요` : `${d.right.name} ${d.year}년차 연차료 — ${md(d.ends)} 전까지`
+    if (d.ends < today) return `${d.right.name} — ${md(d.ends)}에 끝났어요`
+    return d.by === d.ends ? `${d.right.name} — ${md(d.ends)}까지` : `${d.right.name} — ${today > d.by ? `신청할 날(${md(d.by)})이 지났어요` : `${md(d.by)}까지 다시 신청`} · ${md(d.ends)}에 끝나요`
+  }
+  return {
+    kind: 'client-list',
+    ok: true,
+    title: rows.length ? `여섯 달 안에 챙길 인증 · 특허 ${rows.length}건(${places}곳)` : '여섯 달 안에 챙길 인증 · 특허가 없어요',
+    heard: [ask.heard],
+    rows: rows.slice(0, MAX).map((x, i) => ({ label: x.r.companyName, value: say(x), strong: i === 0 })),
+    notes: [
+      ...(rows.length > MAX ? [`그 밖에 ${rows.length - MAX}건이 더 있어요 — 일정 달력에서 볼 수 있어요`] : []),
+      ...(blank ? [`언제까지인지 적혀 있지 않은 업체 ${blank}곳은 못 봤어요 — 업체 화면 [더보기] › '인증 · 특허 이어 가기' 에 날짜를 적으면 들어와요`] : []),
+      '계약한 고객의 회사 정보 · 받은 서류에 적힌 날짜 기준이에요',
+    ],
+    links: [...(places === 1 ? [{ label: `${rows[0].r.companyName} 열기`, path: `/ops/clients/${encodeURIComponent(rows[0].r.id)}?keep=1` }] : []), { label: '일정 열기', path: '/ops/calendar' }],
+    aiText: '',
   }
 }
 

@@ -2,7 +2,7 @@
  * 갱신 일정 (P1) — 유효기간 끝(사람이 적은 날짜)에서 '갱신 준비 시기'(알림) · '갱신 서류 준비'(진짜 할 일) · 만료를 낸다.
  * 날짜를 모르면 아무것도 만들지 않는다. 날 수는 rules 의 인증별 기준(공식 연장 · 재확인 기간)에서 읽는다.
  */
-import { CERT_RULES, type RenewalRule } from '../rules/officialRules'
+import { RENEWAL_RULES, type DatedRenewalRule, type RenewalRule } from '../rules/renewalRules'
 import type { CertificationKey } from './types'
 
 const DAY = 86_400_000
@@ -40,7 +40,7 @@ export interface RenewalPlan {
   ruleEndsOn?: string
 }
 
-type DatedRule = RenewalRule & { from?: string; until?: string }
+type DatedRule = DatedRenewalRule
 const inForce = (x: DatedRule, d: string) => (!x.from || d >= x.from) && (!x.until || d <= x.until)
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
@@ -51,10 +51,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
  *   오늘 규칙으로도 시행 전에 신청할 수 있으면 오늘 규칙 그대로 — 대신 만료 뒤 연장 · 신청 마지막 날은 시행 전날까지만(ruleEndsOn).
  */
 export function renewalRuleFor(cert: CertificationKey, today: string, validUntil = ''): (RenewalRule & { ruleEndsOn?: string }) | null {
-  const rule = CERT_RULES[cert]
-  const list: DatedRule[] = rule.renewalRules ?? []
+  const rule = RENEWAL_RULES[cert]
+  const list: DatedRule[] = rule?.dated ?? []
   const hit = list.find((x) => inForce(x, today))
-  if (!hit) return rule.renewal ?? null
+  if (!hit) return rule?.rule ?? null
   const nextRule = hit.until ? list.find((x) => x.from && x.from > hit.until!) : undefined
   if (!nextRule || !DATE_RE.test(validUntil)) return hit
   const from = nextRule.from!

@@ -34,6 +34,7 @@ dist-ssr
 .contract-out
 .monthlyfee-out
 .hireplan-out
+.keep-out/
 .staffsteps-out
 .agm-out
 .kakao-out

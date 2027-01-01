@@ -54,6 +54,7 @@ import { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter, type Decisi
 import { isRetryable, rejectReasonText, retryHits } from './grants/grantRetry'
 import { applyAsks, withApplyAnswer, type ApplyAnswer } from './grants/applyFollow'
 import { customerWho } from './customerWho'
+import { isKeepDoc, keepAsks } from './keepRights'
 import { planAskId, planAsks, planInfo, planTitle, planWhat, withPlanApplied, withPlanNotYet, withPlanOff, withPlanStill } from './hirePlan'
 import { planWhenText } from './hirePlanShape'
 export { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter }
@@ -85,6 +86,8 @@ export type DecisionEffect =
   | ({ type: 'apply' } & ApplyAnswer)
   /** D-1107 참여 신청을 냈다고 한 것 — 나머지(뽑았어요 · 때)는 창에서 적는다 */
   | { type: 'hire'; planId: string; ask: 'apply' | 'done' | 'when' | 'still' }
+  /** D-1110 인증을 다시 신청했다 · 연차료를 냈다 — 답만 남는다(같은 칸을 안내 · 일정이 읽는다) */
+  | { type: 'keep'; dueId: string }
   /** D-1040 이탈 · 계약을 되돌린 곳 — 남은 받을 돈을 빼고 서류 요청을 끝낸다 */
   | { type: 'left-drop'; leftId: string; feeIds: string[]; reqIds: string[]; works?: string[]; todoIds: string[] }
 
@@ -178,7 +181,7 @@ export type DecisionTouch = ReadonlyMap<string, ContactTouch> | null
 export function buildDecisions(record: ClientOpsRecord, today: string, notices: readonly GrantNotice[], usable: (key: string) => boolean = () => true, touch: DecisionTouch = null): Decision[] {
   // D-1107 일을 마친 고객에게도 채용 계획 안내는 나간다 — 그래서 그 물음만은 여기서도 묻는다(떠난 곳은 planAsks 가 뺀다)
   const closed = contractStageOf(record.status) === 'closed'
-  if (record.archivedAt !== null || (closed && !planAsks(record, today).length)) return []
+  if (record.archivedAt !== null || (closed && !planAsks(record, today).length && !keepAsks(record, today).length)) return []
   const answered = record.decided ?? {}
   const out: Decision[] = []
   const base = { clientId: record.id, clientName: record.companyName }
@@ -334,7 +337,8 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   }
 
   // 4) 서류 기한 — 끝났거나 14일 안. 맞으면 서류 요청 문구 복사
-  const due = documentsWithExpiry(record, today).filter(({ view }) => view.daysLeft !== null && view.daysLeft <= 14)
+  //    인증 · 확인서는 빼다 — 끝나기 14일 전은 이미 늦다. 한참 앞서 알리고 묻는 길이 따로 있다(5e)
+  const due = documentsWithExpiry(record, today).filter(({ meta, view }) => view.daysLeft !== null && view.daysLeft <= 14 && !isKeepDoc(meta.label))
   if (due.length && salesStageOf(record) !== 'lost') {
     const first = due[0]
     const names = due.map((d) => d.meta.label).slice(0, 3).join(' · ')
@@ -649,6 +653,24 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     // 계획 계산이 실패해도 다른 결정 거리는 보인다
   }
 
+  // 5e) D-1110 인증을 다시 신청하셨는지 · 특허 연차료를 내셨는지 — 알려 드린 뒤에만
+  for (const q of keepAsks(record, today).slice(0, 2)) {
+    push({
+      id: q.id,
+      kind: 'doc',
+      title: q.title,
+      why: q.why,
+      yesLabel: q.yes,
+      noLabel: '아직이에요',
+      effect: { type: 'keep', dueId: q.due.id },
+      openPath: `/ops/clients/${encodeURIComponent(record.id)}?keep=1`,
+      openLabel: '인증 · 특허 보기',
+      rank: q.due.by <= addDaysLocal(today, 14) ? 9 : 22,
+      doneText: q.due.year ? '냈다고 적었어요 — 다음 해 몫을 챙길게요' : '신청하신 것으로 적었어요 — 끝나는 날이 지나면 새 증서를 부탁해요',
+      noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
+    })
+  }
+
   // 6) 밀린 업무 — 진행 중 · 고객 대기인데 기한이 일주일 넘게 지남 → 2주 뒤로 다시 잡기
   for (const meta of SERVICES) {
     const st = record.services[meta.key]
@@ -845,7 +867,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     }
   }
 
-  return (closed ? out.filter((d) => d.kind === 'hire') : out).sort((a, b) => a.rank - b.rank)
+  return (closed ? out.filter((d) => d.kind === 'hire' || d.effect.type === 'keep') : out).sort((a, b) => a.rank - b.rank)
 }
 
 /** D-303: 주주 관계 고르기(대표 본인 · 가족 · 임원 · 법인) — '관계 없음' 은 [아니에요] */

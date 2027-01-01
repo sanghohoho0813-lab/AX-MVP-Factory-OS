@@ -26,6 +26,8 @@ export interface ParsedCertificate {
   verb: string
   /** D-181: 중소기업 확인서의 기업 규모(적혀 있을 때만) — '소기업(소상공인)' · '소기업' · '중기업' · '소상공인' */
   size?: string
+  /** D-1110 등록 권리의 출원일 — 존속기간(특허 20년 · 실용신안 10년)은 출원일부터 센다 */
+  filed?: string
 }
 
 /** 알아보는 인증 — 제목 글자(느슨하게) → 칸 이름 · 동사 */
@@ -43,6 +45,11 @@ const KINDS: { re: RegExp; name: string; verb: string }[] = [
   { re: /ISO\s*14001/i, name: 'ISO 14001', verb: '인증' },
   { re: /ISO\s*45001/i, name: 'ISO 45001', verb: '인증' },
   { re: /녹색\s*(?:기술|인증)/, name: '녹색인증', verb: '인증' },
+  // D-1110 등록증 넷 — '상표등록증 … 지식재산처장' 처럼 기관 이름에도 다른 말이 들어 있어 제목으로만 가른다
+  { re: /상\s*표\s*등\s*록\s*증/, name: '상표', verb: '등록' },
+  { re: /디\s*자\s*인\s*등\s*록\s*증/, name: '디자인', verb: '등록' },
+  { re: /실\s*용\s*신\s*안\s*등\s*록\s*증/, name: '실용신안', verb: '등록' },
+  { re: /직\s*접\s*생\s*산\s*확\s*인\s*증\s*명/, name: '직접생산확인', verb: '확인' },
   { re: /특\s*허\s*증/, name: '특허', verb: '등록' },
 ]
 
@@ -54,6 +61,7 @@ const ISSUERS = [
   '기술보증기금',
   '중소기업기술정보진흥원',
   '한국여성경제인협회',
+  '지식재산처',
   '특허청',
   '한국경영혁신중소기업협회',
   '한국산업기술진흥원',
@@ -98,6 +106,20 @@ export function parseCertificateDocument(raw: string): ParsedCertificate | null 
     } else if (dates.length === 1) validUntil = dates[0]
   }
 
+  // D-1110 등록 권리(특허 · 실용신안 · 디자인 · 상표) — 등록증은 '등 록 일' 처럼 띄어 찍히고, 제목의 '등록' 뒤 날짜가 먼저 잡히기도 한다
+  const right = kind.verb === '등록'
+  const spaced = (re: RegExp): string => {
+    const m = re.exec(text)
+    return m ? firstDate(m[1]) : ''
+  }
+  if (right) {
+    date = spaced(/등\s*록\s*일\s*자?\s*[:：]?\s*([^\n]{6,24})/) || date
+    validUntil = spaced(/만\s*료\s*일\s*[:：]?\s*([^\n]{6,24})/) || validUntil
+    const no = /(\d{2}-\d{7})(?:-\d{2}){0,2}(?![\d-])/.exec(text)
+    if (no) number = no[1]
+  }
+  const filed = right ? spaced(/출\s*원\s*일\s*자?\s*[:：]?\s*([^\n]{6,24})/) : ''
+
   // 기관 — 라벨 → 알려진 기관 이름
   let issuer = ''
   const il = /(?:인정|확인|발급|인증|발행)\s*기\s*관\s*[:：]?\s*([가-힣A-Za-z()·\s]{2,30})/.exec(text)
@@ -110,7 +132,7 @@ export function parseCertificateDocument(raw: string): ParsedCertificate | null 
   const size = kind.name === '중소기업 확인' ? smeSizeOf(text) : ''
 
   if (!number && !date && !issuer) return { name: kind.name, number: '', date: '', validUntil: '', issuer: '', verb: kind.verb, ...(size ? { size } : {}) }
-  return { name: kind.name, number, date, validUntil, issuer, verb: kind.verb, ...(size ? { size } : {}) }
+  return { name: kind.name, number, date, validUntil, issuer, verb: kind.verb, ...(size ? { size } : {}), ...(filed ? { filed } : {}) }
 }
 
 /**
@@ -134,6 +156,7 @@ export function certificateValue(c: ParsedCertificate): string {
     c.number ? `${c.verb}번호 ${c.number}` : '',
     c.date ? `${c.verb}일 ${c.date}` : '',
     c.validUntil ? `${c.validUntil}까지` : '',
+    c.filed ? `출원일 ${c.filed}` : '',
     c.issuer,
   ].filter(Boolean)
   return parts.length > 0 ? parts.join(' · ') : '있음'

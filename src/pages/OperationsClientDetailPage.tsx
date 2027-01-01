@@ -176,6 +176,7 @@ const DocResortSheet = lazy(() => import('../components/ops/DocResortSheet').the
 const DocTransferSheet = lazy(() => import('../components/ops/DocTransferSheet').then((m) => ({ default: m.DocTransferSheet })))
 const BulkDocUploadSheet = lazy(() => loadBulkSheet().then((m) => ({ default: m.BulkDocUploadSheet })))
 const FinSheet = lazy(() => import('../components/ops/FinSheet').then((m) => ({ default: m.FinSheet })))
+const KeepSheet = lazy(() => import('../components/ops/KeepSheet').then((m) => ({ default: m.KeepSheet })))
 const HirePlanSheet = lazy(() => import('../components/ops/HirePlanSheet').then((m) => ({ default: m.HirePlanSheet })))
 const RenewOfferSheet = lazy(() => import('../components/ops/RenewOfferSheet').then((m) => ({ default: m.RenewOfferSheet })))
 const DocImportModal = lazy(() => loadDocImport().then((m) => ({ default: m.DocImportModal })))
@@ -716,6 +717,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [hireParam, recordName])
+  // D-1110 인증 · 특허 이어 가기 — 확인할 것 · 미팅 준비 · 더보기 · 말로(?keep=1)가 같은 창
+  const [keepOpen, setKeepOpen] = useState(false)
+  const keepParam = searchParams.get('keep') === '1'
+  useEffect(() => {
+    if (!keepParam || !recordName) return
+    setKeepOpen(true)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('keep')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [keepParam, recordName])
   const leadJournal = useLeadJournal(record, workspaceId, viewingPilot, `${tab}|${record?.updatedAt ?? ''}`)
   const leadTouch = useMemo(() => (leadJournal ? journalTouch(leadJournal, today) : null), [leadJournal, today])
   const progressNow = useProgressDue(self, today, workspaceId, leadTouch)
@@ -3098,6 +3115,21 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           />
         </Suspense>
       )}
+      {keepOpen && (
+        <Suspense fallback={null}>
+          <KeepSheet
+            record={record}
+            today={today}
+            workspaceId={workspaceId}
+            onSaved={adoptSaved}
+            onLetter={() => {
+              setKeepOpen(false)
+              setNowSheet('notices')
+            }}
+            onClose={() => setKeepOpen(false)}
+          />
+        </Suspense>
+      )}
       {hireOpen && (
         <Suspense fallback={null}>
           <HirePlanSheet
@@ -3238,6 +3270,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 >
                   <ListChecks aria-hidden="true" className="size-4" />
                   이번 달 한 일 알리기
+                </Button>
+              )}
+              {/* D-1110 인증 · 확인서 · 특허가 언제 끝나는지 — 끊기기 전에 다시 신청하게 */}
+              {contractStageOf(record.status) !== 'pre' && (
+                <Button
+                  variant="ghost"
+                  className={MORE_ROW}
+                  data-testid="more-keep"
+                  data-guide="fn-keep-rights"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    setKeepOpen(true)
+                  }}
+                >
+                  <ShieldCheck aria-hidden="true" className="size-4" />
+                  인증 · 특허 이어 가기
                 </Button>
               )}
               {/* D-1107 상담에서 들은 채용 · 정규직 전환 · 육아휴직 계획 — 뽑기 전에 챙기게 */}
