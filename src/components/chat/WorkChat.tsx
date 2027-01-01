@@ -46,6 +46,7 @@ import { chatDayKey, chatDayLine, chatTime } from '../../lib/chatTime'
 import { startPageChat, usePageChat } from '../../lib/pageChat'
 import { HISTORY_MAX, answerFromAi, answerText, historyKey, parseHistory, type ChatActKind, type ChatAnswer, type ChatGuideStep, type ChatModule, type ChatStarter, type ChatTurn } from '../../services/workChat/chatTypes'
 import { AiConfirm } from '../ai/AiConfirm'
+import { BasisLine } from './BasisLine'
 
 export interface WorkChatProps {
   module: ChatModule
@@ -165,6 +166,7 @@ function AnswerCard({ a, owner, aiReady, onAct, onAsk, onAiMore, onCopy }: { a: 
       )}
       {a.caution && <p className="t-sub break-keep text-warning-800">△ {a.caution}</p>}
       {a.cut && <CutLine />}
+      <BasisLine basis={a.basis} testId="chat-basis" />
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {a.actions.map((x) =>
           x.href ? (
@@ -309,6 +311,7 @@ export function WorkChat(p: WorkChatProps) {
       const run = await callAssist({ requestId: rid, assistId: p.assistId, page: p.page, choice: readChoice(), context: ctx, ask: q, origin: 'panel', onText: setLive })
       const a = answerFromAi(run.structured, run.raw, run.servedModel || run.model, run.finish)
       a.actions = p.actionsFor(q)
+      if (run.basis?.length) a.basis = run.basis
       commit((cur) => cur.map((t) => (t.id === id ? { ...t, a, status: 'done' } : t)), key)
       try {
         p.onAiRun?.(q, run)

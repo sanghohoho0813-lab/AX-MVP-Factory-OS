@@ -159,5 +159,34 @@ ok(meetPrepPath('c1', '정책자금 서류 확인 미팅 · 오후 2시') === '/
   ok(item(r)?.href === '/sales/meeting?client=c1' && item(rec({ nextAction: '견적 회신', nextActionDueDate: '2027-03-25' }))?.href === '/ops/clients/c1', '다가오는 약속에서도', item(r))
 }
 
+/* ── 독립 검토에서 나온 것 ── */
+ok(meetPrepPath('c1', '안부 방문', true) === '', '끝난 고객의 방문은 업체 화면으로')
+{
+  const closed = rec({ status: 'completed', nextAction: '안부 방문', nextActionDueDate: '2027-03-25' })
+  const href = buildAgenda({ schedule: buildClientSchedule(closed, T), journal: [], clientNames: new Map([['c1', closed.companyName]]), prospectIds: new Set(), closedIds: new Set(['c1']), today: T }).find((a) => a.kind === 'next')?.href
+  ok(href === '/ops/clients/c1', '다가오는 약속에서도', href)
+  const zero = rec({ employeeCount: '0명', factMeta: { employeeCount: { source: 'manual', status: 'confirmed', asOf: '', confirmedAt: iso('2026-10-02'), updatedAt: iso('2026-10-02') } } })
+  ok(say(zero).includes('지금도 직원 없이 혼자 하고 계세요?') && !say(zero).some((x) => /0분/.test(x)), '직원 0명', say(zero))
+}
+{
+  // 같은 날 같은 만남이 두 줄로 나오지 않는다
+  const both = rec({ sales: { stage: 'contracted', meetings: [{ id: 'm', at: iso('2027-02-10'), round: 3, text: '5월에 결정하신대요', issues: [], hesitant: [], nextDocs: [], reaction: '' }] } })
+  const t = careTalks(both, [j('2027-02-10', 'note', '정책자금 상담 미팅 — 했어요\n들은 말은 미팅 기록에 적었어요', { serviceKey: 'appt:done' })], T)
+  ok(t.length === 1 && t[0].text === '5월에 결정하신대요', '미팅 기록이 있으면 빈 약속 줄은 뺀다', t)
+  ok(careTalks(rec(), [j('2027-02-10', 'note', '경과 미팅 — 했어요', { serviceKey: 'appt:done' })], T).length === 1, '적은 말이 없어도 하나뿐이면 보인다')
+  ok(buildMeetCare(rec(), [j('2027-03-05', 'note', '세무사 미팅 — 했어요', { serviceKey: 'appt:done' }), j('2027-03-06', 'note', '신보 방문 상담 — 했어요', { serviceKey: 'appt:done' })], T).metOn === '', '세무사 · 기관과 만난 것은 지난 만남이 아니다')
+}
+{
+  const st = { status: 'in_progress', startedAt: iso('2026-12-01'), completedAt: null, waitingSince: null, dueDate: '', nextStep: '사모님 명의 차량부터 정리 — 민감', note: '' }
+  const c = buildMeetCare(rec({ services: { policyFund: st } }), [], T)
+  ok(!c.next.some((x) => /사모님/.test(x)) && c.nextInner.some((x) => /사모님/.test(x)), '업무에 적어 둔 내 글은 나만 보기로', [c.next, c.nextInner])
+}
+{
+  const plan = (over: Record<string, unknown>) => say(rec({ hirePlans: [{ id: 'p1', kind: 'youth', when: '2027-05', count: 2, at: iso('2027-03-01'), updatedAt: iso('2027-03-01'), status: 'planned', ...over }] })).filter((x) => /청년|직원 1명이|정규직/.test(x))
+  ok(plan({ toldDoneOn: '2027-03-10' })[0] === '청년 2명을 뽑으셨다고 하셨는데, 언제부터 출근하셨어요?', "이미 뽑으셨다고 들었으면 '그대로이신가요' 가 아니다", plan({ toldDoneOn: '2027-03-10' }))
+  ok(plan({ recheck: { on: '2027-03-10', said: '뽑을 수도', maybe: true } })[0] === '5월에 청년 2명을 뽑으실 수도 있다고 하셨는데, 정해지셨어요?', "'뽑을 수도' 는 그 말 그대로", plan({ recheck: { on: '2027-03-10', said: '뽑을 수도', maybe: true } }))
+  ok(plan({ kind: 'leave', toldDoneOn: '2027-03-10', count: 1 })[0] === '직원 1명이 육아휴직을 시작하셨다고 하셨는데, 언제부터 쉬고 계세요?' && plan({ kind: 'convert', toldDoneOn: '2027-03-10', count: 1 })[0]?.endsWith('정규직으로 바꾸셨다고 하셨는데, 언제 바꾸셨어요?'), '육아휴직 · 정규직 전환', [plan({ kind: 'leave', toldDoneOn: '2027-03-10', count: 1 }), plan({ kind: 'convert', toldDoneOn: '2027-03-10', count: 1 })])
+}
+
 console.log(`meetcare: ${pass} pass · ${fail} fail`)
 if (fail) process.exit(1)

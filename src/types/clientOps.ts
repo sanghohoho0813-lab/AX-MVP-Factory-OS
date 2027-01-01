@@ -861,6 +861,8 @@ export interface SalesProposal {
   results?: string[]
   /** D-1113 제안서에 넣은 '앞으로 1년' — 고객이 받은 그대로(날 · 글). 계약하면 일정 · 월간 알림이 읽는다 */
   year?: OfferYearRow[]
+  /** D-1113 위 '앞으로 1년' 을 챙겨 드리기로 계약한 날(매달 받는 일을 그대로 계약했을 때만) — 없으면 약속이 아니다 */
+  yearFrom?: string
 }
 
 /** D-1113 '앞으로 1년' 한 줄 */

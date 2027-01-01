@@ -98,6 +98,7 @@ function filled(t: DockTurn, run: AssistRun): DockTurn {
     next: s.next ?? [],
     caution: s.caution || undefined,
     cut: s.cut || undefined,
+    basis: run.basis,
     model: run.servedModel || run.model,
   }
 }

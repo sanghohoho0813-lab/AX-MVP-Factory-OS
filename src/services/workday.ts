@@ -16,3 +16,10 @@ export function workdayFrom(day: string): string {
   for (let i = 0; i < 20 && isOff(d); i += 1) d = addDays(d, 1)
   return d
 }
+/** 그 달의 마지막 평일 — 'YYYY-MM' */
+export function lastWorkday(ym: string): string {
+  const next = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7))
+  let d = addDays(`${Math.floor(next / 12)}-${String((next % 12) + 1).padStart(2, '0')}-01`, -1)
+  for (let i = 0; i < 20 && isOff(d); i += 1) d = addDays(d, -1)
+  return d
+}

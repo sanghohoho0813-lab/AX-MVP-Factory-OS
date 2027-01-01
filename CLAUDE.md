@@ -132,6 +132,8 @@ MIRAE AI LAB OS × Customer Platform.
   여쭐 말 복사에 돈 · 나만 볼 덧붙임 0 · 만나는 약속 줄에서 여는 곳은 `apptKind meetPrepPath`(계약한 고객 · 만나는 약속일 때만) · 새로 '고객께 여쭐 것' 을 만들면 여기에도 한 줄.
   **제안서의 '앞으로 1년'(D-1113)** — 고르기는 `services/offerYearPick.ts`(1년 일정표 그대로 · 판정 · 공고 · 금액 0), 종이 · 계약 뒤는 `offerYear.ts` — 매달 받는 일로 계약한 것만 약속이다(`promisedDays` — 일정 · 월간 알림 · 만나기 전 한 장이 읽는다) · 한 번 하는 일은 '미리 알아 두실 날' ·
   어림한 날은 달까지만 · '석 달마다 뵙기' 는 `clientCare` 가 80일째에 알린다. 날 이름 → '챙겨 드릴 일' 말투는 `careWord.ts` 하나(재계약 제안서와 같이).
+  약속이 살아 있는지는 `offerYear promisedDays(기록, 오늘)` 하나가 판단한다(계약할 때 매달 받는 일이 남았을 때만 `proposal.yearFrom` · 되돌림 · 끝남 · 이탈 · 계약 끝난 뒤 · 그만 받은 뒤는 없음) — 새로 읽는 곳도 이 함수로 · 이 고객과 만난 날은 `services/metDays.ts` 한 곳(세무사 · 은행 · 기관 · 내부 회의는 아니다).
+  **AI 답에 확인한 기준 먼저(D-1114)** — 제도 물음에 같이 보내는 기준은 `services/ruleFacts.ts` 한 곳이 **있는 표에서 읽는다**(여기에 숫자를 새로 적지 않는다 · 여덟 줄까지) · 물음을 거르는 말은 `aiAssist/ruleWords.ts` · 답 아래 '확인해 둔 기준 n건을 같이 봤어요'(`components/chat/BasisLine`) — AI 답을 그리는 새 대화창을 만들면 `run.basis` 도 넘긴다 · 새 기준 표를 만들면 `TOPICS` 에 한 줄(고객에게 닫힌 것은 `pro`) · 고치면 `test:rulefacts` 에 그 물음을 먼저.
   **앱 뼈대는 가볍게(D-1109)** — 업체 기록 창고(`clientOpsService`)와 머리줄이 들여오는 파일은 어느 화면을 열든 꼭 받는다. 저장 다듬기처럼 늘 쓰는 짧은 것은 아무것도 들여오지 않는 파일에 두고(`noticeShape.ts`), 안내 · 판정 · 서류 읽기는 그 화면이 받게 한다 — `npm run test:shellimports` 가 막는다.
   **한 분께 글이 몰리지 않게(D-1103)** — 새로 재촉하는 글을 만들면 간격은 `services/nudgeRest.ts` 로(갈수록 드물게 · 길어도 두 주) · 서류 요청이 둘 이상이면 한 통 · 급하지 않은 안내는 다른 글이 간 지 사흘 뒤에(`greeting withRest`) · 막지는 않는다(사람이 켜면 보낸다).
   **함께한 결과의 고용지원금(D-1102)** 은 [수령 확인]한 회차만(`subsidyIncome`).

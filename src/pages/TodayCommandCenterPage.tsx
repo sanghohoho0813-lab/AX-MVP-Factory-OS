@@ -116,7 +116,7 @@ import { Fold, HelpHeading } from '../components/ui/fold'
 import { useIsPilot, useViewingPilot } from '../auth/osAccess'
 import { openHomeLearnSync } from '../services/homeAsk/homeAskStore'
 import { CLIENT_TYPE_LABEL, clientTypeOf } from '../services/clientType'
-import type { ClientOpsRecord } from '../types/clientOps'
+import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
 import type { CustomerEvent, CustomerEventStatus, JournalEntry } from '../types/bridge'
 import { FirstClientSteps, FirstUseCard } from '../components/ops/FirstClientSteps'
 import { FIRST_USE_CLOSED_KEY, firstUseSteps, firstUseVisible } from '../services/firstUse'
@@ -519,6 +519,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const weekDue = useMemo(() => upcomingWithin(schedule, 6).filter((e) => !e.done && e.kind !== 'next'), [schedule])
   /** 계약 전 업체 — 약속 줄에서 '미팅 준비' 로, 나머지는 '업체 열기' 로 */
   const prospectIds = useMemo(() => new Set(clients.filter(isProspect).map((c) => c.id)), [clients])
+  const closedIds = useMemo(() => new Set(clients.filter((c) => contractStageOf(c.status) === 'closed').map((c) => c.id)), [clients])
   /** D-1014 상담 신청하며 남긴 말 — 첫 통화 약속 줄 밑에(무엇을 물었는지 보고 전화하게) */
   const saidOf = useMemo(() => new Map(clients.filter((c) => isFirstCall(c.nextAction)).map((c) => [c.id, leftWords(c)])), [clients])
   /** D-1023 누구 소개로 온 분인지 — 같은 첫 통화 줄에 */
@@ -624,7 +625,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       return false
     }
   })
-  const agendaAll = useMemo(() => buildAgenda({ schedule, journal, clientNames, prospectIds, today, days: 14, extra: contentDue }), [schedule, journal, clientNames, prospectIds, today, contentDue])
+  const agendaAll = useMemo(() => buildAgenda({ schedule, journal, clientNames, prospectIds, closedIds, today, days: 14, extra: contentDue }), [schedule, journal, clientNames, prospectIds, today, contentDue])
   // 앞으로 올 것을 먼저 — 마감이 지난 업무 · 신청은 아래 한 줄로 접는다(다가오는 것을 밀어내지 않게)
   const agenda = useMemo(() => agendaAll.filter((a) => a.daysLeft >= 0), [agendaAll])
   const agendaLate = useMemo(() => agendaAll.filter((a) => a.daysLeft < 0).sort((a, b) => b.date.localeCompare(a.date)), [agendaAll])
@@ -1297,8 +1298,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                                 미팅 준비 →
                               </Link>
                             ) : (
-                              <Link to={meetPrepPath(e.clientId, e.title) || `/ops/clients/${e.clientId}`} data-testid="today-appt-open" className="tap t-sub inline-flex items-center font-semibold text-brand-700 hover:underline">
-                                {meetPrepPath(e.clientId, e.title) ? '미팅 준비 →' : '업체 열기 →'}
+                              <Link to={meetPrepPath(e.clientId, e.title, closedIds.has(e.clientId)) || `/ops/clients/${e.clientId}`} data-testid="today-appt-open" className="tap t-sub inline-flex items-center font-semibold text-brand-700 hover:underline">
+                                {meetPrepPath(e.clientId, e.title, closedIds.has(e.clientId)) ? '미팅 준비 →' : '업체 열기 →'}
                               </Link>
                             )}
                             {/* D-125: 약속 줄에서 바로 전화 */}

@@ -20,6 +20,7 @@ import { customerWho } from './customerWho'
 import { openRequests } from './docRequests'
 import { greetedOn, isGreetKey, isGreetLog } from './greetMark'
 import { missesOf } from './missed'
+import { metOf } from './metDays'
 import { HELLO_NEXT_ACTION, cameByLink, isFirstCall, leftWords } from './leftWords'
 import { offerSent } from './pitchState'
 import { OFFER_CHANGED } from './proposalRecord'
@@ -54,6 +55,8 @@ export interface ContactTouch {
   talked?: string
   /** 걸었지만 닿지 못한 마지막 날('전화 안 받으심 · 다시 전화하기' 를 끝낸 날) — 연락으로 세지 않고 며칠 조용히 둔다 */
   tried?: string
+  /** 만난 날들 — 적은 이름과 같이(누구를 만났는지는 metDays 가 가른다) */
+  meets?: { on: string; name: string }[]
 }
 
 export interface Recontact {
@@ -106,6 +109,8 @@ export function journalTouch(entries: readonly JournalEntry[], today: string): M
         if (read === 'talked' && day > (cur.talked ?? '')) cur.talked = day
         if (read === 'tried' && day > (cur.tried ?? '')) cur.tried = day
       }
+      const met = metOf(j)
+      if (met && met.on <= today) (cur.meets ??= []).push(met)
     }
     out.set(j.clientId, cur)
   }

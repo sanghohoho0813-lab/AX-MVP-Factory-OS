@@ -52,6 +52,7 @@ import { attachFailText } from '../../services/assistant/attach'
 import { CLAIM_NOTE, claimsAction } from '../../services/assistant/claim'
 import { ASK_FIRST, type AssistActionResult, type AssistCtx, type AssistItemAction, type AssistResultAction } from './assistTypes'
 import { answerText } from '../../services/aiAssist/answerText'
+import { BasisLine } from '../chat/BasisLine'
 import { labelOf, prettyModel } from './modelLabel'
 
 const PROVIDER_LABEL: Record<ProviderId, string> = { gemini: 'Gemini', openai: 'GPT', anthropic: 'Claude' }
@@ -1685,6 +1686,7 @@ function ResultView({ entry, stale, last, running, onRerun, better, onBetter, on
             </button>
           )}
         </div>
+        <BasisLine basis={run.basis} testId={tid('ai-assist-basis')} />
         {/* D-732 기억이 쓰였으면 — 답 아래 한 줄(어디서 물어도 같은 기억 창고 · AI 비서에서 보고 고친다) */}
         {entry.mem ? (
           <p className="t-meta flex items-center gap-1 text-slate-600" data-testid={tid('ai-assist-mem')}>

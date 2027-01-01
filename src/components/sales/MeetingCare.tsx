@@ -165,6 +165,7 @@ export default function MeetingCare({
             <Lines title="지금 하고 있는 일" items={care.doing} testId="care-doing" />
             <Lines title="앞으로 챙길 일" items={care.next} testId="care-next" />
             <Lines title="나만 보기 — 내가 끝낸 할 일" items={care.didInner} testId="care-did-inner" />
+            <Lines title="나만 보기 — 적어 둔 다음 할 일" items={care.nextInner} testId="care-next-inner" />
             {subsidy.state === 'failed' && <p className="t-sub break-keep text-slate-700">받은 고용지원금은 읽지 못해 뺐어요.</p>}
             <Link to={path('news=now')} state={fromState(location)} className={LINK} data-testid="care-news">
               대표님께 드릴 한 장으로 만들기 — 인쇄 · 문구

@@ -669,8 +669,17 @@ export function planAskSay(record: Partial<Pick<ClientOpsRecord, 'hirePlans'>>, 
   const p = kind ? openPlans(record).find((x) => x.kind === kind && (x.when || x.count)) : undefined
   return p ? planStillSay(p, today) : ''
 }
-/** 적어 둔 계획 하나 — 앞날이면 그대로인지, 그달이 지났으면 하셨는지 */
+/** 적어 둔 계획 하나 — 앞날이면 그대로인지, 그달이 지났으면 하셨는지 · 이미 하셨다고 들었으면 언제인지 · '뽑을 수도' 였으면 정해지셨는지 */
 export function planStillSay(p: HirePlan, today: string): string {
+  if (p.toldDoneOn) {
+    const whom = p.kind === 'leave' ? `직원${p.count ? ` ${p.count}명` : '분'}이 육아휴직을 시작하셨다고` : `${people(p)}을 ${p.kind === 'convert' ? '정규직으로 바꾸셨다고' : '뽑으셨다고'}`
+    return `${whom} 하셨는데, ${p.kind === 'leave' ? '언제부터 쉬고 계세요?' : p.kind === 'convert' ? '언제 바꾸셨어요?' : '언제부터 출근하셨어요?'}`
+  }
+  if (p.recheck?.maybe) {
+    const at = p.when ? `${planWhenText(p.when, today)}${p.kind === 'leave' ? '부터' : '에'} ` : ''
+    const whom = p.kind === 'leave' ? `직원${p.count ? ` ${p.count}명` : '분'}이 육아휴직을 쓸` : `${people(p)}을 ${p.kind === 'convert' ? '정규직으로 바꾸실' : '뽑으실'}`
+    return `${at}${whom} 수도 있다고 하셨는데, 정해지셨어요?`
+  }
   const past = Boolean(p.when) && planEnd(p) < today
   const act = p.kind === 'leave' ? '육아휴직을 쓰신다고' : p.kind === 'convert' ? '정규직으로 바꾸신다고' : '뽑으신다고'
   const who = p.kind === 'leave' ? `직원${p.count ? ` ${p.count}명` : '분'}이 ` : `${people(p)}${p.kind === 'convert' ? '을 ' : '을 '}`

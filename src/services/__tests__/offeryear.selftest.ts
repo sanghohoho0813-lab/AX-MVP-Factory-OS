@@ -5,16 +5,21 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { setCustomerAudience } from '../../config/customerAudience'
 import { careWord } from '../careWord'
 import { buildClientSchedule } from '../clientOpsSchedule'
-import { careItemFor, careMessage, lastMetOn } from '../clientCare'
+import { careItemFor, careMessage } from '../clientCare'
+import { lastMetOn, metOf, metThem } from '../metDays'
+import { journalTouch } from '../recontact'
+import type { JournalEntry } from '../../types/bridge'
 import { normalizeClientOps } from '../clientOpsService'
 import { buildMeetCare } from '../meetCare'
 import { buildMonthNews, NOW_YM } from '../monthNews'
 import { buildOfferDoc, offerKakao, savedOffer, withOfferSheet, type OfferInput } from '../offerSheet'
 import { offerYearDoc, promisedDays, yearWhen } from '../offerYear'
 import { OFFER_YEAR_MAX, RHYTHMS, normalizeOfferYear } from '../offerYearShape'
-import { offerYearBest, offerYearChoices } from '../offerYearPick'
-import { contractCloseDraft, withContractClose } from '../salesContract'
+import { movedRows, offerYearBest, offerYearChoices } from '../offerYearPick'
+import { withoutMonthlyFrom } from '../monthlyFee'
+import { contractCloseDraft, withContractClose, type ContractCloseDraft } from '../salesContract'
 import { renewNext } from '../renewOffer'
+import { withSalesStage } from '../salesPipeline'
 import { buildYearPlan } from '../yearPlan'
 
 let pass = 0
@@ -90,12 +95,18 @@ ok(normalizeOfferYear(Array.from({ length: 20 }, (_, i) => ({ key: `k${i}`, on: 
 
 /* 계약 전에는 아무 데도 · 계약하면 일정 · 월간 알림 · 만나기 전 한 장 */
 const promise = (r: ClientOpsRecord, day = T) => buildClientSchedule(r, day).filter((e) => e.id.includes(':promise:'))
-ok(promisedDays(saved).length === 0 && promise(saved).length === 0, '제안만 한 것은 약속이 아니다')
+ok(promisedDays(saved, T).length === 0 && promise(saved).length === 0, '제안만 한 것은 약속이 아니다')
 const draft = contractCloseDraft(saved, { today: T })
 ok((draft.notes ?? []).some((n) => /'앞으로 1년' \d+개는 저장하면 일정에 들어가요/.test(n)) && !(contractCloseDraft(round(withOfferSheet(r0, input({ year, lines: [{ name: '정책자금 준비', scope: '', fee: 300 }] }), '2027-01-04T03:00:00.000Z')), { today: T }).notes ?? []).some((n) => /앞으로 1년/.test(n)), '계약 창 한 줄 — 매달 받는 일로 제안했을 때만', draft.notes)
-const signed = round(withContractClose(saved, { ...draft, signedAt: T } as never, '2027-01-04T05:00:00.000Z'))
+/** 창에서 매달 받는 날을 고르고 저장(25일) — drop 이면 매달 줄을 뺀 채 */
+const close = (r: ClientOpsRecord, day: string, over: Partial<ContractCloseDraft> = {}, drop = false): ClientOpsRecord => {
+  const d = contractCloseDraft(r, { today: day })
+  const lines = drop ? [{ label: '정책자금 준비', amount: 3_000_000 }] : d.lines.map((l) => (l.monthly ? { ...l, monthly: { ...l.monthly, day: 25 } } : l))
+  return round(withContractClose(r, { ...d, lines, ...over } as ContractCloseDraft, `${day}T05:00:00.000Z`))
+}
+const signed = close(saved, T)
 ok(signed.status === 'active' && signed.sales?.proposal?.status === '계약 완료', '계약 저장', [signed.status, signed.sales?.proposal?.status])
-ok(promisedDays(signed).length === best.length, '계약한 제안의 약속', promisedDays(signed))
+ok(promisedDays(signed, T).length === best.length, '계약한 제안의 약속', promisedDays(signed, T))
 const events = promise(signed)
 ok(events.length === best.filter((x) => /^\d/.test(x.on) && !x.key.startsWith('ev:')).length && events.some((e) => e.date === '2027-03-31' && e.title === '법인세 신고 전에 빠진 것 확인' && e.detail === '제안서에 챙겨 드리기로 한 일' && !e.done), '일정에 그 날', events)
 ok(events.some((e) => e.date === '2027-11-01' && /^결산 전 점검/.test(e.title)) && promise(signed, '2027-04-02').find((e) => e.date === '2027-03-31')?.done === true, '달만 아는 것은 그 달 첫 평일 · 지나면 회색')
@@ -104,7 +115,7 @@ ok(news.length === 3 && news.every((l) => l.on && l.group === 'next') && news.so
 ok(buildMeetCare(signed, [], '2027-03-10').next.some((x) => /법인세 신고 전에/.test(x)), '만나기 전 한 장에도')
 // 추가 계약을 제안해도 앞 약속은 남는다
 const more = round(withOfferSheet(signed, input({ lines: [{ name: '벤처인증', scope: '', fee: 300 }] }), '2027-02-04T03:00:00.000Z'))
-ok(promisedDays(more).length === best.length && promise(more).length === events.length, '추가 제안서를 써도 남는다', promisedDays(more).length)
+ok(promisedDays(more, '2027-02-04').length === best.length && promise(more).length === events.length, '추가 제안서를 써도 남는다', promisedDays(more, '2027-02-04').length)
 // 한 번 하는 일로 계약한 것은 약속이 아니다
 const s1 = round(withOfferSheet(r0, input({ year, lines: [{ name: '정책자금 준비', scope: '', fee: 300 }] }), '2027-01-04T03:00:00.000Z'))
 const c1 = round(withContractClose(s1, { ...contractCloseDraft(s1, { today: T }), signedAt: T } as never, '2027-01-04T05:00:00.000Z'))
@@ -116,10 +127,10 @@ ok(renewNext({ ...signed, contract: { ...signed.contract, endsAt: '2027-02-01' }
 /* 석 달마다 뵙기 */
 const care = (r: ClientOpsRecord, day: string) => careItemFor(r, day)
 const quiet = { ...signed, care: { lastContactAt: '2027-03-01' } }
-ok(care(quiet, '2027-03-20')?.meet === undefined && /^석 달마다 뵙기로 했어요 — 계약 1\/4 뒤 8\d일째 만난 기록 없음$/.test(care(quiet, '2027-03-29')?.text ?? ''), '계약하고 80일 — 뵐 때', [care(quiet, '2027-03-20')?.text, care(quiet, '2027-03-29')?.text])
+ok(care(quiet, '2027-03-20')?.meet === undefined && /^석 달마다 뵙기로 했어요 — 약속한 1\/4 뒤 8\d일째 만난 기록 없음$/.test(care(quiet, '2027-03-29')?.text ?? ''), '계약하고 80일 — 뵐 때', [care(quiet, '2027-03-20')?.text, care(quiet, '2027-03-29')?.text])
 const met = { ...quiet, activity: [{ id: 'a1', at: '2027-02-10T05:00:00.000Z', kind: 'appt', text: '약속 · 2/10 경과 확인 미팅 — 했어요', serviceKey: null }, ...quiet.activity] } as ClientOpsRecord
-ok(lastMetOn(met) === '2027-02-10' && !care(met, '2027-03-29')?.meet && care(met, '2027-05-03')?.text.includes('마지막 만남 2/10 · 82일 전'), '만난 날부터 다시 센다', [lastMetOn(met), care(met, '2027-05-03')?.text])
-ok(lastMetOn({ ...quiet, activity: [{ ...met.activity[0], text: '약속 · 2/10 통화 — 했어요' }] } as ClientOpsRecord) === '', '통화는 만남이 아니다')
+ok(lastMetOn(met, '2027-03-29') === '2027-02-10' && !care(met, '2027-03-29')?.meet && care(met, '2027-05-03')?.text.includes('마지막 만남 2/10 · 82일 전'), '만난 날부터 다시 센다', [lastMetOn(met, '2027-03-29'), care(met, '2027-05-03')?.text])
+ok(lastMetOn({ ...quiet, activity: [{ ...met.activity[0], text: '약속 · 2/10 통화 — 했어요' }] } as ClientOpsRecord, '2027-03-29') === '', '통화는 만남이 아니다')
 ok(!care({ ...quiet, nextAction: '정기 미팅 · 오후 2시', nextActionDueDate: '2027-04-05' }, '2027-03-29')?.meet, '만날 약속이 잡혀 있으면 쉰다')
 ok(!care({ ...signed, care: { lastContactAt: '2027-03-25' } }, '2027-03-29')?.meet, '[연락했어요] 뒤 2주는 쉰다')
 ok(!care({ ...quiet, sales: { ...quiet.sales!, proposal: { ...quiet.sales!.proposal!, year: quiet.sales!.proposal!.year!.filter((y) => y.key !== 'rh:meet') } } }, '2027-03-29')?.meet, '약속하지 않았으면 예전 그대로')
@@ -129,6 +140,103 @@ const msg = careMessage(quiet, care(quiet, '2027-03-29')!, '2027-03-29', '한빛
 ok(/석 달에 한 번 뵙고 달라진 것을 함께 확인하기로 한 때가 되어/.test(msg) && /편하신 때 30분 뵐 수 있을까요/.test(msg) && !/80일|조용/.test(msg), '문구', msg)
 // 떠난 고객
 ok(promise({ ...signed, sales: { ...signed.sales!, stage: 'lost' } }).length === 0 && promise({ ...signed, status: 'completed' }).length === 0, '떠난 · 끝난 고객은 없다')
+
+/* ── 독립 검토에서 나온 것 — 약속은 살아 있을 때만 ── */
+const offer = (r: ClientOpsRecord, day: string, over: Partial<OfferInput> = {}) => round(withOfferSheet(r, input(over), `${day}T03:00:00.000Z`))
+const ONE = [{ name: '벤처인증', scope: '', fee: 300 }]
+{
+  // ① 추가 계약에서 드린 약속은 그날부터 센다(처음 계약한 날이 아니다)
+  const first = close(offer(r0, '2026-06-01', { lines: ONE }), '2026-06-01')
+  ok(promisedDays(first, '2026-06-02').length === 0, '한 번 하는 일로 시작한 고객')
+  const added = close(offer(first, '2027-01-04', { year }), '2027-01-04')
+  ok(added.contract.signedAt === '2026-06-01' && promisedDays(added, T)[0]?.from === T, '추가 계약 — 약속한 날', [added.contract.signedAt, promisedDays(added, T)[0]])
+  const on = (r: ClientOpsRecord, day: string) => careItemFor({ ...r, care: { lastContactAt: '2027-01-04' } }, day)?.text ?? ''
+  ok(!/석 달마다/.test(on(added, '2027-01-20')) && /약속한 1\/4 뒤/.test(on(added, '2027-03-29')), '계약 다음 날부터 재촉하지 않는다', [on(added, '2027-01-20'), on(added, '2027-03-29')])
+}
+{
+  // ② 되돌린 계약 · 끝난 계약의 약속은 새 계약에서 되살아나지 않는다
+  // 업체 화면에서 되돌리는 것과 같은 길(영업은 클로징으로 · 되돌린 기록이 남는다)
+  const moved = withSalesStage(signed, 'closing', '2027-01-20T03:00:00.000Z')
+  const back = { ...moved, status: 'waiting' as const, sales: moved.sales! }
+  ok(promisedDays(back, '2027-02-01').length === 0, '되돌리면 없다')
+  const again = close(offer(back, '2027-02-01', { lines: ONE }), '2027-02-01')
+  ok(again.status === 'active' && promisedDays(again, '2027-02-01').length === 0, '되돌린 뒤 한 번 하는 일로 새 계약', promisedDays(again, '2027-02-01'))
+  const same = close({ ...back, sales: { ...back.sales, proposal: { ...back.sales.proposal!, status: '계약 예정' } } }, '2027-02-01')
+  ok(promisedDays(same, '2027-02-01')[0]?.from === '2027-02-01', '같은 제안으로 다시 계약하면 그날부터', promisedDays(same, '2027-02-01')[0])
+  const done = close(offer({ ...signed, status: 'completed' }, '2027-02-01', { lines: ONE }), '2027-02-01')
+  ok(done.status === 'active' && promisedDays(done, '2027-02-01').length === 0, '끝난 고객의 새 계약', promisedDays(done, '2027-02-01'))
+}
+{
+  // ③ 떠난 · 끝난 · 보관한 고객 — 글에도 안부 줄에도 없다
+  const gone = [{ ...signed, sales: { ...signed.sales!, stage: 'lost' as const } }, { ...signed, status: 'completed' as const }, { ...signed, archivedAt: '2027-02-01' }, { ...signed, status: 'waiting' as const }]
+  ok(gone.every((r) => !buildMonthNews(r, [], '2027-03-10', NOW_YM).lines.some((l) => l.id.startsWith('promise:')) && !/석 달마다/.test(careItemFor({ ...r, care: { lastContactAt: '2027-03-01' } }, '2027-03-29')?.text ?? '')), '떠난 고객 글에 약속 0')
+}
+{
+  // ④ 계약이 끝난 뒤 · 그만 받은 뒤
+  const ended = { ...signed, contract: { ...signed.contract, endsAt: '2027-03-25' } }
+  ok(!promisedDays(ended, '2027-03-10').some((r) => r.on > '2027-03-25' && /^\d/.test(r.on)) && promisedDays(ended, '2027-03-10').some((r) => r.key === 'rh:news') && promisedDays(ended, '2027-03-26').length === 0, '계약이 끝나는 날 뒤의 것', promisedDays(ended, '2027-03-10'))
+  const id = signed.fees.find((f) => f.monthly)!.monthly!
+  const stop = withoutMonthlyFrom(signed, id, '2027-03', '2027-02-10T00:00:00.000Z')
+  ok(promisedDays(stop, '2027-02-10').length > 0 && promisedDays(stop, '2027-02-10').every((r) => !/^\d/.test(r.on) || r.on < '2027-03') && promisedDays(stop, '2027-03-01').length === 0, '3월부터 그만 받기로 했으면 2월까지', promisedDays(stop, '2027-02-10'))
+}
+{
+  // ⑩ 창에서 매달 줄을 빼고 계약했으면 약속이 아니다
+  const only = close(saved, T, {}, true)
+  ok(only.status === 'active' && promisedDays(only, T).length === 0 && promise(only).length === 0, '매달 줄을 뺀 계약', promisedDays(only, T))
+}
+{
+  // ⑤ 이미 중임한 임원 임기 · 접수한 신청 건을 앞으로 할 일로 적지 않는다
+  const OFFICER = { id: 'f_o', group: 'company', label: '임원 임기 만료', value: '대표이사 정세종 2024-03-15 취임 · 3년이면 2027-03-15 만료' }
+  const base = rec({ customFields: [...SETTLE, OFFICER] })
+  const rows = bare(offerYearBest(offerYearChoices(base, T, true))) as typeof best
+  const c = close(offer(base, T, { year: rows }), T)
+  const line = (r: ClientOpsRecord) => buildMonthNews(r, [], '2027-02-20', NOW_YM).lines.filter((l) => l.id.includes(':officer:')).map((l) => l.text)
+  ok(line(c).length === 1 && /임원 임기 만료 — 중임 등기 확인 \(3\/15\)/.test(line(c)[0]), '임기 전에는 있다', line(c))
+  ok(line({ ...c, customFields: [...SETTLE, { ...OFFICER, value: '대표이사 정세종 2027-02-10 중임 · 3년이면 2030-02-10 만료' }] } as never).length === 0, '중임했으면 없다')
+}
+{
+  // ⑥ 달마다 떼는 증명서 · 직원 서류는 추천하지 않는다 · 직원 이름이 든 칸은 고를 수도 없다
+  const day = (on: string, name = 'a.pdf') => ({ received: true, uploadedAt: '2027-01-02T00:00:00.000Z', issuedAt: '', validUntil: on, fileName: name })
+  const docs = rec({
+    customFields: [...SETTLE, { id: 'f_o', group: 'company', label: '임원 임기 만료', value: '대표이사 정세종 2024-03-15 취임 · 3년이면 2027-03-15 만료' }],
+    customDocuments: ['국세 납세증명서', '김철수 재직증명서', '건강보험 자격득실확인서', '공장등록증명서', 'ISO 9001 인증서', '벤처기업확인서'].map((label, i) => ({ id: `d${i}`, key: `custom_d${i}`, label })),
+    documents: { custom_d0: day('2027-02-01'), custom_d1: day('2027-02-02'), custom_d2: day('2027-02-03'), custom_d3: day('2027-02-04'), custom_d4: day('2027-06-04'), custom_d5: day('2027-09-30') },
+  })
+  const all = offerYearChoices(docs, T, true)
+  const pick = offerYearBest(all)
+  ok(!all.some((x) => /김철수|득실/.test(x.text)), '직원 이름 · 개인 서류는 고르는 칸에도 없다', all.map((x) => x.text))
+  ok(pick.some((x) => /임원 임기/.test(x.text)) && !pick.some((x) => /납세증명|공장등록/.test(x.text)), '추천에는 진짜 챙길 일만', pick.map((x) => x.text))
+  // ⑫ 계약 전이어도 인증 갱신이 보이고 · 벤처는 만료일이 아니라 다시 신청할 마지막 날
+  const v = all.filter((x) => /벤처/.test(x.text))
+  ok(v.length === 1 && /다시 신청할 마지막 날/.test(v[0].text) && v[0].on < '2027-09-30', '벤처 — 마지막 신청일', all.filter((x) => /벤처|ISO/.test(x.text)))
+}
+{
+  // ⑦ 저장한 뒤 날짜가 바뀐 줄
+  const blindRows = bare(offerYearChoices(rec({ customFields: [] }), T, true)) as typeof best
+  const old = [{ key: 'yd:filing', on: '2027-03-31', text: '법인세 신고' }]
+  const now = offerYearChoices(rec({ customFields: [{ ...SETTLE[0], value: '6월' }] }), T, true)
+  const m = movedRows(old, now)
+  ok(m.length === 1 && m[0].was.on === '2027-03-31' && /^2027-(?:09-30|10)/.test(m[0].now.on) && movedRows(blindRows, offerYearChoices(rec({ customFields: [] }), T, true)).length === 0, '결산월이 6월로 바뀌면 알린다', [m, now.filter((x) => x.key === 'yd:filing')])
+}
+{
+  // ⑧⑨ 누구를 만났나 · 업무 일기로 만난 것도
+  let n = 0
+  const e = (entryDate: string, entryType: string, content: string, over: Partial<JournalEntry> = {}): JournalEntry => ({ id: `e${(n += 1)}`, clientId: 'c1', entryDate, entryType, content, dueDate: '', completed: false, completedAt: '', serviceKey: '', pinned: false, createdAt: `${entryDate}T03:00:00.000Z`, updatedAt: '', ...over }) as unknown as JournalEntry
+  for (const t of ['세무사 미팅', '신보 방문', '내부 회의', '직원 회의', '은행 방문 상담', '주무관 면담', '팀 회의']) ok(!metThem(t), `이 고객이 아니다 — ${t}`)
+  for (const t of ['대표님 미팅', '정기 방문', '경과 확인 미팅', '2분기 점검 미팅', '대표님 방문 — 은행 이야기', '보험 상담', '설비 상담 미팅', '직원 교육 방문']) ok(metThem(t), `이 고객을 만난 것 — ${t}`)
+  const when = (list: JournalEntry[], day = '2027-03-29') => careItemFor(quiet, day, journalTouch(list, day).get('c1'))
+  ok(/석 달마다/.test(when([e('2027-02-20', 'note', '세무사 미팅 진행함')])?.text ?? ''), '세무사를 만난 것은 세지 않는다')
+  ok(!when([e('2027-02-20', 'note', '대표님 미팅 진행함 — 대출 이야기')])?.meet, '업무 일기에 적은 만남')
+  ok(!when([e('2027-02-01', 'follow_up', '정기 방문', { completed: true, completedAt: '2027-02-20T03:00:00.000Z', dueDate: '2027-02-20' })])?.meet, "끝낸 '정기 방문' 할 일")
+  ok(metOf(e('2027-02-01', 'follow_up', '정기 방문')) === null && metOf(e('2027-02-01', 'call', '대표님 상담 통화')) === null && metOf(e('2027-02-01', 'note', '미팅 자료 준비')) === null, '안 끝낸 것 · 통화 · 준비는 아니다')
+  ok(!careItemFor(quiet, '2027-03-29', null)?.meet, "업무 일기를 못 읽었으면 '만난 기록 없음' 이라고 하지 않는다")
+  ok(buildMeetCare(quiet, [e('2027-02-01', 'follow_up', '정기 방문', { completed: true, completedAt: '2027-02-20T03:00:00.000Z' })], '2027-03-29').metOn === '2027-02-20' && buildMeetCare(quiet, [e('2027-02-20', 'note', '세무사 미팅 — 했어요', { serviceKey: 'appt:done' })], '2027-03-29').metOn === '', '만나기 전 한 장도 같은 날')
+}
+{
+  // ⑬ 달만 아는 일은 그 달이 끝날 때까지 할 일이다
+  const at = (day: string) => promise(signed, day).find((x) => /^결산 전 점검/.test(x.title))
+  ok(at('2027-11-10')?.date === '2027-11-30' && !at('2027-11-10')?.done && at('2027-12-02')?.done === true, '11월 중순에도 끝난 것으로 보이지 않는다', [at('2027-11-10'), at('2027-12-02')])
+}
 
 console.log(`\noffer-year: ${pass} pass / ${fail} fail`)
 if (fail) process.exit(1)

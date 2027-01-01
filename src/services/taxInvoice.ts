@@ -29,6 +29,9 @@ import { keptOf, refundsOf } from './feeRefund'
 import type { InvoiceSettings } from './finance/financeCore'
 
 export const INVOICE_LAW = '부가가치세법 제34조 ③ · 2026.1.2. 시행 기준'
+/** 기준만 한 줄로 — AI 에 묻는 말에 같이 보내는 글(D-1114 `ruleFacts`) */
+export const INVOICE_FACT = '공급한 날(일을 마친 날 · 나눠 받기로 했으면 받기로 한 날)이 속한 달의 다음 달 10일까지 — 그날이 쉬는 날이면 다음 영업일. 일을 마치기 전에 돈을 받고 발행하면 그때가 공급한 날'
+export const INVOICE_CHECKED_ON = '2026-12-30'
 export const REFUND_INVOICE_SOURCE = '국세청 「수정세금계산서 발급방법」 안내 · 2026-12-30 확인'
 export const HOMETAX_URL = 'https://hometax.go.kr'
 

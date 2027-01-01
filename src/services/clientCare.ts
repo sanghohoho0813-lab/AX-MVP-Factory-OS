@@ -32,8 +32,9 @@ import { publicName } from './sayName'
 import { friendlyDate } from './clientOpsNextAction'
 import { josa } from '../lib/josa'
 import { greetWordOf, isGreetKey } from './greetMark'
-import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS } from './noticeShape'
-import { promisedRhythm } from './offerYear'
+import { isMeetingAppt } from './apptKind'
+import { promisedSince } from './offerYear'
+import { lastMetOn, metThem } from './metDays'
 
 export const CARE_QUIET_DAYS = 30
 export const CARE_URGENT_DAYS = 60
@@ -150,33 +151,18 @@ export function nextAnniversary(signedAt: string, today: string): { date: string
 }
 
 /**
- * 계약한 업체(보관 · 계약 전 제외).
+ * 계약한 업체(보관 · 계약 전 · 이탈 제외 — 떠난 고객에게 재계약 · 1주년 이야기를 권하지 않는다).
  * D-212: 예전 '끝남'(completed) 업체도 넣는다 — D-157 부터 화면에는 '계약 완료' 로만 보여 대표는 계약 고객으로 아는데
  * 한 달 넘게 조용해도 · 1주년이 와도 안 떴다(D-168 할 일 업체 고르기와 같은 구멍). 끝난 고객일수록 안부가 재계약으로 이어진다.
  */
-const isCareTarget = (r: ClientOpsRecord) => r.archivedAt === null && contractStageOf(r.status) !== 'pre'
+const isCareTarget = (r: ClientOpsRecord) => r.archivedAt === null && contractStageOf(r.status) !== 'pre' && r.sales?.stage !== 'lost'
 
-const isMeet = (text: string): boolean => MEET_NOTICE_WORDS.test(text) && !MEET_NOTICE_SKIP.test(text)
-
-/** 마지막으로 만난 날 — 미팅 기록 · '했어요' 로 닫은 만나는 약속('약속 · 1/4 2차 미팅 — 했어요') */
-export function lastMetOn(record: ClientOpsRecord): string {
-  const days = (record.sales?.meetings ?? []).map((m) => localDay(m.at))
-  for (const a of record.activity) {
-    const m = a.kind === 'appt' ? /^약속 · (\d{1,2})\/(\d{1,2}) (.+) — 했어요$/.exec(a.text) : null
-    const at = m ? localDay(a.at) : ''
-    if (!m || !at || !isMeet(m[3])) continue
-    const day = `${at.slice(0, 4)}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`
-    // 해가 바뀐 뒤에 적은 지난해 약속
-    days.push(day > at ? `${Number(at.slice(0, 4)) - 1}${day.slice(4)}` : day)
-  }
-  return days.filter(Boolean).sort().at(-1) ?? ''
-}
-
-export function careItemFor(record: ClientOpsRecord, today: string, talk?: ContactTouch): CareItem | null {
+/** talk: 업무 일기에서 읽은 것 — null 은 아직 못 읽은 것(만난 기록이 없다고 하지 않는다) */
+export function careItemFor(record: ClientOpsRecord, today: string, talk?: ContactTouch | null): CareItem | null {
   if (!isCareTarget(record)) return null
   const snooze = dayOf(record.care?.snoozeUntil)
   if (snooze && snooze > today) return null
-  const touch = lastTouchOf(record, talk)
+  const touch = lastTouchOf(record, talk ?? undefined)
   const quietDays = touch.date ? Math.max(0, daysBetween(touch.date, today)) : 0
   const base = { clientId: record.id, companyName: record.companyName, lastTouch: touch.date, lastTouchWhat: touch.what, quietDays }
 
@@ -210,14 +196,16 @@ export function careItemFor(record: ClientOpsRecord, today: string, talk?: Conta
     }
   }
   // D-1113 제안서에 '석 달마다 만나 뵙고 …' 라고 적어 드린 고객
-  if (contractStageOf(record.status) === 'signed' && promisedRhythm(record, 'rh:meet', today)) {
-    const last = lastMetOn(record)
-    const from = [last, dayOf(record.contract.signedAt)].filter(Boolean).sort().at(-1) ?? ''
-    const gone = from ? daysBetween(from, today) : 0
-    const booked = dayOf(record.nextActionDueDate) >= today && isMeet(record.nextAction)
+  const since = talk === null ? '' : promisedSince(record, 'rh:meet', today)
+  if (since) {
+    const last = lastMetOn(record, today, talk?.meets)
+    // 약속을 드린 날부터 센다 — 처음 계약한 날이 아니다(추가 계약에서 드린 약속이면 그 계약 날부터)
+    const from = last > since ? last : since
+    const gone = daysBetween(from, today)
+    const booked = dayOf(record.nextActionDueDate) >= today && isMeetingAppt(record.nextAction) && metThem(record.nextAction)
     const rested = dayOf(record.care?.lastContactAt)
     if (gone >= CARE_MEET_DAYS && !booked && !(rested && daysBetween(rested, today) < CARE_MEET_REST))
-      return { ...base, reason: 'quiet', urgent: gone > CARE_MEET_DAYS + 17, meet: { last }, text: `석 달마다 뵙기로 했어요 — ${last ? `마지막 만남 ${md(last)} · ${gone}일 전` : `계약 ${md(from)} 뒤 ${gone}일째 만난 기록 없음`}` }
+      return { ...base, reason: 'quiet', urgent: gone > CARE_MEET_DAYS + 17, meet: { last }, text: `석 달마다 뵙기로 했어요 — ${last ? `마지막 만남 ${md(last)} · ${daysBetween(last, today)}일 전` : `약속한 ${md(since)} 뒤 ${gone}일째 만난 기록 없음`}` }
   }
   if (touch.date && quietDays >= CARE_QUIET_DAYS) {
     return {
@@ -232,7 +220,7 @@ export function careItemFor(record: ClientOpsRecord, today: string, talk?: Conta
 
 /** 챙길 계약 고객 — 급한 것 먼저, 그다음 1주년(가까운 순), 그다음 조용함(오래된 순) */
 export function careList(records: ClientOpsRecord[], today: string, /** 업무 일기에서 읽은 업체마다 마지막 이야기(recontact.journalTouch) */ touch?: ReadonlyMap<string, ContactTouch> | null): CareItem[] {
-  const items = records.map((r) => careItemFor(r, today, touch?.get(r.id))).filter((x): x is CareItem => x !== null)
+  const items = records.map((r) => careItemFor(r, today, touch === null ? null : touch?.get(r.id))).filter((x): x is CareItem => x !== null)
   const kind = (i: CareItem) => (i.reason === 'renewal' ? 0 : i.reason === 'anniversary' ? 1 : 2)
   const score = (i: CareItem) => (i.reason === 'renewal' ? (i.renewal?.daysLeft ?? 0) : i.reason === 'anniversary' ? (i.anniversary?.daysLeft ?? 0) : -i.quietDays)
   return items.sort((a, b) => Number(b.urgent) - Number(a.urgent) || kind(a) - kind(b) || score(a) - score(b) || koCompare(a.companyName, b.companyName))

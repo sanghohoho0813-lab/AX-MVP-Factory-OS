@@ -20,7 +20,7 @@ export const isMeetingAppt = (text: string): boolean => MEET_NOTICE_WORDS.test(t
 export const isCallAppt = (text: string): boolean => /통화|전화|콜/.test(text) && (!isMeetingAppt(text) || /(?:통화|전화)(?:로)?\s*(?:상담|미팅|회의|면담)/.test(text))
 /** D-1043 무엇을 하러 가는 약속인가 — visit 찾아감 · mine 고객이 오심 · remote 화상 · 통화 · task 혼자 하는 일 */
 /** D-1112 만나는 약속이면 그 업체 미팅 준비로(계약한 고객도) — 아니면 '' */
-export const meetPrepPath = (clientId: string, title: string): string => (isMeetingAppt(title) ? `/sales/meeting?client=${encodeURIComponent(clientId)}` : '')
+export const meetPrepPath = (clientId: string, title: string, /** 끝난 고객이면 계약 전 미팅 화면이 열린다 — 업체 화면으로 */ closed = false): string => (!closed && isMeetingAppt(title) ? `/sales/meeting?client=${encodeURIComponent(clientId)}` : '')
 
 export type GoKind = 'visit' | 'mine' | 'remote' | 'task'
 const REMOTE = /화상|온라인|비대면|줌\s*(?:미팅|회의|상담)|구글\s*미트|팀즈|\b(?:zoom|meet)\b/i

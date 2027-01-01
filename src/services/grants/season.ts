@@ -868,6 +868,13 @@ function asNotice(x: SeasonProgram): GrantNotice {
   }
 }
 
+/** D-1114 그 사업을 물었을 때 AI 에 같이 보내는 한 줄 — 표에 적힌 것만(금액이 아직이면 아직이라고) */
+export function seasonLine(x: SeasonProgram): string {
+  const md = (d: string): string => `${Number(d.slice(0, 4))}년 ${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`
+  const when = x.to ? `접수 ${x.from ? md(x.from) : ''} ~ ${md(x.to)}${x.toTime ? ` ${x.toTime}` : ''}` : x.month ? `${Number(x.month.slice(0, 4))}년 ${Number(x.month.slice(5))}월${x.monthTo && x.monthTo !== x.month ? ` ~ ${Number(x.monthTo.slice(5))}월` : ''}에 ${x.monthWord ?? '접수'} 예정(날짜는 공고가 나와야 안다)` : '날짜는 공고에서'
+  return [when, `대상 ${x.target}`, x.amount ? `지원 ${x.amount}` : '', x.blocks.length ? `신청할 수 없는 곳: ${x.blocks.join(' / ')}` : ''].filter(Boolean).join(' · ')
+}
+
 const BY_ID = new Map(SEASON_PROGRAMS.map((x) => [`${SEASON_ID}${x.key}`, x]))
 
 /** 그 사업을 내는 곳이 낸 공고만 — 이름이 비슷한 지자체 공고에 잇지 않는다 */

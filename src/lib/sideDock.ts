@@ -121,6 +121,8 @@ export interface DockTurn {
   caution?: string
   /** D-638 답이 길어 끝이 잘림(공급자가 길이 한도에서 멈춤) */
   cut?: boolean
+  /** D-1114 이 답에 같이 보낸 '확인한 기준' 문서 */
+  basis?: import('../services/ruleFacts').RuleSource[]
   model?: string
   error?: string
   /** D-638 요청 번호 — 답을 기다리다 화면이 닫혀도 다시 열면 이 번호로 답을 받아 온다 */

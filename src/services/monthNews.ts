@@ -25,6 +25,7 @@ import { addDaysLocal, splitNextTime } from './clientOpsNextAction'
 import { openRequests, requestProgress } from './docRequests'
 import { APPT_DONE_KEY } from './apptDue'
 import { isCallAppt, isMeetingAppt, isPlainMeet } from './apptKind'
+import { buildClientSchedule } from './clientOpsSchedule'
 import { promisedDays, yearText } from './offerYear'
 import { kindOfEntry } from './journalKind'
 import { addYm, dueIn, LAST_DAY, monthOf, ymOfDay } from './monthlyFee'
@@ -444,9 +445,16 @@ export function buildMonthNews(
     add('appt', 'next', `${at} ${sure ? plain || kind : kind}`, sure ? {} : { on: false, why: `적어 둔 약속은 '${wrote.slice(0, 24)}' — 이 고객과 만나는 약속이면 켜세요` })
   }
   // D-1113 계약한 제안서에 챙겨 드리기로 적은 날 — 고객이 이미 받은 글이라 켠 채
-  for (const r of promisedDays(record)) {
-    const on = r.on.length === 7 ? dueIn(r.on, LAST_DAY) : r.on
-    if (DAY.test(on) && on > today && (r.on.length === 7 ? r.on <= until.slice(0, 7) : on <= until)) add(`promise:${r.key}`, 'next', `${yearText(r, true)} (${r.on.length === 7 ? `${Number(r.on.slice(5, 7))}월` : md(r.on)})`)
+  //   임원 임기 · 인증 갱신처럼 기록에서 온 날(ev:)은 지금도 일정에 남아 있을 때만, 지금 날짜로 — 이미 접수했거나 중임한 일을 앞으로 할 일로 적지 않게.
+  //   신청 건 · 확인서 만료는 바로 위아래 줄이 지금 기록으로 말한다
+  const promised = promisedDays(record, today)
+  const alive = promised.some((r) => r.key.startsWith('ev:')) ? buildClientSchedule(record, today).filter((e) => !e.done) : []
+  for (const r of promised) {
+    const ev = r.key.startsWith('ev:') ? alive.find((e) => `ev:${e.id}` === r.key) : undefined
+    if (r.key.startsWith('ev:') && !(ev && /:(?:officer|keep):/.test(ev.id))) continue
+    const day = ev?.date ?? r.on
+    const on = day.length === 7 ? dueIn(day, LAST_DAY) : day
+    if (DAY.test(on) && on > today && (day.length === 7 ? day <= until.slice(0, 7) : on <= until)) add(`promise:${r.key}`, 'next', `${yearText(r, true)} (${day.length === 7 ? `${Number(day.slice(5, 7))}월` : md(day)})`)
   }
   // 확인서 · 인증서만 — 한 달짜리 납세증명서까지 넣으면 달마다 '새로 발급' 이 줄줄이 나간다
   for (const { meta, view } of documentsWithExpiry(record, today)) if (CERT_DOC.test(meta.label) && ahead(view.expiresOn)) add(`exp:${meta.key}`, 'next', `${plainDoc(meta.label)} 갱신 (유효기간 ${md(view.expiresOn)}까지)`, openDoc(plainDoc(meta.label)) ? {} : { on: false, why: '고객이 봐도 되는 서류면 켜세요' })

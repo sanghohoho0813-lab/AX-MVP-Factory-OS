@@ -31,6 +31,7 @@ import { endAfterYears } from './contractRenewal'
 import { contractWorks, halfLines, isHalfTerm, workNameKey, type ContractWork } from './contractWork'
 import { PITCH_START_NEXT } from './pitchState'
 import { withOrders, type WorkOrder } from './workSteps'
+import { withYearPromise } from './offerYear'
 import { DEFAULT_MONTHS, MAX_MONTHS, countUntil, monthlyName, monthlySeries, newMonthlyId, nextFirst, withMonthly, type MonthlyDraft } from './monthlyFee'
 
 export interface ContractCloseLine {
@@ -399,6 +400,9 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
 
   // 제안 상태
   if (next.sales?.proposal) next = { ...next, sales: { ...next.sales, proposal: { ...next.sales.proposal, status: '계약 완료', at: localDateOf(at) } } }
+  // D-1113 '앞으로 1년' 은 매달 받는 일을 그대로 계약했을 때만 약속이다 · 되돌리거나 끝낸 계약의 약속은 새 계약에서 되살아나지 않는다
+  const fresh = contractStageOf(record.status) !== 'signed' || record.sales?.stage === 'lost'
+  next = withYearPromise(next, { from: d.more ? localDateOf(at) : signedAt, monthly: d.lines.some((l) => l.monthly), fresh, current: fresh || record.sales?.proposal?.status !== '계약 완료' })
   const start = contractStartOf(record, next, added.map((f) => f.id), monthlyPlans.map((p) => p.id), localDateOf(at))
   return start ? { ...next, contract: { ...next.contract, start } } : next
 }

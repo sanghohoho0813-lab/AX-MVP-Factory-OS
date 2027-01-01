@@ -5,12 +5,16 @@
  *  - 그 회사에만 있는 날(임원 임기 · 확인서 · 특허 · 신청 건)이 먼저. 부가세처럼 누구에게나 있는 날은 고를 수는 있지만 추천하지 않는다.
  */
 import type { ClientOpsRecord, OfferYearRow } from '../types/clientOps'
+import { isKeepDayOf, keepDays } from './keepRights'
 import { RHYTHMS, isRhythm, sortYear } from './offerYearShape'
+import { openDoc } from './openDoc'
 import { planTitle, sayable } from './renewOffer'
 import { buildYearPlan } from './yearPlan'
 
 /** 한 번에 넣는 추천 수 */
 export const OFFER_YEAR_BEST = 8
+/** 갱신할 확인서 · 인증서 · 허가증 */
+const CERT = /^(?!.*(?:납세|완납|소득|득실|사실|가입)).*(?:확인서|인증서|인정서|허가증|면허|지정서)/
 /** 누구에게나 있는 날 가운데 만나서 이야기가 되는 것 */
 const TALK = /^(?:tx:filing|yd:filing|yd:meet:|yd:again:|yd:close:)/
 
@@ -20,8 +24,19 @@ export type OfferYearChoice = OfferYearRow & { unsure?: true }
 /** 고를 수 있는 줄 — 매달 받는 일이면 날짜 없는 약속도 */
 export function offerYearChoices(record: ClientOpsRecord, today: string, monthly: boolean): OfferYearChoice[] {
   const out: OfferYearChoice[] = monthly ? [...RHYTHMS] : []
-  for (const x of buildYearPlan(record, [], [], today).months.flatMap((m) => m.items)) {
+  const items = buildYearPlan(record, [], [], today).months.flatMap((m) => m.items)
+  // 계약 전 고객의 인증 · 특허도 — 일정에는 계약한 뒤에 올라가지만 제안서에는 지금 있어야 이야기가 된다
+  const ev = `ev:${record.id}:keep:`
+  const keeps = keepDays(record, today, true)
+  const end = items.length ? `${Number(today.slice(0, 4)) + 1}${today.slice(4, 7)}` : ''
+  for (const k of keeps) if (k.on.slice(0, 7) < end && !items.some((x) => x.id === ev + k.id)) items.push({ id: ev + k.id, month: k.on.slice(0, 7), date: k.on, kind: 'deadline', title: k.title, detail: k.detail, path: '', late: false, approx: false, hard: false })
+  for (const x of items) {
     if (x.late || x.kind === 'grant' || x.kind === 'propose') continue
+    if (x.id.includes(':doc:')) {
+      const label = x.title.replace(/\s*만료$/, '')
+      // 직원 서류 · 신용자료 이름은 고객 종이에 적지 않는다 · 다시 신청할 마지막 날이 따로 있으면 만료일은 적지 않는다(그날엔 이미 늦다)
+      if (!openDoc(label) || keeps.some((k) => isKeepDayOf(label, k.id))) continue
+    }
     const t = planTitle(record, x)
     if (!t || !sayable(t.name)) continue
     // 결산월 · 사업자 구분을 몰라 어림한 날은 달까지만 — 고객 종이에 틀린 날짜가 찍히지 않게
@@ -33,8 +48,19 @@ export function offerYearChoices(record: ClientOpsRecord, today: string, monthly
 
 /** 한 번에 넣을 것 — 그 회사만의 날 · 만나서 이야기가 되는 날 · (매달이면) 한 달 한 장 · 석 달마다 만나기 */
 export function offerYearBest(rows: readonly OfferYearChoice[]): OfferYearChoice[] {
-  const own = rows.filter((r) => r.key.startsWith('ev:')).slice(0, 4)
+  // 달마다 새로 떼는 증명서는 추천하지 않는다 — 임원 임기 · 인증 갱신 같은 진짜 챙길 일이 밀려난다
+  const own = rows.filter((r) => r.key.startsWith('ev:') && (!r.key.includes(':doc:') || CERT.test(r.text))).slice(0, 4)
   const talk = rows.filter((r) => TALK.test(r.key))
   const beat = rows.filter((r) => isRhythm(r) && r.key !== 'rh:rule')
   return sortYear([...beat, ...own, ...talk].slice(0, OFFER_YEAR_BEST))
+}
+
+/** 저장해 둔 줄 가운데 지금 일정표와 날이 달라진 것 — 결산월을 나중에 알았거나 기한이 바뀐 것. 고객에게는 저장한 날이 나간다 */
+export function movedRows(picked: readonly OfferYearRow[], choices: readonly OfferYearChoice[]): { was: OfferYearRow; now: OfferYearRow }[] {
+  return picked.flatMap((was) => {
+    const c = isRhythm(was) ? undefined : choices.find((x) => x.key === was.key)
+    if (!c || c.on === was.on) return []
+    const { unsure: _, ...now } = c
+    return [{ was, now }]
+  })
 }

@@ -43,24 +43,26 @@ interface KeepRule {
   byDays: number
   graceDays?: number
   graceMonths?: number
+  /** 유효기간(년) — 확인서 · 인증서(증서에 적힌 날이 먼저다) */
+  valid?: number
   law: string
   url: string
 }
 
 const biz = (r: RenewalRule): Pick<KeepRule, 'openDays' | 'byDays' | 'graceDays'> => ({ openDays: r.openDays, byDays: r.byDays ?? 0, ...(r.graceDaysAfter ? { graceDays: r.graceDaysAfter } : {}) })
 const LAW = 'https://www.law.go.kr'
-const ISO_KEEP = { ahead: 120, byDays: 0, law: '인증기관 갱신심사 일정(3년)', url: '' }
+const ISO_KEEP = { ahead: 120, valid: 3, byDays: 0, law: '인증기관 갱신심사 일정(3년)', url: '' }
 const YEARLY = { ahead: 60, byDays: 0, graceMonths: 6, url: `${LAW}/법령/특허료등의징수규칙` }
 
 /** 새 벤처 확인 기준(2027-02-21 시행) — 그 전이어도 두 기준 모두에 맞는 140일 전을 말한다 */
 const VENTURE = RENEWAL_RULES.venture!.dated!.find((x) => x.from)!
 
 export const KEEP_RULES: Record<KeepKind, KeepRule> = {
-  venture: { label: '벤처기업확인서', re: /^벤처(?!\s*(?:투자|캐피탈))/, field: '벤처기업', ahead: VENTURE.noticeDays, openMonths: 6, byDays: VENTURE.byDays ?? 140, law: '벤처기업확인요령 제19조(고시 제2026-68호)', url: `${LAW}/LSW/admRulLsInfoP.do?admRulSeq=2100000284090` },
-  innobiz: { label: '이노비즈 확인서', re: /이노\s*비즈|inno-?\s*biz|기술\s*혁신형/i, field: '이노비즈', ahead: 110, ...biz(RENEWAL_RULES.innobiz!.rule), law: '기술혁신형 중소기업 운영규정 제15조', url: 'https://www.innobiz.net/' },
-  mainbiz: { label: '메인비즈 확인서', re: /메인\s*비즈|main-?\s*biz|경영\s*혁신형/i, field: '메인비즈', ahead: 110, ...biz(RENEWAL_RULES.mainbiz!.rule), law: '경영혁신형 중소기업 운영규정 제15조', url: 'https://www.smes.go.kr/mainbiz/' },
-  women: { label: '여성기업 확인서', re: /^여성\s*기업/, field: '여성기업', ahead: 45, openMonths: 1, byDays: 0, law: '여성기업 확인요령 제8조', url: `${LAW}/LSW/admRulLsInfoP.do?admRulSeq=2100000255274` },
-  direct: { label: '직접생산확인증명서', re: /^직접\s*생산/, field: '직접생산확인', ahead: 45, openDays: 30, byDays: 0, law: '판로지원법 시행규칙 제5조 · 공공구매종합정보망 안내', url: 'https://www.smpp.go.kr/' },
+  venture: { label: '벤처기업확인서', valid: 3, re: /^벤처(?!\s*(?:투자|캐피탈))/, field: '벤처기업', ahead: VENTURE.noticeDays, openMonths: 6, byDays: VENTURE.byDays ?? 140, law: '벤처기업확인요령 제19조(고시 제2026-68호)', url: `${LAW}/LSW/admRulLsInfoP.do?admRulSeq=2100000284090` },
+  innobiz: { label: '이노비즈 확인서', valid: 3, re: /이노\s*비즈|inno-?\s*biz|기술\s*혁신형/i, field: '이노비즈', ahead: 110, ...biz(RENEWAL_RULES.innobiz!.rule), law: '기술혁신형 중소기업 운영규정 제15조', url: 'https://www.innobiz.net/' },
+  mainbiz: { label: '메인비즈 확인서', valid: 3, re: /메인\s*비즈|main-?\s*biz|경영\s*혁신형/i, field: '메인비즈', ahead: 110, ...biz(RENEWAL_RULES.mainbiz!.rule), law: '경영혁신형 중소기업 운영규정 제15조', url: 'https://www.smes.go.kr/mainbiz/' },
+  women: { label: '여성기업 확인서', valid: 3, re: /^여성\s*기업/, field: '여성기업', ahead: 45, openMonths: 1, byDays: 0, law: '여성기업 확인요령 제8조', url: `${LAW}/LSW/admRulLsInfoP.do?admRulSeq=2100000255274` },
+  direct: { label: '직접생산확인증명서', valid: 2, re: /^직접\s*생산/, field: '직접생산확인', ahead: 45, openDays: 30, byDays: 0, law: '판로지원법 시행규칙 제5조 · 공공구매종합정보망 안내', url: 'https://www.smpp.go.kr/' },
   iso9001: { label: 'ISO 9001 인증서', re: /ISO\s*9001/i, field: 'ISO 9001', ...ISO_KEEP },
   iso14001: { label: 'ISO 14001 인증서', re: /ISO\s*14001/i, field: 'ISO 14001', ...ISO_KEEP },
   iso45001: { label: 'ISO 45001 인증서', re: /ISO\s*45001/i, field: 'ISO 45001', ...ISO_KEEP },
@@ -70,6 +72,20 @@ export const KEEP_RULES: Record<KeepKind, KeepRule> = {
   trademark: { label: '상표', re: /^상표/, field: '상표', years: 10, ahead: 180, openMonths: 12, byDays: 0, graceMonths: 6, law: '상표법 제83조 · 제84조', url: `${LAW}/법령/상표법` },
 }
 const KINDS = Object.keys(KEEP_RULES) as KeepKind[]
+
+/** 기준만 한 줄로 — AI 에 묻는 말에 같이 보내는 글(D-1114 `ruleFacts`). 숫자는 위 표에서 읽는다 */
+export function keepRuleText(k: KeepKind): string {
+  const r = KEEP_RULES[k]
+  if (r.yearly)
+    return `권리는 출원일부터 ${r.yearly.term}년까지. 처음 3년 몫은 등록할 때 내고 4년차 몫부터 해마다 등록일에 해당하는 날 전까지 냅니다. 놓치면 그 뒤 ${r.graceMonths}개월까지는 더 내고 낼 수 있고, 그것도 지나면 권리가 사라집니다(금액은 특허청 수수료표에서 확인)`
+  if (r.years) return `등록일부터 ${r.years}년 · 끝나기 ${r.openMonths}개월 전부터 갱신 신청 · 놓치면 끝난 뒤 ${r.graceMonths}개월까지는 더 내고 신청할 수 있음 · ${r.years}년씩 이어 갈 수 있음`
+  const term = r.valid ? `유효기간 ${r.valid}년 · ` : ''
+  if (k === 'venture') return `${term}끝나기 ${r.byDays}일 전까지 다시 신청하고 끝나기 전에 확인을 받아야 이어짐(2027-02-21 시행 · ${r.openMonths}개월 전부터 안내). 2027-02-20까지는 끝나기 2개월 전부터 끝난 뒤 1개월까지 신청할 수 있지만 확인기관은 끝나기 전에 승인을 끝내라고 안내 — 두 기준 모두에 맞는 날은 끝나기 ${r.byDays}일 전`
+  const open = r.openMonths ? `끝나기 ${r.openMonths}개월 전부터` : r.openDays ? `끝나기 ${r.openDays}일 전부터` : ''
+  const by = r.byDays ? `끊기지 않으려면 끝나기 ${r.byDays}일 전까지 신청` : '끝나는 날까지 마쳐야 끊기지 않음'
+  const late = r.graceDays ? `끝난 뒤 ${r.graceDays}일까지도 신청은 되지만 그 사이 비는 날이 생길 수 있음` : ''
+  return term + [open ? `${open} 다시 신청할 수 있음` : `${r.law} — 인증기관과 심사 날짜를 먼저 잡기`, by, late].filter(Boolean).join(' · ')
+}
 
 /* ------------------------------------------------------------------ */
 /* 날짜                                                                  */
@@ -730,9 +746,12 @@ export interface KeepDay {
   detail: string
 }
 
+/** 이 서류 칸이 가리키는 인증 · 권리의 날인가 — 제안서에 '서류 만료' 대신 '다시 신청할 마지막 날' 만 놓으려고 */
+export const isKeepDayOf = (label: string, keepId: string): boolean => kindsOf(docName(label)).kinds.some((k) => keepId.startsWith(`keep:${k}`))
+
 /** 일정 · 1년 일정표에 올릴 날 — 다시 신청할 마지막 날 · 연차료 내는 날(지난 것 · 답한 것은 뺀다) */
-export function keepDays(record: ClientOpsRecord, today: string): KeepDay[] {
-  if (!isOurs(record)) return []
+export function keepDays(record: ClientOpsRecord, today: string, /** 계약 전 고객도 — 제안서에 넣을 날을 고를 때만(D-1113) */ before = false): KeepDay[] {
+  if (!isOurs(record) && !(before && record.archivedAt === null)) return []
   // 기업인증 화면에서 붙인 갱신 일정 · 서류함 칸의 '만료' 줄이 같은 날을 말하면 한 번만. 다시 신청할 마지막 날은 거기 없으므로 남긴다
   const attached = (record.toolResults ?? []).filter((r) => r.toolKey === 'cert-os').flatMap((r) => r.deadlines)
   const docEnds = new Set(

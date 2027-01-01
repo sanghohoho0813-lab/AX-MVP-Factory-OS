@@ -496,7 +496,8 @@ function Ee(e) {
 		...i.length ? { heard: i } : {},
 		...a.length ? { voices: a } : {},
 		...o.length ? { results: o } : {},
-		...s.length ? { year: s } : {}
+		...s.length ? { year: s } : {},
+		...s.length && /^\d{4}-\d{2}-\d{2}$/.test(N(e.yearFrom)) ? { yearFrom: N(e.yearFrom) } : {}
 	};
 }
 function De(e) {
@@ -22596,6 +22597,7 @@ var lb = (e) => ({
 	...e.graceDaysAfter ? { graceDays: e.graceDaysAfter } : {}
 }), ub = "https://www.law.go.kr", db = {
 	ahead: 120,
+	valid: 3,
 	byDays: 0,
 	law: "인증기관 갱신심사 일정(3년)",
 	url: ""
@@ -22607,6 +22609,7 @@ var lb = (e) => ({
 }, pb = zo.venture.dated.find((e) => e.from), mb = {
 	venture: {
 		label: "벤처기업확인서",
+		valid: 3,
 		re: /^벤처(?!\s*(?:투자|캐피탈))/,
 		field: "벤처기업",
 		ahead: pb.noticeDays,
@@ -22617,6 +22620,7 @@ var lb = (e) => ({
 	},
 	innobiz: {
 		label: "이노비즈 확인서",
+		valid: 3,
 		re: /이노\s*비즈|inno-?\s*biz|기술\s*혁신형/i,
 		field: "이노비즈",
 		ahead: 110,
@@ -22626,6 +22630,7 @@ var lb = (e) => ({
 	},
 	mainbiz: {
 		label: "메인비즈 확인서",
+		valid: 3,
 		re: /메인\s*비즈|main-?\s*biz|경영\s*혁신형/i,
 		field: "메인비즈",
 		ahead: 110,
@@ -22635,6 +22640,7 @@ var lb = (e) => ({
 	},
 	women: {
 		label: "여성기업 확인서",
+		valid: 3,
 		re: /^여성\s*기업/,
 		field: "여성기업",
 		ahead: 45,
@@ -22645,6 +22651,7 @@ var lb = (e) => ({
 	},
 	direct: {
 		label: "직접생산확인증명서",
+		valid: 2,
 		re: /^직접\s*생산/,
 		field: "직접생산확인",
 		ahead: 45,

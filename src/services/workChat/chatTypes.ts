@@ -8,6 +8,7 @@ import { redactSensitive } from '../../domain/consulting/privacyFilter'
 import type { AssistAnswer } from '../aiAssist/client'
 import { chatAnswerOf } from '../aiAssist/looseJson'
 import type { AssistRow } from '../aiAssist/context'
+import type { RuleSource } from '../ruleFacts'
 
 import type { ChatFirstKey } from './chatFirst'
 
@@ -45,6 +46,8 @@ export interface ChatAnswer {
   model?: string
   /** D-638 답이 길어 끝이 잘림 */
   cut?: boolean
+  /** D-1114 이 답에 같이 보낸 '확인한 기준' 문서 */
+  basis?: RuleSource[]
 }
 
 export interface ChatTurn {

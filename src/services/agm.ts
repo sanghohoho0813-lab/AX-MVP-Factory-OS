@@ -33,6 +33,10 @@ export const AGM_LAW = '상법 제363조 · 제365조 · 제383조 · 제388조 
 export const AGM_TAX_LAW = '법인세법 시행령 제43조 · 제44조'
 export const AGM_CHECKED_ON = '2027-01-01'
 
+/** D-1114 기준만 한 줄로 — AI 에 묻는 말에 같이 보내는 글(고객 글 `agmItems` 와 같은 조문에서) */
+export const AGM_FACTS =
+  '이사의 임기는 3년을 넘지 못하고, 감사의 임기는 취임일부터 3년 안에 오는 마지막 결산의 정기총회가 끝날 때까지다(취임일 + 3년이 아니다). 연임해도 새 임기가 시작되는 날부터 2주 안에 등기한다. 총회는 보통 결산 뒤 석 달 안에 열고, 2주 전(자본금 10억 원 미만이면 10일 전)까지 주주에게 글로 알린다. 자본금 10억 원 미만은 주주 모두가 동의하면 이 절차 없이 열 수 있다. 임원 보수는 정관에 금액이 없으면 총회에서 정하고, 기준을 넘긴 임원 상여금은 비용으로 인정되지 않는다'
+
 const addDays = (ymd: string, n: number): string => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 const between = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
 /** y 년 m 월(1부터 · 12를 넘으면 다음 해로)의 말일 */

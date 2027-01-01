@@ -70,6 +70,7 @@ import { keepAskDraft, readAskDraft, readHomeAskBig, saveHomeAskBig } from './ho
 import { IdleChips } from './IdleChips'
 import { SUGGEST_ICON as ICON } from './suggestIcon'
 import { AskVerdictPinLazy } from '../ops/AskVerdictPin'
+import { BasisLine } from '../chat/BasisLine'
 import { addAliases, askHome, clearHomeTurns, docsOfTurn, homeAliases, markDocsSaved, markDoSay, markDoStepDone, markDoSteps, markTalkSaved, markTodoDone, rateTurn, restoreHomeTurns, syncHomeTurns, useHomeAsk, type HomeTurn } from '../../services/homeAsk/homeAskStore'
 
 
@@ -1311,6 +1312,7 @@ function Turn({ turn, live = '', last = false, onDo, onDoStep, names, record, on
               ))}
             </div>
           ) : null}
+          <BasisLine basis={turn.basis} testId="home-ask-basis" />
           {turn.remembered ? (
             <p className="t-meta flex items-center gap-1 text-slate-600" data-testid="home-ask-remembered">
               <Brain aria-hidden="true" className="size-3.5 shrink-0 text-violet-600" />

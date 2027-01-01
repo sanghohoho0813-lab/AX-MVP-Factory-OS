@@ -7,7 +7,7 @@ import { ChevronRight } from 'lucide-react'
 import type { ClientOpsRecord, OfferYearRow } from '../../types/clientOps'
 import { yearText, yearWhen } from '../../services/offerYear'
 import { OFFER_YEAR_MAX, isRhythm, sortYear } from '../../services/offerYearShape'
-import { offerYearBest, offerYearChoices, type OfferYearChoice } from '../../services/offerYearPick'
+import { movedRows, offerYearBest, offerYearChoices, type OfferYearChoice } from '../../services/offerYearPick'
 import { Button } from '../ui/Button'
 
 export default function OfferYearPicker({ record, today, monthly, picked, onPicked }: { record: ClientOpsRecord; today: string; monthly: boolean; picked: readonly OfferYearRow[]; onPicked: (rows: OfferYearRow[]) => void }) {
@@ -18,7 +18,9 @@ export default function OfferYearPicker({ record, today, monthly, picked, onPick
   // 매달 받는 일을 뺐으면 날짜 없는 약속은 종이에도 없다 — 세지 않는다
   const live = picked.filter((r) => monthly || !isRhythm(r))
   // 저장해 둔 줄이 지금 일정표에 없어도(지난 날 · 바뀐 기록) 뺄 수 있게 같이 보인다
-  const rows: OfferYearChoice[] = sortYear([...choices, ...live.filter((p) => !choices.some((c) => c.key === p.key))])
+  // 고른 줄은 저장한 그대로(종이에 나가는 날) — 지금 일정표와 다르면 아래에서 알린다
+  const rows: OfferYearChoice[] = sortYear([...choices.filter((c) => !live.some((p) => p.key === c.key)), ...live])
+  const moved = movedRows(live, choices)
   if (!rows.length) return null
   const on = (key: string) => live.some((p) => p.key === key)
   const toggle = ({ unsure: _, ...r }: OfferYearChoice) => {
@@ -32,6 +34,16 @@ export default function OfferYearPicker({ record, today, monthly, picked, onPick
       <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="tap t-sub flex min-h-10 items-center gap-1 self-start font-semibold text-slate-700 hover:underline" data-testid="offer-year-open" data-guide="fn-offer-year">
         <ChevronRight aria-hidden="true" className={`size-4 ${open ? 'rotate-90' : ''}`} /> 앞으로 1년 넣기(선택){live.length > 0 ? ` · ${live.length}개 넣음` : ''}
       </button>
+      {moved.length > 0 && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="offer-year-moved">
+          <p className="t-sub min-w-0 flex-1 break-keep text-warning-800">
+            날짜가 바뀌었어요 — {moved.slice(0, 3).map((m) => `${m.was.text} ${yearWhen(m.was.on, today)} → ${yearWhen(m.now.on, today)}`).join(' · ')}
+          </p>
+          <Button size="sm" variant="secondary" onClick={() => onPicked(sortYear(live.map((p) => moved.find((m) => m.was.key === p.key)?.now ?? p)))} data-testid="offer-year-refresh">
+            새 날짜로 바꾸기
+          </Button>
+        </div>
+      )}
       {open && (
         <>
           <p className="t-sub break-keep text-slate-600">

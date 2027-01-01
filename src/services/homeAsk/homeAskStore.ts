@@ -16,6 +16,7 @@ import { EMPTY_FEEDBACK, parseFeedback, preferenceRules, priorTurnsSection, with
 import type { ChatDoc, DocCompany } from './homeDocs'
 import type { TalkAnswer, TalkNumber } from './homeTalk'
 import type { TalkNext } from './talkAppt'
+import type { RuleSource } from '../ruleFacts'
 import { keyedCloudSync, type KeyedRowSpec } from '../marketing/keyedSync'
 
 export const HOME_ASK_KEY = 'axmvp.home.ask.v1'
@@ -50,6 +51,8 @@ export interface HomeTurn {
   resume?: boolean
   /** D-638 답이 길어 끝이 잘림 */
   cut?: boolean
+  /** D-1114 이 답에 같이 보낸 '확인한 기준' 문서 */
+  basis?: RuleSource[]
   /** D-730 "기억해 줘: …" 로 AI 비서 기억 창고에 넣은 글 */
   remembered?: string
   /** D-899 AI 가 알아들은 '시킬 말' — 길잡이가 읽어 본 한 문장('' = 읽어 봤는데 쓸 말이 없음 · 없음 = 아직 안 읽어 봄) */
@@ -303,7 +306,7 @@ export async function askHome(plan: AskPlan): Promise<void> {
     const run = await callAssist({ requestId: rid, assistId: 'home.chat', page: 'today', choice: readChoice(), context, ask: q, origin: 'panel', onText: (text) => liveOwner() === owner && set({ preview: text ? { id, text } : null }) })
     // D-638 모든 대화창이 같은 길로 읽는다 — JSON 껍데기 0 · 끝이 잘린 답은 한 줄
     const { cut, ...answer } = chatAnswerOf(run)
-    finish({ status: 'ai', answer, cut: cut || undefined, links: prep.bundle.links, model: run.servedModel || run.model })
+    finish({ status: 'ai', answer, cut: cut || undefined, links: prep.bundle.links, model: run.servedModel || run.model, ...(run.basis?.length ? { basis: run.basis } : {}) })
   } catch (e) {
     const why = e instanceof Error && e.message ? e.message : 'AI 연결을 확인해 주세요'
     finish({ status: 'rule', answer: rule ?? { headline: '답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요.', items: [] }, links: rule?.links ?? {}, why }, rule !== null)

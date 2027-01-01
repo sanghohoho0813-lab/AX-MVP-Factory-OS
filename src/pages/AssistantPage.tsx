@@ -1115,6 +1115,7 @@ export function AssistantPage() {
         model: res.run.servedModel || res.run.model,
         ms: res.run.ms,
         note: sentLine(ctx.sent),
+        ...(res.run.basis?.length ? { basis: res.run.basis } : {}),
         // D-883 AI 는 OS 의 자료를 바꾸지 못한다 — '넣었습니다 · 옮겼습니다' 라고 답하면 화면이 한 줄을 붙인다(모듈이 한 일의 설명은 빼고)
         ...(!moduleResult && claimsAction(split.body) ? { claim: true as const } : {}),
         ...(doSay ? { doSay: doSay.say, ...(doCard ? { doAuto: true as const } : {}) } : {}),

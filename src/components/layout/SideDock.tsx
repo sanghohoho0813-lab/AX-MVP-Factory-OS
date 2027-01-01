@@ -30,6 +30,7 @@ import { AiConfirm } from '../ai/AiConfirm'
 import { BotBubble, BotRow, ChatNotice, CutLine, MeBubble, StreamBubble, TypingBubble } from '../chat/bubbles'
 import { ASK_MAX_CHAT } from '../../services/aiAssist/limits'
 import { chatDayKey, chatDayLine, chatTime } from '../../lib/chatTime'
+import { BasisLine } from '../chat/BasisLine'
 
 const DOCK_DEFAULT_W = 420
 const STEP = 24
@@ -199,6 +200,7 @@ function ChatTab() {
                 ))}
                 {t.caution && <p className="t-sub break-keep text-warning-800">△ {t.caution}</p>}
                 {t.cut && <CutLine testId="dock-cut" />}
+                <BasisLine basis={t.basis} testId="dock-basis" />
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                   {(t.next ?? []).slice(0, 3).map((n) => (
                     <AiConfirm key={n} keepLabel cancel={false}><button type="button" onClick={() => ask(n)} disabled={busy} className="tap t-meta min-h-9 rounded-full border border-violet-300 bg-violet-50 px-2.5 text-left font-semibold break-keep text-violet-900 hover:bg-violet-100 disabled:opacity-50" data-testid="dock-next">

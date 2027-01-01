@@ -12,6 +12,9 @@ import { isOperatorSide, reportAssistFail } from './failReport'
 import { noteAiUsed } from '../aiAccess'
 import { classifyAsk, pickAuto, type AskWeight } from './autoModel'
 import { currentPath, emitScreenAi } from './screenBus'
+import { isCustomerAudience } from '../../config/customerAudience'
+import type { RuleSource } from '../ruleFacts'
+import { RULE_WORDS } from './ruleWords'
 
 export const ASSIST_ENDPOINT = '/api/ai-assist'
 
@@ -111,6 +114,8 @@ export interface AssistRun {
   finish?: string
   /** D-269 공급자가 실제로 답한 모델(고른 모델과 다를 수 있다) */
   servedModel?: string
+  /** D-1114 이 물음에 같이 보낸 '확인한 기준' 의 문서들 — 답 아래 한 줄로 보인다(서버가 아니라 이 화면이 붙인다) */
+  basis?: RuleSource[]
 }
 
 /** D-269 이 답을 실제로 쓴 모델 */
@@ -593,20 +598,34 @@ async function recoverRun(first: AssistError, body: PostBody, signal?: AbortSign
   throw last
 }
 
-/** D-1079 올해 바뀐 제도를 묻는 낱말 — 있을 때만 확인한 사실 표를 불러온다(앱 뼈대가 늘 들고 있지 않게) */
-const YEAR_WORDS = /최저\s*(?:임금|시급)|보험|국민\s*연금|장기\s*요양|실업\s*급여|프리랜서|원천\s*(?:징수|세)|3\.3|중진공|정책\s*자금|소상공인|육아\s*휴직|창업.{0,4}감면|승계|자기\s*주식|자사주/
+/** '그럼 언제까지야 · 금액은?' — 앞 물음을 이어받는 짧은 말 */
+const CARRY = /^(?:그럼|그러면|그건|그거|그것|그때|이건|이거|거기|아까|방금|더\s|또\s|왜|얼마|언제|누가|어디|몇|금액|조건|서류|기한|대상|신청|한도|금리|기간)/
+/** 바로 앞에 사람이 물은 말(이 대화 안) — 대화마다 칸 모양이 둘이다 */
+function askedBefore(context: AssistContext): string {
+  const rows = context.sections?.find((x) => x.name === '앞선 대화')?.rows ?? []
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const r = rows[i] as Record<string, unknown>
+    const q = r['질문'] ?? (r['누가'] === '나' ? r['말'] : '')
+    if (typeof q === 'string' && q.trim()) return q.slice(0, 300)
+  }
+  return ''
+}
 /**
- * D-1079 AI 는 올해 고시 · 공고를 모른다 — 물은 말에 최저임금 · 4대보험 · 정책자금 같은 낱말이 있으면 공식 문서로 확인한 올해 숫자를 [참고] 로 같이 보낸다.
+ * D-1079 · D-1114 AI 는 올해 고시 · 공고를 모른다 — 물은 말이 제도 이야기면 공식 문서로 확인해 둔 기준을 [참고] 로 같이 보내고, 무엇을 보냈는지 답에 붙인다.
  * 못 불러와도 묻는 일은 그대로 한다.
  */
-async function withYearFacts(context: AssistContext, ask: string): Promise<AssistContext> {
-  if (!YEAR_WORDS.test(ask)) return context
+async function withRuleFacts(context: AssistContext, ask: string): Promise<{ context: AssistContext; basis: RuleSource[] }> {
+  const said = ask.trim()
+  const before = said.length <= 30 && CARRY.test(said) ? askedBefore(context) : ''
+  if (!said || !RULE_WORDS.test(`${before} ${said}`)) return { context, basis: [] }
   try {
-    const [{ newsAsked, newsFactLines }, { todayLocalDate }] = await Promise.all([import('../yearNews'), import('../../lib/appClock')])
-    const lines = newsAsked(ask, todayLocalDate()).slice(0, 4).map(newsFactLines)
-    return lines.length ? { ...context, facts: [...lines, ...(context.facts ?? [])] } : context
+    const [{ factsAsked, ruleSources, RULE_FACTS_TAIL }, { todayLocalDate }] = await Promise.all([import('../ruleFacts'), import('../../lib/appClock')])
+    const opts = { basic: isCustomerAudience() }
+    let list = factsAsked(said, todayLocalDate(), opts)
+    if (!list.length && before) list = factsAsked(`${before} ${said}`, todayLocalDate(), opts)
+    return list.length ? { context: { ...context, facts: [...list.map((f) => f.line), RULE_FACTS_TAIL, ...(context.facts ?? [])] }, basis: ruleSources(list) } : { context, basis: [] }
   } catch {
-    return context
+    return { context, basis: [] }
   }
 }
 
@@ -616,7 +635,7 @@ async function callAssistOnce(req: { requestId: string; assistId: string; page: 
   const { choice, auto } = await resolveAssistChoice(req)
   // SAAS-1 이 작업공간의 브랜드 · AI 설정(있으면) — 서버는 대표가 아닌 계정에만 쓴다
   // D-740 글이 흐르는 것을 볼 화면(onText)만 흘려 받기를 청한다 — 서버가 흘려 보낼 수 없으면 예전처럼 한 번에 온다
-  const context = req.video || req.audio ? req.context : await withYearFacts(req.context, req.ask ?? '')
+  const { context, basis } = req.video || req.audio ? { context: req.context, basis: [] } : await withRuleFacts(req.context, req.ask ?? '')
   const body: PostBody = { requestId: req.requestId, assistId: req.assistId, page: req.page, choice, context, ask: req.ask ?? '', ...(req.video ? { video: req.video } : {}), ...(req.audio ? { audio: req.audio } : {}), ...(req.skill ? { skill: req.skill } : {}), ...(brand ? { brand } : {}), ...(req.onItems ? { stream: 'items' } : req.onText ? { stream: true } : {}) }
   let run: AssistRun
   try {
@@ -631,7 +650,7 @@ async function callAssistOnce(req: { requestId: string; assistId: string; page: 
   // 방금 답은 자동이 고른 것이 아니다(직접 고른 모델 · 이번 한 번만 다른 모델) — 앞의 '방금' 줄을 남겨 두지 않는다
   else if (lastAutoPick()) noteAutoPick(null)
   // D-899 '시킬 말' 항목은 답 항목에서 떼어 둔다(어느 화면이 그리든 항목으로 섞여 보이지 않게)
-  return { ...run, structured: liftDos(run.structured) }
+  return { ...run, structured: liftDos(run.structured), ...(basis.length ? { basis } : {}) }
 }
 
 export async function callAssist(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; origin?: 'screen' | 'panel'; /** D-746 이 AI 일이 누구 일인지 — 'AI 한 일' 업체 꼬리표(주소에 업체가 없는 화면) */ tagClient?: string; onText?: (text: string) => void; /** D-741 안(1안 · 2안 …)마다 흐르는 본문 · D-742 안 이름(다 쓴 것만) — 글 쓰기 단추 */ onItems?: (bodies: string[], titles: string[]) => void }): Promise<AssistRun> {

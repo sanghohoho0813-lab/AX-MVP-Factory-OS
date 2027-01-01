@@ -42,6 +42,8 @@ export function buildAgenda(o: {
   journal: readonly JournalEntry[]
   clientNames: ReadonlyMap<string, string>
   prospectIds: ReadonlySet<string>
+  /** 계약이 끝난 고객 — 만나는 약속이어도 업체 화면으로 */
+  closedIds?: ReadonlySet<string>
   today: string
   days?: number
   /** D-237 이미 거른 다른 날짜 일(내 콘텐츠 촬영 · 게시 예정) — 날짜 순에 같이 섞는다 */
@@ -63,7 +65,7 @@ export function buildAgenda(o: {
         ? `/sales/meeting?client=${e.clientId}`
         : e.kind === 'payment'
           ? `/ops/clients/${e.clientId}?tab=fees`
-          : (e.kind === 'next' && meetPrepPath(e.clientId, e.title)) || `/ops/clients/${e.clientId}`
+          : (e.kind === 'next' && meetPrepPath(e.clientId, e.title, o.closedIds?.has(e.clientId))) || `/ops/clients/${e.clientId}`
     out.push({ id: e.id, date: e.date, daysLeft: left, kind: e.kind, kindLabel: e.kind === 'next' ? '약속' : SCHEDULE_KIND_LABEL[e.kind], clientId: e.clientId, clientName: e.clientName, title: e.title, detail: e.detail, href })
   }
   for (const j of journal) {

@@ -15,7 +15,8 @@ import { serviceFullName } from '../content/clientOpsCatalog'
 import { localDateOf } from '../lib/appClock'
 import { josa } from '../lib/josa'
 import { APPT_DONE_KEY } from './apptDue'
-import { isCallAppt, isMeetingAppt } from './apptKind'
+import { isMeetingAppt } from './apptKind'
+import { addDaysLocal } from './clientOpsNextAction'
 import { contactRead } from './contactLine'
 import { renewalEndText, renewalState } from './contractRenewal'
 import { employeeCountOf } from '../tools/shared/clientPrefill'
@@ -24,6 +25,7 @@ import { dueMd, openRequests, requestProgress } from './docRequests'
 import { feeSayName } from './feeParts'
 import { doneClaimsOf, feeStateOf, fundingFactsOf, quietMonth } from './feeStatus'
 import { heardFollow } from './heardNeeds'
+import { lastMetOn, metOf, metThem } from './metDays'
 import { buildMonthNews, NOW_YM } from './monthNews'
 import { wonShortText } from './outbound'
 import { GRANT_FOLLOW_KEY, OFFER_FOLLOW_KEY, PITCH_FOLLOW_KEY, isReplyTodo } from './pitchState'
@@ -90,11 +92,18 @@ export interface MeetCare {
   didInner: string[]
   doing: string[]
   next: string[]
+  /** 업무에 적어 둔 내 다음 할 일처럼 고객이 볼 글이 아닌 것 */
+  nextInner: string[]
   asks: CareAsk[]
   todos: CareTodo[]
   money: CareMoney[]
   /** 고객이 올려서 아직 안 넣은 서류 수 */
   uploads: number
+}
+
+const withThem = (e: JournalEntry): boolean => {
+  const met = metOf(e)
+  return !!met && metThem(met.name)
 }
 
 /** 이 업체와 이야기한 것 — 새것부터. 못 닿은 것 · 앞으로 할 일은 아니다 */
@@ -108,21 +117,24 @@ export function careTalks(record: ClientOpsRecord, journal: readonly JournalEntr
     if (e.serviceKey === APPT_DONE_KEY) {
       const name = head.replace(/\s*—\s*했어요.*$/, '').trim()
       const body = rest.join('\n').trim()
-      out.push({ on: e.entryDate, what: name || '약속', text: body === '들은 말은 미팅 기록에 적었어요' ? '' : body, met: isMeetingAppt(name) && !isCallAppt(name) })
+      out.push({ on: e.entryDate, what: name || '약속', text: body === '들은 말은 미팅 기록에 적었어요' ? '' : body, met: withThem(e) })
       continue
     }
     // 제안 뒤 반응은 맞춤 추천 줄이 보여 준다 · 할 일은 끝낸 것도 이야기한 글이 아니다
     if (e.entryType === 'follow_up' || (e.serviceKey ?? '').startsWith('pitch:')) continue
     if (contactRead(head, { call: e.entryType === 'call' }) !== 'talked') continue
-    out.push({ on: e.entryDate, what: e.entryType === 'call' ? '통화' : isMeetingAppt(head) ? '만남' : '이야기', text: e.content.trim(), met: e.entryType !== 'call' && isMeetingAppt(head) && !isCallAppt(head) })
+    out.push({ on: e.entryDate, what: e.entryType === 'call' ? '통화' : isMeetingAppt(head) ? '만남' : '이야기', text: e.content.trim(), met: withThem(e) })
   }
   const seen = new Set<string>()
+  const squash = (t: string) => t.replace(/\s/g, '')
   return out
     .filter((t) => DAY.test(t.on) && t.on <= today)
+    // 같은 만남이 미팅 기록과 약속 결과에 나눠 적힌 것 — 적은 말이 없는 쪽은 뺀다
+    .filter((t) => !t.met || squash(t.text) || !out.some((o) => o !== t && o.met && o.on === t.on && squash(o.text)))
     .sort((a, b) => b.on.localeCompare(a.on) || b.text.length - a.text.length)
     .filter((t) => {
       // 같은 날 · 같은 글이 미팅 기록과 업무 일기에 두 번 — 하나만
-      const key = `${t.on}|${t.text.replace(/\s/g, '').slice(0, 40)}`
+      const key = `${t.on}|${squash(t.text).slice(0, 40)}`
       if (seen.has(key)) return false
       seen.add(key)
       return true
@@ -174,7 +186,7 @@ function asksOf(record: ClientOpsRecord, journal: readonly JournalEntry[], today
   const count = staff?.value ? employeeCountOf(staff.value) : null
   const since = dayOf(staff?.updatedAt)
   if (count === null) out.push({ id: 'staff', kind: 'number', say: '지금 직원은 대표님 빼고 몇 분이세요?', note: '직원 수가 아직 비어 있어요' })
-  else if (since && gap(since, today) >= STAFF_STALE_DAYS) out.push({ id: 'staff', kind: 'number', say: `직원은 그대로 ${count}분이세요?`, note: `${Number(since.slice(5, 7))}월에 적은 수예요` })
+  else if (since && gap(since, today) >= STAFF_STALE_DAYS) out.push({ id: 'staff', kind: 'number', say: count === 0 ? '지금도 직원 없이 혼자 하고 계세요?' : `직원은 그대로 ${count}분이세요?`, note: `${Number(since.slice(5, 7))}월에 적은 수예요` })
   return out
 }
 
@@ -213,7 +225,9 @@ function moneyOf(record: ClientOpsRecord, today: string): CareMoney[] {
 export function buildMeetCare(record: ClientOpsRecord, journal: readonly JournalEntry[], today: string, subsidy: SubsidyBook = EMPTY_SUBSIDY): MeetCare {
   const talks = careTalks(record, journal, today)
   // 오늘 이미 만나고 적은 것은 '지난 만남' 이 아니다
-  const met = talks.find((t) => t.met && t.on < today && gap(t.on, today) <= MET_BACK_DAYS)?.on ?? ''
+  // 미팅 기록 · 약속 결과 · 업무 일기 · 끝낸 '정기 방문' 할 일을 안부 줄과 같은 함수로
+  const last = lastMetOn(record, addDaysLocal(today, -1), journal.flatMap((e) => (e.clientId === record.id ? (metOf(e) ?? []) : [])))
+  const met = last && gap(last, today) <= MET_BACK_DAYS ? last : ''
   // 만남 · 통화는 '지난번 이야기' 에 있다 — 한 일에 한 번 더 세지 않는다
   const works = journal.filter((e) => e.serviceKey !== APPT_DONE_KEY && e.entryType !== 'call')
   const lines = buildMonthNews(record, works, today, NOW_YM, subsidy, met).lines.filter((l) => l.id !== 'meet' && l.id !== 'call')
@@ -223,9 +237,10 @@ export function buildMeetCare(record: ClientOpsRecord, journal: readonly Journal
     talks: talks.slice(0, 3),
     did: lines.filter((l) => l.group === 'did' && l.on).map((l) => l.text),
     didInner: lines.filter((l) => l.group === 'did' && !l.on).map((l) => l.text),
-    doing: lines.filter((l) => l.group === 'doing').map((l) => l.text),
+    doing: lines.filter((l) => l.group === 'doing' && l.on).map((l) => l.text),
     // 다음 약속은 바로 위 줄에 있다
-    next: lines.filter((l) => l.group === 'next' && l.id !== 'appt').map((l) => l.text),
+    next: lines.filter((l) => l.group === 'next' && l.on && l.id !== 'appt').map((l) => l.text),
+    nextInner: lines.filter((l) => (l.group === 'next' || l.group === 'doing') && !l.on && l.id !== 'appt').map((l) => l.text),
     asks: asksOf(record, journal, today),
     todos: todosOf(record, journal, today, appt),
     money: moneyOf(record, today),

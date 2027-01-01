@@ -11,6 +11,7 @@
 import { commandOf, type CommandResult } from '../command/types'
 import type { AssistAnswer, AssistItem } from '../aiAssist/client'
 import type { AssistSection } from '../aiAssist/context'
+import type { RuleSource } from '../ruleFacts'
 import { localDateOf } from '../../lib/appClock'
 
 export const ASSISTANT_MODULE = 'assistant'
@@ -65,6 +66,8 @@ export interface ChatMessage {
   doneTodos?: number[]
   /** 이 답에 같이 보낸 것 한 줄(기억 n · 업체 · 앞선 대화 n …) */
   note?: string
+  /** D-1114 이 답에 같이 보낸 '확인한 기준' 문서 */
+  basis?: RuleSource[]
   /** D-761 말로 시킨 모듈 결과(급여 계산 · 콘텐츠 뽑기 · 일정 — 규칙 계산 그대로) */
   command?: CommandResult
   /** D-883 [다시 쓰기] · [고쳐서 다시 묻기] 로 다시 물은 예전 말 — 지우지 않고 남긴다(흐리게 · '다시 묻기 전') · AI 에 앞선 대화로 보내지 않는다 */

@@ -11,6 +11,7 @@ import { prettyModel } from '../ai/modelLabel'
 import { splitAnswer, type ChatMessage, type Memory } from '../../services/assistant/model'
 import { withoutDoSay } from '../../services/assistant/doSayText'
 import { chatFull } from '../../lib/chatTime'
+import { BasisLine } from '../chat/BasisLine'
 
 /** 말한 때 — 'n월 n일 오전/오후 h:mm'(D-883 — 전에는 시각만 보여 어제 한 말과 오늘 한 말이 갈리지 않았다) */
 export const chatTime = (iso: string) => chatFull(iso)
@@ -164,6 +165,7 @@ export function AssistantMessage({ m, memories, last, act, sentNote, steps }: { 
           ) : null}
         </div>
       ) : null}
+      <BasisLine basis={m.basis} testId="as-basis" />
       <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
         <button type="button" onClick={() => act.copy(s.body)} className="tap t-meta inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold text-slate-600 hover:bg-slate-100" data-testid="as-copy">
           <Copy aria-hidden="true" className="size-3.5" />
