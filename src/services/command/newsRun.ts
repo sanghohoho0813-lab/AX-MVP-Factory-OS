@@ -6,6 +6,7 @@ import { NEWS_CHECKED_ON, NEWS_YEAR, newsAt, newsNow, newsOf, newsSource, tellLi
 import { newsForClient } from '../fundNews'
 import { newsHeard, type NewsAsk } from './newsCommand'
 import { talkNews } from '../talkNews'
+import { AGM_CHECKED_ON, AGM_LAW, AGM_TAX_LAW, agmItems, agmPlanOf, nextAgm, officerList } from '../agm'
 import { STAFF_CHECKED_ON, allStaffSteps, staffCount, staffSteps, staffTalk } from '../staffSteps'
 import type { CommandResult } from './types'
 
@@ -13,6 +14,7 @@ const TELL = { label: '고객에게 알리기', path: '/?greet=law' }
 
 export function newsResult(ask: NewsAsk, today: string, client: ClientOpsRecord | null, sender = ''): CommandResult {
   const base = { kind: 'news', ok: true, heard: [newsHeard(ask)] }
+  if (ask.agm) return ask.agm === 'term' && client ? officerResult(client, newsHeard(ask)) : agmResult(today, client, newsHeard(ask))
   if (ask.staff !== undefined) return staffResult(ask.staff, today, client, newsHeard(ask))
   if (client) {
     const lines = newsForClient(client, today).map((id) => tellLine(id, client, today))
@@ -79,6 +81,52 @@ function staffResult(n: number, today: string, client: ClientOpsRecord | null, h
     ],
     links: client ? [{ label: '업체 열기', path: `/ops/clients/${encodeURIComponent(client.id)}` }] : [],
     says: n ? ['직원 10명 되면 뭐 챙겨야 돼'] : ['직원 5명 되면 뭐가 달라져'],
+    aiText: '',
+  }
+}
+
+/** D-1109 '한솔테크 임원 임기 언제 끝나' — 등기부등본에서 읽은 분마다 끝나는 날 */
+function officerResult(client: ClientOpsRecord, heard: string): CommandResult {
+  const list = officerList(client)
+  const day = (d: string) => `${d.slice(0, 4)}.${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`
+  const first = list[0]
+  return {
+    kind: 'news',
+    ok: true,
+    heard: [client.companyName, heard],
+    title: first ? `${client.companyName} 임원 임기 — ${first.role} ${day(first.ends)}까지${first.meeting ? '(그해 정기총회)' : ''}${list.length > 1 ? ` 외 ${list.length - 1}명` : ''}` : `${client.companyName} 임원 임기가 기록에 없어요 — 등기부등본을 서류함에 올리면 읽어서 채워요`,
+    rows: list.map((o) => ({ label: `${o.role} ${o.name}`, value: `${day(o.ends)}까지${o.meeting ? ' · 정기총회가 끝날 때' : ''}` })),
+    notes: first ? ['연임해도 정한 날부터 2주 안에 등기해요 · 이사 임기는 정관에 2년으로 적힌 회사도 있어요', `${AGM_CHECKED_ON.replace(/-0?/g, '.')} 법 조문 확인 — 상법 제383조 · 제410조 · 제317조`] : [],
+    links: [{ label: first ? '주주총회 안내 글 보기' : '업체 열기', path: first ? `/?greet=agm&only=${encodeURIComponent(client.id)}` : `/ops/clients/${encodeURIComponent(client.id)}?tab=docs` }, ...(first ? [{ label: '업체 열기', path: `/ops/clients/${encodeURIComponent(client.id)}` }] : [])],
+    says: [],
+    aiText: '',
+  }
+}
+
+/** D-1109 주주총회에서 정할 것 · 임원 임기 — `agm` 표 그대로. 업체를 짚으면 그 회사 결산월 · 등기부의 임기로 */
+function agmResult(today: string, client: ClientOpsRecord | null, heard: string): CommandResult {
+  const plan = client ? agmPlanOf(client, today) : null
+  const who = client ? josa(client.companyName, '은/는') : ''
+  const rowOf = (t: string) => {
+    const [label, ...rest] = t.split(' — ')
+    return { label, value: rest.join(' — ') }
+  }
+  const general = { closesOn: `${Number(today.slice(0, 4)) - 1}-12-31`, by: '', mark: '', guess: true, officers: null, termKnown: false, noRetireRule: true, retained: null, small: null }
+  const items = plan ? agmItems(plan) : client && !nextAgm(client, today) ? [] : agmItems(general)
+  const by = plan ? `${Number(plan.by.slice(0, 4)) === Number(today.slice(0, 4)) ? '' : `${plan.by.slice(0, 4)}년 `}${Number(plan.by.slice(5, 7))}월` : ''
+  return {
+    kind: 'news',
+    ok: true,
+    heard: [...(client ? [client.companyName] : []), heard],
+    title: plan ? `${who} ${by}에 정기 주주총회를 열어요${plan.guess ? '(12월 결산으로 봤어요)' : ''}` : client && !items.length ? `${who} 주식회사인지 기록에 없어요 — 법인등록번호를 적으면 그 회사에 맞게 알려 드려요` : '정기 주주총회는 보통 결산이 끝나고 석 달 안에 열어요(12월 결산이면 3월)',
+    rows: items.map(rowOf),
+    notes: [
+      '주주분들께는 2주 전(자본금 10억 원 미만이면 10일 전)까지 알려요 — 작은 회사는 주주 모두가 동의하면 그 절차 없이 열 수 있어요',
+      '감사의 임기는 3년이 아니라 3년 안에 오는 마지막 결산의 정기총회까지예요 · 바뀐 임원은 연임이어도 2주 안에 등기해요',
+      `${AGM_CHECKED_ON.replace(/-0?/g, '.')} 법 조문 확인 — ${AGM_LAW} · ${AGM_TAX_LAW}`,
+    ],
+    links: [...(plan && client ? [{ label: '보낼 글 보기', path: `/?greet=agm&only=${encodeURIComponent(client.id)}` }] : [{ label: '준비할 고객 보기', path: '/?greet=agm' }]), ...(client ? [{ label: '업체 열기', path: `/ops/clients/${encodeURIComponent(client.id)}` }] : [])],
+    says: ['주주총회 준비할 고객 누구야'],
     aiText: '',
   }
 }

@@ -27,6 +27,7 @@ import { expectedRetryMonth, isRetryable, rejectedTwinOf, retryHits } from './gr
 import { applicationFor } from './grants/grantApply'
 import { customerAction, customerLine, customerText } from './customerLine'
 import { usableFactValue } from './customerFacts'
+import { nextAgm } from './agm'
 import { filingCheckOf } from './filingCheck'
 import { filingDate, refundDeadline, yearDatesOf } from './yearDates'
 import { vatTraceOf } from './yearDocs'
@@ -370,6 +371,7 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
 
   // 4. 해마다 돌아오는 날
   const trace = vatTraceOf(record)
+  const agm = contractStageOf(record.status) === 'signed' ? nextAgm(record, today) : null
   for (const d of yearDatesOf(
     {
       type,
@@ -383,7 +385,7 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
     today,
     endYm,
   ))
-    push({ ...d, id: `yd:${d.id}`, kind: d.office ? 'tax' : 'care' })
+    push({ ...d, id: `yd:${d.id}`, kind: d.office ? 'tax' : 'care', ...(agm && d.id.startsWith('meet') && d.month === ymOf(agm.by) ? { path: `/?greet=agm&only=${encodeURIComponent(record.id)}` } : {}) })
 
   // 달마다 — 늦음 → 날짜순 → 달 안 아무 때나
   const months: YearMonth[] = []

@@ -146,6 +146,12 @@ function mergeObject(base: Obj, mine: Obj, theirs: Obj, path: string, out: Merge
       out.splice(i, 1)
       res[k] = [mine[k], theirs[k]].map(String).sort()[1]
     }
+    // 같은 계획을 다른 말로 적은 것 — 들은 말은 나중 것으로(고를 일이 아니다)
+    const said = out.findIndex((c) => c.path === `${path}.said`)
+    if (said >= 0) {
+      out.splice(said, 1)
+      res.said = String(mine.updatedAt ?? '') >= String(theirs.updatedAt ?? '') ? mine.said : theirs.said
+    }
   }
   // D-1052 하는 순서가 있는 업무 — '다음에 할 일' 은 순서에서 나온 글이라 겹쳐도 고르게 하지 않는다(걸음은 하나하나 합친다)
   if (path.startsWith('services.') && Array.isArray(res.steps) && res.steps.length > 0) {

@@ -17,7 +17,7 @@ import { KR_PUBLIC_HOLIDAYS } from '../krHolidays'
 import { todayLocalDate } from '../../lib/appClock'
 import { isCustomerAudience } from '../../config/customerAudience'
 import { hireSaidText, planKindOf, type HireSaid } from '../hirePlanShape'
-import { dropped, hireLoose, hireSaid, notHiring, offForAll, plainDid, plainOff } from './talkHire'
+import { dropped, hireLoose, hireSaid, hireTail, loosened, notHiring, offForAll, plainDid, plainOff } from './talkHire'
 
 export type TalkMode = 'fact' | 'if'
 
@@ -37,6 +37,8 @@ export interface TalkAnswer {
   unsure?: true
   /** 누구든 안 뽑는다는 말('당분간 사람 안 뽑는대') */
   all?: true
+  /** D-1107 같은 이야기에서 또렷이 못 읽은 말 — 전부터 적어 둔 계획이 그대로인지 묻는다(sure 는 방금 적은 계획에도) */
+  loose?: { phrase: string; all: boolean }
   /** 상황 질문의 답은 그대로 둔다('정규직 전환은 안 하신대' 는 계약직이 없다는 말이 아니다) */
   keep?: true
 }
@@ -334,18 +336,26 @@ export function talkAnswers(text: string, today: string = todayLocalDate()): Tal
       const loose = plainOff('contract', c, today) ? {} : { unsure: true as const }
       out.set('contract', was ? { ...was, plan: undefined, step: 'off', ...loose } : { key: 'contract', a: 'yes', mode: 'fact', label: '정규직 전환', phrase: c.slice(0, 60), step: 'off', keep: true, ...loose })
     }
-    if (isCustomerAudience() || read.has(i) || IF.test(c) || UNSURE.test(c)) continue
+    if (isCustomerAudience() || read.has(i)) continue
     // 누구인지 말하지 않은 '정규직 전환은 6월로 늦추신대 · 채용은 5월로 미루신대' — 적어 둔 계획의 때를 옮긴 말
     const key = /정규직/.test(c) ? 'contract' : /채용|뽑/.test(c) && /미루|미뤄|미룬|미뤘|늦추|늦춰|늦춘|연기|당기|당겨|당긴/.test(c) ? 'hireAny' : null
-    const said = key && !out.has(key) && !NEG.test(c) ? hireSaid(key, c, newTopic ? '' : planAfterOf(list, i), today, after) : null
+    const said = key && !out.has(key) && !NEG.test(c) && !IF.test(c) && !UNSURE.test(c) ? hireSaid(key, c, newTopic ? '' : planAfterOf(list, i), today, after) : null
     if (key && said && (key === 'contract' || said.moved)) {
       out.set(key, { key, a: 'yes', mode: 'fact', label: `${key === 'contract' ? '정규직 전환 계획' : TALK_LABEL[key]}${hireSaidText(said, today) ? `(${hireSaidText(said, today)})` : ''}`, phrase: c.slice(0, 60), plan: said, keep: true })
       continue
     }
     // 계획이 달라졌을지 모르는데 또렷이 못 읽은 말 — 적어 둔 계획이 있으면 그대로인지 묻는다
-    const loose = hireLoose(c)
-    if (loose && !out.has(loose)) out.set(loose, { key: loose, a: 'yes', mode: 'fact', label: loose === 'contract' ? '정규직 전환 계획' : TALK_LABEL[loose], phrase: c.slice(0, 60), step: 'check', keep: true })
+    const whole = i > 0 && !read.has(i - 1) && hireTail(c) ? `${list[i - 1]} ${c}` : c
+    const loose = hireLoose(whole, today)
+    if (!loose) continue
+    const was = out.get(loose)
+    const phrase = whole.slice(0, 60)
+    if (!was) out.set(loose, { key: loose, a: 'yes', mode: 'fact', label: loose === 'contract' ? '정규직 전환 계획' : TALK_LABEL[loose], phrase, step: 'check', keep: true })
+    else if (was.step !== 'check') out.set(loose, { ...was, loose: { phrase, all: loosened(c) } })
   }
+  // '청년 두 명 뽑는데 / 한 명은 벌써 구했대' — 누구인지 말하지 않은 못 읽은 말은 방금 읽은 채용 계획에도 걸린다
+  const check = out.get('hireAny')
+  if (check?.step === 'check') for (const [k, t] of out) if (k !== 'hireAny' && HIRE_KEYS.has(k) && t.plan && !t.loose) out.set(k, { ...t, loose: { phrase: check.phrase, all: loosened(check.phrase) } })
   return [...out.values()]
 }
 
@@ -353,7 +363,7 @@ export function talkAnswers(text: string, today: string = todayLocalDate()): Tal
 export function newFacts(answers: readonly TalkAnswer[], stored: (key: QuestionKey) => 'yes' | 'no' | null, fresh: (t: TalkAnswer) => boolean | null = () => false): TalkAnswer[] {
   return answers.filter((t) => {
     if (t.mode !== 'fact') return false
-    const news = t.plan || t.step ? fresh(t) : false
+    const news = t.plan || t.step || t.loose ? fresh(t) : false
     return news ?? false ? true : news !== null && !t.keep && stored(t.key) !== t.a
   })
 }

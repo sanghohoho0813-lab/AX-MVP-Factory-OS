@@ -338,6 +338,9 @@ export function customFactValue(record: ClientOpsRecord, name: string): string {
   return customFactEntries(record).find(([k]) => k.slice(CUSTOM_FACT_PREFIX.length).replace(/\s/g, '').startsWith(want))?.[1] ?? ''
 }
 
+/** 정관에서 읽은 이사 임기(년 · D-382) — 모르면 null */
+export const directorYearsOf = (record: ClientOpsRecord): number | null => Number(/^([1-3])\s*년/.exec(customFactValue(record, '이사 임기'))?.[1] ?? 0) || null
+
 /**
  * D-436 회사 정보 '연구개발비' 칸(재무제표 · 세무조정계산서에서 읽음 — '2025년 1억 3,200만원(재무제표 · 매출의 5.5%)') → 원 · 해.
  * 못 읽으면 null(짐작하지 않는다).
@@ -524,15 +527,18 @@ function writeValue(record: ClientOpsRecord, def: FactDef, value: string): Clien
 /**
  * D-1108 직원 수의 바로 앞 값 — '4명 → 6명' 처럼 문턱을 넘은 것을 알려면 앞 값이 있어야 한다(예전에는 새 값이 앞 값을 지웠다).
  * 같은 날 여러 번 고치면 그날 처음 값이 남는다(글자를 치는 동안의 값 · 잘못 친 값이 앞 값이 되지 않게).
+ * 줄었다가 돌아온 것은 새로 넘은 것이 아니다 — 앞 값은 **그때까지 알던 가장 큰 수**다(12 → 2(잘못 침) → 다음 날 12 · 12 → 명부 4 → 명부 12).
  */
 function staffWas(record: Pick<ClientOpsRecord, 'employeeCount' | 'factMeta'>, key: string, value: string, now: string): Pick<FactMeta, 'was'> {
   if (key !== 'employeeCount') return {}
   const num = (t: string | undefined): string => /\d+/.exec((t ?? '').replace(/,/g, ''))?.[0] ?? ''
+  // '4~5명' 은 5명까지로 알던 것이다(해 · 월은 수가 아니다)
+  const top = (t: string | undefined): number => Math.max(0, ...[...(t ?? '').replace(/,/g, '').matchAll(/\d{1,4}(?!\s*[년월\d])/g)].map((m) => Number(m[0])))
   const was = record.factMeta?.[key]?.was
   const old = num(record.employeeCount)
   const on = localDateOf(now)
   if (!old || old === num(value) || !/^\d{4}-\d{2}-\d{2}$/.test(on) || was?.on === on) return was ? { was } : {}
-  return { was: { value: old, on } }
+  return { was: { value: String(Math.max(top(record.employeeCount) || Number(old), was ? top(was.value) : 0)), on } }
 }
 
 export function withFactValue(

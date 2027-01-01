@@ -66,7 +66,7 @@ export function runFiling(check: Check): void {
   check('FC6e 끝난 고객 · 보관한 업체 · 이야기한 적 없는 잠재고객은 빼거나 꺼 둔 채', filingRows([{ ...grown, id: 'x', archivedAt: at('2027-01-02') }, { ...grown, id: 'y', status: 'waiting' }, { ...grown, id: 'z', status: 'completed' }] as ClientOpsRecord[], season, T).map((r) => `${r.id}:${r.group}`).join() === 'z:other')
   const rows = filingRows([grown], season, T)
   check('FC7 보낸 표시 — 신고서가 다루는 해 · 한 해에 한 창(넘긴 것은 회사마다)', greetNotice(rows[0], season, rows[0].text).mark.id === 'greet:2026-tax' && filingSeason('2027-03-01').id === filingSeason('2027-05-01').id && filingRows([{ ...grown, notices: { 'greet:2026-tax': '2027-02-18' } } as ClientOpsRecord], season, T)[0].sentOn === '2027-02-18')
-  check('FC7b 오늘 차례 — 인사 · 제도 안내 다음 · 지난해 서류보다 먼저', seasonsNow(T).map((s) => s.kind).join() === 'tax,docs', seasonsNow(T).map((s) => s.kind))
+  check('FC7b 오늘 차례 — 인사 · 제도 안내 · 주주총회 준비(D-1109) 다음 · 지난해 서류보다 먼저', seasonsNow(T).map((s) => s.kind).join() === 'agm,tax,docs', seasonsNow(T).map((s) => s.kind))
 
   // 신고가 끝난 뒤 — 신고서
   const told = { ...grown, notices: { 'greet:2026-tax': '2027-02-20' } } as ClientOpsRecord

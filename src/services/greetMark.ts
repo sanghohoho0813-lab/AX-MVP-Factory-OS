@@ -10,8 +10,9 @@ export const GREET_PREFIX = 'greet:'
  * law — D-1079 올해 달라진 것 안내(글은 services/yearNews). 인사는 아니지만 한 분씩 넘기며 보내는 길 · 며칠 쉬는 규칙이 같다
  * docs — D-1082 지난해 서류 부탁(글은 services/yearDocs). 보낸 표시는 서류함의 요청 기록에만 남는다
  * tax — D-1101 세금 신고 전 확인(글은 services/filingCheck). 열쇠의 해는 그 신고서가 다루는 해다(2026년분 → greet:2026-tax)
+ * agm — D-1109 정기 주주총회 준비(글은 services/agm). 열쇠의 해는 결산한 해다(2026년 결산 → greet:2026-agm)
  */
-export const GREET_WORD = { year: '새해 인사', seol: '설 인사', chuseok: '추석 인사', law: '올해 달라진 것 안내', docs: '지난해 서류 부탁', tax: '세금 신고 전 확인' } as const
+export const GREET_WORD = { year: '새해 인사', seol: '설 인사', chuseok: '추석 인사', law: '올해 달라진 것 안내', docs: '지난해 서류 부탁', tax: '세금 신고 전 확인', agm: '주주총회 준비 안내' } as const
 export type GreetKind = keyof typeof GREET_WORD
 
 export const isGreetKey = (key: string): boolean => key.startsWith(GREET_PREFIX)

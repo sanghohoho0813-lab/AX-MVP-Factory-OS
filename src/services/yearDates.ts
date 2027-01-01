@@ -87,7 +87,7 @@ const VAT_PAYS = /제조|인테리어|소프트웨어|프로그램|개발|시스
 /** 업종 글만 보고 부가세를 안 내는 곳으로 볼 수 있나 — 1년 일정표 · 지난해 서류 부탁 · 정책자금 신청 서류가 같이 쓴다 */
 export const looksVatFree = (work: string): boolean => VAT_FREE.test(work) && !VAT_PAYS.test(work)
 /** 주주총회가 없는 법인 */
-const NO_SHARES = /유한|\(유\)|조합|재단|사단|학교|교회/
+export const NO_SHARES = /유한|\(유\)|조합|재단|사단|학교|교회/
 
 /** 이 회사의 1년 — from 이 속한 달부터 until 달 앞까지(YYYY-MM). 어떤 사업자인지 모르면 아무것도 적지 않는다 */
 export function yearDatesOf(c: YearDateCtx, from: string, until: string): YearDate[] {

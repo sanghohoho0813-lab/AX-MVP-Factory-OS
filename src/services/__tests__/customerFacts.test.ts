@@ -2386,7 +2386,8 @@ await (async () => {
   const terms = officerTerms(REG)
   check('D-380 임원 임기: 마지막 중임부터 3년 · 대표이사 · 사내이사 같은 사람은 대표이사 하나 · 사임한 사람은 빠짐 · 끝나는 날 순서', JSON.stringify(terms.map((t) => `${t.role}:${t.name}:${t.start}:${t.ends}`)) === '["대표이사:박지훈:2023-03-02:2026-03-02","감사:최감사:2024-03-25:2027-03-25"]', JSON.stringify(terms))
   const val = officerTermsValue(terms)
-  check('D-380 회사 정보 글 → 다시 읽기(사람마다 끝나는 날)', val === '대표이사 박지훈 2023-03-02 중임 · 3년이면 2026-03-02 만료 / 감사 최감사 2024-03-25 취임 · 3년이면 2027-03-25 만료' && JSON.stringify(officerTermsOf(val)) === '[{"role":"대표이사","name":"박지훈","start":"2023-03-02","ends":"2026-03-02"},{"role":"감사","name":"최감사","start":"2024-03-25","ends":"2027-03-25"}]', val)
+  // D-1109 감사의 임기는 3년이 아니라 3년 안에 오는 마지막 결산의 정기총회까지다(상법 제410조) — 12월 결산이면 3월 말일
+  check('D-380 회사 정보 글 → 다시 읽기(사람마다 끝나는 날)', val === '대표이사 박지훈 2023-03-02 중임 · 3년이면 2026-03-02 만료 / 감사 최감사 2024-03-25 취임 · 정기총회까지 2027-03-31 만료' && JSON.stringify(officerTermsOf(val)) === '[{"role":"대표이사","name":"박지훈","start":"2023-03-02","ends":"2026-03-02"},{"role":"감사","name":"최감사","start":"2024-03-25","ends":"2027-03-31"}]', val)
   const cand = factCandidatesFromDocText('corporateRegistry', REG, 'r').find((c) => c.key === 'cf:임원 임기')
   check('D-380 등기부 올리기 → "임원 임기" 칸 후보(사람 묶음)', cand?.value === val && cand.group === 'people', JSON.stringify(cand))
   const rec = normalizeClientOps({ id: 'of380', companyName: '주식회사 가나테크', createdAt: NOW, updatedAt: NOW, customFields: [{ id: 'ot', group: 'people', label: '임원 임기', value: val }] } as never)
@@ -2432,7 +2433,7 @@ await (async () => {
   const val = '대표이사 박지훈 2024-03-02 중임 · 3년이면 2027-03-02 만료 / 감사 최감사 2024-03-25 취임 · 3년이면 2027-03-25 만료'
   const rec = normalizeClientOps({ id: 'of382', companyName: '주식회사 가나테크', createdAt: NOW, updatedAt: NOW, customFields: [{ id: 'ot', group: 'people', label: '임원 임기', value: val }, { id: 'it', group: 'people', label: '이사 임기(정관)', value: '2년' }] } as never)
   const ev = buildClientSchedule(rec, '2026-02-20').filter((e) => e.id.includes(':officer:'))
-  check('D-382 정관 2년 → 대표이사 중임 등기 2026-03-02(이사만 · 감사는 그대로 2027-03-25) · 설명에 정관 임기 2년', ev.length === 2 && ev[0].date === '2026-03-02' && /정관 임기 2년/.test(ev[0].detail) && ev[1].date === '2027-03-25' && /정관 임기 확인/.test(ev[1].detail), JSON.stringify(ev.map((e) => [e.date, e.detail])))
+  check('D-382 정관 2년 → 대표이사 중임 등기 2026-03-02(이사만 · 감사는 정기총회까지 2027-03-31) · 설명에 정관 임기 2년', ev.length === 2 && ev[0].date === '2026-03-02' && /정관 임기 2년/.test(ev[0].detail) && ev[1].date === '2027-03-31' && /정기총회가 끝날 때까지/.test(ev[1].detail), JSON.stringify(ev.map((e) => [e.date, e.detail])))
   const base = normalizeClientOps({ id: 'er382', companyName: '대전정밀(주)', businessNumber: '124-81-00998', createdAt: NOW, updatedAt: NOW, customFields: [{ id: 'rl', group: 'identity', label: '받은 공제 · 감면 2025년', value: '법인세 신고서에 공제 · 감면 없음' }] } as never)
   const f = clientFacts(base, new Date('2026-10-31T00:00:00'))
   const ry = reliefYears(base, f, '2026-10-31')

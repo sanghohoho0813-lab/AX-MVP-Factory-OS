@@ -48,7 +48,7 @@ import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { dateAsk, nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick, docDate, docDateLike, type DocDate } from './tickCommand'
-import { filingAsk, greetAsk, greetPath, yearDocsAsk } from './greetCommand'
+import { agmAsk, agmTellAsk, filingAsk, greetAsk, greetPath, yearDocsAsk } from './greetCommand'
 import { taxPackAsk } from './taxPackCommand'
 import { pastDateOf, deleteHowAsk, memoCommand, moneyFirstSay, moneyFixCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyFix, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
@@ -603,6 +603,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-1079 올해 달라진 것 — '올해 최저임금 얼마야 · 국민연금 몇 프로야 · 올해 뭐 달라졌어'(공식 문서로 확인한 표 그대로 · 계산 · 콘텐츠 · 적는 말은 아래 길)
   const news = negated(text) ? null : newsAsk(text, ctx.today, named.length || !ctx.focusClientId || !/해당|알려\s*(?:드릴|줄)/.test(text) ? named : [ctx.focusClientId])
   if (news) return { kind: 'news', ask: news }
+  // D-1109 '주주총회 준비할 고객 누구야 · 한솔테크 주총 안내 써 줘'(창) · '주주총회에서 뭐 정해야 돼 · 임원 임기 언제 끝나'(한 장)
+  if (!negated(text) && named.length <= 1) {
+    if (agmTellAsk(text)) return { kind: 'open', path: greetPath('agm', named[0] ?? ''), label: '주주총회 준비 안내', heard: '주주총회 준비할 고객 보기', toast: '총회에서 정하실 것을 회사마다 골랐어요 — 보낸 분은 [보냈어요] 로 적어요' }
+    if (agmAsk(text)) return { kind: 'news', ask: { ids: [], agm: /임기/.test(text) ? 'term' : 'meet', ...(named[0] ? { clientId: named[0] } : {}) } }
+  }
   // D-1108 '직원 5명 되면 뭐 달라져 · 한솔테크 직원 늘면 뭐 챙겨야 돼' — 직원 수 문턱 표 그대로
   const staff = negated(text) ? null : staffAsk(text, named)
   if (staff) return { kind: 'news', ask: { ids: [], ...staff } }

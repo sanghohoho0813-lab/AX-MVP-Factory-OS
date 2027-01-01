@@ -42,4 +42,22 @@ export function filingAsk(text: string): boolean {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[.!~?]+$/, '')
   return t.length >= 8 && t.length <= 44 && TAX.test(t) && !/(?:해야|하는\s*법|어떻게|뭐|뭘|무엇)/.test(t) && !NOT_FILING.test(t) && (DOCS_ASK.test(t) || /(?:확인|점검|거|것)$|(?:글|문구|문자|쪽지|안내|카톡)(?:을|를|좀|도)?\s*(?:좀\s*)?(?:줘|줄래|주세요|보여\s*줘|만들어\s*줘|써\s*줘)?$/.test(t))
 }
+/**
+ * D-1109 '주주총회 준비할 고객 누구야 · 주총 안내 보내자 · 한솔테크 주주총회 안내 써 줘' — 주주총회 준비 안내 창(오늘 ?greet=agm).
+ * '주주총회에서 뭐 정해야 돼' 처럼 무엇인지 묻는 말은 표 한 장(agmAsk).
+ */
+const AGM = /(?:정기\s*)?(?:주주\s*총회|주총)/
+const NOT_AGM = /릴스|쇼츠|숏츠|틱톡|스레드|블로그|포스팅|콘텐츠|컨텐츠|카드\s*뉴스|인스타|유튜브|영상|캡션|글감|홍보|의사록\s*(?:써|만들|작성)|일정|할\s*일|메모|기록|적어|넣어/
+export function agmTellAsk(text: string): boolean {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[.!~?]+$/, '')
+  if (t.length < 5 || t.length > 44 || !AGM.test(t) || NOT_AGM.test(t) || /어떻게|하는\s*법/.test(t)) return false
+  return /(?:안내|문구|글|문자|카톡|준비)(?:를|을|도|좀|할|해야\s*할|하는)?\s*(?:글|문구)?\s*(?:(?:고객|거래처|업체|대표님|분)(?:들)?(?:한테|에게|께)?\s*)?(?:보내\s*(?:줘|자)|보낼|돌리자|돌려\s*줘|열어\s*줘|보여\s*줘|써\s*줘|만들어\s*줘|알려\s*줘|누구|어디|몇)/.test(t) || /(?:주주\s*총회|주총)\s*(?:여는|하는|있는|앞둔|준비할|챙길)\s*(?:고객|업체|곳|분)/.test(t)
+}
+/** '정기 주주총회에서 뭐 정해야 돼 · 주총 때 챙길 거 뭐야 · 주주총회 언제까지 해야 돼 · 한솔테크 임원 임기 언제 끝나' */
+export function agmAsk(text: string): boolean {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[.!~?]+$/, '')
+  if (t.length < 5 || t.length > 44 || NOT_AGM.test(t)) return false
+  if (AGM.test(t)) return /(?:뭐|뭘|무엇|무슨|언제까지|어떤)/.test(t) && !/어떻게|왜|얼마/.test(t)
+  return /(?:임원|이사|감사|대표이사|대표님)\s*(?:의\s*)?임기(?:가|는|은)?\s*(?:언제|며칠|얼마나|몇|끝나|만료)/.test(t)
+}
 export const greetPath = (kind: GreetKind | 'holiday', clientId = ''): string => `/?greet=${kind}${clientId ? `&only=${encodeURIComponent(clientId)}` : ''}`

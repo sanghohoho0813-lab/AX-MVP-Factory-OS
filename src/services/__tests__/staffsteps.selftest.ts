@@ -99,5 +99,17 @@ const m = mergeClientEdits(base(), grow(base(), '6명'), { ...base(), nextAction
 ok(m.conflicts.length === 0 && m.merged.factMeta?.employeeCount?.was?.value === '4', '다른 기기 고침과 합쳐도 앞 값이 남는다', JSON.stringify(m.conflicts))
 ok(staffKey(5) === 'staff:5', '열쇠')
 
+/* ── 검토에서 나온 것 ── */
+{
+  const typo = grow(grow(base({ employeeCount: '12명' }), '2명', '2027-02-01'), '12명', '2027-02-02')
+  ok(!staffLetter(typo, '2027-02-03'), '12 → 2(잘못 침) → 다음 날 12 는 새로 넘은 것이 아니다', JSON.stringify(typo.factMeta?.employeeCount?.was))
+  ok(!staffLetter(grow(grow(base({ employeeCount: '10명' }), '9명', '2027-02-01'), '10명', '2027-02-05'), '2027-02-06'), '10 → 9 → 10')
+  ok(!staffLetter(grow(base({ employeeCount: '4~5명' }), '5명'), TODAY), "'4~5명' → '5명'")
+  ok(!!staffLetter(grow(grow(base({ employeeCount: '4명' }), '3명', '2027-02-01'), '6명', '2027-02-05'), '2027-02-06'), '줄었다가 더 늘어 처음 넘은 것은 알린다')
+  const maker = base({ employeeCount: '18명', industry: '제조업 / 금속가공' })
+  ok(!staffLetter(grow(maker, '55명'), TODAY)?.ids.includes('staff:20') && !!staffLetter(grow(maker, '25명'), TODAY)?.ids.includes('staff:20'), '안전보건관리담당자는 20명 이상 50명 미만만')
+  ok(staffTalk(base({ employeeCount: '60명', industry: '제조업 / 금속가공' }), TODAY).every((t) => t.at !== 20), '만나서 할 말도 50명 미만만')
+}
+
 console.log(`staffsteps: ${pass} 통과 · ${fail} 실패`)
 if (fail) process.exit(1)

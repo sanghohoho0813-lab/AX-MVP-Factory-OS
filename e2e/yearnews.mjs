@@ -138,7 +138,7 @@ for (const width of [390, 1440]) {
   await b.ctx.close()
   const c = await open(390, '2027-03-15')
   await c.page.waitForTimeout(1500)
-  check('YN4 3월에는 칩 0', (await c.page.getByTestId('today-greet').count()) === 0)
+  check('YN4 3월에는 제도 안내 칩 0(주주총회 준비가 뜰 수 있다)', !/올해 달라진/.test(await c.page.getByTestId('today-greet').first().innerText({ timeout: 300 }).catch(() => '')))
   await c.page.goto(`${BASE}/?greet=law`)
   check('YN4 2월에도 말 · 주소로는 열림', await sheet(c.page).waitFor({ timeout: 15_000 }).then(() => true, () => false))
   await c.ctx.close()

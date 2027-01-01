@@ -63,7 +63,7 @@ export function runYearDocs(check: Check): void {
   const rows = greetRows([old, { ...solo, status: 'completed' }, rec({ id: 'c3', companyName: '신규상담', status: 'waiting' }), { ...old, id: 'c4', archivedAt: at('2026-12-01') }], season, T)
   check('YD18 계약 중은 켠 채 · 끝난 고객은 그 밖에 · 상담 전 · 보관은 없음', rows.map((r) => `${r.id}:${r.group}`).join() === 'c1:client,c2:other' && /계약 끝남/.test(rows[1].why), rows.map((r) => [r.id, r.group, r.why]))
   // 세금 신고 전 확인은 결산월마다 때가 달라 늘 차례에 있다(보낼 곳이 있는 날에만 보인다 — filingCases)
-  const kinds = (t: string) => seasonsNow(t).filter((s) => s.kind !== 'tax').map((s) => s.kind).join()
+  const kinds = (t: string) => seasonsNow(t).filter((s) => s.kind !== 'tax' && s.kind !== 'agm').map((s) => s.kind).join()
   check('YD19 오늘 화면의 차례 — 1/20 달라진 것 먼저 · 2/12 · 4/10 · 7/10 은 서류 · 3월 · 6월은 없음', kinds(T) === 'law,docs' && kinds('2027-02-12') === 'docs' && kinds('2027-04-10') === 'docs' && kinds('2027-07-10') === 'docs' && kinds('2027-03-20') === '' && kinds('2027-06-10') === '', ['2027-01-20', '2027-02-12', '2027-04-10', '2027-07-10', '2027-03-20', '2027-06-10'].map(kinds))
   check('YD20 말로 열면 아무 때나 · 인사 기록으로 세지 않는다', greetSeasonNext('2027-03-20', 'docs')?.id === 'ydocs:2027-a' && !isGreetLog(requestSentText({ items: [{ label: '재무제표', where: '' }] })) && GREET_WORD.docs === '지난해 서류 부탁')
 

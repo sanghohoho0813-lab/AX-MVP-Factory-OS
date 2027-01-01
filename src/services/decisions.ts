@@ -54,7 +54,7 @@ import { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter, type Decisi
 import { isRetryable, rejectReasonText, retryHits } from './grants/grantRetry'
 import { applyAsks, withApplyAnswer, type ApplyAnswer } from './grants/applyFollow'
 import { customerWho } from './customerWho'
-import { planAskId, planAsks, planInfo, planTitle, planWhat, withPlanApplied, withPlanOff, withPlanStill } from './hirePlan'
+import { planAskId, planAsks, planInfo, planTitle, planWhat, withPlanApplied, withPlanNotYet, withPlanOff, withPlanStill } from './hirePlan'
 import { planWhenText } from './hirePlanShape'
 export { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter }
 export type { DecisionKind }
@@ -176,7 +176,9 @@ export type DecisionTouch = ReadonlyMap<string, ContactTouch> | null
 
 /** 업체 하나의 결정 거리 — 이미 답한 것은 뺀다 */
 export function buildDecisions(record: ClientOpsRecord, today: string, notices: readonly GrantNotice[], usable: (key: string) => boolean = () => true, touch: DecisionTouch = null): Decision[] {
-  if (record.archivedAt !== null || contractStageOf(record.status) === 'closed') return []
+  // D-1107 일을 마친 고객에게도 채용 계획 안내는 나간다 — 그래서 그 물음만은 여기서도 묻는다(떠난 곳은 planAsks 가 뺀다)
+  const closed = contractStageOf(record.status) === 'closed'
+  if (record.archivedAt !== null || (closed && !planAsks(record, today).length)) return []
   const answered = record.decided ?? {}
   const out: Decision[] = []
   const base = { clientId: record.id, clientName: record.companyName }
@@ -607,10 +609,10 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
               title: p.toldDoneOn ? `${planWhat(p)} — ${info.dayLabel}이 언제인가요?` : `${at}${planWhat(p)} — ${info.ask}`,
               why: p.toldDoneOn ? `이미 하셨다고 들었어요 — ${p.kind === 'youth' ? '뽑은 날을 알아야 신청 기한을 챙겨요' : '날짜를 적으면 그 뒤에 챙길 것을 알려 드려요'}` : `${planWhenText(p.when, today)}에 하신다고 들은 계획이에요 — ${p.kind === 'youth' ? '뽑은 날을 알아야 신청 기한을 챙겨요' : '그대로 하셨는지 · 미뤄졌는지 확인해 주세요'}`,
               yesLabel: p.toldDoneOn ? '날짜 적기' : `네, ${info.did} — 날짜 적기`,
-              noLabel: '아직이에요',
+              noLabel: p.toldDoneOn ? '아직 안 하셨어요' : '아직이에요',
               yesPath: path,
               rank: 15,
-              noText: '그대로 두었어요 — 2주 뒤에 다시 물어요(미뤄졌으면 계획에서 때를 고쳐 주세요)',
+              noText: p.toldDoneOn ? '아직인 계획으로 되돌렸어요 — 때가 되면 챙길 것을 알려 드려요' : '그대로 두었어요 — 2주 뒤에 다시 물어요(미뤄졌으면 계획에서 때를 고쳐 주세요)',
             })
           : q.kind === 'apply'
             ? push({
@@ -843,7 +845,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     }
   }
 
-  return out.sort((a, b) => a.rank - b.rank)
+  return (closed ? out.filter((d) => d.kind === 'hire') : out).sort((a, b) => a.rank - b.rank)
 }
 
 /** D-303: 주주 관계 고르기(대표 본인 · 가족 · 임원 · 법인) — '관계 없음' 은 [아니에요] */
@@ -999,6 +1001,7 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
       if (after === next) return record
       next = after
     } else if (!(next.hirePlans ?? []).some((p) => p.id === (d.effect as { planId: string }).planId)) return record
+    else if (d.effect.ask === 'done') next = withPlanNotYet(next, d.effect.planId, now)
   } else if (d.effect.type === 'recheck' && answer === 'no') {
     next = withRecheckFacts(next, d.effect.items, d.effect.logId, now)
   } else if (d.effect.type === 'recheck' && answer === 'yes') {

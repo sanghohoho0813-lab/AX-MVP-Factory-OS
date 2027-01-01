@@ -139,8 +139,8 @@ export function withPlan(record: ClientOpsRecord, input: PlanInput, at: string, 
   if (input.maybe) row.recheck = { on: localDateOf(at) || at.slice(0, 10), said: (input.said ?? '').slice(0, 80), maybe: true }
   // 누구를 뽑는지가 바뀌면 신청할 것도 다르다 — 예전 갈래로 낸 참여 신청은 이 계획의 것이 아니다
   if (was && was.kind !== input.kind) delete row.appliedOn
-  // 때를 새로 적었으면 '이미 뽑으셨대' 는 이 계획 이야기가 아니다
-  if (was && was.when !== input.when) delete row.toldDoneOn
+  // 때를 새로 적었거나 사람이 창에서 고쳐 저장했으면 '이미 뽑으셨대' 는 이 계획 이야기가 아니다
+  if (was && (was.when !== input.when || !input.said)) delete row.toldDoneOn
   const next = put(record, was ? list.map((p) => (p.id === was.id ? row : p)) : [row, ...list])
   // '직원 채용' 이 '청년 채용' 으로 정해졌으면 예전 답(직원 채용 계획)은 거둔다
   const done = was && was.kind !== input.kind ? settleAnswer(next, was.kind, at, null) : next
@@ -208,7 +208,7 @@ function sameSaid(record: Partial<Pick<ClientOpsRecord, 'hirePlans'>>, said: Hir
   return open.find((p) => hiring(p.kind) && p.kind !== 'hire' && ((!!said.when && p.when === said.when && (!said.count || !p.count || p.count === said.count)) || (!said.when && !!said.count && p.count === said.count)))
 }
 
-type Heard = Pick<TalkAnswer, 'key' | 'a' | 'plan' | 'phrase' | 'step' | 'unsure' | 'all'>
+type Heard = Pick<TalkAnswer, 'key' | 'a' | 'plan' | 'phrase' | 'step' | 'unsure' | 'all' | 'loose'>
 
 /** 이 말이 가리키는 남은 계획 — '당분간 사람 안 뽑는대' 는 누구를 뽑는 계획이든 · 누구인지 말했으면 그 갈래만 */
 function aimedAt(record: Partial<Pick<ClientOpsRecord, 'hirePlans'>>, kind: HirePlanKind, phrase: string): HirePlan[] {
@@ -247,11 +247,17 @@ export function withPlanStill(record: ClientOpsRecord, id: string, at: string): 
   return answerYes(put(record, rows), p.kind, at)
 }
 
+/** '아직 안 하셨어요' — 이미 뽑으셨다고 들은 것이 아니었다. 표시를 거둬 예전처럼 챙긴다 */
+export function withPlanNotYet(record: ClientOpsRecord, id: string, at: string): ClientOpsRecord {
+  if (!(record.hirePlans ?? []).some((x) => x.id === id && x.status === 'planned' && x.toldDoneOn)) return record
+  return put(record, (record.hirePlans ?? []).map((x) => (x.id === id ? { ...x, toldDoneOn: undefined, updatedAt: at } : x)))
+}
+
 /** 들은 말에 아직 기록에 없는 것이 있는가 — 적어도 달라지는 것이 없으면 적자고 하지 않는다. null 은 이미 더 또렷이 적힌 계획('직원 2명 3월에' ↔ 적어 둔 '청년 2명 3월') */
 export function heardIsNew(record: Partial<Pick<ClientOpsRecord, 'hirePlans'>>, t: Heard, at: string = new Date().toISOString()): boolean | null {
-  if (!planKindOf(t.key) || isCustomerAudience() || (!t.plan && !t.step)) return false
+  if (!planKindOf(t.key) || isCustomerAudience() || (!t.plan && !t.step && !t.loose)) return false
   const same = t.plan && !t.plan.moved && !t.plan.flip ? sameSaid(record, t.plan) : undefined
-  if (same && same.kind !== t.plan?.kind) return null
+  if (same && same.kind !== t.plan?.kind && !t.loose) return null
   return withHeardPlan(record as ClientOpsRecord, t, at) !== record
 }
 
@@ -260,9 +266,22 @@ export function heardIsNew(record: Partial<Pick<ClientOpsRecord, 'hirePlans'>>, 
  * 또렷하지 않은 말은 계획을 바꾸지 않고 '그대로인지 확인' 만 걸어 둔다 — 그동안 고객 안내는 나가지 않는다. 달라질 것이 없으면 받은 기록 그대로.
  */
 export function withHeardPlan(record: ClientOpsRecord, t: Heard, at: string): ClientOpsRecord {
+  const next = heardPlan(record, t, at)
+  const kind = planKindOf(t.key)
+  if (!kind || !t.loose) return next
+  // 같은 이야기에서 못 읽은 말이 더 있다 — 전부터 있던 계획(마음이 바뀐 말이면 방금 적은 계획도)이 그대로인지
+  const before = new Set(openPlans(record).map((p) => p.id))
+  const was = new Map((record.hirePlans ?? []).map((p) => [p.id, p]))
+  const list = aimedAt(next, kind, t.loose.phrase).filter((p) => t.loose?.all || (before.has(p.id) && was.get(p.id) === p))
+  return withRecheck(next, list, t.loose.phrase, at)
+}
+function heardPlan(record: ClientOpsRecord, t: Heard, at: string): ClientOpsRecord {
   const kind = planKindOf(t.key)
   if (!kind) return record
   const today = localDateOf(at) || at.slice(0, 10)
+  // '아직 안 뽑으셨대' — 이미 뽑으셨다고 들었던 계획이 있으면 그 표시를 거두고, 계획이 그대로인지부터 묻는다
+  const notYet = /아직/.test(t.phrase) && t.step !== 'did' ? aimedAt(record, kind, t.phrase).filter((p) => p.toldDoneOn) : []
+  if (notYet.length) return withRecheck(notYet.reduce((r, p) => withPlanNotYet(r, p.id, at), record), notYet.map((p) => ({ ...p, toldDoneOn: undefined })), t.phrase, at)
   if (t.step === 'check') return withRecheck(record, aimedAt(record, kind, t.phrase), t.phrase, at)
   if (t.step === 'off') {
     // '경력직은 안 뽑으신대' 는 청년 채용 계획과 다른 이야기다 — 누구든 안 뽑는다는 말(all)일 때만 모두
@@ -285,7 +304,7 @@ export function withHeardPlan(record: ClientOpsRecord, t: Heard, at: string): Cl
   const change = (p: HirePlan, when: string): ClientOpsRecord => withPlan(record, { kind: said.kind === 'hire' ? p.kind : said.kind, count: said.count ?? p.count, when, said: t.phrase }, at, p.id)
 
   const had = said.moved || said.flip ? undefined : sameSaid(record, said)
-  if (had && !(said.unsure && had.when && said.seen?.some((m) => m !== had.when.slice(0, 7)))) return record
+  if (had && !(had.when && (said.vague || (said.unsure && said.seen?.some((m) => m !== had.when.slice(0, 7)))))) return record
   if (had) return withRecheck(record, [had], t.phrase, at)
   // 말을 고쳐 말했다 · 마음이 바뀐 말이 섞였다 — 있던 계획이 그대로인지 묻는다(없던 계획이면 맞는지 묻는 줄로)
   if (said.flip) {
@@ -330,6 +349,15 @@ export function gatheredPlans(keep: ClientOpsRecord, from: ClientOpsRecord): Pic
   const mine = [...(keep.hirePlans ?? [])]
   const notices: Record<string, string> = {}
   for (const p of from.hirePlans ?? []) {
+    // 같은 계획이 한쪽에서는 이미 끝났거나 내려졌으면 — 나중에 적은 쪽이 맞다(끝난 계획으로 안내가 다시 나가지 않게)
+    const other = mine.findIndex((x) => x.id !== p.id && x.status !== p.status && (x.status === 'planned' || p.status === 'planned') && x.kind === p.kind && x.when === p.when && x.count === p.count)
+    if (other >= 0) {
+      const [open, ended] = mine[other].status === 'planned' ? [mine[other], p] : [p, mine[other]]
+      if (ended.updatedAt >= open.updatedAt) {
+        mine[other] = { ...ended, id: mine[other].id }
+        continue
+      }
+    }
     const at = mine.findIndex((x) => x.id === p.id || (x.status === p.status && x.kind === p.kind && x.when === p.when && x.count === p.count && (x.doneOn ?? '') === (p.doneOn ?? '')))
     const sent = from.notices?.[planNoticeKey(p)]
     if (at >= 0) {
@@ -379,12 +407,17 @@ function planHead(p: HirePlan, today: string): string {
   return `${at}${n ? `${who}${n}을` : josa(who, '을/를')} 새로 뽑으실 계획이라고 하셔서`
 }
 
+/** 우선지원대상기업인지부터 볼 직원 수 — 가장 작은 업종의 상한(100명) */
+const BIG_STAFF = 100
 const LAID_OFF = '최근 석 달 안에 회사 사정으로 그만둔 분(권고사직 포함)이 계셨다면 함께 알려 주세요. 그런 일이 있으면 받기 어려운 지원금이 있습니다.'
 const RECHECK = '지난 안내를 기준으로 적었습니다. 올해 기준은 다시 확인해서 알려 드리겠습니다.'
 
 /** 뽑기 전에 챙기실 것 — 계획 하나의 줄(고객 글 · 창이 같이 쓴다 · 금액 · 약속 0) */
 export function planLines(record: Pick<ClientOpsRecord, 'employeeCount' | 'businessAddress'>, p: Pick<HirePlan, 'kind' | 'when' | 'appliedOn'>, today: string): string[] {
   const all = ruleLines(record, p, today)
+  // 직원이 많은 회사는 중소기업(우선지원대상기업)인지부터 — 규모에 따라 이 지원금이 안 되거나 금액이 다르다(D-980 과 같은 말)
+  const n = staffOf(record)
+  if (n !== null && n >= BIG_STAFF && p.kind !== 'disabled') all.push('직원이 많은 회사는 고용보험의 우선지원대상기업(업종마다 정해진 규모 이하이거나 중소기업)인지 먼저 확인해야 합니다. 아니면 받기 어렵거나 기준이 다릅니다.')
   // 참여 신청을 이미 냈으면 '먼저 신청하세요' 대신 승인부터
   return p.appliedOn && planInfo(p.kind).applyFirst
     ? [`${planInfo(p.kind).programName} 참여 신청은 내신 것으로 알고 있습니다. 승인이 났는지 확인하시고, ${p.kind === 'convert' ? '승인 뒤에 정규직으로 바꿔 주세요' : '승인 뒤에 출근하시게 해 주세요'}.`, ...all.slice(1)]
@@ -555,7 +588,8 @@ export function planAsks(record: ClientOpsRecord, today: string): PlanAsk[] {
     }
     if (p.status !== 'planned') continue
     if (p.recheck && !p.toldDoneOn) {
-      out.push({ kind: 'still', plan: p, on: p.recheck.on, days: 300 + gap(p.recheck.on, today) })
+      // 그대로인지 모르는 동안은 안내가 멈춰 있다 — 무엇보다 먼저 묻는다
+      out.push({ kind: 'still', plan: p, on: p.recheck.on, days: 3000 + gap(p.recheck.on, today) })
       continue
     }
     if (p.toldDoneOn) {
@@ -580,9 +614,9 @@ export function planAsks(record: ClientOpsRecord, today: string): PlanAsk[] {
   return out.sort((a, b) => b.days - a.days)
 }
 
-/** 물음의 이름 — 그 계획 · 그 때마다(때를 옮기면 새로 묻는다) */
+/** 물음의 이름 — 그 계획 · 그 때마다(때를 옮기면 새로 묻는다 · 같은 날 '그대로예요' 라고 답한 뒤에 또 흔들리는 말을 들었으면 그것도 새로) */
 /** 때를 묻는 것은 들은 날부터 30일마다('아직' 이라고 한 다음 날이 새 달이라고 또 묻지 않는다) */
-export const planAskId = (a: PlanAsk, today: string): string => (a.kind === 'when' ? `hire:when:${a.plan.id}@${Math.floor(gap(a.on, today) / 30)}` : `hire:${a.kind}:${a.plan.id}@${a.on}`)
+export const planAskId = (a: PlanAsk, today: string): string => (a.kind === 'when' ? `hire:when:${a.plan.id}@${Math.floor(gap(a.on, today) / 30)}` : `hire:${a.kind}:${a.plan.id}@${a.kind === 'still' ? a.plan.updatedAt.slice(0, 16) : a.on}`)
 
 /* ------------------------------------------------------------------ */
 /* 일정 · 1년 일정표 · 대본                                               */
@@ -604,9 +638,10 @@ export function planDates(record: ClientOpsRecord, today: string): PlanDate[] {
   const out: PlanDate[] = []
   for (const p of record.hirePlans ?? []) {
     const info = planInfo(p.kind)
-    if (p.status === 'planned' && p.when && planEnd(p) >= today) {
+    // 계획인지 아직 모르는 것은 달력에 '예정' 이라고 적지 않는다
+    if (p.status === 'planned' && p.when && planEnd(p) >= today && !p.recheck?.maybe) {
       const first = info.applyFirst && !p.appliedOn && !planOut(record, p.kind)
-      out.push({ id: `plan:${p.id}`, on: planStart(p), title: `${planWhat(p)} 예정`, detail: first ? `${p.kind === 'convert' ? '바꾸기' : '뽑기'} 전에 신청할 것부터` : '', hard: false, loose: p.when.length === 7 })
+      out.push({ id: `plan:${p.id}`, on: planStart(p), title: `${planWhat(p)} 예정`, detail: p.recheck ? '그대로인지 먼저 확인' : first ? `${p.kind === 'convert' ? '바꾸기' : '뽑기'} 전에 신청할 것부터` : '', hard: false, loose: p.when.length === 7 })
     }
     const a = planAfter(record, p, today)
     if (a) out.push({ id: `after:${p.id}`, on: a.until, title: `${info.programName} 참여 신청 — ${planWhenText(p.doneOn ?? '', today)}에 뽑은 ${people(p)}`, detail: a.guess ? '지난해 기준 · 올해 지침으로 확인' : '뽑은 날부터 석 달', hard: true, loose: false })
@@ -616,6 +651,7 @@ export function planDates(record: ClientOpsRecord, today: string): PlanDate[] {
 
 /** 대본에서 여쭐 말 — 이미 들은 것은 다시 묻지 않고 그대로인지 */
 export function planAskSay(record: Partial<Pick<ClientOpsRecord, 'hirePlans'>>, q: QuestionKey, today: string): string {
+  if (isCustomerAudience()) return ''
   const kind = planKindOf(q)
   const p = kind ? openPlans(record).find((x) => x.kind === kind && (x.when || x.count)) : undefined
   if (!p) return ''

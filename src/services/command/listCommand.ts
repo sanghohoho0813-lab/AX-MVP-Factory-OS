@@ -501,10 +501,33 @@ function plainCount(t: string): boolean {
   return head.length === 0
 }
 
+/** 그 기간의 끝날 — 못 정하면 읽은 그대로 */
+function planSpanEnd(t: string, s: { from: string; to: string }, today: string): string {
+  const y = s.from.slice(0, 4)
+  const monthEnd = (ym: string): string => `${ym}-${String(new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`
+  const end = /상반기/.test(t)
+    ? `${y}-06-30`
+    : /하반기/.test(t)
+      ? `${y}-12-31`
+      : /분기/.test(t)
+        ? monthEnd(`${y}-${String(Math.ceil(Number(s.from.slice(5, 7)) / 3) * 3).padStart(2, '0')}`)
+        : /\d\s*월|이번\s*달|이달/.test(t)
+          ? monthEnd(s.from.slice(0, 7))
+          : /이번\s*주/.test(t)
+            ? new Date(Date.parse(`${s.from}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10)
+            : /올해|금년/.test(t) && s.from <= today
+              ? `${y}-12-31`
+              : s.to
+  return end > s.to ? end : s.to
+}
+
 /** D-1107 앞날을 물을 때의 달 — '3월에 뽑을 계획' 은 지난 3월이 아니라 다가오는 3월이다(지난 일 묻기 namedSpan 은 가까운 지난 달로 읽는다) */
 function comingSpan(t: string, today: string): { from: string; to: string; label: string } | null {
-  const s = namedSpan(t, today)
-  if (!s || s.to >= today || /작년|재작년|지난|20\d\d\s*년/.test(t)) return s
+  const was = namedSpan(t, today)
+  if (!was) return null
+  // 지난 일 묻기는 오늘까지만 센다 — 앞날은 그 기간 끝까지('올해 채용 예정' 은 12월까지 · '이번 달' 은 말일까지)
+  const s = { ...was, to: planSpanEnd(t, was, today) }
+  if (s.to >= today || /작년|재작년|지난|20\d\d\s*년/.test(t)) return s
   const up = (d: string) => `${Number(d.slice(0, 4)) + 1}${d.slice(4)}`
   const [from, to] = [up(s.from), up(s.to)]
   if (to < today) return null

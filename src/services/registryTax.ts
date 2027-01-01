@@ -177,7 +177,7 @@ export function officerTerms(text: string, termYears = 3): OfficerTerm[] {
 export function officerTermsValue(terms: readonly OfficerTerm[]): string {
   return terms
     .slice(0, 4)
-    .map((t) => `${t.role} ${t.name} ${t.start} ${t.act === 'renew' ? '중임' : '취임'} · 3년이면 ${t.ends} 만료`)
+    .map((t) => `${t.role} ${t.name} ${t.start} ${t.act === 'renew' ? '중임' : '취임'} · ${/감\s*사/.test(t.role) ? `정기총회까지 ${officerEndsWith(t, null)}` : `3년이면 ${t.ends}`} 만료`)
     .join(' / ')
 }
 
@@ -203,10 +203,24 @@ export function readDirectorTermYears(text: string): number | null {
   return found.size === 1 ? [...found][0] : null
 }
 
-/** 정관 임기로 다시 센 끝나는 날(감사는 그대로 · 이사 임기를 모르면 그대로) */
-export function officerEndsWith(t: { role: string; start: string; ends: string }, directorYears: number | null): string {
-  if (!directorYears || /감\s*사/.test(t.role) || !/^\d{4}-\d{2}-\d{2}$/.test(t.start)) return t.ends
-  return `${Number(t.start.slice(0, 4)) + directorYears}${t.start.slice(4)}`
+/** y 년 m 월(1부터 · 12를 넘으면 다음 해로)의 말일 */
+const lastDayOf = (y: number, m: number): string => new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+
+/**
+ * 이번 임기가 끝나는 날.
+ *  - 이사: 정관 임기(모르면 3년)로 센 날
+ *  - D-1109 감사: '취임 뒤 3년 안에 오는 마지막 결산의 정기총회가 끝날 때까지'(상법 제410조) — 취임일 + 3년이 아니다.
+ *    2024년 5월에 취임한 감사(12월 결산)는 2027년 5월이 아니라 2027년 3월 총회로 끝난다. 총회 날은 회사가 정하므로 결산 뒤 석 달 되는 달의 말일로 본다
+ */
+export function officerEndsWith(t: { role: string; start: string; ends: string }, directorYears: number | null, settle = 12): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t.start)) return t.ends
+  const y = Number(t.start.slice(0, 4))
+  if (/감\s*사/.test(t.role)) {
+    const ends = (m: number) => lastDayOf(lastDayOf(y + 3, m) <= `${y + 3}${t.start.slice(4)}` ? y + 3 : y + 2, m + 3)
+    // 사람이 고쳐 적은 날은 그대로 둔다
+    return [`${y + 3}${t.start.slice(4)}`, ends(12)].includes(t.ends) ? ends(settle) : t.ends
+  }
+  return directorYears ? `${y + directorYears}${t.start.slice(4)}` : t.ends
 }
 
 /**

@@ -37,6 +37,8 @@ export interface StaffStep {
   duties: StaffDuty[]
   /** 만나서 여쭙는 말 */
   ask: string
+  /** 이 수가 되면 이 기준은 끝난다(그 위는 다른 기준) */
+  under?: number
 }
 
 const LSA = '근로기준법'
@@ -59,16 +61,17 @@ const STEPS: readonly (StaffStep & { /** 이 업종에만 */ only?: 'safety' })[
     short: '취업규칙을 만들어 고용노동부에 신고하셔야 해요',
     duties: [
       { text: '취업규칙을 만들어 고용노동부에 신고해야 합니다. 나중에 바꿀 때도 같습니다.', source: `${LSA} 제93조` },
-      { text: '성희롱 예방 교육을 자료만 붙여 두는 것으로 대신할 수 없고, 한 해 한 번 이상 실제로 교육해야 합니다(직원이 모두 남성이거나 모두 여성인 회사는 예외).', source: '남녀고용평등법 시행령 제3조' },
+      { text: '성희롱 예방 교육을 자료만 붙여 두는 것으로 대신할 수 없고, 한 해 한 번 이상 실제로 교육해야 합니다(교육을 받을 분이 대표님까지 모두 남성이거나 모두 여성인 회사는 예외).', source: '남녀고용평등법 시행령 제3조' },
     ],
     ask: '직원이 10명을 넘으시면 취업규칙을 만들어 신고하셔야 하는데, 신고해 두셨어요?',
   },
   {
     at: 20,
+    under: 50,
     only: 'safety',
     name: '안전보건관리담당자',
     short: '안전보건관리담당자를 한 명 이상 두셔야 해요',
-    duties: [{ text: '안전보건관리담당자를 한 명 이상 두어야 합니다(제조업 · 폐기물 · 하수 처리업 등 · 직원이 겸할 수 있습니다).', source: '산업안전보건법 시행령 제24조' }],
+    duties: [{ text: '안전보건관리담당자를 한 명 이상 두어야 합니다(제조업 · 폐기물 · 하수 처리업 등 · 직원 20명 이상 50명 미만 · 정해진 교육을 받은 직원이 겸할 수 있습니다).', source: '산업안전보건법 시행령 제24조' }],
     ask: '제조업은 직원이 20명을 넘으시면 안전보건관리담당자를 두셔야 하는데, 정해 두셨어요?',
   },
   {
@@ -110,6 +113,8 @@ type StaffBase = Pick<ClientOpsRecord, 'id' | 'employeeCount' | 'industry'> & Pa
 export const staffKey = (at: StaffLine): string => `staff:${at}`
 const known = (r: StaffBase, at: StaffLine): boolean => !!r.notices?.[staffKey(at)] || r.decided?.[staffKey(at)]?.a === 'yes'
 
+/** 채용 계획은 구독 고객에게 아직 닫혀 있다 */
+const plansOf = (r: StaffBase): readonly HirePlan[] => (isCustomerAudience() ? [] : r.hirePlans ?? [])
 /** 사람을 새로 뽑는 계획(정규직 전환 · 육아휴직은 수가 늘지 않는다) */
 const adds = (p: HirePlan): boolean => p.kind !== 'convert' && p.kind !== 'leave'
 
@@ -131,13 +136,19 @@ export function staffCross(r: StaffBase, today: string): StaffCross | null {
   // 지금 적힌 수를 안 날 뒤에 뽑은 사람만 더한다(명부에 이미 들어 있는 사람을 두 번 세지 않게)
   const counted = [meta?.asOf ?? '', localDateOf(meta?.updatedAt)].filter((d) => DAY.test(d)).sort().at(-1) ?? ''
   const joined = counted
-    ? (r.hirePlans ?? []).filter((p) => p.status === 'done' && adds(p) && isPlanDay(p.doneOn) && p.doneOn > counted && p.doneOn <= today && gap(p.doneOn, today) <= STAFF_NEWS_DAYS).reduce((n, p) => n + (p.count ?? 1), 0)
+    ? plansOf(r).filter((p) => p.status === 'done' && adds(p) && isPlanDay(p.doneOn) && p.doneOn > counted && p.doneOn <= today && gap(p.doneOn, today) <= STAFF_NEWS_DAYS).reduce((n, p) => n + (p.count ?? 1), 0)
     : 0
   const from = was ?? cur
   const to = cur + joined
   if (to <= from) return null
-  const steps = staffSteps(r).filter((s) => s.at > from && s.at <= to && !known(r, s.at))
+  const steps = staffSteps(r).filter((s) => s.at > from && s.at <= to && !(s.under && to >= s.under) && !known(r, s.at))
   return steps.length ? { from, to, steps, hired: joined > 0 && steps.some((s) => s.at > cur) } : null
+}
+
+/** 넘은 것을 안 지 두 주가 지났나 */
+export const staffWaited = (r: StaffBase, today: string): boolean => {
+  const on = [r.factMeta?.employeeCount?.was?.on ?? '', ...plansOf(r).filter((p) => p.status === 'done' && adds(p)).map((p) => p.doneOn ?? '')].filter((d) => DAY.test(d) && d <= today).sort().at(-1)
+  return !!on && gap(on, today) >= 14
 }
 
 /** 안내 한 통 — 계약 고객에게만(계약 전인 분께는 만나서) */
@@ -175,15 +186,15 @@ export function staffTalk(r: StaffBase, today: string): StaffTalk[] {
   const steps = staffSteps(r)
   const out: StaffTalk[] = []
   // 곧 넘는 문턱 — 들은 계획이 먼저, 없으면 한 사람 남았을 때
-  const plans = (r.hirePlans ?? []).filter((p) => p.status === 'planned' && adds(p) && !p.toldDoneOn && !p.recheck).sort((a, b) => (a.when || '9999').localeCompare(b.when || '9999'))
+  const plans = plansOf(r).filter((p) => p.status === 'planned' && adds(p) && !p.toldDoneOn && !p.recheck).sort((a, b) => (a.when || '9999').localeCompare(b.when || '9999'))
   const more = plans.reduce((n, p) => n + (p.count ?? 1), 0)
   const next = steps.find((s) => s.at > cur && !known(r, s.at))
   if (next && more > 0 && cur + more >= next.at) {
     const when = plans[0].when ? `${planWhenText(plans[0].when, today)}에 ` : ''
-    out.push({ at: next.at, name: next.name, say: `${when}${more}명을 더 뽑으시면 직원이 ${cur + more}명이 되시는데, ${next.at}명부터는 ${next.short}. 근로계약서와 급여를 그 전에 한 번 살펴보시면 좋아요.` })
+    out.push({ at: next.at, name: next.name, say: `${when}${plans.every((p) => p.count) ? `${more}명을 ` : ''}더 뽑으시면 직원이 ${plans.every((p) => p.count) ? '' : '적어도 '}${cur + more}명이 되시는데, ${next.at}명부터는 ${next.short}. 근로계약서와 급여를 그 전에 한 번 살펴보시면 좋아요.` })
   } else if (next && cur === next.at - 1) out.push({ at: next.at, name: next.name, say: `한 분만 더 오시면 직원이 ${next.at}명이 되시는데, ${next.at}명부터는 ${next.short}. 올해 더 뽑으실 생각이 있으세요?` })
   // 지금 해당되는 것 — 받아 둔 취업규칙이 있으면 만들었는지 여쭙지 않는다
-  const now = steps.filter((s) => s.at <= cur && (s.at > 5 || cur < 10) && !known(r, s.at) && !(s.at === 10 && hasRules(r))).slice(-2)
+  const now = steps.filter((s) => s.at <= cur && !(s.under && cur >= s.under) && (s.at > 5 || cur < 10) && !known(r, s.at) && !(s.at === 10 && hasRules(r))).slice(-2)
   out.push(...now.reverse().map((s) => ({ at: s.at, name: s.name, say: s.ask })))
   return out
 }
@@ -208,8 +219,9 @@ export function planStaffLine(r: StaffBase, plans: readonly Pick<HirePlan, 'kind
   const cur = staffCount(r.employeeCount)
   const more = plans.filter((p) => p.kind !== 'convert' && p.kind !== 'leave').reduce((n, p) => n + (p.count ?? 1), 0)
   if (cur === null || !more) return ''
-  const s = staffSteps(r).filter((x) => x.at > cur && x.at <= cur + more && !known(r, x.at)).at(-1)
-  return s ? `뽑으시면 직원이 ${cur + more}명이 됩니다. ${s.at}명부터는 ${s.short.replace(/적용돼요$/, '적용됩니다').replace(/하셔야 해요$/, '하셔야 합니다').replace(/두셔야 해요$/, '두셔야 합니다')}.` : ''
+  const sure = plans.every((p) => p.kind === 'convert' || p.kind === 'leave' || !!p.count)
+  const s = staffSteps(r).filter((x) => x.at > cur && x.at <= cur + more && !(x.under && cur + more >= x.under) && !known(r, x.at)).at(-1)
+  return s ? `뽑으시면 직원이 ${sure ? '' : '적어도 '}${cur + more}명이 됩니다. ${s.at}명부터는 ${s.short.replace(/적용돼요$/, '적용됩니다').replace(/하셔야 해요$/, '하셔야 합니다').replace(/두셔야 해요$/, '두셔야 합니다')}.` : ''
 }
 
 /** '이미 챙기고 계세요' — 그 이야기는 안내도 대본도 다시 꺼내지 않는다 */

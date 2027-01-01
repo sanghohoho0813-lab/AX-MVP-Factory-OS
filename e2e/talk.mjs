@@ -81,7 +81,9 @@ await sheet.getByTestId('talk-tab').first().click()
 const secIds = await sheet.getByTestId('talk-script-section').evaluateAll((els) => els.map((e) => e.getAttribute('data-id')))
 const scriptText = await sheet.getByTestId('talk-script').innerText()
 // 올해 달라진 것 — 그 회사에 해당될 때만 '먼저 여쭤볼 것' 다음에 한 칸(D-1087)
-const at = secIds[2] === 'news' ? 3 : 2
+// 그 회사에 해당될 때만 들어가는 줄(올해 달라진 것 · 주주총회 · 직원 수에 따라 챙길 것)은 제안 앞에
+let at = 2
+while (['news', 'agm', 'staff'].includes(secIds[at])) at += 1
 check(
   'T2 미팅 순서 — 시작 → 먼저 여쭤볼 것 → 제안(같은 순서) → 받을 서류 → 마무리 · 다음 약속',
   secIds[0] === 'open' && secIds[1] === 'ask' && pickKeys.every((k, i) => secIds[at + i] === `pick-${k}`) && secIds.at(-1) === 'close' && scriptText.includes('다음 미팅은 언제가 편하세요?'),

@@ -29,7 +29,7 @@ const check = (n, c, d) => {
 const TODAY = '2027-02-20'
 const at = (d) => `${d}T03:00:00.000Z`
 const base = (id, name, who, phone, over = {}) => ({
-  id, companyName: name, contactName: '', contactPhone: phone, representativeName: who, status: 'active', nextAction: '', nextActionDueDate: '',
+  id, companyName: name, contactName: '', contactPhone: phone, representativeName: who, status: 'active', notices: { 'greet:2026-agm': '2027-02-01' }, nextAction: '', nextActionDueDate: '',
   contract: { signedAt: '2026-03-02', kind: 'service' }, services: {}, documents: {}, fees: [], activity: [], createdAt: at('2026-03-02'), updatedAt: at('2027-02-01'), industry: '제조업', businessAddress: '충청북도 청주시 흥덕구 1', ...over,
 })
 const roster = (prev, cur) => ({

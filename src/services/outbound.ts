@@ -51,10 +51,11 @@ import { FUND_ORG, fundDayWindow, fundSayName } from './fundDay'
 import { afterDates, type AfterKey } from './grants/afterShape'
 import { rateCut } from './grants/rateCut'
 import { planLetter } from './hirePlan'
-import { staffLetter } from './staffSteps'
+import { officerLetter } from './agm'
+import { staffLetter, staffWaited } from './staffSteps'
 import { josa } from '../lib/josa'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply' | 'fin' | 'renew' | 'hire' | 'staff'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply' | 'fin' | 'renew' | 'hire' | 'staff' | 'officer'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -77,6 +78,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   renew: '재계약 제안서',
   hire: '뽑기 전에 챙기실 것',
   staff: '직원 수가 늘면 챙기실 것',
+  officer: '임원 임기',
 }
 
 export interface OutboundNotice {
@@ -949,12 +951,15 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     if (hire) out.push(hire)
     const done = doneNotice(c, today, sender)
     if (done) out.push(done)
-    // D-1108 직원 수가 문턱을 넘었으면 — 급한 일이 아니라, 같은 날 다른 안내가 없는 업체에만(한 분께 글이 몰리지 않게)
-    const staff = leftAs(c) || out.some((n) => n.clientId === c.id) ? null : staffNotice(c, today, sender)
-    if (staff) out.push(staff)
     // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다
     const reply = got.length || docs.length || start || unplaced ? null : replyNotice(c, today, sender)
     if (reply) out.push(reply)
+    // D-1109 임원 임기 — 등기 기한(2주)이 있어 다른 안내가 있어도 뜬다
+    const officer = leftAs(c) ? null : officerNotice(c, today, sender)
+    if (officer) out.push(officer)
+    // D-1108 직원 수가 문턱을 넘었으면 — 급한 일이 아니라, 같은 날 다른 안내가 없는 업체에(한 분께 글이 몰리지 않게). 밀린 돈 안내처럼 내내 떠 있는 글이 있으면 두 주 뒤부터는 같이 띄운다
+    const crossed = leftAs(c) ? null : staffNotice(c, today, sender)
+    if (crossed && (!out.some((n) => n.clientId === c.id) || staffWaited(c, today))) out.push(crossed)
   }
   // D-1023 소개해 주신 분께 고맙다는 인사
   const thanks = thanksNotices(among, today, sender)
@@ -1109,12 +1114,29 @@ export function staffNotice(record: ClientOpsRecord, today: string, sender: stri
   }
 }
 
-/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' · 'start:' · 'greet:' · 'apply:' · 'fin:' · 'renew:' · 'hire:' · 'staff:' 열쇠 · 날짜만 */
+/** D-1109 임원 임기 — 끝나기 30일 전 · 끝난 뒤 등기 확인(services/agm) */
+function officerNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
+  const l = officerLetter(record, today)
+  if (!l) return null
+  return {
+    key: `${record.id}|${l.ids[0]}`,
+    kind: 'officer',
+    clientId: record.id,
+    companyName: record.companyName || '(이름 없음)',
+    title: l.title,
+    text: [greet(record, sender), ...l.lines, '', '감사합니다.'].join('\n'),
+    phone: record.contactPhone ?? '',
+    mark: { type: 'notice', id: l.ids[0], ...(l.ids.length > 1 ? { more: { ids: l.ids.slice(1), resend: [], close: [] } } : {}) },
+    rank: 4.3,
+  }
+}
+
+/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' · 'start:' · 'greet:' · 'apply:' · 'fin:' · 'renew:' · 'hire:' · 'staff:' · 'officer:' 열쇠 · 날짜만 */
 export function normalizeNotices(value: unknown): { notices?: Record<string, string> } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff|officer):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}

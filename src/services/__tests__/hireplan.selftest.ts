@@ -20,6 +20,7 @@ import { talkWord } from '../hirePlanShape'
 import { HIRE_CASES } from './hireCases'
 import { HIRE_HELD_OUT } from './hireHeldOut'
 import { HIRE_HELD_OUT_2 } from './hireHeldOut2'
+import { HIRE_HELD_OUT_3 } from './hireHeldOut3'
 
 let pass = 0
 let fail = 0
@@ -147,7 +148,8 @@ const apNo = withDecisionAnswer(a, ap, 'no', [], '2027-02-16T03:00:00.000Z')
 ok(hireAsks(apNo, '2027-02-20').length === 0 && hireAsks(apNo, '2027-03-05').length === 1, '[아직] 은 두 주 뒤 다시')
 ok(withDecisionAnswer(withPlanOff(a, openPlans(a)[0].id, NOW), ap, 'yes', [], NOW).hirePlans?.[0].appliedOn === undefined, '그 사이 안 하기로 한 계획에는 적지 않는다')
 ok(hireAsks(loose, '2027-02-20')[0]?.title.includes('언제쯤인지'), '때를 모르면 한 달 뒤에 한 번')
-ok(hireAsks({ ...a, status: 'completed' }, '2027-02-20').length === 0, '끝난 업체 0')
+ok(hireAsks({ ...a, status: 'completed' }, '2027-02-20').length === 1 && buildDecisions({ ...a, status: 'completed' }, '2027-02-20', []).every((d) => d.kind === 'hire'), '일을 마친 고객에게는 채용 물음만(안내 글이 나가는 업체와 같게)')
+ok(hireAsks({ ...a, archivedAt: NOW }, '2027-02-20').length === 0, '보관한 업체 0')
 
 /* ── 뽑은 뒤 ── */
 const hired = withPlanDone(a, openPlans(a)[0].id, '2027-03-02', 2, '2027-03-05T03:00:00.000Z')
@@ -290,6 +292,96 @@ const lv = hear(base(), '직원 한 명이 3월부터 육아휴직 들어간대�
 ok(openPlans(later(lv, '다른 직원 한 명은 6월부터 육아휴직 쓴대요')).length === 2, '다른 직원의 휴직은 새 줄')
 ok(normalizeClientOps({ ...base(), hirePlans: [...(later(base(), '3월에 청년 2명 뽑으신대요', '2027-02-05').hirePlans ?? []), ...(later(base(), '3월에 청년 2명 뽑으신대요', '2027-02-06').hirePlans ?? [])] } as never).hirePlans?.length === 1, '두 기기에서 같은 말을 다른 날 적어도 한 줄')
 ok(planLetter(hear(base(), '3월에 신입 1명 뽑으신대요'), FEB)?.lines[0].startsWith('3월에 신입 직원 1명을'), '신입이라고만 들었으면 청년이라고 쓰지 않는다', planLetter(hear(base(), '3월에 신입 1명 뽑으신대요'), FEB)?.lines[0])
+
+/* ── 세 번째 독립 검토 — 틀린 채로 글이 나가지 않는다 ── */
+{
+  const num = { exact: 0, blank: 0, held: 0, wrong: 0 }
+  const show = (p: { kind: string; when: string; count: number | null }) => `${p.kind} ${p.when || '-'} ${p.count ?? '-'}`
+  const key = (t: string) => t.split(' / ').map((x) => x.trim()).filter(Boolean).sort().join(' / ')
+  for (const k of HIRE_HELD_OUT_3) {
+    const on = k.had ? '2027-02-10' : TODAY
+    let r = base({ status: 'active', employeeCount: '9명' })
+    for (const h of k.had?.split(' / ') ?? []) {
+      const [kind, when, n] = h.split(' ')
+      r = withPlan(r, { kind: kind as never, when: when === '-' ? '' : when, count: n === '-' ? null : Number(n), said: '들은 말' }, NOW)
+    }
+    const was = openPlans(r)[0]
+    const a = applyTalk(r, talkFound(k.t, r, on), `${on}T03:00:00.000Z`)
+    const wants = k.want.split('|').map((x) => x.trim())
+    const sure = openPlans(a).filter((p) => !p.recheck && !p.toldDoneOn)
+    const now = was ? (a.hirePlans ?? []).find((p) => p.id === was.id) : undefined
+    const state = !was ? '' : now?.status === 'off' ? 'off' : now?.toldDoneOn ? 'told' : now?.recheck ? 'hold' : ''
+    const covers = (w: string) => {
+      const rows = w.split(' / ').filter(Boolean).map((x) => x.split(' '))
+      return sure.every((p) => rows.some(([kind, when, n]) => (kind === p.kind || p.kind === 'hire') && (!p.when || when.startsWith(p.when) || p.when.startsWith(when)) && (p.count === null || String(p.count) === n)))
+    }
+    if (state === 'hold' || (!was && openPlans(a).some((p) => p.recheck) && (!sure.length || wants.some(covers)))) num.held += 1
+    else if (state ? wants.includes(state) : wants.some((w) => key(w === 'keep' ? (k.had ?? '') : w) === key(openPlans(a).map(show).join(' / ')))) num.exact += 1
+    else if (!was && (!sure.length || wants.some((w) => !!w && covers(w)))) num.blank += 1
+    else {
+      num.wrong += 1
+      ok(false, `틀린 채로 남지 않는다 · ${k.t}`, `뜻 '${k.want}' · 나온 것 '${openPlans(a).map(show).join(' / ')}' ${state}`)
+    }
+  }
+  ok(num.wrong === 0 && num.exact >= 185, `세 번째 문장 ${HIRE_HELD_OUT_3.length} — 정확히 ${num.exact} · 확인 ${num.held} · 비움 ${num.blank}`)
+  if (process.env.HIRE_COUNT) console.log('세 번째 문장', num)
+}
+
+/* ── 검토에서 나온 나머지 ── */
+// 계획과 상관없는 말 · 같은 말에는 되묻지 않는다(쓸데없는 물음이 안내를 막지 않게)
+for (const t of ['매출은 작년보다 조금 늘었대', '청년 2명 3월에 뽑으신대요', '청년 채용 지원금 얼마나 받냐고 하심', '직원이 12명이래요', '대표님 아들이 결혼한대', '작년에 청년 한 명 뽑았대요', '공장을 5월에 옮기신대', '지난번에 말한 청년 채용 그대로 하신대', '청년 채용하면 세금 혜택 있냐고 물어보심', '다음 미팅은 3월 3일'])
+  ok(!openPlans(later(march, t)).some((p) => p.recheck), `되묻지 않는다 · ${t}`)
+// 이미 뽑으셨다고 들은 표시를 거두는 길
+{
+  const told = later(march, '청년 두 명 뽑으셨대요', '2027-02-11')
+  ok(!!openPlans(told)[0].toldDoneOn && !planLetter(told, '2027-02-12'), '이미 뽑으셨다고 들으면 안내를 멈춘다')
+  const q = hireAsks(told, '2027-02-12')[0]
+  ok(q?.noLabel === '아직 안 하셨어요' && !openPlans(withDecisionAnswer(told, q, 'no', [], '2027-02-12T03:00:00.000Z'))[0].toldDoneOn, '[아직 안 하셨어요] → 다시 챙긴다', q?.noLabel)
+  const p = openPlans(told)[0]
+  ok(!openPlans(withPlan(told, { kind: p.kind, count: p.count, when: p.when }, NOW, p.id))[0].toldDoneOn, '창에서 고쳐 저장해도 거둔다')
+  const again = openPlans(later(told, '아직 안 뽑으셨대요 청년은', '2027-02-13'))[0]
+  ok(!again.toldDoneOn && !!again.recheck, '아직 안 뽑으셨다는 말을 들으면 그대로인지 묻는다', JSON.stringify(again))
+}
+// 같은 날 다시 흔들려도 새로 묻는다 · 확인이 먼저
+{
+  const shaky = applyTalk(march, talkFound('청년 채용 미룰 것 같대요', march, '2027-02-10'), '2027-02-10T03:00:00.000Z')
+  const q1 = hireAsks(shaky, '2027-02-10')[0]
+  const still = withDecisionAnswer(shaky, q1, 'yes', [], '2027-02-10T04:00:00.000Z')
+  ok(!!q1 && hireAsks(still, '2027-02-10').every((x) => x.id !== q1.id) && !openPlans(still)[0].recheck, '그대로라고 하면 풀린다')
+  const shaky2 = applyTalk(still, talkFound('청년 채용은 접자고 하심', still, '2027-02-10'), '2027-02-10T05:00:00.000Z')
+  ok(hireAsks(shaky2, '2027-02-10')[0]?.title.includes('그대로인가요'), '같은 날 또 흔들리면 다시 묻는다', hireAsks(shaky2, '2027-02-10')[0]?.title)
+}
+// 계획인지 모르는 것은 달력에 없다 · 사람 수를 모르면 '적어도'
+{
+  const maybe = withPlan(base(), { kind: 'hire', count: 3, when: '2027-03', said: '들은 말', maybe: true }, NOW)
+  ok(!planDates(maybe, FEB).length && planDates(march, FEB)[0]?.title.includes('예정'), '확인 전에는 달력에 예정이라고 적지 않는다')
+  const unknown = withPlan(base({ employeeCount: '9명' }), { kind: 'youth', count: null, when: '2027-03' }, NOW)
+  ok((planLetter(unknown, '2027-02-20')?.lines ?? []).some((l) => l.includes('적어도 10명')), '몇 명인지 모르면 적어도', JSON.stringify(planLetter(unknown, '2027-02-20')?.lines))
+  const big = withPlan(base({ employeeCount: '450명' }), { kind: 'leave', count: 1, when: '2027-03' }, NOW)
+  ok((planLetter(big, '2027-02-20')?.lines ?? []).some((l) => l.includes('우선지원대상기업')) && !(planLetter(march, '2027-02-20')?.lines ?? []).some((l) => l.includes('우선지원대상기업')), '직원이 많은 회사에만 우선지원대상기업부터')
+}
+// 목록 — 앞날은 그 기간 끝까지
+{
+  const far = withPlan(base(), { kind: 'youth', count: 1, when: '2027-10' }, NOW)
+  const ask = (t: string, r: ClientOpsRecord, d = '2027-02-10') => {
+    const cmd = planCommand(t, { today: d, clients: [] } as never) as { kind?: string; ask?: never } | null
+    return cmd?.kind === 'list' ? runListAsk(cmd.ask as never, [r], d).rows.length : -1
+  }
+  ok(ask('올해 채용 예정인 업체 어디야', far) === 1 && ask('상반기 채용 예정인 업체 어디야', far) === 0, '올해는 12월까지 · 상반기는 6월까지', `${ask('올해 채용 예정인 업체 어디야', far)} ${ask('상반기 채용 예정인 업체 어디야', far)}`)
+  const late = withPlan(base(), { kind: 'youth', count: 1, when: '2027-02-20' }, NOW)
+  ok(ask('이번 달 채용 예정인 업체 어디야', late) === 1, '이번 달은 말일까지', String(ask('이번 달 채용 예정인 업체 어디야', late)))
+}
+// 두 기기 · 모으기
+{
+  const a1 = withPlan(base(), { kind: 'youth', count: 2, when: '2027-03', said: '3월에 청년 2명' }, '2027-02-01T01:00:00.000Z')
+  const b1 = withPlan(base(), { kind: 'youth', count: 2, when: '2027-03', said: '청년 둘 삼월에' }, '2027-02-01T05:00:00.000Z')
+  const m = mergeClientEdits(base(), a1, b1)
+  ok(!m.conflicts.length && openPlans(m.merged).length === 1 && openPlans(m.merged)[0].said === '청년 둘 삼월에', '같은 날 다른 말로 적은 같은 계획은 고르게 하지 않는다', JSON.stringify(m.conflicts))
+  const off = withPlanOff(march, openPlans(march)[0].id, '2027-02-20T03:00:00.000Z')
+  const kept = gatheredRecord(withPlan(base(), { kind: 'youth', count: 2, when: '2027-03', said: '들은 말' }, '2027-02-01T03:00:00.000Z'), { ...off, id: 'c9' } as never, '2027-02-21T03:00:00.000Z') as unknown as ClientOpsRecord | { record: ClientOpsRecord }
+  const rec = 'record' in kept ? kept.record : kept
+  ok(!openPlans(rec).length, '모은 쪽에서 이미 안 하기로 한 계획은 다시 살아나지 않는다', JSON.stringify(rec.hirePlans))
+}
 
 console.log(`hireplan: ${pass} 통과 · ${fail} 실패`)
 if (fail) process.exit(1)

@@ -36,7 +36,7 @@ type Tok =
   | { t: 'count'; n: number | null }
   | { t: 'who'; topic: boolean }
   /** 앞으로 하겠다는 말 */
-  | { t: 'act' }
+  | { t: 'act'; s: string }
   /** 때를 옮긴다는 말(미루신대 · 당긴대) */
   | { t: 'move' }
   /** 채용 · 입사 · 출근 — 뒤에 예정 · 계획 · 확정이 오면 하겠다는 말이 된다 */
@@ -168,8 +168,8 @@ function tokens(s: string, kind: Kind, q: QuestionKey, today: string): Tok[] {
       if (start && (m = at(W_VAGUE, s, i))) return put('', i + m[0].length)
       if (start && (m = at(WHO_TOPIC[q] ?? WHO_TOPIC.hireAny, s, i))) return out.push({ t: 'who', topic: true }), i + m[0].length
       if ((m = at(C_ONE, s, i)) && (start || m[2])) return out.push({ t: 'count', n: m[1] || m[4] ? null : m[2] ? Number(m[2]) : (NATIVE[m[3]] ?? null) }), i + m[0].length
-      if ((m = at(ACT[kind], s, i)) && m[0]) return out.push(kind === 'convert' && /^정규직\s*(?:으로|로)?$/.test(m[0]) ? { t: 'noun' } : { t: 'act' }), i + m[0].length
-      if (kind === 'convert' && (m = at(CONVERT_BARE, s, i))) return out.push(out.some((x) => x.t === 'noun') ? { t: 'act' } : { t: 'x', s: m[0] }), i + m[0].length
+      if ((m = at(ACT[kind], s, i)) && m[0]) return out.push(kind === 'convert' && /^정규직\s*(?:으로|로)?$/.test(m[0]) ? { t: 'noun' } : { t: 'act', s: m[0] }), i + m[0].length
+      if (kind === 'convert' && (m = at(CONVERT_BARE, s, i))) return out.push(out.some((x) => x.t === 'noun') ? { t: 'act', s: m[0] } : { t: 'x', s: m[0] }), i + m[0].length
       if (start && (m = at(WHO_ANY, s, i))) return out.push({ t: 'who', topic: false }), i + m[0].length
       if ((m = at(MOVE, s, i))) return out.push({ t: 'move' }), i + m[0].length
       if (kind !== 'convert' && (m = at(NOUN, s, i))) return out.push({ t: 'noun' }), i + m[0].length
@@ -218,6 +218,15 @@ const CONVERTED = /(?:바꿨|바꾸셨|전환했|전환하셨|전환됐|전환�
 const TO_CONTRACT = /정규직(?:직원)?\s*(?:을|를|에서)\s*[^]*(?:계약직|기간제|비정규직)\s*(?:으로|로)/
 
 const unique = (list: readonly string[]): string[] => [...new Set(list)]
+/** 들어오고 오는 것이 직원이 아닌 사람 */
+const NOT_PEOPLE = /손님|고객|환자|입소|입주|원생|원아|학생|수강생|회원|세입자|관광객|단체|면접관|어르신[^뽑채쓰고]*들어(?:오|온)/
+/** '10명으로 늘리신대 · 5명까지 채우신대' — 뽑는 수가 아니라 다 합친 수다 */
+const TOTAL = /(?:\d{1,3}|[한두세네]|다섯|여섯|일곱|여덟|아홉|열)\s*(?:명|분|사람)\s*(?:으로|로|까지)\s*(?:더\s*)?(?:늘|맞추|맞춰|채우|채울|채운|증원|키우)/
+/** 꾸미는 꼴로 끝난 하겠다는 말('뽑을 · 뽑는 · 쓰실') — 뒤에 모르는 낱말이 오면 그 낱말을 꾸민 것이다('뽑는 기준을 정하신대') */
+const attr = (w: string): boolean => {
+  const last = w.trim().slice(-1)
+  return last === '는' || (last >= '가' && last <= '힣' && (last.charCodeAt(0) - 0xac00) % 28 === 8)
+}
 /** 마음을 바꾼 말 · 앞말을 거두는 말이 같은 마디에 있다 */
 const FLIP = /(?:려|다|라)(?:다가|더니)|했다가|하셨다가|(?:했|하셨|이었|였)는데|이던|하던|려던|말고|대신|아니라|아니고|(?:^|\s)(?:아\s*)?아니(?:\s|다|,|$)/
 /** 계획이 달라졌을지 모르는 말 — 못 알아들었어도 적어 둔 계획이 그대로인지 묻게 한다 */
@@ -256,13 +265,14 @@ export function hireSaid(q: QuestionKey, clause: string, after: string, today: s
   if (kind === 'hire' && STATE.test(c)) return null
   if (kind === 'leave' && BACK.test(c)) return null
   if (kind === 'convert' && (CONVERTED.test(c) || TO_CONTRACT.test(c))) return null
+  if (kind === 'hire' && NOT_PEOPLE.test(c)) return null
 
   const list = tokens(c, kind, q, today)
   // 까닭을 떼어 낸 뒤에도 누구인지가 남아 있어야 한다('육아휴직 쓰는 직원이 있어서 대체인력을 뽑는대' 는 육아휴직 계획이 아니다)
   if (q !== 'hireAny' && kind !== 'convert' && !list.some((t) => t.t === 'who' && t.topic)) return null
   // 하겠다는 말 — '뽑으신대' 또는 '채용 … 예정'(사이에 모르는 낱말이 없을 때)
   const clear = (a: number, b: number): boolean => list.slice(Math.min(a, b) + 1, Math.max(a, b)).every((t) => t.t !== 'x')
-  const acts = list.flatMap((t, i) => (t.t === 'act' ? [i] : []))
+  const acts = list.flatMap((t, i) => (t.t === 'act' && !(attr(t.s) && list[i + 1]?.t === 'x') ? [i] : []))
   const isNoun = (t: Tok): boolean => t.t === 'noun' || (kind === 'leave' && t.t === 'who' && t.topic)
   const dues = list.flatMap((t, i) => (t.t === 'due' && list.some((n, j) => isNoun(n) && clear(i, j)) ? [i] : []))
   const moves = list.flatMap((t, i) => (t.t === 'move' && list.some((n) => isNoun(n) || n.t === 'act' || (n.t === 'who' && n.topic)) ? [i] : []))
@@ -274,6 +284,8 @@ export function hireSaid(q: QuestionKey, clause: string, after: string, today: s
   // 구한다 · 들인다 · 늘린다 · 모은다 는 사람을 말한 것이 바로 앞에 있어야 한다('직원이 집을 구한대')
   // ('직원 3명이 나가서 더 뽑으신대' 처럼 까닭에 누구인지가 있으면 뽑는다는 말만으로)
   const someone = list.some((t, i) => (t.t === 'who' || t.t === 'count') && clear(i, act))
+  // '직원들 3월에 들어온대' — 몇 명인지도 새 사람인지도 말하지 않았다(쉬던 직원이 돌아오는 말일 수 있다)
+  if (kind === 'hire' && q === 'hireAny' && list[act].t === 'act' && /^(?:들어|나오|출근)/.test((list[act] as { s: string }).s) && !list.some((t) => t.t === 'count') && !/새|신규|더/.test(c)) return null
   if (kind === 'hire' && !someone && !moves.includes(act) && !(stripped && q === 'hireAny' && /뽑|채용|충원/.test(c))) return null
 
   const near = list.map((t, i) => ({ t, i })).filter((x) => clear(x.i, act))
@@ -321,13 +333,16 @@ export function hireSaid(q: QuestionKey, clause: string, after: string, today: s
   // 몇 명으로 줄인다 · 늘린다 는 사람 수까지 읽었을 때만 또렷하다 · '정규직으로 바꿔 주신대' 의 바꾸다는 그 일 자체다
   const words = count !== null ? c.replace(/(?:줄|늘)(?:이|여|인|리|려|린)[가-힣]*/g, ' ') : c
   const flip = (!moved && (FLIP.test(c) || CHANGE.test(kind === 'convert' ? words.replace(/바[꾸꿔꿀꾼][가-힣]*/g, ' ') : words))) || FLIP_NEXT.test(rest) || again(after, kind, q, today, when, count, saidWhen && whens.length > 0, counts.length > 0)
+  const total = TOTAL.test(c)
+  if (total) count = null
   if (/뽑는데\s*$/.test(c) && !when && count === null) return null
   if (/뽑고\s*$/.test(c) && !when) return null
   // '3월에 1명 5월에 1명' — 두 때를 한 줄로 적지 않는다
   const split = !moved && new Set(whens.map((w) => w.t.v)).size > 1
   const seen = unique(list.flatMap((t) => (t.t === 'when' && t.v ? [t.v.slice(0, 7)] : [])))
-  const unsure = flip || split || (note && act === noteAt && !acts.length && !dues.length) || list.slice(0, act).some((t) => t.t === 'x')
-  return { kind: k, count: count !== null && count >= 1 && count <= 99 ? count : null, when, ...(moved ? { moved: true as const } : {}), ...(more ? { more: true as const } : {}), ...(moved && mv !== undefined && whens.length > 1 && whens[0].t.v && whens[0].t.v !== when ? { from: whens[0].t.v } : {}), ...(unsure && seen.length ? { seen } : {}), ...(unsure ? { unsure: true as const } : {}), ...(flip ? { flip: true as const } : {}) }
+  // 아는 낱말로만 된 말이 아니면 — 적어는 두되 사람이 맞다고 해야 안내가 나간다
+  const unsure = flip || split || total || (note && act === noteAt && !acts.length && !dues.length) || list.some((t) => t.t === 'x')
+  return { kind: k, count: count !== null && count >= 1 && count <= 99 ? count : null, when, ...(moved ? { moved: true as const } : {}), ...(!when && list.some((t) => t.t === 'when') ? { vague: true as const } : {}), ...(more ? { more: true as const } : {}), ...(moved && mv !== undefined && whens.length > 1 && whens[0].t.v && whens[0].t.v !== when ? { from: whens[0].t.v } : {}), ...(unsure && seen.length ? { seen } : {}), ...(unsure ? { unsure: true as const } : {}), ...(flip ? { flip: true as const } : {}) }
 }
 
 /* ------------------------------------------------------------------ */
@@ -362,10 +377,41 @@ export function plainDid(q: QuestionKey, clause: string, today: string): boolean
   return !CHANGE.test(left) && tokens(left, 'hire', q, today).every((t) => t.t !== 'x' && t.t !== 'move')
 }
 
-/** 채용 · 전환 · 휴직 이야기인데 계획이 달라졌을지 모르는 마디 — 적어 둔 계획이 있을 때만 쓴다 */
-export function hireLoose(clause: string): 'childcare' | 'contract' | 'hireAny' | null {
-  const family = /육아\s*휴직|육휴/.test(clause) ? 'childcare' : /정규직/.test(clause) ? 'contract' : /채용|뽑|충원|구인|입사/.test(clause) ? 'hireAny' : null
-  // '얼마 전에 뽑은 직원이 그만뒀대' — 이미 뽑은 사람 이야기
-  if (/(?:뽑은|채용한|입사한|들어온)\s*(?:직원|사람|분|청년|신입)/.test(clause) && !/뽑을|뽑으|뽑는|뽑기|채용(?:은|을|도|\s)/.test(clause)) return null
-  return family && (CHANGE.test(clause) || WORRY.test(clause)) && !ABOUT.test(clause) && !OTHERS.test(clause) ? family : null
+/* ------------------------------------------------------------------ */
+/* 적어 둔 계획이 있을 때 — 못 알아들은 채용 이야기                            */
+/* ------------------------------------------------------------------ */
+
+/** 누구 · 무엇 이야기인지 또렷한 말 */
+const TOUCH = /채용|뽑|충원|증원|구인|입사|신규\s*인력|청년|신입|시니어|어르신|고령자|경단녀|경력\s*단절|장애인/
+/** 사람 이야기 + 들이고 구하고 오는 말('사람 안 들이신대 · 두 명 다 구하셨대 · 직원 다 구해졌대') */
+const PEOPLE = /직원|사람|인원|인력|(?:\d|[한두둘세셋네넷]|다섯)\s*(?:명|분|사람)|둘\s*다|모두/
+const COMING = /안\s*(?:쓰|쓴|쓸|들|받|구)|구(?:했|하셨|하신|해졌|해\s*놨|하기로)|들이|들어오|들어온|들어왔|나오신|나온대|나오기로|출근|일\s*시작|안\s*온|늘(?:리|린|었)|줄(?:이|인|였)/
+/** 지원금 · 방법을 묻는 말 — 계획이 바뀐 이야기가 아니다 */
+const ASKING = /얼마|받을\s*수|받나|되나|될까|어떻게|어떤|궁금|물어|여쭤|알려\s*(?:달|줘|주)|까요|나요|방법|설명|혜택|세금|세액/
+/** '예정대로 · 그대로 하신대' — 바뀌지 않았다는 말 */
+const SAME = /그대로|예정대로|계획대로|변함\s*없|변동\s*없/
+/** 지금 있는 사람을 말한 것('계약직 3명 있대 · 청년이 4명이래') */
+const HAVE = /(?:있|계시|이래|이에요|예요|입니다|이라고)[가-힣]*\s*$/
+
+/**
+ * 채용 · 전환 · 휴직 이야기인데 또렷이 못 읽은 마디 — 적어 둔 계획이 있으면 그대로인지 묻는다(그동안 안내는 멈춘다).
+ * '이런 낱말이면 바뀐 것' 으로 찾지 않는다. 접자 · 올스톱 · 넘기신대 · 백지화처럼 바꾸는 말은 끝이 없어서,
+ * **알아들은 말이 아니면 모두 묻는다** — 한 번 더 묻는 것이 뽑지 않기로 한 분께 '뽑으시기 전에' 를 보내는 것보다 낫다.
+ */
+export function hireLoose(clause: string, today: string): 'childcare' | 'contract' | 'hireAny' | null {
+  const family = /육아\s*휴직|육휴|출산\s*휴가/.test(clause) ? 'childcare' : /정규직|계약직|기간제|무기\s*계약/.test(clause) ? 'contract' : TOUCH.test(clause) || (PEOPLE.test(clause) && COMING.test(clause)) ? 'hireAny' : null
+  if (!family || ABOUT.test(clause) || OTHERS.test(clause) || ASKING.test(clause) || /작년|재작년|지난\s*해|예전|그동안|몇\s*년/.test(clause)) return null
+  const changed = CHANGE.test(clause) || WORRY.test(clause)
+  if (!changed && SAME.test(clause)) return null
+  // '얼마 전에 뽑은 직원이 그만뒀대 · 청년이 세 명 근무 중' — 이미 있는 사람 이야기
+  if (!changed && family === 'hireAny' && (STATE.test(clause) || (/(?:뽑은|채용한|입사한|들어온)\s*(?:직원|사람|분|청년|신입)/.test(clause) && !/뽑을|뽑으|뽑는|뽑기|채용(?:은|을|도|\s)/.test(clause)))) return null
+  if (!changed && family === 'childcare' && BACK.test(clause) && !/대신|안\s*(?:가|쓰)/.test(clause)) return null
+  if (!changed && HAVE.test(clause) && !/\d\s*월|달|뽑|채용|정규직/.test(clause)) return null
+  // '청년 채용 계획 있으시대' — 새로 들은 것이 없다
+  const t = tokens(clause, family === 'childcare' ? 'leave' : family === 'contract' ? 'convert' : 'hire', family === 'contract' ? 'contract' : family === 'childcare' ? 'childcare' : 'hireYouth', today)
+  return changed || t.some((x) => x.t === 'x' || x.t === 'when' || x.t === 'count' || x.t === 'move') ? family : null
 }
+/** 못 읽은 말이 마음이 바뀐 말인가 — 방금 같이 적은 계획에도 확인을 건다 */
+export const loosened = (clause: string): boolean => CHANGE.test(clause) || WORRY.test(clause) || /벌써|이미|구했|구하셨|구해졌|뽑았|뽑으셨|들어왔|시작했/.test(clause)
+/** '한 달 뒤로 밀자고 하심 채용은 · 세 명으로 가신대요 청년' — 무슨 이야기인지를 끝에 붙인 말(앞 마디와 한 말이다) */
+export const hireTail = (clause: string): boolean => /^\s*(?:하심|하신대|한대|하시네)?\s*(?:신규\s*)?(?:채용|청년|신입|직원|충원|구인|정규직(?:\s*전환)?|계약직|육아\s*휴직|육휴)\s*(?:건|쪽)?(?:은|는|이|도|요|이요|은요|는요)?\s*$/.test(clause)

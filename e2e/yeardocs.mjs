@@ -178,7 +178,7 @@ for (const vp of [{ tag: '390', w: 390, h: 844 }, { tag: '1440', w: 1440, h: 100
   await goDay('2027-03-15')
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForTimeout(600)
-  check('YD5 3월 15일 — 칩 0', (await chip.count()) === 0)
+  check('YD5 3월 15일 — 지난해 서류 칩 0(주주총회 준비가 뜰 수 있다)', !/지난해 서류/.test(await chip.innerText({ timeout: 300 }).catch(() => '')))
   await page.getByTestId('home-ask').getByRole('textbox').first().click().catch(() => undefined)
   const box = page.getByRole('textbox', { name: /질문|물어|말/ }).first()
   await box.fill('작년 서류 안 받은 업체 어디야')
