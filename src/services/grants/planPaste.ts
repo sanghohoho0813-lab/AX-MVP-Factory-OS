@@ -252,9 +252,11 @@ function numbered(lines: readonly string[]): string[] {
   const no = (v: string) => (/^\d{1,2}$/.test(v) ? Number(v) : '①②③④⑤⑥⑦⑧⑨⑩⑪⑫'.indexOf(v) + 1 || 0)
   const rows = lines.filter((l) => l.includes('\t') && l.split('\t').length >= 3)
   const ns = rows.map((l) => no(first(l))).filter((n) => n > 0)
+  // '합계⇥100' — 칸을 합친 마지막 줄은 첫 칸이 차례가 아니다(떼면 100 이 마지막 항목의 배점에 더해졌다)
+  const kept = (v: string) => SUM_WORD.test(v)
   const serial = ns.length >= 2 && ns.every((n, i) => n === i + 1)
   const named = rows.some((l) => /^(?:연\s*번|순\s*번|번\s*호|No\.?)$/i.test(first(l)))
-  return serial || (named && ns.length >= 2) ? lines.map((l) => (l.includes('\t') ? l.slice(l.indexOf('\t') + 1) : l)) : [...lines]
+  return serial || (named && ns.length >= 2) ? lines.map((l) => (l.includes('\t') && !kept(first(l)) ? l.slice(l.indexOf('\t') + 1) : l)) : [...lines]
 }
 
 /** 붙여 넣은 심사표 → 항목. 두 개도 못 찾으면 빈 배열(사람이 직접 적는다). 표가 둘이면 첫 표만 */

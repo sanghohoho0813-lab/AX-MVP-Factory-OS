@@ -6,12 +6,15 @@
  *  - 같은 분의 업체가 둘이면 한 통 — 두 기록에 모두 적힌다.
  *  - D-1082 '지난해 서류 부탁' 도 이 창 — 분마다 없는 서류만 · [보냈어요] 는 그 업체 서류함 '요청한 서류' 로(services/yearDocs).
  *  - D-1079 '올해 달라진 것 안내' 도 이 창 — 무엇을 알릴지 켜고 끄면 분마다 해당되는 것만 글에 들어간다(services/yearNews).
+ *  - D-1101 '세금 신고 전 확인' 도 이 창 — 담당 세무사께 그대로 전할 글 · 우리가 센 금액은 '나만 보기' 줄에만(services/filingCheck).
  */
 import { useContext, useMemo, useState } from 'react'
 import { ArrowLeft, Check, ChevronRight, Copy } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { useCustomerAudience } from '../../config/customerAudience'
 import { AuthContext } from '../../auth/authContext'
 import { errorText } from '../../lib/errorText'
+import { josa } from '../../lib/josa'
 import { mobileDigits } from '../../lib/smsLink'
 import { useIsPhone } from '../../lib/useIsPhone'
 import { GREET_GROUP_WORD, TELL_DEFAULT, backLine, greetNotice, greetRows, soundsAd, type GreetRow, type GreetSeason } from '../../services/greeting'
@@ -75,6 +78,8 @@ export function GreetSheet({
   const isPhone = useIsPhone()
   const law = season.kind === 'law'
   const docs = season.kind === 'docs'
+  const tax = season.kind === 'tax'
+  const customer = useCustomerAudience()
   const tell = prefs.tell ?? TELL_DEFAULT
   const rows = useMemo(() => greetRows(clients, season, today, sender, touch, prefs.extra, tell), [clients, season, today, sender, touch, prefs.extra, tell])
   /** 켤 수 있는 것 — 지금 철이 맞고, 해당되는 고객이 있는 것(곳 수) */
@@ -261,7 +266,7 @@ export function GreetSheet({
       <div className="flex flex-col gap-4" data-testid="greet-sheet" data-season={season.id} data-step={!queue ? 'list' : over ? 'done' : 'one'}>
         {!queue && (
           <>
-            <p className="t-sub break-keep text-slate-600">{docs ? '업체마다 지난해 것이 없는 서류만 골랐어요 — 보낸 뒤 들어온 서류는 저절로 빠져요' : law ? '법령 · 고시 · 공고로 확인한 것만 — 분마다 해당되는 것만 글에 들어가요' : '분마다 부르는 말과 글이 달라요 — 글은 한 분씩 넘기며 고칠 수 있어요'}</p>
+            <p className="t-sub break-keep text-slate-600">{tax ? '기록에 근거가 있는 것만 — 고객이 담당 세무사께 그대로 전하면 돼요' : docs ? '업체마다 지난해 것이 없는 서류만 골랐어요 — 보낸 뒤 들어온 서류는 저절로 빠져요' : law ? '법령 · 고시 · 공고로 확인한 것만 — 분마다 해당되는 것만 글에 들어가요' : '분마다 부르는 말과 글이 달라요 — 글은 한 분씩 넘기며 고칠 수 있어요'}</p>
             {law && (
               <fieldset className="flex flex-col gap-1.5" data-testid="greet-tell">
                 <legend className="t-sub mb-1.5 font-semibold text-slate-800">무엇을 알려 드릴까요?</legend>
@@ -298,7 +303,7 @@ export function GreetSheet({
                 className="t-body min-h-11 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:border-brand-500 focus:outline-none"
                 data-testid="greet-extra"
               />
-              {!extra && !law && (
+              {!extra && !law && !tax && (
                 <button type="button" onClick={() => saveExtra(backLine(season))} className="tap t-sub min-h-10 self-start text-left font-semibold break-keep text-brand-700 hover:underline" data-testid="greet-back-line">
                   + {backLine(season)}
                 </button>
@@ -310,13 +315,13 @@ export function GreetSheet({
               )}
             </div>
             )}
-            {rows.length === 0 && <p className="t-body break-keep text-slate-700">{docs ? '지금 새로 부탁할 서류가 없어요 — 계약 고객마다 지난해 서류가 있거나 이미 부탁해 두었어요.' : law && clients.length ? '보낼 내용이 없어요 — 위에서 하나 이상 골라 주세요.' : '아직 등록한 고객이 없어요.'}</p>}
+            {rows.length === 0 && <p className="t-body break-keep text-slate-700">{tax ? '신고 전에 확인할 고객이 없어요 — 가입자 명부 · 연구소 · 설립일이 기록에 있어야 보여요.' : docs ? '지금 새로 부탁할 서류가 없어요 — 계약 고객마다 지난해 서류가 있거나 이미 부탁해 두었어요.' : law && clients.length ? '보낼 내용이 없어요 — 위에서 하나 이상 골라 주세요.' : '아직 등록한 고객이 없어요.'}</p>}
             {(['client', 'talk', 'other'] as const).map(list)}
           </>
         )}
         {queue && over && (
           <p className="t-body break-keep text-slate-800" data-testid="greet-over">
-            {left.length ? `끝까지 넘겼어요 — 아직 안 보낸 분이 ${left.length}분 있어요.` : docs ? `모두 부탁했어요 — ${sentCount}분이에요. 아직 안 온 것은 때가 되면 오늘 ‘보낼 안내’ 에서 알려 드려요.` : `${season.word}를 다 보냈어요 — 모두 ${sentCount}분이에요.`}
+            {left.length ? `끝까지 넘겼어요 — 아직 안 보낸 분이 ${left.length}분 있어요.` : docs ? `모두 부탁했어요 — ${sentCount}분이에요. 아직 안 온 것은 때가 되면 오늘 ‘보낼 안내’ 에서 알려 드려요.` : `${josa(season.word, '을/를')} 다 보냈어요 — 모두 ${sentCount}분이에요.`}
           </p>
         )}
         {queue && row && (
@@ -345,11 +350,23 @@ export function GreetSheet({
                   key={row.id}
                   value={textOf(row)}
                   onChange={(e) => keepText(row.id, e.target.value === row.text ? null : e.target.value)}
-                  rows={docs ? (isPhone ? 14 : 12) : isPhone ? 10 : 7}
+                  rows={docs || tax ? (isPhone ? 14 : 12) : isPhone ? 10 : 7}
                   aria-label={`${row.who}께 보낼 글`}
                   className="t-body w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 leading-relaxed break-keep text-slate-800 focus:border-brand-500 focus:outline-none"
                   data-testid="greet-text"
                 />
+                {tax && !customer && !!row.inner?.length && (
+                  <div className="rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2.5" data-testid="greet-inner">
+                    <p className="t-sub font-semibold text-slate-800">나만 보기 — 글에는 들어가지 않아요</p>
+                    <ul className="mt-1 flex flex-col gap-1">
+                      {row.inner.map((line) => (
+                        <li key={line} className="t-sub break-keep text-slate-600">
+                          {line}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {docs && clientOf(row.id) && (
                   <YearDocLink
                     client={clientOf(row.id)!}

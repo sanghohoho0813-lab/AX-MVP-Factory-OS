@@ -48,7 +48,7 @@ import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { dateAsk, nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick, docDate, docDateLike, type DocDate } from './tickCommand'
-import { greetAsk, greetPath, yearDocsAsk } from './greetCommand'
+import { filingAsk, greetAsk, greetPath, yearDocsAsk } from './greetCommand'
 import { taxPackAsk } from './taxPackCommand'
 import { pastDateOf, deleteHowAsk, memoCommand, moneyFirstSay, moneyFixCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyFix, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
@@ -661,6 +661,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-1044 '새해 인사 보내 줘 · 고객들한테 설 인사 돌리자' — 인사 창(한 분씩 사람이 보낸다)
   const wish = named.length || negated(text) ? null : greetAsk(text)
   if (wish) return { kind: 'open', path: greetPath(wish), label: '고객 인사', heard: '새해 · 명절 인사 보내기', toast: '한 분씩 넘기며 보내세요 — 보낸 분은 [보냈어요] 로 적어요' }
+  // D-1101 '세금 신고 전에 확인할 고객 누구야' — 세금 신고 전 확인 창
+  if (!named.length && !negated(text) && filingAsk(text)) return { kind: 'open', path: greetPath('tax'), label: '세금 신고 전 확인', heard: '세금 신고 전에 확인할 고객 보기', toast: '고객마다 세무사께 전할 글이 있어요 — 보낸 분은 [보냈어요] 로 적어요' }
   // D-1082 '고객들한테 작년 서류 부탁하자 · 작년 서류 안 받은 업체 어디야' — 지난해 서류 부탁 창
   if (!named.length && !negated(text.replace(/(?:안|못)\s*받은/, '')) && yearDocsAsk(text)) return { kind: 'open', path: greetPath('docs'), label: '지난해 서류 부탁', heard: '고객에게 지난해 서류 부탁하기', toast: '업체마다 없는 서류만 골랐어요 — 한 분씩 넘기며 보내세요' }
   // D-1046 '세무사한테 보낼 자료 만들어 줘 · 부가세 신고 자료 뽑아 줘'

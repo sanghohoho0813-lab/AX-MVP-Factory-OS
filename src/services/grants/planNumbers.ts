@@ -49,7 +49,9 @@ const OTHERS = /(?:고객사|거래처|납품처|매입처|협력사|경쟁(?:�
 const NOT_SALES = /^\s*(?:원가|채권|채무|총?\s*이익|손실|손해|처|비중|비율|할인|누락|감소|증가|(?:중|가운데)(?:에서?|의)?\s)/
 /** '연매출 3억원 이하 소상공인을 대상으로' — 대상을 가르는 금액 */
 const BAND = /^\s*(?:이하|미만|초과|이상(?:인|의|되는)?\s*(?:기업|업체|소상공인|회사|사업자|고객|점포|매장|법인))/
-const PART = /제품|서비스|품목|모델|온라인|오프라인|수출|해외|내수|지점|매장|점포|수도권|지방|지역|국내|공공|민간|관급|도매|소매|상위|월\s*(?:평균|매출)?|분기|반기|누적|건당|인당|(?:^|\s)(?:목표|예상|추정|신규|추가)/
+const PART = /제품|서비스|품목|모델|온라인|오프라인|수출|해외|내수|지점|매장|점포|도매|소매|월\s*(?:평균|매출)?|분기|반기|누적|건당|인당|(?:^|\s)(?:목표|예상|추정|신규|추가)/
+/** 바로 앞에 붙었을 때만 일부 매출인 말 — '공공기관 납품으로 2025년 매출 30억원' 은 회사 전체 이야기다 */
+const PART_NEXT = /(?:수도권|지방|지역|국내|공공|민간|관급|상위\s*\d*\s*(?:개|곳|위)?\s*\S{0,6})(?:\s*(?:부문|시장|분야|쪽))?(?:의|에서의?)?\s*(?:20\d{2}\s*년(?:도)?(?:의)?\s*)?$/
 const LATER = /^\s*(?:을|를|이|가|은|는|으로|로|까지|이상|의)?\s*(?:목표|예상|전망|계획|예정|달성\s*(?:할|하겠|목표|예정|계획|하고자)|추가|증가|감소|늘|줄|상승|성장|돌파\s*(?:할|목표|예정))/
 const OURS = /^(?:당사|저희|우리|회사|자사|본사|총|연|전체)$/
 
@@ -67,7 +69,7 @@ function salesIn(s: string): { year: string; won: number }[] {
     const cut = Math.max(last ? last.index + last[0].length - 1 : -1, i ? heads[i - 1].index + heads[i - 1][0].length - 1 : -1)
     const lead = s.slice(cut + 1, h.index)
     const owner = /([가-힣A-Za-z0-9]+)의\s*(?:20\d{2}\s*년(?:도)?\s*)?(?:총\s*|연\s*|전체\s*)?$/.exec(lead)?.[1] ?? ''
-    if (PART.test(lead) || (owner && !OURS.test(owner))) return
+    if (PART.test(lead) || PART_NEXT.test(lead) || (owner && !OURS.test(owner))) return
     const seg = s.slice(h.index + h[0].length, heads[i + 1]?.index ?? s.length)
     if (NOT_SALES.test(seg)) return
     const unit = HEAD_UNIT.exec(seg.slice(0, 20))
@@ -89,7 +91,7 @@ function salesIn(s: string): { year: string; won: number }[] {
         if (near) year = near.year
         else if (!first) year = ''
       }
-      const skip = PART.test(between) || LATER.test(body.slice(m.end)) || BAND.test(body.slice(m.end)) || /대비|보다/.test(between) || (!first && !year)
+      const skip = PART.test(between) || PART_NEXT.test(between) || LATER.test(body.slice(m.end)) || BAND.test(body.slice(m.end)) || /대비|보다/.test(between) || (!first && !year)
       if (!skip) out.push({ year, won: m.won })
       from = m.end
       first = false
@@ -140,13 +142,16 @@ export function numberFindings(text: string, record: ClientOpsRecord): NumberFin
   }
   const staff = held('employeeCount')
   for (const s of staff ? lines : []) {
-    const m = /(임직원|상시\s*근로자|근로자|직원|종업원)(\s*수)?(?:는|은|이|가)?\s*(현재|총|약|모두|대표(?:자|님)?\s*(?:포함|제외))?\s*(\d{1,4})\s*명/.exec(s) ?? /()()(총|전체|모두|현재)\s*(\d{1,4})\s*명의\s*(?:임직원|상시\s*근로자|근로자|직원|종업원)/.exec(s)
+    const m = /(임직원|상시\s*근로자|근로자|직원|종업원)(\s*수)?(?:는|은|이|가)?\s*(현재|총|약|모두|대표(?:자|님)?\s*(?:포함|제외))?\s*(\d{1,4})\s*명/.exec(s) ?? /()()(총|전체|모두|현재)?\s*(?<!\d)(\d{1,4})\s*명의\s*(?:임직원|상시\s*근로자|근로자|직원|종업원)/.exec(s)
     if (!m || !staff) continue
     const a = Number(m[4])
     const near = s.slice(Math.max(0, m.index - 14), m.index)
     const tail = s.slice(m.index + m[0].length, m.index + m[0].length + 14)
     // 회사 전체를 말한 것만 — '직원 2명이 하루 3시간씩 검사' · '개발팀 직원 3명' 은 회사 직원 수가 아니다
-    const whole = !!m[2] || /총|모두|현재|대표/.test(m[3] ?? '') || /임직원|상시/.test(m[1]) || /(?:총|전체|현재)\s*$/.test(near) || /^\s*(?:입니다|이다|이며|이고|규모|으로\s*(?:구성|이루)|이?\s*(?:함께\s*)?(?:일하|일합|일해|근무|재직|있습|있고))/.test(tail)
+    // '당사는 직원 15명을 고용' · '직원이 15명인 회사' · '15명의 직원이 근무' 도 회사 전체다
+    const ours = /(?:당사|저희|우리|본사|회사)\S{0,4}\s*(?:\S{1,8}\s*)?$/.test(near) && /^\s*(?:을|를|이|의|$|[.,]|으로)/.test(tail)
+    const allOf = !/이\s*하루/.test(tail) && (/^\s*$|^(?:이|은)?\s*(?:근무|일하|재직)|^\s*인\s*(?:중?소?기업|회사|업체)/.test(tail) || /^\s*(?:을|를)?\s*(?:보유|고용(?!\s*(?:할|예정|계획|창출|해|하겠)))/.test(tail))
+    const whole = ours || allOf || !!m[2] || /총|모두|현재|대표/.test(m[3] ?? '') || /임직원|상시/.test(m[1]) || /(?:총|전체|현재)\s*$/.test(near) || /^\s*(?:입니다|이다|이며|이고|규모|으로\s*(?:구성|이루)|이?\s*(?:함께\s*)?(?:일하|일합|일해|근무|재직|있습|있고))/.test(tail)
     if (!whole || /(?:팀|부|부서|직|파트|라인|공정|생산|개발|영업|관리|사무|현장|물류|기술|디자인|품질|담당|전담|해당|여성|남성|고령|시간제|(?<!(?:당사|회사|저희|우리)(?=에))(?:에는|에서는?|에))\s*$/.test(near)) continue
     // 새로 뽑을 사람 · 뽑겠다는 목표는 지금 직원 수가 아니다
     if (!a || /신규|추가|새로|더\s|목표|외국인|청년|연구/.test(near) || /추가|신규|더\s|채용|충원|고용\s*(?:할|예정|계획|창출)|뽑|늘|목표|까지|확대|증원/.test(tail)) continue

@@ -396,15 +396,16 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
     )
   }, [tidyParam, setSearchParams])
   // D-1044 말로 연 '새해 인사 보낼래' — /?greet=1(다음에 올 인사) · year · seol · chuseok
-  const [greetSignal, setGreetSignal] = useState<{ n: number; kind: GreetKind | 'holiday' | null }>({ n: 0, kind: null })
+  const [greetSignal, setGreetSignal] = useState<{ n: number; kind: GreetKind | 'holiday' | null; only?: string }>({ n: 0, kind: null })
   const greetParam = searchParams.get('greet')
   useEffect(() => {
     if (!greetParam) return
-    setGreetSignal((s) => ({ n: s.n + 1, kind: greetParam in GREET_WORD || greetParam === 'holiday' ? (greetParam as GreetKind | 'holiday') : null }))
+    setGreetSignal((s) => ({ n: s.n + 1, kind: greetParam in GREET_WORD || greetParam === 'holiday' ? (greetParam as GreetKind | 'holiday') : null, only: searchParams.get('only') ?? '' }))
     setSearchParams(
       (cur) => {
         const next = new URLSearchParams(cur)
         next.delete('greet')
+        next.delete('only')
         return next
       },
       { replace: true },

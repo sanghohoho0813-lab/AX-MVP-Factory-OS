@@ -129,6 +129,17 @@ function judgeStartupRecognition(form: FormData): { verdict: Verdict; note: stri
   }
 }
 
+/**
+ * D-1100 다른 사람이 하던 사업을 통째로 이어받은 것(양수 · 가족 승계) — 창업으로 보지 않는 것이 원칙이다(조특법 §6⑩1호).
+ * 법인전환은 다르다: 새로 시작되지는 않지만 개인사업 때 남은 감면 기간을 이어받는지 볼 수 있다. 인수한 자산이 30% 이하라고 적었으면 단정하지 않는다.
+ */
+function takenOver(form: FormData): boolean {
+  if (form.startupForm === 'succession') return true
+  if (form.startupForm !== 'acquisition') return false
+  const ratio = form.advanced.assetTakeoverRatio.trim()
+  return ratio === '' || !(Number(ratio) <= 30)
+}
+
 // 창업 인정이 "약함"(부정적) 인지 — 양수/전환/승계 등
 function isRecognitionWeak(v: Verdict): boolean {
   return v === 'caution' || v === 'bad'
@@ -634,7 +645,7 @@ function taxRateOf(facts: Facts, isYouth: boolean | null, form: FormData): Judge
   const where = after2027 && zone === 'metro' ? '1권역(과밀억제권역 밖)' : zone === 'outside' && after2026 ? (form.region === 'gyeonggi_incheon' ? '수도권 인구감소지역' : '수도권 밖') : ZONE_LABEL[zone]
   const when = after2027 ? '2027년 이후 창업' : after2026 ? '2026년 이후 창업' : '2025년까지 창업'
   // D-1100 대상 업종 목록에 없는 업종 — '감면율 청년 100%' 를 불가 판정 옆에 두지 않는다(숫자는 그대로 · 글과 남은 기간만)
-  const out = industryClassOf(form.industry) === 'excluded' ? industryRow(form.industry)?.note : undefined
+  const out = industryClassOf(form.industry) === 'excluded' ? industryRow(form.industry)?.note : takenOver(form) ? '다른 사람이 하던 사업을 이어받으면 창업으로 보지 않는 것이 원칙이에요(조특법 제6조 제10항)' : undefined
   const line = out ?? (
     ventureWins && applied !== null
       ? `감면율 ${applied}%${facts.ventureLoose ? ' 이상(권역 확인 전)' : ''} — 창업벤처중소기업(창업 3년 안 벤처 확인${(form.ventureDate ?? '') >= ZONE27_FROM ? ` · 2027년부터 확인은 권역마다` : ' · 권역 무관'})`
@@ -646,7 +657,7 @@ function taxRateOf(facts: Facts, isYouth: boolean | null, form: FormData): Judge
   const ventureLast = ventureWins && form.ventureDate ? Number(form.ventureDate.slice(0, 4)) + 4 : null
   const L = facts.lineage.taxLastYear
   const lastYear = out ? null : L !== null && ventureLast !== null ? Math.max(L, ventureLast) : L
-  return { zone, youth: rates.youth, general: rates.general, applied, line, venture: ventureWins, ventureLoose: ventureWins && facts.ventureLoose, lastYear, baseYear: facts.baseYear }
+  return { zone, youth: rates.youth, general: rates.general, applied: out ? 0 : applied, line, venture: ventureWins && !out, ventureLoose: ventureWins && !out && facts.ventureLoose, lastYear, baseYear: facts.baseYear }
 }
 
 // ---------------------------------------------------------------------------
@@ -703,9 +714,15 @@ export function judge(inputForm: FormData, baseDate: Date = new Date()): Judgeme
   const anyChecked =
     checked.incomeTax || checked.acquisitionTax || checked.propertyTax || checked.registrationTax
 
+  // 감면율이 0% 로 정해졌거나(과밀억제권역 · 청년 아님 · 벤처 확인 없음) 이어받은 사업이면 종합 · 세액감면 항목 · 조특법 블록이 모두 '어려움' 이다
+  //  (예전에는 종합만 '어려워 보입니다' 이고 바로 아래 항목은 '가능성 검토 필요' 라 같은 종이에서 말이 달랐다). 예외는 항목의 까닭 · ★ 확인 줄에 남는다
+  const taxRate = taxRateOf(facts, isYouth, form)
+  const income = judgeIncomeTax(form, recognition.verdict, facts)
+  if (taxRate.applied === 0) income.verdict = 'bad'
+
   // 핵심 항목 (종합판정 대상): 법인세 / 취득세 / 재산세
   const allCore: ItemResult[] = [
-    judgeIncomeTax(form, recognition.verdict, facts),
+    income,
     judgeAcquisitionTax(form, recognition.verdict, facts),
     judgePropertyTax(form, recognition.verdict, facts),
   ]
@@ -734,16 +751,12 @@ export function judge(inputForm: FormData, baseDate: Date = new Date()): Judgeme
   if (coreItems.length === 0) {
     overall = 'conditional'
   } else {
-    const income = coreItems.find((item) => item.key === 'incomeTax')
-    for (const item of income ? [income] : coreItems) {
+    for (const item of coreItems.includes(income) ? [income] : coreItems) {
       if (VERDICT_RANK[item.verdict] < VERDICT_RANK[overall]) overall = item.verdict
     }
   }
   const taxLaw = frameworks.find((f) => f.key === 'taxLaw')
   if (taxLaw) overall = worstOf(overall, taxLaw.verdict)
-  // 감면율이 0% 로 정해진 경우(과밀억제권역 · 청년 아님 · 벤처 확인 없음)는 '가능성은 있으나' 라고 하지 않는다 — 예외는 ★ 확인 줄에
-  const taxRate = taxRateOf(facts, isYouth, form)
-  if (taxRate.applied === 0) overall = 'bad'
 
   const notice = facts.datesMissing
     ? dateOrderWrong

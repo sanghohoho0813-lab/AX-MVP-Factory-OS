@@ -5,6 +5,7 @@
  * 예전에는 업체를 하나씩 열어 무엇이 오래됐는지 보고 문구를 만들어야 해서 대개 그냥 지나갔다.
  *
  *  - 무엇을: 업체마다 지난해 것이 없는 서류만 — 가입자 명부(직원이 있는 곳) · 부가세 과세표준증명 · 재무제표(법인 4월부터) · 소득금액증명(개인 7월부터)
+ *    D-1101 신고 전에 세무사께 전할 글을 보낸 곳은 신고서도 — 말씀드린 공제가 들어갔는지 다시 본다
  *    이미 받은 것 · 부탁해 두고 기다리는 것은 뺀다. 올해 세운 회사에는 지난해 숫자가 없다.
  *  - 언제: 1월 18일(부가세 신고 무렵) · 4월 5일(법인세 신고 뒤) · 7월 5일(종합소득세 신고 뒤) — 오늘 화면에는 다섯 주쯤, 말로는 아무 때나
  *    떼는 날은 공식 안내를 따른다: 과세표준증명은 신고가 처리된 기간만 나오고, 종합소득세 신고자용 소득금액증명은 7월 1일부터.
@@ -17,7 +18,7 @@ import { contractStageOf, type ClientOpsRecord, type DocRequest } from '../types
 import { withActivity } from './clientOpsActivity'
 import { documentStatus } from './clientOpsAlerts'
 import { allDocumentMetas } from './clientOpsDocuments'
-import { customFactValue, readFact } from './customerFacts'
+import { customFactEntries, customFactValue, readFact } from './customerFacts'
 import { customerWho } from './customerWho'
 import { awaitedNames, newDocRequest, requestProgress, requestSentText, slotsFor, withDocRequest } from './docRequests'
 import { GREET_WORD } from './greetMark'
@@ -25,11 +26,12 @@ import type { GreetRow, GreetSeason } from './greeting'
 import { leftAs } from './leftClient'
 import { uploadHintLines } from './uploadHint'
 import { settleMonthOf } from './fiscalMonth'
+import { reliefYearsOf } from './taxReturnDoc'
 import { looksVatFree } from './yearDates'
 import { closed } from './taxInvoice'
 
 export interface YearDoc {
-  id: 'roster' | 'vat' | 'exempt' | 'fs' | 'income' | 'sme'
+  id: 'roster' | 'vat' | 'exempt' | 'fs' | 'income' | 'sme' | 'return'
   /** 서류함 칸과 짝을 맞추는 이름 */
   label: string
   /** '2026년 12월 말 기준' */
@@ -132,6 +134,12 @@ export function yearDocsOf(record: ClientOpsRecord, today: string): YearDoc[] {
   if (!corp && md >= '07-01' && profit < last && !cameSince(record, '소득금액증명', `${y}-07-01`))
     add({ id: 'income', label: '소득금액증명', of: `${last}년 귀속 · 종합소득세 신고자용`, where: '홈택스에서 발급' })
 
+  // D-1101 신고 전에 확인 글을 보냈으면 마친 뒤 신고서를 — 결산이 끝난 날과 신고를 마친 날 사이에 보낸 것만
+  const taxed = corp ? { from: addDays(closed.readyOn, -100), to: closed.readyOn, year: closed.year, label: '세무조정계산서', say: `${closing} 법인세 신고서(세무조정계산서)` } : { from: `${y}-01-01`, to: `${y}-07-01`, year: last, label: '종합소득세 신고서', say: `${last}년 귀속 종합소득세 신고서` }
+  const told = Object.entries(record.notices ?? {}).some(([k, on]) => /^greet:\d{4}-tax$/.test(k) && on >= taxed.from && on < taxed.to)
+  if (told && today >= taxed.to && today <= addDays(taxed.to, 213) && !reliefYearsOf(customFactEntries(record), 'cf:').some((x) => x.year === taxed.year) && !cameSince(record, taxed.label, addDays(taxed.to, -31)))
+    add({ id: 'return', label: taxed.label, of: corp ? closing : `${last}년 귀속`, where: `세무사 사무실에 '${taxed.say} 사본' 이라고 하시면 됩니다` })
+
   if (md >= '04-01') {
     const key = slotsFor(record, '중소기업 확인서').find((k) => record.documents[k]?.received)
     if (key && documentStatus(key, record.documents[key], today, allDocumentMetas(record).find((m) => m.key === key)).expired)
@@ -204,7 +212,7 @@ export function yearDocRows(records: readonly ClientOpsRecord[], season: GreetSe
   }
   return out.sort((a, b) => (a.group === b.group ? a.name.localeCompare(b.name, 'ko') : a.group === 'client' ? -1 : 1))
 }
-const SHORT: Readonly<Record<YearDoc['id'], string>> = { roster: '명부', vat: '부가세 증명', exempt: '수입금액증명', fs: '재무제표', income: '소득금액증명', sme: '중소기업 확인서' }
+const SHORT: Readonly<Record<YearDoc['id'], string>> = { roster: '명부', vat: '부가세 증명', exempt: '수입금액증명', fs: '재무제표', income: '소득금액증명', sme: '중소기업 확인서', return: '신고서' }
 
 /** 부탁했다 — 보낸 글에 남은 서류만(고쳐 뺀 줄은 기다리지 않는다). 이 철에 이미 적었으면 그대로(null) */
 export function withYearDocsAsked(record: ClientOpsRecord, text: string, season: GreetSeason, today: string, nowIso: string): ClientOpsRecord | null {

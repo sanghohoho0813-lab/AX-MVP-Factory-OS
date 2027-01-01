@@ -127,18 +127,33 @@ export function startupIndustryOf(...texts: (string | null | undefined)[]): Indu
   return some[0] ?? no[0] ?? ''
 }
 
-/**
- * 예전 화면에는 없던 더 정확한 이름이 생겼다 — 사람이 새 화면에서 고른 적이 없으면 업체 기록이 아는 것으로 바꿔 본다.
- * (업체로 열기만 해도 답이 저장돼, 카페가 '음식점업' 으로 남아 있을 수 있다)
- */
-const FINER: Partial<Record<Industry, Industry[]>> = {
-  restaurant: ['cafe_bar'],
-  professional: ['consulting', 'licensed_pro'],
-  wholesale_retail: ['online_sales'],
+/** 예전에 업종 글을 읽던 낱말표(2026년까지) — 저장된 값이 사람이 고른 것인지 저절로 들어간 것인지 가를 때만 쓴다 */
+const OLD_WORDS: [Industry, string[]][] = [
+  ['real_estate', ['부동산', '건물임대', '주택임대', '상가임대', '토지임대', '분양']],
+  ['finance_insurance', ['금융', '보험', '대부', '투자자문', '신탁']],
+  ['manufacturing', ['제조', '생산', '가공', '공장']],
+  ['ict', ['정보통신', 'IT', '소프트웨어', 'SW', '플랫폼', '앱', '시스템', '개발']],
+  ['professional', ['전문', '컨설팅', '엔지니어링', '설계', '연구']],
+  ['wholesale_retail', ['도소매', '도매', '소매', '유통', '판매', '무역']],
+  ['restaurant', ['음식', '식당', '외식', '카페']],
+]
+const oldRead = (text: string | null | undefined): Industry | '' => {
+  const t = (text ?? '').replace(/\s/g, '')
+  return (t && OLD_WORDS.find(([, words]) => words.some((w) => t.includes(w)))?.[0]) || ''
 }
-export function finerIndustry(saved: string, known: string): Industry | null {
+/** 예전 화면이 이 업체로 열렸을 때 저절로 넣던 업종(업종 → 종목 → 업태 차례) */
+export const oldIndustryOf = (r: { industry?: string | null; businessItem?: string | null; businessCategory?: string | null }): Industry | '' => oldRead(r.industry) || oldRead(r.businessItem) || oldRead(r.businessCategory)
+
+/** 예전 화면의 업종 목록에 없던 이름 — 사람이 가장 가까운 것을 골랐어도(카페 → 음식점업) 더 정확한 이름으로 */
+const FINER: Partial<Record<Industry, Industry[]>> = { restaurant: ['cafe_bar'], professional: ['consulting', 'licensed_pro'], wholesale_retail: ['online_sales'] }
+
+/**
+ * 저장된 업종을 지금 읽은 것으로 바꿀까 — 사람이 새 화면에서 고른 적이 없을 때만 부른다.
+ * 업체로 열기만 해도 답이 저장돼, '커피전문점' 이 예전 낱말표대로 '전문서비스' 로, '임대업' 이 '부동산업' 으로 남아 있을 수 있다.
+ * 저장된 값이 예전에 저절로 들어가던 값 그대로면(was) 지금 읽은 것으로, '기타' 도 마찬가지로 바꾼다. 사람이 다르게 고른 것은 그대로 둔다.
+ */
+export function finerIndustry(saved: string, known: string, was: string): Industry | null {
   if (!known || saved === known) return null
-  if (saved === 'etc') return known as Industry
-  if (saved === 'ict' && known === 'wholesale_retail') return known as Industry
-  return FINER[saved as Industry]?.includes(known as Industry) ? (known as Industry) : null
+  const finer = FINER[saved as Industry]?.includes(known as Industry) ?? false
+  return saved === 'etc' || finer || (!!saved && saved === was) ? (known as Industry) : null
 }

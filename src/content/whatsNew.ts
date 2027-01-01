@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'filing-check',
+    date: '2027-01-01',
+    title: '세금 신고 전에 세무사께 전할 글을 만들어 줘요',
+    how: '신고 45일 전부터 오늘 화면에 ‘세금 신고 전 확인’ 이 떠요. 직원이 늘었거나 창업한 지 얼마 안 된 고객만 모아, 담당 세무사께 그대로 전할 글을 한 분씩 보내요.',
+    path: '/?greet=tax',
+    cta: '세금 신고 전 확인 열기',
+  },
+  {
     id: 'track-record',
     date: '2027-01-01',
     title: '지금까지 함께한 결과를 제안서에 넣어요',
@@ -97,14 +105,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "오늘 화면 › [보낼 안내] 에서 같은 업체에 갈 글이 둘이 넘으면 '한 통으로 묶기' 가 떠요. 약속 확인 · 서류 부탁 · 입금 안내가 글 하나가 되고, 빼고 싶은 것은 이름을 눌러 빼면 돼요. [보냈어요] 도 한 번이면 끝나요.",
     path: '/?notices=1',
     cta: '보낼 안내 열기',
-  },
-  {
-    id: 'client-review',
-    date: '2026-12-30',
-    title: '고객 후기를 받아 다음 제안서에 넣을 수 있어요',
-    how: '일을 마친 고객 화면 › [더보기] › [후기 부탁 · 받은 후기] 를 누르세요. 부탁 글을 보내고, 받은 말은 이름을 가려도 되는지와 함께 적어 두면 제안서와 글에서 골라 쓸 수 있어요.',
-    path: '/ops/clients',
-    cta: '고객 관리 열기',
   },
 ]
 

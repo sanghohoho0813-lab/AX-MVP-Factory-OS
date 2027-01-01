@@ -2,11 +2,12 @@
  * D-1044 오늘 — 새해 · 설 · 추석 앞에만 보이는 '새해 인사 12분' 칩(보낼 안내와 나란히). 다 보냈거나 [이번엔 안 보내기] 면 사라진다.
  * D-1082 그다음은 '지난해 서류 부탁 n분'(1월 · 4월 · 7월).
  * D-1079 1월에는 인사를 마친 뒤 같은 자리에 '올해 달라진 것 안내 n분' — 한 번에 칩 하나만.
+ * D-1101 세금 신고 45일 전부터는 '세금 신고 전 확인 n분'(법인 2 ~ 3월 · 개인 4 ~ 5월 · 결산월이 다르면 그때).
  * 말로 연 것('/?greet=1')은 때가 아니어도 다음에 올 인사로 열린다. 대표가 팀장 화면을 볼 때는 그리지 않는다.
  */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { FileText, PartyPopper } from 'lucide-react'
+import { FileText, PartyPopper, ReceiptText } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { useViewingPilot } from '../../auth/osAccess'
 import type { GreetSeason } from '../../services/greeting'
@@ -38,7 +39,7 @@ export function TodayGreet({
   onSaved: (record: ClientOpsRecord) => void
   chip?: boolean
   /** 밖에서 연다(?greet=) — n 이 바뀔 때마다 한 번 */
-  open?: { n: number; kind: GreetKind | 'holiday' | null }
+  open?: { n: number; kind: GreetKind | 'holiday' | null; only?: string }
 }) {
   const viewing = useViewingPilot() !== null
   const { showToast } = useToast()
@@ -81,15 +82,17 @@ export function TodayGreet({
   }
   const n = signal?.n ?? 0
   const kind = signal?.kind ?? null
+  const only = signal?.only ?? ''
   const asked = useRef(0)
   useEffect(() => {
     if (!lib || n <= asked.current) return
     asked.current = n
-    setShown(lib.greetSeasonNext(today, kind))
+    setShown(lib.greetSeasonNext(today, kind, only))
     // 열라는 신호가 바뀔 때만 — 날짜가 넘어가도 저절로 다시 열지 않는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n, lib])
   if (viewing) return null
+  const Icon = now?.kind === 'docs' ? FileText : now?.kind === 'tax' ? ReceiptText : PartyPopper
   const label = `${now?.word ?? ''} ${count}분`
   return (
     <>
@@ -100,14 +103,14 @@ export function TodayGreet({
           aria-label={`${label} — 한 분씩 넘기며 보내요`}
           data-testid="today-greet"
           data-count={count}
-          data-guide={now.kind === 'law' ? 'fn-year-news' : now.kind === 'docs' ? 'fn-year-docs' : 'fn-greet'}
+          data-guide={now.kind === 'law' ? 'fn-year-news' : now.kind === 'docs' ? 'fn-year-docs' : now.kind === 'tax' ? 'fn-filing-check' : 'fn-greet'}
           className={
             chip
               ? 'tap inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-left hover:border-slate-300 hover:bg-slate-50'
               : 'tap t-sub inline-flex shrink-0 items-center gap-1.5 font-semibold text-brand-700 hover:underline'
           }
         >
-          {now.kind === 'docs' ? <FileText aria-hidden="true" className={`size-4 shrink-0 ${chip ? 'text-slate-500' : ''}`} /> : <PartyPopper aria-hidden="true" className={`size-4 shrink-0 ${chip ? 'text-slate-500' : ''}`} />}
+          <Icon aria-hidden="true" className={`size-4 shrink-0 ${chip ? 'text-slate-500' : ''}`} />
           {chip ? (
             <>
               <span className="t-sub break-keep whitespace-nowrap text-slate-600">{now.word}</span>
@@ -132,11 +135,11 @@ export function TodayGreet({
               onPrefs={keep}
               onSaved={onSaved}
               onSkip={
-                lib?.seasonsNow(today).some((s) => s.id === shown.id)
+                !shown.wide && lib?.seasonsNow(today).some((s) => s.id === shown.id)
                   ? () => {
                       keep({ ...prefs, skip: true })
                       setShown(null)
-                      showToast(shown.kind === 'law' ? '올해는 보내지 않기로 했어요' : shown.kind === 'docs' ? '이번에는 부탁하지 않기로 했어요' : `이번 ${shown.word}는 넘겼어요`, { label: '되돌리기', onClick: () => keep({ ...prefs, skip: false }) })
+                      showToast(shown.kind === 'law' ? '올해는 보내지 않기로 했어요' : shown.kind === 'docs' ? '이번에는 부탁하지 않기로 했어요' : shown.kind === 'tax' ? '이번 신고에는 보내지 않기로 했어요' : `이번 ${shown.word}는 넘겼어요`, { label: '되돌리기', onClick: () => keep({ ...prefs, skip: false }) })
                     }
                   : undefined
               }

@@ -73,7 +73,8 @@ export function yearNewsCases(check: (name: string, ok: boolean, got?: unknown) 
 
   /* ④ 창 — 누구에게 · 무슨 글 */
   const s = newsSeason(D)!
-  check('1월 4일부터 · 인사가 먼저', seasonsNow('2027-01-03').map((x) => x.kind).join() === 'year' && seasonsNow(D).map((x) => x.kind).join() === 'year,law' && seasonsNow('2027-01-12').map((x) => x.kind).join() === 'law' && seasonsNow('2027-01-30').every((x) => x.kind !== 'law'))
+  const turn = (t: string) => seasonsNow(t).map((x) => x.kind).filter((k) => k !== 'tax') // 세금 신고 전 확인은 보낼 곳이 있는 날에만 보인다(filingCases)
+  check('1월 4일부터 · 인사가 먼저', turn('2027-01-03').join() === 'year' && turn(D).join() === 'year,law' && turn('2027-01-12').join() === 'law' && seasonsNow('2027-01-30').every((x) => x.kind !== 'law'))
   const a = rec({ id: 'a', industry: '금속가공 제조업', employeeCount: '22', businessAddress: '경남 창원시' })
   const none = rec({ id: 'z', companyName: '혼자상사', contactPhone: '010-9', industry: '', employeeCount: '0' })
   const rows = greetRows([a, none], s, D, '미래 김상담')

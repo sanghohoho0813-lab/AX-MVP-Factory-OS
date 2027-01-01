@@ -23,6 +23,7 @@ import type { OutboundNotice } from './outbound'
 import { lastContact, talkedOn, type ContactTouch } from './recontact'
 import { salesStageOf } from './salesPipeline'
 import { docSeason, yearDocRows } from './yearDocs'
+import { filingRows, filingSeason } from './filingCheck'
 import { newsForClient } from './fundNews'
 import { NEWS_YEAR, TELL_OFF, TELL_ORDER, newsInYear, tellBody, type TellId } from './yearNews'
 
@@ -52,6 +53,10 @@ export interface GreetSeason {
   day: string
   /** 다시 일하는 첫날 */
   back: string
+  /** D-1101 말로 미리 연 세금 신고 전 확인 — 아직 멀어도 가장 가까운 신고까지 */
+  wide?: boolean
+  /** D-1101 이 업체 것만(1년 일정표에서 연 것) */
+  only?: string
 }
 
 /** 명절 며칠 전부터 띄울까(연휴 첫날에서 센다) */
@@ -88,9 +93,10 @@ export function greetSeasonNow(today: string): GreetSeason | null {
   return greetSeasons(today).find((s) => s.from <= today && today <= s.until) ?? null
 }
 /** 지금 · 아니면 다음에 올 때(말로 '설 인사 보낼래' 라고 했을 때) */
-export function greetSeasonNext(today: string, kind?: GreetKind | 'holiday' | null): GreetSeason | null {
+export function greetSeasonNext(today: string, kind?: GreetKind | 'holiday' | null, only = ''): GreetSeason | null {
   if (kind === 'law') return newsSeason(today)
   if (kind === 'docs') return docSeason(today)
+  if (kind === 'tax') return { ...filingSeason(today, true), ...(only ? { only } : {}) }
   return greetSeasons(today).find((s) => today <= s.until && (!kind || s.kind === kind || (kind === 'holiday' && s.kind !== 'year'))) ?? null
 }
 /**
@@ -100,9 +106,9 @@ export function greetSeasonNext(today: string, kind?: GreetKind | 'holiday' | nu
 export function newsSeason(today: string): GreetSeason | null {
   return newsInYear(today) ? { kind: 'law', id: `${GREET_PREFIX}${NEWS_YEAR}-law`, word: GREET_WORD.law, from: `${NEWS_YEAR}-01-04`, until: `${NEWS_YEAR}-01-29`, day: `${NEWS_YEAR}-01-01`, back: '' } : null
 }
-/** 지금 오늘 화면에 띄울 차례 — 인사가 먼저, 다 보냈으면 제도 안내, 그다음 지난해 서류 부탁 */
+/** 지금 오늘 화면에 띄울 차례 — 인사가 먼저, 다 보냈으면 제도 안내, 그다음 세금 신고 전 확인(날이 있는 일), 지난해 서류 부탁 */
 export function seasonsNow(today: string): GreetSeason[] {
-  return [greetSeasonNow(today), newsSeason(today), docSeason(today)].filter((s): s is GreetSeason => s !== null && s.from <= today && today <= s.until)
+  return [greetSeasonNow(today), newsSeason(today), filingSeason(today), docSeason(today)].filter((s): s is GreetSeason => s !== null && s.from <= today && today <= s.until)
 }
 /** 제도 안내에 처음 켜 두는 것 */
 export const TELL_DEFAULT: readonly TellId[] = TELL_ORDER.filter((id) => !TELL_OFF.has(id))
@@ -134,6 +140,10 @@ export interface GreetRow {
   text: string
   /** 이번 인사를 보낸 날(안 보냈으면 '') */
   sentOn: string
+  /** 보낸 표시 열쇠가 철과 다를 때 — 세금 신고는 회사마다 신고하는 해가 다르다 */
+  mark?: string
+  /** 나만 보는 줄 — 고객에게 가지 않는다 */
+  inner?: string[]
 }
 
 function groupOf(r: ClientOpsRecord, today: string, touch?: ContactTouch): { group: GreetGroup; why: string } {
@@ -149,6 +159,7 @@ const ORDER: Readonly<Record<GreetGroup, number>> = { client: 0, talk: 1, other:
 /** 인사 드릴 분들 — 계약 고객 → 이야기 나눈 분 → 그 밖에(보관한 업체는 뺀다) */
 export function greetRows(records: readonly ClientOpsRecord[], season: GreetSeason, today: string, sender = '', touch?: ReadonlyMap<string, ContactTouch> | null, extra = '', tell: readonly TellId[] = TELL_DEFAULT): GreetRow[] {
   if (season.kind === 'docs') return yearDocRows(records, season, today, sender, extra)
+  if (season.kind === 'tax') return filingRows(records, season, today, sender, extra, touch)
   const on = new Set(tell)
   const people = new Map<string, { r: ClientOpsRecord; group: GreetGroup; why: string; who: string }[]>()
   for (const r of records) {
@@ -282,5 +293,5 @@ export const soundsAd = (text: string): boolean => /할인|이벤트|특가|무�
 
 /** [보냈어요] 에 쓸 안내 — 저장 · 되돌리기는 '보낼 안내' 와 같은 길(noticeSend) */
 export function greetNotice(row: GreetRow, season: GreetSeason, text: string, clientId = row.id): OutboundNotice {
-  return { key: `${clientId}|${season.id}`, kind: 'greet', clientId, companyName: row.name, title: season.word, text, phone: row.phone, mark: { type: 'notice', id: season.id }, rank: 9 }
+  return { key: `${clientId}|${season.id}`, kind: 'greet', clientId, companyName: row.name, title: season.word, text, phone: row.phone, mark: { type: 'notice', id: row.mark ?? season.id }, rank: 9 }
 }

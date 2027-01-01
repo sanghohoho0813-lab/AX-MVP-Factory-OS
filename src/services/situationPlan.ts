@@ -396,18 +396,22 @@ function startupBlock(record: ClientOpsRecord, facts: ClientFacts, today: string
   const from = Number(facts.establishedAt.slice(0, 4))
   const to = from + 4
   const left = to - Number(today.slice(0, 4)) + 1
+  const off = r.overall === 'bad'
   return {
     ...base,
     state: 'ok',
-    headline: `${VERDICT_LABEL[item?.verdict ?? r.overall]} — ${r.oneLineConclusion}`,
+    headline: `${VERDICT_LABEL[r.overall]} — ${r.oneLineConclusion}`,
     lines: [
       r.taxRate.line,
       ...(item?.reasons ?? r.keyReasons).slice(0, 2),
-      left > 0
-        ? `감면 기간: ${from}~${to}년(창업한 해부터 5년으로 보수적으로) — 올해 포함 ${left}년 남음. ${startupCreditOverlap(facts.establishedAt) === 'excluded' ? '뽑은 해엔 통합고용세액공제와 큰 쪽을 골라요(2025년 이후 창업)' : '뽑은 해부터 남은 해까지 함께 챙겨요'}`
-        : `감면 기간: 창업한 해부터 5년이면 ${to}년에 끝 — 최초 소득이 늦게 생겼으면 올해도 남았을 수 있어요(★ 확인)`,
+      // 감면을 받기 어려운 회사(대상 업종이 아님 · 감면율 0%)에 '올해 포함 n년 남음' 이라고 하지 않는다
+      ...(off && left > 0 ? [] : [
+        left > 0
+          ? `감면 기간: ${from}~${to}년(창업한 해부터 5년으로 보수적으로) — 올해 포함 ${left}년 남음. ${startupCreditOverlap(facts.establishedAt) === 'excluded' ? '뽑은 해엔 통합고용세액공제와 큰 쪽을 골라요(2025년 이후 창업)' : '뽑은 해부터 남은 해까지 함께 챙겨요'}`
+          : `감면 기간: 창업한 해부터 5년이면 ${to}년에 끝 — 최초 소득이 늦게 생겼으면 올해도 남았을 수 있어요(★ 확인)`,
+      ]),
       ...r.alerts.slice(0, 1).map((a) => `★ ${a}`),
-      '★ 감면 기간 중 직원이 늘어난 해에는 늘어난 만큼 더 감면받는 규정도 있어요(업종별 직원 수 기준) — 세무사 확인',
+      ...(off ? [] : ['★ 감면 기간 중 직원이 늘어난 해에는 늘어난 만큼 더 감면받는 규정도 있어요(업종별 직원 수 기준) — 세무사 확인']),
     ],
     assumptions: [
       '새로 창업한 회사(이어받지 않음)로 보고 판정 — 법인전환 · 사업 양수면 달라요(★)',

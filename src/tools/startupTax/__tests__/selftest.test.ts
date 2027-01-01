@@ -143,6 +143,9 @@ function effectiveOver(f: FormData): boolean {
 // ---------------------------------------------------------------------------
 // 1) 구조적 불변식 — 모든 조합에 적용
 // ---------------------------------------------------------------------------
+/** D-1100 남이 하던 사업을 통째로 이어받음 — 창업이 아닌 것이 원칙(인수 자산 30% 이하라고 적은 양수만 단정하지 않음) */
+const inheritedWhole = (f: FormData): boolean => f.startupForm === 'succession' || (f.startupForm === 'acquisition' && !(f.advanced.assetTakeoverRatio !== '' && Number(f.advanced.assetTakeoverRatio) <= 30))
+
 function checkStructure(f: FormData, r: JudgementResult, base: Date = BASE) {
   const baseYear = base.getFullYear()
   check(VERDICTS.includes(r.overall), 'overall 유효값', `overall=${r.overall}`, f)
@@ -212,7 +215,7 @@ function checkStructure(f: FormData, r: JudgementResult, base: Date = BASE) {
   const inc = r.coreItems.find((i) => i.key === 'incomeTax')
   const coreMin = inc ? RANK[inc.verdict] : r.coreItems.length > 0 ? Math.min(...r.coreItems.map((i) => RANK[i.verdict])) : RANK.conditional
   check(
-    RANK[r.overall] === (r.taxRate.applied === 0 ? RANK.bad : Math.min(coreMin, RANK[taxLaw.verdict])),
+    RANK[r.overall] === (r.taxRate.applied === 0 || inheritedWhole(f) ? RANK.bad : Math.min(coreMin, RANK[taxLaw.verdict])),
     '종합=min(소득세 감면, 조특법)',
     `overall=${r.overall} coreMin=${coreMin} tax=${taxLaw.verdict}`,
     f,
@@ -544,6 +547,15 @@ const CARD_TEXTS: [string, string, 'Y' | 'P' | 'N' | '?'][] = [
   ['서비스업', '애견미용', '?'], ['서비스업', '애견호텔', 'N'], ['도소매업', '애견용품', 'P'], ['음식점업', '치킨, 호프', '?'], ['음식점업', '커피, 제과점', '?'], ['음식점업', '커피', 'N'], ['휴게음식점', '커피, 음료', 'N'], ['음식점업', '분식', 'Y'],
   ['운수업', '택배', 'Y'], ['서비스업', '퀵서비스', 'Y'], ['서비스업', '배달대행', 'Y'], ['서비스업', '창고임대', 'Y'], ['부동산업', '창고임대', 'N'],
   ['서비스업', '국내외여행업, 여행사', 'Y'], ['서비스업', '경비용역', 'Y'], ['서비스업', '콜센터', 'Y'], ['건설업', '주택신축판매', '?'], ['', '주택신축판매', '?'], ['서비스업', '산업용 기계 수리', 'Y'],
+  // 낱말 일부만 맞아도 업종으로 읽던 것 · 물건 이름 · 고객 업종 이름 · 끝 낱말(독립 검토에서 나온 글)
+  ['서비스업', '소프트웨어업', 'Y'], ['정보통신업', '소프트웨어업', 'Y'], ['서비스업', '헤어업', 'Y'], ['서비스업', '홈케어업', '?'], ['서비스업', '관광업', '?'], ['관광업', '국내외여행업', 'Y'],
+  ['도매 및 소매업', '음식료품 도매업', 'P'], ['도매 및 소매업', '예술품 및 골동품 소매업', 'P'], ['도소매, 서비스', '복지용구', 'P'], ['도소매, 서비스', '골프용품', 'P'], ['도소매', '음식재료', 'P'], ['도·소매', '의류', 'P'],
+  ['건설업, 부동산업', '종합건설, 주택신축판매', '?'], ['건설업, 부동산업', '주택신축판매, 부동산매매', '?'], ['건설업', '종합건설, 주택신축판매', 'Y'], ['건설업', '건축공사, 분양', 'Y'],
+  ['사업시설 관리, 사업 지원 및 임대 서비스업', '렌터카', 'N'], ['운수업', '자동차대여사업', 'N'], ['서비스업', '방송장비 임대', 'N'], ['서비스업', '스포츠 및 레크리에이션 용품 임대업', 'N'],
+  ['서비스업', '교육용 소프트웨어 개발', 'Y'], ['서비스업', '병원경영컨설팅', 'Y'], ['서비스업', '학원 마케팅 대행', 'Y'], ['서비스업', '금융솔루션 개발', 'Y'], ['서비스업', '보험 마케팅', 'Y'], ['서비스업', '부동산 컨설팅', 'N'], ['서비스업', '병원 청소', 'Y'],
+  ['음식점업', '김밥, 커피', '?'], ['음식점업', '횟집, 주점', '?'], ['음식점업', '일반음식점, 커피', '?'], ['숙박업, 음식점업', '펜션, 한식', '?'], ['음식점업', '마라탕', 'Y'],
+  ['제조업', '농업기계', 'Y'], ['제조업', '폐기물처리기계', 'Y'], ['건설업', '지하수개발', 'Y'], ['보건업 및 사회복지 서비스업', '의원', 'N'], ['운수 및 창고업', '전세버스 운송업', 'P'],
+  ['서비스업', '옥외광고물 제작', 'Y'], ['서비스업', '자동차 판금 도장', 'Y'], ['서비스업', '치과기공소', '?'], ['제조(금속가공)', '', 'Y'], ['서비스(광고대행)', '', 'Y'], ['교육, 컨설팅', '', '?'],
   ['제조업, 부동산업', '금속부품, 임대', '?'], ['서비스업', '', '?'], ['', '우주선 조종', '?'], ['', '', '?'],
 ]
 let cardBad = 0
@@ -585,6 +597,17 @@ const CASES: Expect[] = [
     name: '[D-1100] 서울 · 청년 아님 → 0% · 종합 불가(벤처 · 작은 매출은 ★ 확인 줄에)',
     form: mkForm({ startupDate: '2024-05-01', birthDate: '1975-03-01', region: 'seoul', overconcentration: 'yes' }),
     expect: (r) => [r.overall === 'bad' && rate(r) === 0 && hasAlert(r, '벤처기업이면'), `overall=${r.overall} rate=${rate(r)}`],
+  },
+  {
+    name: '[D-1100] 이어받은 사업(양수 · 가족 승계) → 종합 불가 · 감면율 대신 까닭 / 법인전환 → 남은 기간을 볼 수 있어 확인 필요 / 인수 자산 30% 이하면 단정하지 않음',
+    form: mkForm({ startupDate: '2024-05-01', birthDate: '1995-03-01', startupForm: 'acquisition' }),
+    expect: (r) => {
+      const of = (startupForm: FormData['startupForm'], assetTakeoverRatio = '') => judge(mkForm({ startupDate: '2024-05-01', birthDate: '1995-03-01', startupForm }, { assetTakeoverRatio }), BASE)
+      return [
+        r.overall === 'bad' && r.taxRate.line.includes('이어받으면 창업으로 보지 않는') && !r.taxRate.line.includes('%') && r.taxRate.lastYear === null && of('succession').overall === 'bad' && of('acquisition', '60').overall === 'bad' && of('acquisition', '20').overall === 'conditional' && of('conversion').overall === 'conditional' && of('conversion').taxRate.line.startsWith('감면율'),
+        `${r.overall} · ${r.taxRate.line} · ${of('acquisition', '20').overall} · ${of('conversion').overall}`,
+      ]
+    },
   },
   {
     name: '[D-1100] 음식점 · 미용실 · 온라인 판매 — 소득세는 되고 취득세 · 재산세는 목록에 없음',
@@ -904,9 +927,9 @@ const CASES: Expect[] = [
 
   // ---- 2. 과밀억제권역 + 청년 아님 → 원칙 0% ----
   {
-    name: '[2] 비청년 + 과밀 → 조특법·종합 good 아님, 생계형·벤처 ★확인',
+    name: '[2] 비청년 + 과밀 → 원칙 0% — 종합 · 세액감면 항목 · 조특법 블록이 같은 말(어려움), 생계형·벤처는 ★확인',
     form: mkForm({ birthDate: '1971-06-01', region: 'gyeonggi_incheon', overconcentration: 'yes' }),
-    expect: (r) => [r.overall !== 'good' && tax(r) === 'conditional' && item(r, 'incomeTax') === 'conditional' && hasAlert(r, '생계형(연 수입금액 1억 400만원 이하'), `overall=${r.overall} tax=${tax(r)}`],
+    expect: (r) => [r.overall === 'bad' && tax(r) === 'bad' && item(r, 'incomeTax') === 'bad' && !!r.coreItems.find((i) => i.key === 'incomeTax')?.reasons.some((x) => x.includes('생계형')) && hasAlert(r, '생계형(연 수입금액 1억 400만원 이하'), `overall=${r.overall} tax=${tax(r)}`],
   },
   {
     name: '[2] 청년 + 과밀 → 주의(50%) — 비청년보다 나쁘지 않음',
@@ -919,9 +942,9 @@ const CASES: Expect[] = [
     expect: (r) => [r.overall !== 'good' && tax(r) !== 'good', `overall=${r.overall} tax=${tax(r)}`],
   },
   {
-    name: '[2] 법인전환(잔여기간) + 과밀 + 비청년 → 조건부',
+    name: '[2] 법인전환(잔여기간) + 과밀 + 비청년 → 원칙 0% 라 어려움',
     form: mkForm({ startupForm: 'conversion', birthDate: '1971-06-01', region: 'gyeonggi_incheon', overconcentration: 'yes', startupDate: '2025-03-01' }, { originalStartDate: '2024-03-01' }),
-    expect: (r) => [item(r, 'incomeTax') === 'conditional' && r.overall !== 'good', `income=${item(r, 'incomeTax')} overall=${r.overall}`],
+    expect: (r) => [item(r, 'incomeTax') === 'bad' && r.overall === 'bad', `income=${item(r, 'incomeTax')} overall=${r.overall}`],
   },
 
   // ---- 3. 신규 창업 5개 과세연도 ----

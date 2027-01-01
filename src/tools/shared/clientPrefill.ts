@@ -17,7 +17,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { josa } from '../../lib/josa'
 import { customFactEntries, readFact, usableFactValue, wonOf } from '../../services/customerFacts'
 import { entityKindOf } from '../../services/clientOrder'
-import { startupIndustryOf } from '../startupTax/lib/industries'
+import { oldIndustryOf, startupIndustryOf } from '../startupTax/lib/industries'
 
 /**
  * 업체가 적어 둔 업종 말 → 창업감면 판정기가 쓰는 업종 값(못 읽거나 대상인 것 · 아닌 것이 섞였으면 빈 글자).
@@ -103,6 +103,8 @@ export interface ClientFacts {
   establishedAt: string
   /** 도구가 아는 업종 값 ('' 면 모름) */
   industry: string
+  /** 예전 낱말표로 읽던 업종 — 저절로 저장된 답을 알아볼 때만(finerIndustry) */
+  industryWas: string
   /** 업체가 적어 둔 업종 글 그대로 */
   industryText: string
   employeeCount: number | null
@@ -174,6 +176,7 @@ export function clientFacts(record: ClientOpsRecord, today: Date): ClientFacts {
     establishedAt: established,
     // D-244: 앞 칸 글이 있어도 아는 업종이 아니면 다음 칸으로 — 업태 '제조업' · 종목 '정밀기계 부품' 이 예전엔 '모름' 이었다
     // D-1100 업태 · 종목 · 직접 적은 업종을 한 번에 — 한 칸씩 보면 '음식점업 · 커피전문점' 의 한쪽만 본다
+    industryWas: oldIndustryOf(record),
     industry: industryValueOf([record.businessCategory, record.businessItem, record.industry].map((v) => (v ?? '').trim()).filter(Boolean).join(' · ')),
     // D-165: 업종 칸이 비면 사업자등록증의 업태 · 종목으로 — 업체 상세 판정 카드와 도구가 같은 업종을 쓴다
     industryText: (record.industry ?? '').trim() || [record.businessCategory, record.businessItem].map((v) => (v ?? '').trim()).filter(Boolean).join(' '),

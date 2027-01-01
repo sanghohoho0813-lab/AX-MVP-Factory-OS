@@ -17,7 +17,7 @@
  *  글은 고객 말로(`customerLine`) — '직원 수만 넣으면 바로 판정돼요' 같은 우리 화면 말이 종이에 찍히지 않게.
  *  선정 · 승인을 약속하지 않는다. 짐작한 때(해마다 · 결산 기준)는 approx 로 표시해 '확인' 이라고 쓴다.
  */
-import type { ClientOpsRecord, FundingApplication } from '../types/clientOps'
+import { contractStageOf, type ClientOpsRecord, type FundingApplication } from '../types/clientOps'
 import { companyWho, customerWho } from './customerWho'
 import type { Insight } from './clientInsights'
 import type { GrantMatch } from './grants/grantMatch'
@@ -27,6 +27,7 @@ import { expectedRetryMonth, isRetryable, rejectedTwinOf, retryHits } from './gr
 import { applicationFor } from './grants/grantApply'
 import { customerAction, customerLine, customerText } from './customerLine'
 import { usableFactValue } from './customerFacts'
+import { filingCheckOf } from './filingCheck'
 import { filingDate, refundDeadline, yearDatesOf } from './yearDates'
 import { vatTraceOf } from './yearDocs'
 import { settleMonthOf } from './fiscalMonth'
@@ -350,6 +351,8 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
       detail: bits.length ? `신고서에 빠지지 않게 세무사와 미리${type === 'individual' ? ' · 성실신고확인 대상이면 6월 30일까지예요' : ''}` : type === 'individual' ? '성실신고확인 대상이면 6월 30일까지예요' : '지난 결산으로 신고해요 · 신고 전에 재무제표를 함께 봐요',
       approx: bits.length > 0 || (type !== 'individual' && !settle),
       office: bits.length === 0,
+      // D-1101 계약 고객이면 세무사께 전할 글로 바로
+      ...(contractStageOf(record.status) === 'signed' && filingCheckOf(record, today)?.items.length ? { path: `/?greet=tax&only=${encodeURIComponent(record.id)}` } : {}),
     })
   }
 

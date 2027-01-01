@@ -324,7 +324,7 @@ export function prefillStartupForm(form: StartupForm, facts: ClientFacts): { nex
     filled.push('창업일')
   }
   // D-1100 예전 화면에 없던 이름(카페 · 통신판매 · 건설 …)은 사람이 새 목록에서 고른 적이 없을 때만 업체 기록대로
-  const finer = next.industryPicked ? null : finerIndustry(next.industry, facts.industry)
+  const finer = next.industryPicked ? null : finerIndustry(next.industry, facts.industry, facts.industryWas)
   if ((!next.industry && facts.industry) || finer) {
     next.industry = finer ?? (facts.industry as StartupForm['industry'])
     filled.push('업종')

@@ -37,6 +37,7 @@ import { hiringPlanOf } from './heardNeeds'
 import { getTaxCreditEstimate, rndZoneNote } from '../tools/labcare/lib/taxCredit'
 import type { Client as LabClient } from '../tools/labcare/types'
 import { judge } from '../tools/startupTax/lib/judgement'
+import { industryClassOf } from '../tools/startupTax/lib/industries'
 import { VENTURE_UNTIL, ventureDeadline } from '../tools/startupTax/lib/rules'
 import { EMPTY_FORM } from '../tools/startupTax/lib/formDefaults'
 import type { FormData as StartupForm } from '../tools/startupTax/types'
@@ -342,7 +343,9 @@ function runStartup(s: ScenarioPreset, facts: ClientFacts, today: string): Retur
   // D-322 감면율은 창업일의 사업장 소재지로 정해진다 — 창업 뒤 과밀억제권역 밖으로 옮겨도 올라가지 않을 가능성이 크다.
   //       예전에는 옮긴 곳에서 처음 창업한 것처럼 '감면 가능성 높음 · 100%' 로 보여 옮기면 감면이 커지는 듯했다.
   // D-328 벤처 확인을 받으면 — 지금(벤처 없음)과 나란히
-  if (s.id === 'startup-venture') {
+  // D-1100 대상 업종이 아니면 벤처 확인을 받아도 · 본점을 옮겨도 달라지지 않는다 — 감면율을 나란히 놓지 않는다
+  const offList = industryClassOf(facts.industry) === 'excluded'
+  if (s.id === 'startup-venture' && !offList) {
     const now = judge(startupFormOf(facts, { startupForm: s.startup?.startupForm }), date)
     if (!now.notice) {
       headline = r.taxRate.venture ? `벤처 확인을 받으면 ${now.taxRate.applied === null ? '' : `${now.taxRate.applied}% → `}${r.taxRate.applied}%${r.taxRate.ventureLoose ? ' 이상' : ''}(창업벤처${r.taxRate.ventureLoose || (r.taxRate.applied ?? 0) > 50 ? ' · 2027년부터 확인은 권역마다' : ''})` : r.oneLineConclusion
@@ -353,7 +356,7 @@ function runStartup(s: ScenarioPreset, facts: ClientFacts, today: string): Retur
       )
     }
   }
-  if (s.id === 'startup-move') {
+  if (s.id === 'startup-move' && !offList) {
     const now = judge(startupFormOf(facts, { startupForm: s.startup?.startupForm }), date)
     if (!now.notice) {
       headline = `옮겨도 감면율은 그대로일 가능성이 커요 — ${now.taxRate.line.replace(/ — .*$/, '')}(창업한 곳 기준)`

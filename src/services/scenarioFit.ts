@@ -20,6 +20,7 @@ import { customFactValue, formatWon, parseWonInput, researchLabOf } from './cust
 import { continuingOf } from './workRules'
 import { startupRegion } from './clientInsights'
 import { VENTURE_UNTIL, startupRates, startupZone, ventureDeadline } from '../tools/startupTax/lib/rules'
+import { industryClassOf, industryRow } from '../tools/startupTax/lib/industries'
 import { ZONE27_FROM, ventureRateOf } from '../tools/startupTax/lib/zones'
 import { entityKindOf } from './clientOrder'
 import { latestEmploymentRoster } from './toolResultGroups'
@@ -237,6 +238,8 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
   const age = f.representativeAge
   const months = f.months
   const est = f.establishedAt
+  /** D-1100 창업감면 대상 업종이 아니면 법인전환 · 이전 · 벤처 확인을 따져 볼 것이 없다 */
+  const offList = industryClassOf(f.industry) === 'excluded' ? `업종(${c.industryText || (industryRow(f.industry)?.label ?? '')}) — 창업감면 대상 업종이 아니에요` : ''
   switch (s.id) {
     /* 절세 — 목돈 · 급여 */
     case 'tax-cash-1e':
@@ -402,10 +405,12 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
       if (months >= 60) return no(`설립 ${est} — 창업 5년이 지났어요(처음 이익이 난 해부터 5년이라, 첫 몇 해가 적자였으면 창업감면 판정에서 확인)`)
       return fit(`설립 ${est} — 창업 ${Math.floor(months / 12)}년 ${months % 12}개월(5년 안)`)
     case 'startup-convert':
+      if (offList) return no(offList)
       if (c.entity === 'individual') return no(`지금 개인사업자예요(${c.entityBasis})`)
       if (months !== null && months >= 60) return no(`설립 ${est} — 창업 5년이 지났어요`)
       return byAnswer(c, 'conversion', '개인사업자에서 법인으로 바꿈', '처음부터 법인')
     case 'startup-move': {
+      if (offList) return no(offList)
       if (months !== null && months >= 60) return no(`설립 ${est} — 창업 5년이 지났어요`)
       const { region, over } = startupRegion(f.address)
       if (!region) return data('본점 주소를 알면 판단해요(수도권 과밀억제권역 안이 대상)', ['회사 주소'])
@@ -416,6 +421,7 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
     }
     // D-328 창업 3년 안 벤처 확인 — 과밀억제권역 · 수도권(2026~ 25%) 일반 창업만 오른다
     case 'startup-venture': {
+      if (offList) return no(offList)
       if (!est || months === null) return data('설립일을 알면 판단해요(창업 3년 안이 대상)', ['설립일(창업일)'])
       // D-1090 창업 3년이 되는 날까지 · 지금 법은 2027년 12월 31일 확인까지
       const due = ventureDeadline(est)
@@ -447,9 +453,11 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
       return no('수도권 밖 일반 창업은 이미 50% — 벤처 확인으로 더 오르지 않아요')
     }
     case 'startup-acquire':
+      if (offList) return no(offList)
       if (months !== null && months >= 60) return no(`설립 ${est} — 창업 5년이 지났어요`)
       return byAnswer(c, 'acquired', '남의 사업을 넘겨받아 시작함', '넘겨받지 않고 새로 시작')
     case 'startup-reopen':
+      if (offList) return no(offList)
       if (months !== null && months >= 60) return no(`설립 ${est} — 창업 5년이 지났어요`)
       return byAnswer(c, 'reopened', '같은 업종을 접고 다시 시작함', '같은 업종 재창업 아님')
     /* 정책자금 */
