@@ -184,6 +184,23 @@ function mergePrimList(base: unknown[], mine: unknown[], theirs: unknown[]): unk
   return [...theirs.filter((x) => !removed.has(x)), ...added]
 }
 
+/** 손대지 않은 업무 칸인가(시작 전 · 적은 것 0) */
+const blankService = (v: unknown): boolean => isObj(v) && v.status === 'not_started' && Object.entries(v).every(([k, x]) => k === 'status' || x === '' || x === null || x === undefined || (Array.isArray(x) && x.length === 0))
+/**
+ * D-1093 없는 업무 칸과 '시작 전' 칸은 같은 것이다 — 업무 항목은 늦게 불러와지고(읽은 때마다 칸이 있거나 없다) 다른 기기에서 새로 만들기도 한다.
+ * 그 차이만으로 '둘 다 고쳤다' 고 막지 않게, 한쪽에만 있는 빈 칸을 다른 쪽에도 놓고 견준다.
+ */
+function evenServices(sides: readonly [Obj, Obj, Obj]): void {
+  if (!sides.every((s) => isObj(s.services))) return
+  const all = sides.map((s) => s.services as Obj)
+  const add: Obj[] = [{}, {}, {}]
+  for (const k of new Set(all.flatMap((s) => Object.keys(s)))) {
+    const blank = all.map((s) => s[k]).find(blankService)
+    if (blank) all.forEach((s, i) => void (s[k] === undefined && (add[i][k] = blank)))
+  }
+  sides.forEach((s, i) => void (Object.keys(add[i]).length && (s.services = { ...all[i], ...add[i] })))
+}
+
 /** 읽은 판 · 내가 고친 것 · 먼저 저장된 것 → 합친 판 + 겹친 칸(겹친 칸은 먼저 저장된 값) */
 export function mergeClientEdits(base: ClientOpsRecord, mine: ClientOpsRecord, theirs: ClientOpsRecord): MergeResult {
   const conflicts: MergeConflict[] = []
@@ -192,7 +209,9 @@ export function mergeClientEdits(base: ClientOpsRecord, mine: ClientOpsRecord, t
     delete o.updatedAt
     return o
   }
-  const merged = mergeObject(strip(base), strip(mine), strip(theirs), '', conflicts) as unknown as ClientOpsRecord
+  const sides = [strip(base), strip(mine), strip(theirs)] as const
+  evenServices(sides)
+  const merged = mergeObject(...sides, '', conflicts) as unknown as ClientOpsRecord
   return { merged: carryMark(theirs, { ...merged, id: theirs.id, workspaceId: theirs.workspaceId, updatedAt: theirs.updatedAt }), conflicts }
 }
 

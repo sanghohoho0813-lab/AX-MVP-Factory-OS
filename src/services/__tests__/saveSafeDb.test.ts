@@ -771,5 +771,45 @@ const fees = (id: string) => stored(id).fees.map((f) => f.amount)
   check('D19 표를 고치는 요청만 표시한다', tableWritten('https://x.supabase.co/rest/v1/operations_clients?id=eq.1', 'PATCH') === 'operations_clients' && tableWritten('https://x.supabase.co/rest/v1/operations_clients?select=*', 'GET') === '' && tableWritten('https://x.supabase.co/rest/v1/rpc/my_os_access', 'POST') === '' && tableWritten('https://x.supabase.co/storage/v1/object/a', 'POST') === '' && tableWritten('https://x.supabase.co/rest/v1/operations_clients', 'HEAD') === '')
 }
 
+// ── D-1093 읽은 판 사본은 늘 마지막에 읽은 것 · 번호 없는 옛 줄도 늘 같은 번호(다른 기기 고침과 합칠 때 거짓 겹침 · 두 줄 0)
+{
+  __forgetClientSnapshots()
+  clearShelves()
+  const ws = 'w-1093'
+  const ct = tableOf('operations_clients')
+  const at = '2026-01-01T00:00:00.000Z'
+  for (let i = 0; i < 12; i += 1)
+    ct.set(`z${i}`, { id: `z${i}`, workspace_id: ws, company_name: `업체${i}`, status: 'active', next_action: '', next_action_due_date: null, payload: { contactPhone: '010', fees: [{ kind: 'success', label: '성공보수', amount: 5_000_000 }], notes_list: [{ text: '옛 메모' }], fundingApplications: [{ programName: '벤처' }], services: {} }, created_at: at, updated_at: at })
+  const other = (id: string, patch: Obj) => {
+    const row = ct.get(id) as Obj
+    return getSupabaseClient().from('operations_clients').update({ payload: { ...(row.payload as Obj), ...patch } }).eq('id', id)
+  }
+  const pick = async (id: string) => normalizeClientOps((await listClients(ws)).find((r) => r.id === id)!)
+  await listClients(ws)
+  const a = await pick('z3')
+  check('Q1 번호 없이 저장된 옛 줄은 몇 번을 읽어도 같은 번호 · 만든 때도 그대로', JSON.stringify([a.fees, a.notes_list, a.fundingApplications]) === JSON.stringify(((b) => [b.fees, b.notes_list, b.fundingApplications])(await pick('z3'))) && a.fees[0].id.startsWith('old-fee-0-'), a.fees)
+  await other('z3', { industry: '제조업' })
+  const s3 = await saveClient({ ...a, contactPhone: '010-1111' })
+  check('Q2 다른 기기가 다른 칸을 고친 뒤 전화번호만 저장 — 받을 돈 · 메모 · 신청 건이 두 줄이 되지 않는다 · 두 고침이 다 산다', s3.fees.length === 1 && s3.notes_list.length === 1 && s3.fundingApplications.length === 1 && s3.contactPhone === '010-1111' && s3.industry === '제조업', [s3.fees.length, s3.notes_list.length, s3.industry])
+  // 먼저 읽은 창(옛 줄 그대로)과 나중에 읽은 사본이 달라도
+  const first = await pick('z4')
+  await listClients(ws)
+  await other('z4', { industry: '도소매업' })
+  const s4 = await saveClient({ ...first, contactPhone: '010-4444' })
+  check('Q3 먼저 읽어 둔 화면에서 저장해도 같다', s4.fees.length === 1 && s4.notes_list.length === 1 && s4.industry === '도소매업')
+  // 업무 항목이 늦게 불러와졌거나 그 사이 새로 생겼다
+  const blank = { status: 'not_started', dueDate: '', nextStep: '', note: '', startedAt: null, completedAt: null, waitingSince: null }
+  const old = await pick('z5')
+  await listClients(ws)
+  const withNew = { ...old, services: { ...old.services, custom_q1: blank } } as ClientOpsRecord
+  await other('z5', { services: { custom_q1: { ...blank, status: 'in_progress', startedAt: at } } })
+  const got = await saveClient({ ...withNew, contactPhone: '010-5555' }).catch((e: unknown) => e as Error)
+  check("Q4 화면에만 있던 '시작 전' 칸 때문에 막히지 않는다 — 다른 기기의 '진행 중' 이 산다", !(got instanceof Error) && (got as ClientOpsRecord).services['custom_q1' as never]?.['status' as never] === 'in_progress' && (got as ClientOpsRecord).contactPhone === '010-5555', got instanceof Error ? got.message : 0)
+  const base = { ...old, services: {} } as unknown as ClientOpsRecord
+  const both = mergeClientEdits(base, { ...old, services: { custom_q1: { ...blank, status: 'done' } } } as never, { ...old, services: { custom_q1: { ...blank, status: 'on_hold' } } } as never)
+  check('Q5 정말로 둘 다 바꾼 업무는 그대로 묻는다', both.conflicts.some((c) => c.path.startsWith('services.custom_q1')))
+  clearShelves()
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

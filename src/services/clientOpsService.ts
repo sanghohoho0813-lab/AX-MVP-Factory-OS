@@ -81,6 +81,17 @@ import { normalizeDeposits } from './grants/deposits'
 /* 기본값 · 정규화 (예전 형식 자동 승격 포함)                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * D-1093 번호 없이 저장된 예전 줄(받을 돈 · 메모 · 신청 건 …)의 번호 — 몇 번을 읽어도 같게(자리 + 내용으로).
+ * 읽을 때마다 새 번호를 붙이면, 두 기기 고침을 합칠 때 같은 줄이 '내가 더한 줄' 로 보여 받을 돈이 두 줄이 된다.
+ */
+function lineId(tag: string, i: number, row: unknown): string {
+  let h = 5381
+  const s = JSON.stringify(row) ?? ''
+  for (let k = 0; k < s.length; k += 1) h = ((h * 33) ^ s.charCodeAt(k)) >>> 0
+  return `old-${tag}-${i}-${h.toString(36)}`
+}
+
 export function defaultService(): ServiceState {
   return {
     status: 'not_started',
@@ -189,8 +200,8 @@ function normalizeContract(raw: unknown): ContractInfo {
     kind,
     cashAmount: typeof c.cashAmount === 'number' && Number.isFinite(c.cashAmount) ? c.cashAmount : null,
     policies: Array.isArray(c.policies)
-      ? c.policies.map((p) => ({
-          id: typeof p?.id === 'string' && p.id !== '' ? p.id : generateId(),
+      ? c.policies.map((p, i) => ({
+          id: typeof p?.id === 'string' && p.id !== '' ? p.id : lineId('policy', i, p),
           insurer: typeof p?.insurer === 'string' ? p.insurer : '',
           productName: typeof p?.productName === 'string' ? p.productName : '',
           monthlyPremium: typeof p?.monthlyPremium === 'number' && Number.isFinite(p.monthlyPremium) ? p.monthlyPremium : null,
@@ -259,13 +270,13 @@ function normalizeShareholderRegister(raw: unknown): ShareholderRow[] {
   if (!Array.isArray(raw)) return []
   return raw
     .filter((r) => r && typeof r === 'object')
-    .map((r) => {
+    .map((r, i) => {
       const num = (x: unknown) => {
         const n = typeof x === 'number' ? x : Number(String(x ?? '').replace(/,/g, ''))
         return Number.isFinite(n) && n > 0 ? n : 0
       }
       return {
-        id: str(r.id) || generateId(),
+        id: str(r.id) || lineId('holder', i, r),
         name: str(r.name),
         relation: SHAREHOLDER_RELATIONS.includes(r.relation) ? r.relation : 'other',
         shares: Math.floor(num(r.shares)),
@@ -278,8 +289,8 @@ function normalizeFactInbox(raw: unknown): FactCandidate[] {
   if (!Array.isArray(raw)) return []
   return raw
     .filter((c) => c && typeof c === 'object' && typeof c.key === 'string' && typeof c.value === 'string' && c.value.trim() !== '')
-    .map((c) => ({
-      id: str(c.id) || generateId(),
+    .map((c, i) => ({
+      id: str(c.id) || lineId('fact', i, c),
       key: c.key as string,
       value: c.value as string,
       source: isFactSource(c.source) ? c.source : 'manual',
@@ -295,8 +306,8 @@ function normalizeFactInbox(raw: unknown): FactCandidate[] {
 function normalizeCustomFields(raw: unknown): CustomProfileField[] {
   if (!Array.isArray(raw)) return []
   return raw
-    .map((f) => ({
-      id: typeof f?.id === 'string' && f.id !== '' ? f.id : generateId(),
+    .map((f, i) => ({
+      id: typeof f?.id === 'string' && f.id !== '' ? f.id : lineId('field', i, f),
       group: isProfileGroupKey(f?.group) ? f.group : ('identity' as const),
       label: typeof f?.label === 'string' ? f.label : '',
       value: typeof f?.value === 'string' ? f.value : '',
@@ -312,8 +323,8 @@ function normalizeCustomFields(raw: unknown): CustomProfileField[] {
 function normalizeCustomDocuments(raw: unknown): CustomDocument[] {
   if (!Array.isArray(raw)) return []
   return raw
-    .map((d) => ({
-      id: typeof d?.id === 'string' && d.id !== '' ? d.id : generateId(),
+    .map((d, i) => ({
+      id: typeof d?.id === 'string' && d.id !== '' ? d.id : lineId('doc', i, d),
       key: typeof d?.key === 'string' && d.key !== '' ? d.key : makeCustomDocumentKey(),
       label: typeof d?.label === 'string' ? d.label.trim() : '',
       validMonths:
@@ -340,8 +351,8 @@ function withoutHiddenDue<T extends Pick<FeeItem, 'conditionKind' | 'dueDate'>>(
 
 function upgradeFees(raw: Partial<ClientOpsRecord> & LegacyShape): FeeItem[] {
   if (Array.isArray(raw.fees)) {
-    return raw.fees.map((f) => withoutHiddenDue({
-      id: f.id ?? generateId(),
+    return raw.fees.map((f, i) => withoutHiddenDue({
+      id: f.id || lineId('fee', i, f),
       serviceKey: f.serviceKey ?? null,
       kind: f.kind ?? 'deposit',
       label: f.label ?? FEE_KIND_LABEL[f.kind ?? 'deposit'],
@@ -543,6 +554,8 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
   } else {
     for (const d of customDocuments) documents[d.key] ??= defaultDocument()
   }
+  // 만든 때를 모르는 예전 줄은 업체를 등록한 때로 — 읽을 때마다 '지금' 이 들어가면 고치지 않은 줄이 달라진다
+  const since = value.createdAt || now
   return {
     id: value.id ?? generateId(),
     workspaceId: value.workspaceId ?? null,
@@ -585,17 +598,17 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
     customDocuments,
     fees: upgradeFees(value),
     notes_list: Array.isArray(value.notes_list)
-      ? value.notes_list.map((n) => ({
-          id: n.id ?? generateId(),
+      ? value.notes_list.map((n, i) => ({
+          id: n.id || lineId('note', i, n),
           text: typeof n.text === 'string' ? n.text : '',
           pinned: n.pinned === true,
-          createdAt: n.createdAt ?? now,
-          updatedAt: n.updatedAt ?? now,
+          createdAt: n.createdAt ?? since,
+          updatedAt: n.updatedAt ?? since,
         }))
       : [],
     fundingApplications: Array.isArray(value.fundingApplications)
-      ? value.fundingApplications.map((a) => ({
-          id: a.id ?? generateId(),
+      ? value.fundingApplications.map((a, i) => ({
+          id: a.id || lineId('apply', i, a),
           programName: a.programName ?? '',
           institution: a.institution ?? '',
           status: (a.status as FundingStatus) ?? 'watching',
@@ -635,8 +648,8 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
               }
             : {}),
           note: a.note ?? '',
-          createdAt: a.createdAt ?? now,
-          updatedAt: a.updatedAt ?? now,
+          createdAt: a.createdAt ?? since,
+          updatedAt: a.updatedAt ?? since,
         }))
       : [],
     toolResults: normalizeToolResults(value.toolResults),
@@ -644,8 +657,8 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
     activity: Array.isArray(value.activity)
       ? value.activity
           .filter((a) => a && typeof a.text === 'string' && typeof a.at === 'string')
-          .map((a) => ({
-            id: a.id ?? generateId(),
+          .map((a, i) => ({
+            id: a.id || lineId('act', i, a),
             kind: (a.kind as ActivityEntry['kind']) ?? 'profile',
             text: a.text,
             serviceKey: (a.serviceKey as ServiceKey | null) ?? null,
@@ -777,10 +790,9 @@ const SNAPSHOT_MAX = 600
 function rememberSnapshot(record: ClientOpsRecord): void {
   if (!record.updatedAt) return
   const key = `${record.id}|${record.updatedAt}`
-  // 같은 판은 이미 적어 둔 것 그대로(목록을 읽을 때마다 모든 업체를 다시 베끼지 않는다)
-  const kept = snapshots.get(key) ?? structuredClone(record)
+  // 같은 판이라도 새로 읽은 것으로 바꾼다 — 읽을 때 채워지는 칸(늦게 불러온 업무 항목)이 화면과 달라지면 고치지 않은 칸까지 '내가 고쳤다' 로 보인다
   snapshots.delete(key)
-  snapshots.set(key, kept)
+  snapshots.set(key, structuredClone(record))
   while (snapshots.size > SNAPSHOT_MAX) {
     const oldest = snapshots.keys().next().value
     if (oldest === undefined) break
@@ -1733,7 +1745,7 @@ function normalizeToolResults(value: unknown): ToolResult[] {
     const r = raw as Partial<ToolResult>
     if (typeof r.toolKey !== 'string' || !r.toolKey) continue
     out.push({
-      id: typeof r.id === 'string' && r.id ? r.id : generateId(),
+      id: typeof r.id === 'string' && r.id ? r.id : lineId('tool', out.length, r),
       toolKey: r.toolKey,
       title: typeof r.title === 'string' ? r.title : r.toolKey,
       verdict: typeof r.verdict === 'string' ? r.verdict : null,
