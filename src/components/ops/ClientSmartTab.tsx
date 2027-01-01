@@ -229,9 +229,9 @@ export default function ClientSmartTab({
   return (
     <div className="flex flex-col gap-4" data-testid="smart-tab">
       {diagOpen && !customer && <ClientDiagnosisSheet record={record} insights={insights} today={today} onClose={closeDiag} onGiven={onCommitQuiet} onFollow={onCommitQuiet ? pitch.onFollow : undefined} lastReply={pitch.lastReply} />}
-      {yearOpen && !customer && <ClientYearPlanSheet record={record} insights={insights} notices={usable('grants') ? notices : []} today={today} onClose={() => setYearOpen(false)} todo={{ workspaceId, userId: userId ?? null }} />}
+      {yearOpen && !customer && <ClientYearPlanSheet record={record} insights={insights} notices={usable('grants') ? notices : []} season={usable('grants')} today={today} onClose={() => setYearOpen(false)} todo={{ workspaceId, userId: userId ?? null }} />}
       {talk !== undefined && !customer && (
-        <ClientTalkSheet record={record} insights={insights} focus={talk} onClose={closeTalk} memo={onCommitQuiet ? { workspaceId, userId: userId ?? null, onCommit: onCommitQuiet } : undefined} lastReply={customer ? undefined : pitch.lastReply} />
+        <ClientTalkSheet record={record} insights={insights} notices={!customer && usable('grants') ? notices : undefined} focus={talk} onClose={closeTalk} memo={onCommitQuiet ? { workspaceId, userId: userId ?? null, onCommit: onCommitQuiet } : undefined} lastReply={customer ? undefined : pitch.lastReply} />
       )}
       {/* D-492 서류에서 읽어 넣은 중요 번호 — 맨 위에서 처음 한 번만 원본과 맞춰 보기(다 확인하면 사라진다) */}
       <CriticalIdCheck record={record} now={nowIso} onSave={(next, msg) => void onCommit(next, msg)} />

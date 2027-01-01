@@ -36,6 +36,9 @@ import { CLIENT_KIND_LABEL, clientsForNotice, fitSummary, grantClients, grantInd
 import { profileLine } from '../services/grants/grantProfile'
 import { factsOf, judgeGrant, loadGrantFilter, saveGrantFilter, type GrantFilterSettings } from '../services/grants/grantFilter'
 import { GrantFilterSheet, GrantFunnel } from '../components/grants/GrantFilterPanel'
+import { SeasonForClient, SeasonLine, SeasonSheet } from '../components/grants/SeasonGrants'
+import { seasonNotices, seasonReach } from '../services/grants/season'
+import { useCustomerAudience } from '../config/customerAudience'
 
 type View = 'notices' | 'clients' | 'applying'
 
@@ -50,8 +53,13 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
   const [params, setParams] = useSearchParams()
   const { notices, setNotices, sent, setSent, linkOf, loaded, error, reload, feed } = useGrantData(workspaceId)
   const actions = useGrantActions({ workspaceId, setSent, linkOf, toast: showToast })
+  // D-1092 미리 준비할 사업 — 공고가 아직 없는(또는 접수 전인) 2027년 사업. 공고 목록 · 개수와 섞지 않는다
+  const customer = useCustomerAudience()
+  const season = useMemo(() => (customer ? [] : seasonNotices(notices, today)), [customer, notices, today])
+  const named = useMemo(() => [...notices, ...season], [notices, season])
+  const [seasonOpen, setSeasonOpen] = useState(() => params.get('season') === '1')
   // D-623 골라서 보내기 — 업체마다 알린 기록을 한 번만 묶어 둔다(업체별 목록 · 업체 창이 같이 쓴다)
-  const digestOf = useGrantDigest({ sent, notices, actions })
+  const digestOf = useGrantDigest({ sent, notices: named, actions })
   const sentIdx = useMemo(() => sentIndexOf(sent), [sent])
   const [onlyDue, setOnlyDue] = useState(false)
   const [records, setRecords] = useState<ClientOpsRecord[]>([])
@@ -153,6 +161,8 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
   // 업체 × 공고는 한 번만 계산한다(오늘 · 업체 상세 · 고객 관리가 같은 결과를 다시 쓴다)
   const index = useMemo(() => grantIndex(notices, clients, today), [notices, clients, today])
   const reach = index.byNotice
+  const seasonHits = useMemo(() => seasonReach(clients, season, today), [clients, season, today])
+  const seasonClients = useMemo(() => new Set([...seasonHits.values()].flat().map((x) => x.client.record.id)).size, [seasonHits])
   const assistBuild = useCallback(async () => (await import('../services/aiAssist/builders')).grantsBundle({ today, notices, clients, index, records }), [today, notices, clients, index, records])
 
   const regional = useMemo(() => notices.filter((n) => inRegion(n, region, '')), [notices, region])
@@ -227,7 +237,7 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
     }
   }
 
-  const current = notices.find((n) => n.id === openId) ?? null
+  const current = notices.find((n) => n.id === openId) ?? season.find((n) => n.id === openId) ?? null
   const currentClient = clients.find((c) => c.record.id === clientId) ?? null
   const sentForClient = useCallback((cid: string) => (nid: string) => sentAt(sent, cid, nid), [sent])
 
@@ -271,6 +281,9 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
         </ArrangeItem>
         <ArrangeItem id="feed" label="기업마당 공고 받아오기" hint="새 공고 받기 · 마지막 받은 때">
           <GrantFeedBar feed={feed} onRefresh={() => void feed.refresh()} />
+        </ArrangeItem>
+        <ArrangeItem id="season" label="미리 준비할 사업" hint="곧 열리는 2027년 사업">
+          <SeasonLine count={season.length} clients={seasonClients} onOpen={() => setSeasonOpen(true)} />
         </ArrangeItem>
         <ArrangeItem id="main" label="공고 · 업체 · 신청 진행" hint="탭과 목록">
           {/* D-697 토스처럼 — 회색 판 안의 흰 칸(고른 탭) 대신 글자 탭 + 밑줄(업체 상세 · 영업 관리 탭과 같은 모양) */}
@@ -481,7 +494,7 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
         <NoticeSheet
           notice={current}
           today={today}
-          matches={reach.get(current.id) ?? []}
+          matches={(current.source === 'season' ? seasonHits : reach).get(current.id) ?? []}
           sentOf={(cid) => sentAt(sent, cid, current.id)}
           linked={(cid) => linkOf(cid) !== null}
           onCopy={(x) => void actions.copyNotice(x.client, x.match)}
@@ -515,8 +528,22 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
         />
       )}
 
+      {seasonOpen && !current && (
+        <SeasonSheet
+          notices={season}
+          reach={seasonHits}
+          today={today}
+          onPick={setOpenId}
+          onClose={() => {
+            setSeasonOpen(false)
+            if (params.get('season')) setParam('season', '')
+          }}
+        />
+      )}
+
       {currentClient && (
         <ClientSheet
+          season={customer ? null : { notices, today, onPrepare: (n) => applyFor(n, records.find((r) => r.id === currentClient.record.id) ?? currentClient.record), onOpenApply: () => navigate(`/ops/clients/${currentClient.record.id}?tab=funding`) }}
           client={currentClient}
           matches={(index.byClient.get(currentClient.record.id) ?? []).filter((m) => verdicts.get(m.notice.id)?.pass !== false)}
           sentOf={sentForClient(currentClient.record.id)}
@@ -570,7 +597,10 @@ function ClientSheet({
   onClose,
   challenge,
   digest,
+  season,
 }: {
+  /** D-1092 이 업체와 미리 준비할 사업 */
+  season: { notices: GrantNotice[]; today: string; onPrepare: (n: GrantNotice) => Promise<void>; onOpenApply: () => void } | null
   challenge?: ChallengeControl
   digest?: DigestControl
   client: GrantClient
@@ -582,6 +612,7 @@ function ClientSheet({
   onDetail: () => void
   onClose: () => void
 }) {
+  const targeted = useMemo(() => matches.filter((m) => m.verdict !== 'general'), [matches])
   return (
     <BottomSheet title={client.record.companyName} onClose={onClose}>
       <div className="flex flex-col gap-3" data-testid="client-sheet">
@@ -599,6 +630,7 @@ function ClientSheet({
           challenge={challenge}
           digest={digest}
         />
+        {season && <SeasonForClient client={client} notices={season.notices} skip={targeted} today={season.today} sentOf={sentOf} onCopy={(m) => void actions.copyNotice(client, m)} onPrepare={season.onPrepare} onOpenApply={season.onOpenApply} />}
         <Button variant="ghost" onClick={onDetail} className="self-start">
           업체 상세 열기
         </Button>

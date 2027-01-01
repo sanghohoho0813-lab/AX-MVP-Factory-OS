@@ -355,8 +355,8 @@ export default function ClientTopPicks({
   return (
     <>
       {diag && <ClientDiagnosisSheet record={record} insights={insights} today={today} onClose={() => setDiag(false)} onGiven={onCommitQuiet} onFollow={onCommitQuiet ? pitch.onFollow : undefined} lastReply={pitch.lastReply} />}
-      {talk && <ClientTalkSheet record={record} insights={insights} onClose={() => setTalk(false)} memo={onCommitQuiet ? { workspaceId, userId, onCommit: onCommitQuiet } : undefined} lastReply={pitch.lastReply} />}
-      {year && <ClientYearPlanSheet record={record} insights={insights} notices={featureUsable(ent, 'grants') ? notices : []} today={today} onClose={() => setYear(false)} todo={{ workspaceId, userId }} />}
+      {talk && <ClientTalkSheet record={record} insights={insights} notices={featureUsable(ent, 'grants') ? notices : undefined} onClose={() => setTalk(false)} memo={onCommitQuiet ? { workspaceId, userId, onCommit: onCommitQuiet } : undefined} lastReply={pitch.lastReply} />}
+      {year && <ClientYearPlanSheet record={record} insights={insights} notices={featureUsable(ent, 'grants') ? notices : []} season={featureUsable(ent, 'grants')} today={today} onClose={() => setYear(false)} todo={{ workspaceId, userId }} />}
       <TopPicksCard
         insights={insights}
         onUpload={onUpload}

@@ -42,7 +42,7 @@ export function yearNewsCases(check: (name: string, ok: boolean, got?: unknown) 
 
   /* ② 말해도 되는 때 */
   check('확인한 해에만', newsInYear(D) && !newsInYear('2026-12-31') && !newsInYear('2028-01-02'))
-  check('접수일은 3월까지만', newsNow('2027-04-02').every((n) => n.id !== 'kosme' && n.id !== 'semas') && newsNow(D).length === NEWS.length)
+  check('접수일은 3월까지만 · 사업 일정(달라진 것이 아님)은 목록에 없음', newsNow('2027-04-02').every((n) => n.id !== 'kosme' && n.id !== 'semas') && newsNow(D).length === NEWS.length - 1)
 
   // 지난 접수일을 '첫 신청' 이라고 글에 쓰지 않는다
   const late = newsOfTopic('2027년 중소기업 정책자금 접수', '2027-01-12')

@@ -15,7 +15,7 @@ import type { ClientOpsRecord } from '../types/clientOps'
 export const NEWS_YEAR = 2027
 export const NEWS_CHECKED_ON = '2027-01-01'
 
-export type NewsId = 'minwage' | 'insure' | 'freelance' | 'kosme' | 'semas' | 'childcare' | 'startup' | 'succession' | 'treasury' | 'aijob'
+export type NewsId = 'minwage' | 'insure' | 'freelance' | 'kosme' | 'semas' | 'childcare' | 'startup' | 'succession' | 'treasury' | 'aijob' | 'support'
 
 export interface NewsFact {
   id: NewsId
@@ -32,6 +32,8 @@ export interface NewsFact {
   until?: string
   /** 날짜가 든 줄은 그날이 지나면 뺀다 — 지난 접수일을 '첫 신청' 이라고 글에 쓰지 않게 */
   later?: { after: string; head: string; drop: number }
+  /** 줄마다 이날까지 — 마감이 지난 줄은 글에 넣지 않는다 */
+  lineUntil?: readonly string[]
 }
 
 export const NEWS: readonly NewsFact[] = [
@@ -125,6 +127,21 @@ export const NEWS: readonly NewsFact[] = [
     until: '2027-01-21',
     later: { after: '2027-01-21', head: '청년 AI 첫 일자리 사업의 기업 신청은 1월 21일에 끝났어요', drop: 0 },
   },
+  {
+    id: 'support',
+    name: '정부지원사업 일정',
+    topic: '2027년 상반기 정부지원사업 일정',
+    head: '올해 정부 지원사업은 1월부터 차례로 접수해요',
+    lines: [
+      '1월 15일까지 — 수출성장패키지 1차(중소기업의 수출 준비 비용)',
+      '1월 21일까지 — 로봇활용 · 공정자동화 구축(제조기업)',
+      '1월 공고 예정 — 초기창업패키지(창업 3년 이내) · 창업도약패키지(창업 3년 넘고 7년 이내)',
+      '4월 접수 예정 — 창업성장기술개발(창업 7년 이내 · 매출 20억 원 미만)',
+    ],
+    lineUntil: ['2027-01-15', '2027-01-21', '2027-01-31', '2027-04-30'],
+    source: '중소벤처기업부 공고 제2026-700호 · 제2026-662호 · 제2026-693호 · 제2026-681호',
+    until: '2027-03-31',
+  },
 ]
 export const newsOf = (id: NewsId): NewsFact => NEWS.find((n) => n.id === id) ?? NEWS[0]
 
@@ -137,10 +154,10 @@ export const newsSource = (n: NewsFact): string => {
 /** 이 표로 말해도 되는 날인가 — 확인한 날부터 그해 끝까지 */
 export const newsInYear = (today: string): boolean => today >= NEWS_CHECKED_ON && today.slice(0, 4) === String(NEWS_YEAR)
 /** 그날에 맞는 글 — 지난 날짜 줄은 빼고 */
-export const newsAt = (n: NewsFact, today: string): NewsFact => (n.later && today > n.later.after ? { ...n, head: n.later.head, lines: n.lines.filter((_, i) => i !== n.later?.drop), later: undefined } : n)
+export const newsAt = (n: NewsFact, today: string): NewsFact => (n.lineUntil ? { ...n, lines: n.lines.filter((_, i) => today <= (n.lineUntil?.[i] ?? '9')), lineUntil: undefined } : n.later && today > n.later.after ? { ...n, head: n.later.head, lines: n.lines.filter((_, i) => i !== n.later?.drop), later: undefined } : n)
 const live = (n: NewsFact, today: string): boolean => newsInYear(today) && (!n.until || today <= n.until)
-/** 지금 말할 것(접수일처럼 철이 지난 것은 뺀다) */
-export const newsNow = (today: string): NewsFact[] => NEWS.filter((n) => live(n, today)).map((n) => newsAt(n, today))
+/** 지금 말할 것(접수일처럼 철이 지난 것은 뺀다) — 사업 일정은 '달라진 것' 이 아니라 뺀다(글 주제 · AI 물음에만) */
+export const newsNow = (today: string): NewsFact[] => NEWS.filter((n) => n.id !== 'support' && live(n, today)).map((n) => newsAt(n, today))
 
 /* ------------------------------------------------------------------ */
 /* ① 고객마다 해당되는 것                                                  */
@@ -255,7 +272,7 @@ export const newsTopicSeason = (today: string): boolean => newsInYear(today) && 
 
 /** 관심 분야 묶음마다 먼저 내밀 것 */
 const FIELD_NEWS: Readonly<Record<string, readonly NewsId[]>> = {
-  gov_money: ['kosme', 'semas', 'aijob', 'childcare'],
+  gov_money: ['kosme', 'support', 'semas', 'aijob', 'childcare'],
   tax: ['freelance', 'startup', 'treasury'],
   corp: ['succession', 'treasury', 'startup'],
   cert: ['kosme', 'startup'],
@@ -318,6 +335,7 @@ const WORDS: Readonly<Record<NewsId, RegExp>> = {
   startup: /창업\s*(?:세액\s*)?감면/,
   succession: /(?:가업\s*)?승계/,
   treasury: /자기\s*주식|자사주/,
+  support: /정부\s*지원\s*사업|지원\s*사업\s*(?:일정|달력|언제)|창업\s*패키지|도약\s*패키지/,
 }
 /** 그 말에 든 것 — 적힌 차례 */
 export function newsAsked(text: string, today: string): NewsFact[] {

@@ -6,6 +6,7 @@
  *     고객 종이라 수수료(수금) · 내부 다음 약속 · 우리 업무 마감은 넣지 않는다(진단서 D-352 와 같은 기준).
  *     D-1094 도구 기한도 고르고 다듬는다 — 우리 글 올리는 날 · 우리 상담 일정 · 예상 금액 · 직원 이름 · '서류 0/10' 은 대표님 종이에 나가지 않는다.
  *  2. 이 업체에 맞는 공고(matchesFor — 조건 맞음 · 확인 필요) 마감 — 이미 신청 건으로 잡힌 공고는 한 번만.
+ *  2-0. D-1092 공고가 아직 없는 올해 사업(season) — 정부 통합공고에 적힌 때.
  *  2-1. D-641 작년에 떨어진 사업 — 다시 올라온 공고 마감 또는 작년 그 달의 '다시 도전 · 공고 확인'(짐작 · 까닭은 쓰지 않는다).
  *  3. 먼저 제안할 것(buildInsights 의 가능성 높음 · 검토해 볼 만함) — 이번 달에 시작할 일.
  *     세액공제 · 감면이 걸린 판정은 신고 달(법인 3월 31일 · 개인 5월 31일 — 12월 결산 기준)에 '반영 확인'.
@@ -22,7 +23,8 @@ import type { Insight } from './clientInsights'
 import type { GrantMatch } from './grants/grantMatch'
 import { buildClientSchedule, type ScheduleEvent } from './clientOpsSchedule'
 import { businessTypeOf } from '../tools/shared/clientPrefill'
-import { expectedRetryMonth, isRetryable, retryHits } from './grants/grantRetry'
+import { expectedRetryMonth, isRetryable, rejectedTwinOf, retryHits } from './grants/grantRetry'
+import { applicationFor } from './grants/grantApply'
 import { customerAction, customerLine, customerText } from './customerLine'
 import { usableFactValue } from './customerFacts'
 import { filingDate, refundDeadline, yearDatesOf } from './yearDates'
@@ -178,7 +180,7 @@ function fundDates(record: ClientOpsRecord, today: string, start: string, endYm:
 
 const TAX_KEYS = new Set(['startup-tax', 'labcare', 'employment'])
 
-export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insight[], matches: readonly GrantMatch[], today: string): YearPlan {
+export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insight[], matches: readonly GrantMatch[], today: string, season: readonly GrantMatch[] = []): YearPlan {
   const start = ymOf(today)
   const endYm = addMonths(start, 12) // 이 달 1일 전까지
   const inWindow = (d: string) => d >= `${start}-01` && ymOf(d) < endYm
@@ -241,6 +243,32 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
     })
   }
 
+  // 2-0. D-1092 공고가 아직 없는 올해 사업 — 정부 통합공고에 적힌 때에(달만 적힌 것은 '확인') · 많아야 4건
+  const seasonTwins = new Set<string>()
+  let seasonCount = 0
+  for (const m of season) {
+    const n = m.notice
+    if (seasonCount >= 4) break
+    if (n.source !== 'season' || n.untilSpent || applicationFor(record, n) || (n.realId && items.some((x) => x.id === `gr:${n.realId}`))) continue
+    const day = n.applyStart > today ? n.applyStart : n.applyEnd
+    const month = day ? ymOf(day) : (n.opensMonth ?? '') < start ? start : (n.opensMonth ?? '')
+    if (!month || month >= endYm || (day && day < today)) continue
+    const twin = rejectedTwinOf(record, n)
+    if (twin) seasonTwins.add(twin.id)
+    seasonCount += 1
+    push({
+      id: `se:${n.id}`,
+      date: day,
+      month,
+      kind: 'grant',
+      title: day ? `${clip(n.title, 40)} ${n.applyStart > today ? `접수 시작${n.applyEnd ? `(~ ${md(n.applyEnd)})` : ''}` : '마감'}` : `${clip(n.title, 40)} ${n.opensWord ?? '접수'} 예정${n.opensUntil && n.opensUntil !== n.opensMonth ? `(${Number(n.opensMonth?.slice(5))} ~ ${Number(n.opensUntil.slice(5))}월)` : ''}`,
+      detail: [twin ? '다시 도전' : '', '신청 조건을 함께 확인하고 서류부터 미리'].filter(Boolean).join(' · '),
+      approx: !day,
+      hard: Boolean(day && n.applyStart <= today),
+      path: `/ops/clients/${record.id}?tab=smart`,
+    })
+  }
+
   // 2-1. D-641 작년에 떨어진 사업 — 다시 올라왔으면 그 공고 마감('다시 도전' · 전국 공통 공고라도), 아직이면 작년 그 달에 '공고 확인'(짐작).
   //      고객 종이라 떨어진 까닭은 쓰지 않는다. 다시 도전을 접은 건 · 이미 다시 신청 중인 건은 빼고.
   const hits = retryHits(record, matches)
@@ -265,7 +293,7 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
     })
   }
   for (const app of record.fundingApplications) {
-    if (!isRetryable(app) || hitApp.has(app.id)) continue
+    if (!isRetryable(app) || hitApp.has(app.id) || seasonTwins.has(app.id)) continue
     // 같은 사업으로 이미 다시 신청 중이면(이 건 뒤에 만든 진행 중인 건) 빼기
     if (record.fundingApplications.some((l) => l.retryOf === app.id && l.status !== 'rejected' && l.status !== 'given_up')) continue
     const ym = expectedRetryMonth(app, today)

@@ -28,6 +28,8 @@ import { createJournalEntry } from '../../services/journalService'
 import { applyTalk, hasTalk, talkFound } from '../../services/homeAsk/talkApply'
 import { nowIso, todayLocalDate } from '../../lib/appClock'
 import { talkNews } from '../../services/talkNews'
+import { seasonNotices, seasonSay } from '../../services/grants/season'
+import type { GrantNotice } from '../../services/grants/grantMatch'
 import { recordRequestSent } from '../../services/docRequests'
 import { uploadHintLines } from '../../services/uploadHint'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
@@ -425,6 +427,7 @@ export function ClientTalkSheet({
   onClose,
   memo,
   lastReply,
+  notices,
 }: {
   record: ClientOpsRecord
   insights: readonly Insight[]
@@ -434,9 +437,11 @@ export function ClientTalkSheet({
   lastReply?: string
   /** D-508 미팅 메모 저장할 곳 — 있으면 [미팅 메모] 탭 */
   memo?: TalkMemoTarget
+  /** D-1095 받아 온 공고 — 있으면(지원사업을 쓰는 계정) 곧 열리는 사업 이야기도 */
+  notices?: readonly GrantNotice[]
 }) {
   const { showToast } = useToast()
-  const script = useMemo(() => meetingScript(record, insights, talkNews(record, todayLocalDate()).map((n) => n.say)), [record, insights])
+  const script = useMemo(() => meetingScript(record, insights, talkNews(record, todayLocalDate()).map((n) => n.say), notices ? seasonSay(record, seasonNotices(notices, todayLocalDate()), todayLocalDate()) : []), [record, insights, notices])
   // 탭: 미팅 순서 + 먼저 제안할 것(같은 순서) + 눌러서 연 모듈(제안 밖이면 맨 뒤에)
   const tabs = useMemo<Tab[]>(() => {
     const list: Tab[] = [{ id: 'script', label: '미팅 순서', card: null, ins: null }]

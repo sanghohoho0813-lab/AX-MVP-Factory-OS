@@ -22,6 +22,9 @@ import { mergeNotices, useGrantFeed } from '../../services/grants/grantFeed'
 import { AGE_CHIPS, EMPLOYEE_CHIPS, INDUSTRY_CHIPS, REVENUE_CHIPS, YEARS_CHIPS, chipOf, profileChipsText, profileFromQuery, profileToQuery, type RangeChip } from '../../services/grants/grantText'
 import { listPublicNotices, submitAlertRequest, validateAlert } from '../../services/grants/grantStore'
 
+/** D-1095 곧 열리는 사업 표는 화면을 그린 뒤에 받는다 — 못 받아도 공고 목록은 그대로 */
+type SeasonLib = typeof import('../../services/grants/season')
+
 function Chip({ on, onClick, children, testid }: { on: boolean; onClick: () => void; children: ReactNode; testid?: string }) {
   return (
     <button
@@ -74,6 +77,18 @@ export default function GrantFinderPage() {
   const [generalLimit, setGeneralLimit] = useState(30)
   // 기업마당 공고(매일 아침 9시 새로 받음)도 같이 — 로그인 없이 받는 공개 공고다
   const feed = useGrantFeed()
+  const [season, setSeason] = useState<SeasonLib | null>(null)
+  const [showSoon, setShowSoon] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void import('../../services/grants/season').then(
+      (m) => alive && setSeason(m),
+      () => undefined,
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
 
   useEffect(() => {
     document.title = `지원사업 찾기 | ${brand.brandNameKo}`
@@ -105,6 +120,12 @@ export default function GrantFinderPage() {
   const general = inCat.filter((m) => m.verdict === 'general')
   const fit = matches.filter((m) => m.verdict === 'fit').length
   const targetedCount = matches.filter((m) => m.verdict !== 'general').length
+  // 아직 접수 전인 사업 — 위 목록에 이미 있는 것은 빼고
+  const soon = useMemo(() => {
+    if (!season) return []
+    const ids = new Set(matches.filter((m) => m.verdict !== 'general').map((m) => m.notice.id))
+    return season.seasonForProfile(profile, season.seasonNotices(all, today), today).filter(({ notice: n }) => (category === 'all' || n.category === category) && !ids.has(n.id) && !(n.realId && ids.has(n.realId)))
+  }, [season, matches, profile, all, today, category])
   const row = (m: GrantMatch) => (
     <li key={m.notice.id} data-testid="finder-row" data-verdict={m.verdict}>
       <button type="button" onClick={() => setOpen(open === m.notice.id ? '' : m.notice.id)} className="tap flex w-full items-start gap-3 px-4 py-3.5 text-left" aria-expanded={open === m.notice.id}>
@@ -123,6 +144,7 @@ export default function GrantFinderPage() {
           {m.notice.amountText && <p className="t-body font-semibold text-slate-800">{m.notice.amountText}</p>}
           <ReasonList reasons={m.reasons} />
           {m.notice.target && <p className="t-sub break-keep text-slate-600">지원대상: {m.notice.target}</p>}
+          {m.notice.prepare && <p className="t-sub break-keep text-slate-600">미리 준비할 것: {m.notice.prepare.join(' · ')}</p>}
           <NoticeLink url={m.notice.url} />
         </div>
       )}
@@ -259,6 +281,18 @@ export default function GrantFinderPage() {
                 className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white"
               />
             )}
+            {soon.length > 0 && (
+              <div className="flex flex-col gap-2" data-testid="finder-soon">
+                <button type="button" onClick={() => setShowSoon((v) => !v)} aria-expanded={showSoon} data-testid="finder-soon-toggle" className="tap t-body self-start font-semibold text-brand-700 hover:underline">
+                  미리 준비할 사업 {soon.length}개 {showSoon ? '접기' : '보기'}
+                </button>
+                {showSoon && (
+                  <ul className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="finder-soon-list">
+                    {soon.map(row)}
+                  </ul>
+                )}
+              </div>
+            )}
             {general.length > 0 && (
               <div className="flex flex-col gap-2">
                 <button type="button" onClick={() => setShowGeneral((v) => !v)} aria-expanded={showGeneral} data-testid="finder-general" className="tap t-body self-start font-semibold text-brand-700 hover:underline">
@@ -299,7 +333,7 @@ export default function GrantFinderPage() {
         <AlertSheet
           profile={profile}
           from={from}
-          titles={[...listed, ...general].map((m) => m.notice.title)}
+          titles={[...listed, ...soon, ...general].map((m) => m.notice.title)}
           fitCount={fit}
           onClose={() => setAsking(false)}
           onDone={() => {

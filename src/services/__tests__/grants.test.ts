@@ -79,6 +79,7 @@ import type { SentRecord } from '../grants/grantStore'
 import { isGrantBookmark } from '../../types/clientOps'
 import { DOC_FIELDS, docReadLine, readNoticeDoc } from '../grants/grantDoc'
 import { runYearDates } from './yearDatesCases'
+import { runSeason } from './seasonCases'
 import { buildYearPlan, refundDeadline, yearItemText, yearPlanKakao, yearTodoChoices, yearTodoOf, type YearItem } from '../yearPlan'
 import { expectedRetryMonth, programKey, rejectReasonText, rejectedTwinOf, retryHits, retrySourceOf, retryTips, sameProgramAcrossYears, withRejectInfo } from '../grants/grantRetry'
 import type { Insight } from '../clientInsights'
@@ -1846,6 +1847,9 @@ runYearDates(check)
   const ctx = JSON.stringify(digestAiContext(ms, '경기 화성시 · 제조업 · 업력 5년', '12월 31일'))
   check('AO6 보내는 것 — 공고 글과 지역 · 업종 · 업력만 · 확인할 조건', ctx.includes('화성시') && ctx.includes('직원 수') && ctx.includes('"g3"') && !/010-|대표자/.test(ctx), ctx.slice(0, 400))
 }
+
+// D-1092 미리 준비할 사업
+runSeason(check)
 
 // D-1080 정책자금 신청 준비
 runFundApply(check)

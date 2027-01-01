@@ -14,6 +14,7 @@ import { josa } from '../../lib/josa'
 import { digestCandidates } from '../../services/grants/grantDigest'
 import { GrantDigestStep, GrantSentHistory } from './GrantDigest'
 import type { DigestControl } from './useGrants'
+import { SeasonNotes } from './SeasonGrants'
 
 const mdOf = (iso: string) => (iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : '')
 
@@ -82,6 +83,7 @@ export function NoticeSheet({
           </div>
           {notice.target && <p className="t-sub break-keep text-slate-600">지원대상: {notice.target}</p>}
           <NoticeLink url={notice.url} />
+          {notice.source === 'season' && <SeasonNotes notice={notice} today={today} />}
         </div>
 
         <section className="flex flex-col gap-2" aria-label="맞는 업체">
@@ -154,7 +156,7 @@ export function NoticeSheet({
           )}
         </section>
 
-        {readOnly ? (
+        {notice.source === 'season' ? null : readOnly ? (
           <p className="t-sub break-keep border-t border-slate-100 pt-3 text-slate-500" data-testid="notice-feed-note">
             기업마당에서 매일 아침 9시에 받아 오는 공고라 여기서 고치거나 지우지 않아요. 내용이 바뀌면 다음 받을 때 같이 바뀝니다.
           </p>

@@ -23,8 +23,8 @@ import { daysLeftFrom, documentStatus } from '../clientOpsAlerts'
 import { withFee, withFunding, withNewFee, withNewFunding, withoutFunding } from '../clientOpsService'
 import { withActivity } from '../clientOpsActivity'
 import type { GrantNotice } from './grantMatch'
-import { nowDate } from '../../lib/appClock'
-import { rejectedTwinOf } from './grantRetry'
+import { nowDate, todayLocalDate } from '../../lib/appClock'
+import { rejectedTwinOf, sameProgramAcrossYears } from './grantRetry'
 import { customerWho, type WhoRecord } from '../customerWho'
 import { sayName } from '../sayName'
 import { addDaysLocal } from '../clientOpsNextAction'
@@ -201,17 +201,26 @@ export function applyDocsFor(notice: Pick<GrantNotice, 'documents'>): ApplyDoc[]
   return out
 }
 
+/** D-1092 접수가 열리기 전에 준비를 시작한 건 — 아직 진짜 공고에 이어지지 않았다 */
+export const isSeasonApp = (a: Pick<FundingApplication, 'noticeId' | 'status'>): boolean => !!a.noticeId?.startsWith('season:') && (a.status === 'watching' || a.status === 'preparing')
+
 const sameProgram = (a: string, b: string) => a.replace(/[\s[\]()·]/g, '') === b.replace(/[\s[\]()·]/g, '')
 
 /**
  * 이 업체가 이 공고로 진행 중인 건. 끝난 건(탈락 · 포기)은 보지 않는다 — 같은 이름의 작년 탈락 건에 붙어
  * '이미 신청 준비 중' 이라고 하고 아무 데도 안 보이던 것(D-152). 이름으로 찾는 것은 서류 준비 중인 건만.
  */
-export function applicationFor(record: Pick<ClientOpsRecord, 'fundingApplications'>, notice: Pick<GrantNotice, 'id' | 'title'>): FundingApplication | null {
+export function applicationFor(record: Pick<ClientOpsRecord, 'fundingApplications'>, notice: Pick<GrantNotice, 'id' | 'title' | 'realId'>): FundingApplication | null {
   const live = (a: FundingApplication) => a.status !== 'rejected' && a.status !== 'given_up'
   return (
     record.fundingApplications.find((a) => a.noticeId === notice.id && live(a)) ??
+    (notice.realId ? record.fundingApplications.find((a) => a.noticeId === notice.realId && live(a)) : undefined) ??
     record.fundingApplications.find((a) => !a.noticeId && (a.status === 'watching' || a.status === 'preparing') && sameProgram(a.programName, notice.title)) ??
+    // D-1092 공고가 나오기 전에 미리 준비하던 건 — 진짜 공고가 올라오면 그 건에 잇는다(두 건이 되지 않게)
+    (notice.id.startsWith('season:')
+      ? // 공고 목록에서 먼저 시작한 건이면 '곧 열리는 사업' 에서도 그 건으로
+        record.fundingApplications.find((a) => live(a) && sameProgram(a.programName, notice.title))
+      : record.fundingApplications.find((a) => isSeasonApp(a) && sameProgramAcrossYears(a.programName.replace(/\([^)]*\)/g, ''), notice.title))) ??
     null
   )
 }
@@ -225,19 +234,24 @@ export function withGrantApplication(
 ): { record: ClientOpsRecord; app: FundingApplication; created: boolean } {
   const due = notice.deadlineKind !== 'always' ? notice.applyEnd : ''
   const extra: Partial<FundingApplication> = {
-    noticeId: notice.id,
+    // D-1092 '미리 준비할 사업' 의 진짜 공고가 이미 있으면 그 공고로
+    noticeId: notice.realId || notice.id,
     ...(notice.url ? { noticeUrl: notice.url } : {}),
     ...(notice.applyEndTime ? { applyDueTime: notice.applyEndTime } : {}),
+    // D-1092 아직 접수 전이면 여는 날도 — 일정에 '신청 시작' 으로
+    ...(notice.applyStart > todayLocalDate() ? { applyOpenDate: notice.applyStart } : {}),
   }
   const existing = applicationFor(record, notice)
   // D-641 작년에 떨어진 같은 사업이면 그 건에 잇는다(지난 까닭 · '이번엔 이것부터' 를 신청 건에서 보게)
   const twin = rejectedTwinOf(record, notice)
   if (existing) {
-    if (existing.noticeId === notice.id && existing.docs) return { record, app: existing, created: false }
+    if ((existing.noticeId === notice.id || existing.noticeId === notice.realId) && existing.docs) return { record, app: existing, created: false }
     // 공고에 마감이 있으면 공고 마감으로(손으로 적은 옛 날짜보다 공고가 맞다). D-156: '도전해 볼 만함' 으로 체크해 둔 건이면 신청 준비로 올린다
     const patch: Partial<FundingApplication> = {
       ...extra,
       ...(existing.docs ? {} : { docs: applyDocsFor(notice) }),
+      // D-1092 미리 준비하던 건 — 진짜 공고의 이름으로 · 공고에 여는 날이 없으면 예전 계획의 여는 날을 지운다
+      ...(isSeasonApp(existing) && (notice.realId || !notice.id.startsWith('season:')) ? { programName: notice.title, ...(notice.applyStart > todayLocalDate() ? {} : { applyOpenDate: undefined }) } : {}),
       ...(due ? { applyDueDate: due } : {}),
       ...(existing.status === 'watching' ? { status: 'preparing' as const } : {}),
       ...(twin && !existing.retryOf && twin.id !== existing.id ? { retryOf: twin.id } : {}),
@@ -275,9 +289,11 @@ export function withGrantChallenge(record: ClientOpsRecord, notice: GrantNotice)
   const twin = rejectedTwinOf(record, notice)
   const app: FundingApplication = {
     ...first,
-    noticeId: notice.id,
+    // D-1092 '미리 준비할 사업' 의 진짜 공고가 이미 있으면 그 공고로
+    noticeId: notice.realId || notice.id,
     ...(notice.url ? { noticeUrl: notice.url } : {}),
     ...(notice.applyEndTime ? { applyDueTime: notice.applyEndTime } : {}),
+    ...(notice.applyStart > todayLocalDate() ? { applyOpenDate: notice.applyStart } : {}),
     ...(twin ? { retryOf: twin.id } : {}),
   }
   const activity = made.activity.map((x, i) => (i === 0 && x.kind === 'funding_added' ? { ...x, text: `지원사업 ${twin ? '다시 도전' : '도전'} 체크 — ${notice.title}` } : x))
@@ -285,10 +301,10 @@ export function withGrantChallenge(record: ClientOpsRecord, notice: GrantNotice)
 }
 
 /** 체크 풀기 — 아직 '지켜보는 중' 이고 낼 서류를 만들지 않은 건만 지운다(신청 준비 뒤로는 신청 탭에서) */
-export function withoutGrantChallenge(record: ClientOpsRecord, notice: Pick<GrantNotice, 'id' | 'title'>): ClientOpsRecord {
+export function withoutGrantChallenge(record: ClientOpsRecord, notice: Pick<GrantNotice, 'id' | 'title' | 'realId'>): ClientOpsRecord {
   const app = applicationFor(record, notice)
   // 공고에서 체크한 건만 — 손으로 적은 같은 이름 건(공고 없음)은 지우지 않는다
-  if (!app || !isGrantBookmark(app) || app.noticeId !== notice.id) return record
+  if (!app || !isGrantBookmark(app) || (app.noticeId !== notice.id && app.noticeId !== notice.realId)) return record
   return withActivity(withoutFunding(record, app.id), 'funding_status', `지원사업 도전 체크 풀기 — ${app.programName}`)
 }
 

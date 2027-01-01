@@ -23,6 +23,7 @@ import { TodayInvoice } from '../components/money/TodayInvoice'
 import { TodayTaxPack } from '../components/money/TodayTaxPack'
 import { TodayCare } from '../components/ops/TodayCare'
 import { TodayGreet } from '../components/ops/TodayGreet'
+import { TodaySeason } from '../components/grants/TodaySeason'
 import { TodayNotices } from '../components/ops/TodayNotices'
 import { TodayUploads } from '../components/ops/TodayUploads'
 import { TodayPortal } from '../components/ops/TodayPortal'
@@ -449,11 +450,13 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const [pendingDelete, setPendingDelete] = useState<JournalEntry | null>(null)
   const [deleting, setDeleting] = useState(false)
   // D-158: 확인할 것 — 공고 · 요금제 권한
-  const { notices: grantNotices, linkOf } = useGrantData(workspaceId)
+  const { notices: grantNotices, sent: grantSent, loaded: grantLoaded, linkOf } = useGrantData(workspaceId)
   const { ent } = useEntitlements()
   const usable = useCallback((key: string) => featureUsable(ent, key), [ent])
   // D-563 외부 구독 고객 계정 — 모듈 판정으로 만드는 말하기 대본 단추 · 판정을 약속하는 답 문구는 쓰지 않는다
   const customer = useCustomerAudience()
+  // D-1092 마감 가까운 정부 사업 칩 — 보낸 기록까지 읽은 뒤에(이미 알린 곳을 세지 않게)
+  const seasonOn = grantLoaded && !customer && !viewingPilot && usable('grants')
 
   const load = useCallback(async () => {
     try {
@@ -1014,6 +1017,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             {!loading && !noticesInKpis && <TodayInvoice clients={clients} workspaceId={workspaceId} today={today} />}
             {!loading && !noticesInKpis && <TodayTaxPack clients={clients} workspaceId={workspaceId} today={today} />}
             {!loading && !noticesInKpis && <TodayGreet clients={clients} today={today} workspaceId={workspaceId} touch={leadTouch} onSaved={onNoticeSaved} open={greetSignal} />}
+            {!loading && !noticesInKpis && seasonOn && <TodaySeason clients={clients} notices={grantNotices} sent={grantSent} today={today} />}
             {/* D-681 고객 화면(My MIRAE) 챙길 것 — 보고서 안 열어 봄 · 보고 공백 · 첫 방문 없음. 있을 때만 */}
             {!loading && !noticesInKpis && <TodayPortal clients={clients} workspaceId={workspaceId} today={today} />}
           </h1>
@@ -1108,6 +1112,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                             <TodayInvoice chip clients={clients} workspaceId={workspaceId} today={today} />
                             <TodayTaxPack chip clients={clients} workspaceId={workspaceId} today={today} />
                             <TodayGreet chip clients={clients} today={today} workspaceId={workspaceId} touch={leadTouch} onSaved={onNoticeSaved} open={greetSignal} />
+                            {seasonOn && <TodaySeason chip clients={clients} notices={grantNotices} sent={grantSent} today={today} />}
                             <TodayPortal chip clients={clients} workspaceId={workspaceId} today={today} />
                             <TodayNotices chip clients={clients} today={today} workspaceId={workspaceId} journal={leadJournal} onSaved={onNoticeSaved} onGathered={onGathered} openSignal={noticeSignal} />
                           </>

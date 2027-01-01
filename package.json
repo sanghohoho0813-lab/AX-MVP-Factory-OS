@@ -145,6 +145,7 @@
     "qa:planner": "node e2e/planner.mjs",
     "qa:contract": "node e2e/contract.mjs",
     "qa:grants": "node e2e/grants.mjs",
+    "qa:season": "node e2e/season.mjs",
     "qa:youtube": "node e2e/youtube.mjs",
     "qa:radar": "node e2e/radar-cloud.mjs",
     "qa:session": "node e2e/session-cloud.mjs",

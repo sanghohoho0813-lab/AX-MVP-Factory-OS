@@ -157,7 +157,8 @@ export function useGrantActions(o: {
       const ok = await copyText(noticeMessage({ companyName: client.record.companyName, who: companyWho(client.record), match, sender }))
       toast(ok ? `${client.record.companyName} — 카톡 문구를 복사했습니다` : '복사하지 못했습니다')
       if (!ok) return
-      await remember(client.record.id, [match.notice.id], 'kakao')
+      // D-1092 '미리 준비할 사업' 은 진짜 공고로도 알린 것으로 남긴다(같은 공고를 새 것이라고 또 내밀지 않게)
+      await remember(client.record.id, [match.notice.id, ...(match.notice.realId ? [match.notice.realId] : [])], 'kakao')
       await followUp(client, [match.notice.title])
     },
     [remember, followUp, toast, sender],

@@ -16,6 +16,7 @@
       "grants:assist",
       "grants:feed",
       "grants:main",
+      "grants:season",
       "inbox:assist",
       "inbox:list",
       "money:assist",

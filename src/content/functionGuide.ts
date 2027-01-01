@@ -1331,6 +1331,16 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     next: '고객이 주소 하나로 직접 보고, 신청하고 싶은 공고를 바로 눌러 알려 주는 한 장으로 넓혀요.',
     basicHidden: true,
   },
+  'fn-grant-season': {
+    label: '미리 준비할 사업',
+    menu: 'grants',
+    what: '올해 상반기에 접수가 열리는 정부 지원사업과, 그 사업을 미리 말씀드릴 업체를 모아 보여요.',
+    why: '접수 기간이 2주뿐인 사업이 많아서요. 공고가 뜬 뒤에 서류를 부탁하면 늦어요.',
+    effect: '업체마다 안내 문구를 복사하거나 [신청 준비] 를 누르면 낼 서류가 서류함과 맞춰져요. 진짜 공고가 올라오면 준비하던 건에 이을지 물어봐요.',
+    next: '하반기 사업도 정부 계획이 나오면 같은 자리에 더해요.',
+    basicHidden: true,
+  },
+
   'fn-grant-due': {
     label: '보낼 곳만',
     menu: 'grants',

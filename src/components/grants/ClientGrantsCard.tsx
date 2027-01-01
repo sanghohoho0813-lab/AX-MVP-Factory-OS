@@ -10,13 +10,15 @@ import { useToast } from '../ui/toastContext'
 import { matchesFor } from '../../services/grants/grantMatch'
 import { sentAt } from '../../services/grants/grantStore'
 import { grantClients } from '../../services/grants/grantView'
-import { applicationFor, withGrantChallenge, withoutGrantChallenge } from '../../services/grants/grantApply'
+import { applicationFor, withGrantApplication, withGrantChallenge, withoutGrantChallenge } from '../../services/grants/grantApply'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { ClientGrantPanel } from './GrantSheets'
 import { useGrantActions, useGrantData, useGrantDigest } from './useGrants'
 import { grantRenewalRisks, grantWhatIfs } from '../../services/grants/grantWhatIf'
 import { certExpiries, credentialsOf } from '../../services/grants/grantProfile'
 import { GrantRenewalLines, GrantWhatIfFold } from './GrantWhatIfFold'
+import { SeasonForClient } from './SeasonGrants'
+import { useCustomerAudience } from '../../config/customerAudience'
 
 export function ClientGrantsCard({
   workspaceId,
@@ -39,6 +41,7 @@ export function ClientGrantsCard({
   const navigate = useNavigate()
   const { showToast } = useToast()
   const { notices, sent, setSent, linkOf, loaded } = useGrantData(workspaceId)
+  const customer = useCustomerAudience()
   const actions = useGrantActions({ workspaceId, setSent, linkOf, toast: showToast })
   const digestOf = useGrantDigest({ sent, notices, actions })
   const client = useMemo(() => grantClients([record], today)[0] ?? null, [record, today])
@@ -100,6 +103,25 @@ export function ClientGrantsCard({
             onFill={onFill}
             challenge={challenge}
             digest={digestOf(client)}
+          />
+        )}
+        {/* D-1092 아직 접수 전인 2027년 사업 — 공고가 나오기 전에 서류부터 */}
+        {!customer && (
+          <SeasonForClient
+            client={client}
+            notices={notices}
+            skip={targeted}
+            today={today}
+            sentOf={(nid) => sentAt(sent, record.id, nid)}
+            onCopy={(m) => void actions.copyNotice(client, m)}
+            onPrepare={
+              onCommit &&
+              (async (notice) => {
+                const out = withGrantApplication(record, notice)
+                if (out.record !== record) await onCommit(out.record, `신청 준비를 시작했어요 — ${notice.title}`)
+              })
+            }
+            onOpenApply={() => navigate(`/ops/clients/${record.id}?tab=funding`)}
           />
         )}
         <GrantRenewalLines risks={risks} />

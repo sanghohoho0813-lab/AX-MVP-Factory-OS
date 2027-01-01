@@ -10446,6 +10446,31 @@ function Xl(e) {
 	return M(t) === e ? `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}` : "";
 }
 function Zl(e, t, n = Xl(t)) {
+	if (e.opensMonth && !e.applyStart && !e.applyEnd) {
+		let n = t.slice(0, 7), r = e.opensWord ?? "접수";
+		if (n > (e.opensUntil || e.opensMonth) && n <= (e.opensLate ?? "")) return {
+			state: "upcoming",
+			days: null,
+			label: `${Number((e.opensUntil || e.opensMonth).slice(5, 7))}월 예정 — 공고 확인`,
+			urgent: !1,
+			open: !1
+		};
+		if (n > (e.opensUntil || e.opensMonth)) return {
+			state: "closed",
+			days: null,
+			label: "공고를 확인해 주세요",
+			urgent: !1,
+			open: !1
+		};
+		let i = Number(e.opensMonth.slice(5, 7)), a = Number((e.opensUntil || e.opensMonth).slice(5, 7)), o = e.opensMonth.slice(0, 4) === n.slice(0, 4) ? "" : `${e.opensMonth.slice(0, 4)}년 `;
+		return {
+			state: "upcoming",
+			days: null,
+			label: a === i ? n < e.opensMonth ? `${o}${i}월 ${r} 예정` : `이번 달 ${r} 예정` : `${o}${i} ~ ${a}월 ${r} 예정`,
+			urgent: !1,
+			open: !1
+		};
+	}
 	let r = e.applyStart ? Jl(t, e.applyStart) : null;
 	if (r !== null && r > 0) return {
 		state: "upcoming",
@@ -10472,7 +10497,7 @@ function Zl(e, t, n = Xl(t)) {
 	if (e.deadlineKind === "first_come") return {
 		state: "first_come",
 		days: i,
-		label: "선착순 마감",
+		label: e.untilSpent ? "예산이 떨어질 때까지" : "선착순 마감",
 		urgent: i !== null && i <= 7,
 		open: !0
 	};

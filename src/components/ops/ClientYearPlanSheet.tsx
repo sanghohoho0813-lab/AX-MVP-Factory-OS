@@ -12,6 +12,7 @@ import type { Insight } from '../../services/clientInsights'
 import type { GrantNotice } from '../../services/grants/grantMatch'
 import { matchesFor } from '../../services/grants/grantMatch'
 import { profileOfRecord } from '../../services/grants/grantProfile'
+import { seasonNotices, seasonRows } from '../../services/grants/season'
 import { buildYearPlan, yearItemText, yearPlanKakao, yearTodoChoices, type YearItem, type YearPlan } from '../../services/yearPlan'
 import { createJournalEntry, listJournal } from '../../services/journalService'
 import { useSenderLine } from '../layout/useCurrentUser'
@@ -95,6 +96,7 @@ export function ClientYearPlanSheet({
   record,
   insights,
   notices,
+  season = false,
   today,
   onClose,
   todo,
@@ -103,6 +105,8 @@ export function ClientYearPlanSheet({
   insights: readonly Insight[]
   /** 지원사업 알림을 쓸 수 있는 계정만 — 아니면 빈 목록 */
   notices: readonly GrantNotice[]
+  /** D-1092 곧 열리는 사업도 넣을지 — 지원사업을 쓰는 계정만 */
+  season?: boolean
   today: string
   onClose: () => void
   /** D-642 고른 일을 업무 일기 할 일로 — 작업공간 · 적는 사람(없으면 단추 없음) */
@@ -111,7 +115,9 @@ export function ClientYearPlanSheet({
   const sender = useSenderLine()
   const { showToast } = useToast()
   const matches = useMemo(() => (notices.length ? matchesFor(notices, profileOfRecord(record, today), today, { includeUpcoming: true }) : []), [notices, record, today])
-  const plan = useMemo(() => buildYearPlan(record, insights, matches, today), [record, insights, matches, today])
+  // D-1092 공고가 아직 없는 올해 사업도 달력에 — 지원사업을 쓰는 계정만
+  const ahead = useMemo(() => (season ? seasonRows(record, seasonNotices(notices, today), today).map((x) => x.match) : []), [season, notices, record, today])
+  const plan = useMemo(() => buildYearPlan(record, insights, matches, today, ahead), [record, insights, matches, today, ahead])
   // 한 번에 한 달만 펼친다(처음엔 모두 접힌 채 — 달마다 건수 · 놓치면 끝 수만)
   const [open, setOpen] = useState<string | null>(null)
   // D-642 할 일로 걸기 — 고르는 판(같은 창 안 다음 단계)

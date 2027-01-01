@@ -94,13 +94,14 @@ export const NO_RULES: GrantRules = {
   preStartupOnly: false,
 }
 
-export type GrantSource = 'manual' | 'paste' | 'bizinfo' | 'example'
+export type GrantSource = 'manual' | 'paste' | 'bizinfo' | 'example' | 'season'
 
 export const GRANT_SOURCE_LABEL: Record<GrantSource, string> = {
   manual: '직접 적음',
   paste: '공고문 붙여넣기',
   bizinfo: '기업마당',
   example: '예시',
+  season: '중소벤처기업부 공고',
 }
 
 export interface GrantNotice {
@@ -134,6 +135,20 @@ export interface GrantNotice {
   documents?: string[]
   /** D-267 기업마당에 올라온 날(YYYY-MM-DD · 등록일시 creatPnttm) — 받아 온 공고만. '이번 주 새 공고' 를 센다 */
   postedAt?: string
+  /** D-1092 곧 열리는 사업 — 날짜 없이 달만 정해진 것('YYYY-MM') · 그 말이 이어지는 달 · 접수가 열리는지 공고가 나오는지 */
+  opensMonth?: string
+  opensUntil?: string
+  /** 계획한 달에 안 나왔을 때 이 달까지는 더 둔다 */
+  opensLate?: string
+  opensWord?: '접수' | '공고'
+  /** 진짜 공고가 올라왔으면 그 공고의 id */
+  realId?: string
+  /** 예산이 떨어질 때까지 받는 사업 */
+  untilSpent?: boolean
+  /** 미리 준비할 것(서류 말고) · 안 되는 경우 · 적힌 공고 */
+  prepare?: string[]
+  blocks?: string[]
+  sourceDoc?: string
   createdAt: string
   updatedAt: string
 }
@@ -298,7 +313,18 @@ function nowHmIfToday(today: string): string {
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
 }
 
-export function deadlineOf(n: Pick<GrantNotice, 'applyStart' | 'applyEnd' | 'deadlineKind'> & { applyEndTime?: string }, today: string, nowHm: string = nowHmIfToday(today)): Deadline {
+export function deadlineOf(n: Pick<GrantNotice, 'applyStart' | 'applyEnd' | 'deadlineKind'> & Partial<Pick<GrantNotice, 'applyEndTime' | 'opensMonth' | 'opensUntil' | 'opensLate' | 'opensWord' | 'untilSpent'>>, today: string, nowHm: string = nowHmIfToday(today)): Deadline {
+  // D-1092 달만 정해진 사업 — 그 달이 지나면 닫힌 것으로(진짜 공고가 나왔으면 공고 목록에 있다)
+  if (n.opensMonth && !n.applyStart && !n.applyEnd) {
+    const ym = today.slice(0, 7)
+    const word = n.opensWord ?? '접수'
+    if (ym > (n.opensUntil || n.opensMonth) && ym <= (n.opensLate ?? '')) return { state: 'upcoming', days: null, label: `${Number((n.opensUntil || n.opensMonth).slice(5, 7))}월 예정 — 공고 확인`, urgent: false, open: false }
+    if (ym > (n.opensUntil || n.opensMonth)) return { state: 'closed', days: null, label: '공고를 확인해 주세요', urgent: false, open: false }
+    const from = Number(n.opensMonth.slice(5, 7))
+    const to = Number((n.opensUntil || n.opensMonth).slice(5, 7))
+    const year = n.opensMonth.slice(0, 4) !== ym.slice(0, 4) ? `${n.opensMonth.slice(0, 4)}년 ` : ''
+    return { state: 'upcoming', days: null, label: to !== from ? `${year}${from} ~ ${to}월 ${word} 예정` : ym < n.opensMonth ? `${year}${from}월 ${word} 예정` : `이번 달 ${word} 예정`, urgent: false, open: false }
+  }
   const startIn = n.applyStart ? daysBetween(today, n.applyStart) : null
   if (startIn !== null && startIn > 0) {
     return { state: 'upcoming', days: n.applyEnd ? daysBetween(today, n.applyEnd) : null, label: `${md(n.applyStart)} 접수 시작`, urgent: false, open: false }
@@ -308,7 +334,7 @@ export function deadlineOf(n: Pick<GrantNotice, 'applyStart' | 'applyEnd' | 'dea
   if (days !== null && days < 0) return { state: 'closed', days, label: '마감', urgent: false, open: false }
   if (n.deadlineKind === 'first_come') {
     // 선착순은 날짜가 있어도 그 전에 끝날 수 있다
-    return { state: 'first_come', days, label: '선착순 마감', urgent: days !== null && days <= 7, open: true }
+    return { state: 'first_come', days, label: n.untilSpent ? '예산이 떨어질 때까지' : '선착순 마감', urgent: days !== null && days <= 7, open: true }
   }
   if (days === null) return { state: 'unknown', days: null, label: '마감일 확인 필요', urgent: false, open: true }
   if (days === 0) {

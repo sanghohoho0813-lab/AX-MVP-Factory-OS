@@ -6,7 +6,8 @@
  * 줄에는 회사 이름 · 공고 이름만(사람 이름 없음). 금액 · 선정 가능성은 쓰지 않는다(공고에 없는 숫자를 만들지 않는다).
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { VERDICT_LABEL, type GrantNotice } from '../grants/grantMatch'
+import { VERDICT_LABEL, deadlineOf, type GrantMatch, type GrantNotice } from '../grants/grantMatch'
+import { seasonNotices, seasonReach, seasonRows } from '../grants/season'
 import { fitSummary, grantClients, grantIndex } from '../grants/grantView'
 import type { GrantsAsk } from './grantsCommand'
 import type { CommandResult, CommandRow } from './types'
@@ -14,8 +15,51 @@ import type { CommandResult, CommandRow } from './types'
 const MAX_NOTICES = 5
 const MAX_CLIENTS = 8
 
+/** D-1092 미리 준비할 사업 한 장 — 지원사업 화면 · 업체 화면의 '미리 준비할 사업' 과 같은 함수 */
+function soonResult(ask: GrantsAsk, records: readonly ClientOpsRecord[], notices: readonly GrantNotice[], today: string): CommandResult {
+  const season = seasonNotices(notices, today)
+  const open = { label: '미리 준비할 사업 보기', path: '/grants?season=1' }
+  if (!season.length) return { kind: 'grants', ok: true, title: '미리 준비할 사업으로 정리해 둔 것이 지금은 없어요', heard: [ask.heard], rows: [], links: [{ label: '지원사업 열기', path: '/grants' }], aiText: '' }
+  if (ask.clientId) {
+    const record = records.find((r) => r.id === ask.clientId)
+    if (!record) return { kind: 'grants', ok: false, title: '그 업체 기록을 읽지 못했어요 — 고객 관리에서 열어 주세요', heard: [ask.heard], rows: [], links: [{ label: '고객 관리 열기', path: '/ops/clients' }], aiText: '' }
+    const rows = seasonRows(record, season, today)
+    const link = { label: '업체 화면에서 보기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=smart` }
+    if (!rows.length) return { kind: 'grants', ok: true, title: `${record.companyName} — 미리 준비할 사업이 지금은 없어요`, heard: [ask.heard], rows: [], notes: ['주소 · 업종 · 설립일 · 직원 수를 채우면 더 정확해져요'], links: [link, open], aiText: '' }
+    return {
+      kind: 'grants',
+      ok: true,
+      title: `${record.companyName} — 미리 준비할 사업 ${rows.length}개`,
+      heard: [ask.heard],
+      rows: rows.slice(0, MAX_NOTICES).map((x, i) => ({ label: x.match.deadline.label, value: `${x.match.notice.title}${x.again ? ' · 작년에 도전' : x.match.verdict === 'check' ? ' · 확인 필요' : ''}`, strong: i === 0 })),
+      notes: [...(rows.length > MAX_NOTICES ? [`그 밖에 ${rows.length - MAX_NOTICES}개 — [${link.label}] 에서 모두 볼 수 있어요`] : []), '정부 공고로 확인한 때예요 — 날짜가 없는 것은 공고가 나오면 바뀌어요'],
+      links: [link, open],
+      aiText: [`${record.companyName} 미리 준비할 지원사업(규칙 계산 · 그대로)`, ...rows.slice(0, MAX_NOTICES).map((x) => `- ${x.match.notice.title}: ${x.match.deadline.label} · ${VERDICT_LABEL[x.match.verdict]}`)].join('\n'),
+    }
+  }
+  const reach = seasonReach(grantClients(records, today), season, today)
+  const rows = season.map((n) => ({ n, c: reach.get(n.id) ?? [] })).filter((x) => x.c.length)
+  const places = new Set(rows.flatMap((x) => x.c.map((y) => y.client.record.id))).size
+  const shown = rows.length ? rows : season.map((n) => ({ n, c: [] as { match: GrantMatch }[] }))
+  return {
+    kind: 'grants',
+    ok: true,
+    title: rows.length ? `미리 준비할 사업 ${rows.length}개 — 말씀드릴 업체 ${places}곳` : `미리 준비할 사업 ${season.length}개 — 맞는 업체는 아직 없어요`,
+    heard: [ask.heard],
+    rows: shown.slice(0, MAX_CLIENTS).map(({ n, c }, i) => {
+      const fit = c.filter((x) => x.match.verdict === 'fit').length
+      const check = c.length - fit
+      return { label: deadlineOf(n, today).label, value: `${n.title}${c.length ? ` — ${[fit ? `맞음 ${fit}곳` : '', check ? `확인 ${check}곳` : ''].filter(Boolean).join(' · ')}` : ''}`, strong: i === 0 }
+    }),
+    notes: [...(shown.length > MAX_CLIENTS ? [`그 밖에 ${shown.length - MAX_CLIENTS}개 — [${open.label}] 에서 모두 볼 수 있어요`] : []), '정부 공고로 확인한 때예요 — 날짜가 없는 것은 공고가 나오면 바뀌어요'],
+    links: [open],
+    aiText: ['미리 준비할 지원사업(규칙 계산 · 그대로)', ...shown.slice(0, 20).map(({ n, c }) => `- ${n.title}: ${deadlineOf(n, today).label}${c.length ? ` · 맞는 업체 ${c.length}곳` : ''}`)].join('\n'),
+  }
+}
+
 export function runGrantsAsk(ask: GrantsAsk, records: readonly ClientOpsRecord[], notices: readonly GrantNotice[], today: string): CommandResult {
   const all = { label: '지원사업 열기', path: '/grants' }
+  if (ask.soon) return soonResult(ask, records, notices, today)
   if (!notices.length) {
     return { kind: 'grants', ok: false, title: '받아 둔 지원사업 공고가 아직 없어요 — 지원사업 화면에서 공고를 받아 오거나 붙여 넣어 주세요', heard: [ask.heard], rows: [], links: [all], aiText: '' }
   }

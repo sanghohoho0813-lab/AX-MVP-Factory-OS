@@ -504,29 +504,47 @@ export function shareMessage(o: { companyName: string; profileLine: string; matc
   return lines.join('\n')
 }
 
+const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토']
+const longDay = (ymd: string): string => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.slice(8, 10))}일(${WEEKDAY[new Date(`${ymd}T00:00:00Z`).getUTCDay()]})`
+
+/** D-1092 접수 전 — 날짜가 있으면 기간을, 달만 알면 '날짜는 공고가 나오면' */
+function soonText(n: GrantNotice, label: string): string {
+  if (!n.applyStart && /공고 확인$/.test(label)) return '곧 공고가 나올 예정(나오는 대로 날짜를 알려 드리겠습니다)'
+  if (!n.applyStart) return `${label}(정확한 날짜는 공고가 나오면 알려 드리겠습니다)`
+  return n.applyEnd ? `${longDay(n.applyStart)} ~ ${longDay(n.applyEnd)}${n.applyEndTime ? ` ${n.applyEndTime}` : ''}` : `${longDay(n.applyStart)}부터`
+}
+
 /** 공고 하나를 여러 업체에 알릴 때 — 업체마다 한 통 */
 export function noticeMessage(o: { companyName: string; match: GrantMatch; sender: string; who?: string }): string {
   const n = o.match.notice
   const who = o.who || (o.companyName.trim() ? `${o.companyName.trim()} 대표님` : '대표님')
   const okReasons = o.match.reasons.filter((r) => r.state === 'ok' && r.key !== 'region').map((r) => r.text.split(' — ')[0])
-  const unknown = o.match.reasons.filter((r) => r.state === 'unknown').map((r) => r.label)
+  const asks = o.match.reasons.filter((r) => r.state === 'unknown' && r.key.startsWith('ask')).map((r) => r.text.split(' — ')[0])
+  const unknown = o.match.reasons.filter((r) => r.state === 'unknown' && !r.key.startsWith('ask')).map((r) => r.label)
+  const soon = o.match.deadline.state === 'upcoming'
   return [
     `${who}, 안녕하세요. ${o.sender}입니다.`,
     '',
     // 조건을 다 맞춰 본 공고만 '맞는' 이라고 한다 — 확인할 것이 남았거나 누구나 넣을 수 있는 공고는 그렇게
-    o.match.verdict === 'general'
+    soon
+      ? `곧 접수가 열리는 지원사업 가운데 ${/대표님$/.test(who) ? '대표님 회사' : '회사'}${o.match.verdict === 'fit' ? '에 맞는' : '에서 검토해 보실 만한'} 것이 있어 미리 알려 드립니다.`
+      : o.match.verdict === 'general'
       ? '업종 · 지역과 상관없이 신청할 수 있는 지원사업 공고가 있어 알려 드립니다.'
       : `${/대표님$/.test(who) ? '대표님 회사' : '회사'}${o.match.verdict === 'check' ? '에서 검토해 보실 만한' : '에 맞는'} 지원사업 공고가 있어 알려 드립니다.`,
     '',
     `■ ${n.title}`,
     n.agency ? `· 소관: ${n.agency}` : '',
-    `· 마감: ${o.match.deadline.label}${n.applyEnd ? ` (${Number(n.applyEnd.slice(5, 7))}월 ${Number(n.applyEnd.slice(8, 10))}일)` : ''}`,
+    soon ? `· 접수: ${soonText(n, o.match.deadline.label)}` : `· 마감: ${o.match.deadline.label}${n.applyEnd ? ` (${Number(n.applyEnd.slice(5, 7))}월 ${Number(n.applyEnd.slice(8, 10))}일)` : ''}`,
+    n.source === 'season' && n.target ? `· 대상: ${n.target}` : '',
     n.amountText ? `· 지원: ${n.amountText}` : '',
     okReasons.length ? `· 맞는 조건: ${okReasons.join(', ')}` : '',
     unknown.length ? `· 확인할 것: ${unknown.join(', ')}` : '',
-    n.url ? `· 공고: ${n.url}` : '',
+    // 고객에게 묻는 것은 글 그대로 한 줄씩(D-1092 — '확인' 이라는 낱말만으로는 답할 수 없다)
+    ...asks.map((t) => `· 확인할 것: ${t}`),
+    (soon || n.source === 'season') && n.prepare?.length ? `· 미리 준비하실 것: ${n.prepare.join(' / ')}` : '',
+    n.url ? `· ${n.source === 'season' && n.opensMonth ? '정부 공고(올해 계획)' : '공고'}: ${n.url}` : '',
     '',
-    '신청을 원하시면 서류 준비부터 도와드리겠습니다.',
+    soon ? '접수 기간이 짧은 사업이라 미리 준비해 두시면 좋습니다. 관심 있으시면 서류 준비부터 도와드리겠습니다.' : '신청을 원하시면 서류 준비부터 도와드리겠습니다.',
   ]
     .filter((l, i, a) => l !== '' || (a[i - 1] ?? '') !== '')
     .join('\n')

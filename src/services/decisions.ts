@@ -31,9 +31,9 @@ import { buildInsights } from './clientInsights'
 import { RELATION_LABEL } from './taxPlan'
 import { documentsWithExpiry } from './clientOpsAlerts'
 import { buildDocumentRequestMessage } from './clientOpsMessages'
-import { matchesFor, type GrantNotice } from './grants/grantMatch'
+import { deadlineOf, matchesFor, type GrantNotice } from './grants/grantMatch'
 import { profileOfRecord } from './grants/grantProfile'
-import { applicationFor, withApplyExecuted, withGrantChallenge } from './grants/grantApply'
+import { applicationFor, isSeasonApp, withApplyExecuted, withGrantApplication, withGrantChallenge } from './grants/grantApply'
 import { grantBriefOf, type GrantBrief } from './grants/grantBrief'
 import { conditionText, doneClaimsOf, feeStateOf, fundingClaimText, fundingFactsOf, newFundingClaims, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
 import { withFee, withService } from './clientOpsService'
@@ -60,6 +60,8 @@ export type DecisionEffect =
   | { type: 'fact'; pendingId: string }
   | { type: 'todo'; text: string; dueInDays: number }
   | { type: 'grant'; noticeId: string }
+  /** D-1092 공고가 나오기 전에 준비하던 건을 진짜 공고에 잇는다 */
+  | { type: 'grant-join'; noticeId: string; appId: string }
   /** log: 맞아요(복사)를 누르면 활동 기록에 남길 한 줄 */
   | { type: 'copy'; text: string; log?: string; docs?: { key: string; label: string }[] }
   | { type: 'next'; text: string; date: string }
@@ -245,6 +247,27 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     }
   } catch {
     // 한 모듈 엔진이 실패해도 멈추지 않는다
+  }
+
+  // 3-00) D-1092 미리 준비하던 사업의 진짜 공고가 올라왔다 — 그 건에 이을까요?(이름이 비슷할 뿐일 수 있어 저절로 잇지 않는다)
+  if (usable('grants') && notices.length) {
+    for (const a of record.fundingApplications.filter(isSeasonApp).slice(0, 3)) {
+      const n = notices.find((x) => x.source !== 'example' && deadlineOf(x, today).state !== 'closed' && !record.fundingApplications.some((y) => y.noticeId === x.id) && applicationFor({ fundingApplications: [a] }, x))
+      if (!n) continue
+      const d = deadlineOf(n, today)
+      push({
+        id: `join:${a.id}:${n.id}`,
+        kind: 'grant',
+        title: `준비하던 '${a.programName.length > 30 ? `${a.programName.slice(0, 30)}…` : a.programName}' 공고가 나왔어요 — 신청 건에 이을까요?`,
+        why: `${n.title}${n.agency ? ` · ${n.agency}` : ''} · ${d.label}${n.applyEnd ? `(${md(n.applyEnd)}까지)` : ''}`,
+        yesLabel: '이 공고 맞아요',
+        noLabel: '다른 사업이에요',
+        effect: { type: 'grant-join', noticeId: n.id, appId: a.id },
+        openPath: `/ops/clients/${encodeURIComponent(record.id)}?tab=funding`,
+        rank: 31,
+        doneText: '신청 건에 이었어요 — 공고 주소 · 마감이 들어갔고, 마감을 일정 · 오늘에 띄웁니다',
+      })
+    }
   }
 
   // 3-0) D-641 작년에 떨어진 사업이 다시 올라왔다 — 다시 도전할까요?(떨어진 건이 있을 때만 계산 · 지난 까닭을 같이)
@@ -799,6 +822,12 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
   } else if (d.effect.type === 'grant' && answer === 'yes') {
     const notice = notices.find((n) => n.id === (d.effect as { noticeId: string }).noticeId)
     if (notice) next = withGrantChallenge(next, notice).record
+  } else if (d.effect.type === 'grant-join' && answer === 'yes') {
+    const { noticeId, appId } = d.effect
+    const notice = notices.find((n) => n.id === noticeId)
+    // 누른 그 순간 다시 본다 — 그 사이 지웠거나 접수한 건이면 그대로
+    const app = next.fundingApplications.find((a) => a.id === appId)
+    if (notice && app && isSeasonApp(app)) next = withGrantApplication(next, notice).record
   } else if (d.effect.type === 'next' && answer === 'yes') {
     next = withNextAction(next, d.effect.text, d.effect.date, { at: now })
   } else if (d.effect.type === 'due' && answer === 'yes') {
