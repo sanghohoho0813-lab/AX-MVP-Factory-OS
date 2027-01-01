@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'fin-compare',
+    date: '2027-01-02',
+    title: '재무제표를 올리면 지난해와 견줘 줘요',
+    how: '업체 화면에서 재무제표를 올리면 ‘결산 비교’ 가 떠요. 매출 · 이익 · 부채가 어떻게 달라졌는지와 대표님께 여쭤볼 것이 정리되고, 카톡 글이나 한 장 종이로 드릴 수 있어요.',
+    path: '/ops/clients',
+    cta: '고객 관리 열기',
+  },
+  {
     id: 'filing-check',
     date: '2027-01-01',
     title: '세금 신고 전에 세무사께 전할 글을 만들어 줘요',
@@ -97,14 +105,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '매출 · 비용 › [적기] › [비용 적기] › [영수증 사진으로 적기] 를 누르세요. 여러 장을 한 번에 골라도 금액 · 날짜 · 가게를 읽어 주고, 이미 적은 돈이면 두 번 세지 않게 알려 줘요.',
     path: '/money?receipt=1',
     cta: '영수증 넣기',
-  },
-  {
-    id: 'one-letter',
-    date: '2026-12-30',
-    title: '한 고객에게 보낼 안내가 여럿이면 한 통으로 묶어요',
-    how: "오늘 화면 › [보낼 안내] 에서 같은 업체에 갈 글이 둘이 넘으면 '한 통으로 묶기' 가 떠요. 약속 확인 · 서류 부탁 · 입금 안내가 글 하나가 되고, 빼고 싶은 것은 이름을 눌러 빼면 돼요. [보냈어요] 도 한 번이면 끝나요.",
-    path: '/?notices=1',
-    cta: '보낼 안내 열기',
   },
 ]
 

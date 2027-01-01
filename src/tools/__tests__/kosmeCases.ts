@@ -123,6 +123,19 @@ export function kosmeCases(check: Check): void {
   check('중진공 2027 ⑪: 업력 3 ~ 7년 · 적자 · 자본잠식 → 맞는다고 하지 않고 확인', loss5.state === 'check' && loss5.line.includes('5년'), show(loss5))
   const thin = j({ years: '7년 이상', interestCoverage: '낮음', purpose: '시설자금' })
   check('중진공 2027 ⑪: 이자를 못 버는 회사 → 3년 연속인지 확인', thin.state === 'open' && thin.checks.some((c) => c.includes('3년 연속')), show(thin))
+  // D-1104 두 해 · 세 해 결산을 아는 만큼만 — 해당하면 막힘, 아니면 묻지 않는다
+  const LIMIT = { years: '7년 이상', netProfit: '적자', debtRatioPct: DEBT_RATIO_NO_EQUITY, over5Years: true } as const
+  const both = j({ ...LIMIT, lossTwoYears: true })
+  check('중진공 2027 ⑪: 2년 연속 적자 + 전액 잠식을 알면 제한(성과창출기업은 별도 평가라고 밝힘)', both.stops.some((s) => s.rule === '⑪' && (s.except ?? '').includes('성과창출기업')), show(both))
+  const onlyOne = j({ ...LIMIT, debtRatioPct: 300, lossTwoYears: false, lowCoverage3y: false })
+  check('중진공 2027 ⑪: 지난해가 흑자고 이자도 벌었으면 한계기업을 묻지 않는다', !onlyOne.stops.some((s) => s.rule === '⑪') && !onlyOne.checks.some((c) => /2년 연속|3년 연속/.test(c)), show(onlyOne))
+  const cover = j({ years: '7년 이상', netProfit: '흑자', debtRatioPct: 200, over5Years: true, lowCoverage3y: true })
+  check('중진공 2027 ⑪: 3년 연속 이자를 못 벌었으면 흑자여도 제한', cover.stops.some((s) => s.rule === '⑪' && s.text.includes('3년 연속')), show(cover))
+  const half = j({ years: '3~7년', netProfit: '적자', debtRatioPct: 200, lossTwoYears: true })
+  check('중진공 2027 ⑪: 자본이 남아 있으면 전액 잠식은 묻지 않고 3년 이자만 묻는다', half.checks.some((c) => c.includes('3년 연속')) && !half.checks.some((c) => c.includes('2년 연속')), show(half))
+  check('중진공 2027 ⑪: 업력 5년이 안 된 것을 알면 묻지 않는다', !j({ years: '3~7년', netProfit: '적자', over5Years: false }).checks.some((c) => /2년 연속|3년 연속/.test(c)))
+  const maybe5 = j({ ...LIMIT, years: '3~7년', over5Years: undefined, lossTwoYears: true })
+  check('중진공 2027 ⑪: 업력을 정확히 모르면 막힘이 아니라 확인', !maybe5.stops.some((s) => s.rule === '⑪') && maybe5.state === 'check', show(maybe5))
   check('중진공 2027 ⑪: 3년이 안 된 회사에는 말하지 않는다', !j({ years: '1~3년', netProfit: '적자' }).checks.some((c) => c.includes('2년 연속')))
 
   // ④ 신용회복 · 연체

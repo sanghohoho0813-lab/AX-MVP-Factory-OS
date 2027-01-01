@@ -9,7 +9,7 @@
  */
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, CalendarRange, ChevronDown, FileText, FileUp, History, MessageCircle, Send, Sparkles } from 'lucide-react'
+import { ArrowRight, CalendarRange, ChevronDown, FileText, FileUp, History, MessageCircle, Scale, Send, Sparkles } from 'lucide-react'
 import { ClientDiagnosisSheet } from './ClientDiagnosisSheet'
 import { usePitchFollow, type PitchReplyControl, type PitchYesControl } from './usePitchFollow'
 import { PitchReplySheet } from './PitchReplySheet'
@@ -24,6 +24,8 @@ import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
 import { useGrantNotices } from '../grants/useGrants'
 import { INSIGHT_TONE_LABEL, buildInsights, isOffer, missingForPicks, topPicks, waitingLabels, waitingNames, type Insight, type InsightTone } from '../../services/clientInsights'
 import { pendingFacts } from '../../services/customerFacts'
+import { finPair } from '../../services/finCompare'
+import { finYearsOf } from '../../services/finYears'
 import { recoRequestMessage } from '../../services/recoRequest'
 import { diagnosisNote } from '../../services/clientDiagnosis'
 import { HintTip, useFold } from '../ui/fold'
@@ -47,6 +49,7 @@ export function TopPicksCard({
   diagNote,
   onTalk,
   onYearPlan,
+  onFin,
   pitch,
   pitchReply,
   pitchNote,
@@ -62,6 +65,8 @@ export function TopPicksCard({
   pitchReply?: PitchReplyControl | null
   /** D-640 1년 자금 일정표(이번 달부터 12달 — 기한 · 맞는 공고 · 제안 · 신고 달) — 없으면 단추를 그리지 않는다 */
   onYearPlan?: () => void
+  /** D-1104 지난해와 결산 비교 — 견줄 수 있을 때만 단추를 그린다 */
+  onFin?: () => void
   /** D-508 상담 자리에서 읽을 말하기 대본(미팅 순서 · 제안마다 말하기) — 없으면 단추를 그리지 않는다 */
   onTalk?: () => void
   /** D-352 대표님께 드릴 맞춤 진단서 한 장(없으면 단추를 그리지 않는다) */
@@ -118,6 +123,11 @@ export function TopPicksCard({
         {onYearPlan && insights.length > 0 && (
           <button type="button" onClick={onYearPlan} className={`${QUIET} ${onTalk || onDiagnosis ? '' : 'ml-auto'}`} data-testid="top-picks-yearplan" data-guide="fn-year-plan" title="이번 달부터 12달 — 언제 무엇을 하면 되는지 한 장(인쇄 · 카톡 요약)">
             <CalendarRange aria-hidden="true" className="size-4" /> 1년 일정표
+          </button>
+        )}
+        {onFin && insights.length > 0 && (
+          <button type="button" onClick={onFin} className={QUIET} data-testid="top-picks-fin" data-guide="fn-fin-compare" title="지난해와 올해 결산을 나란히 — 무엇이 달라졌는지 · 같이 확인할 것(인쇄 · 카톡 요약)">
+            <Scale aria-hidden="true" className="size-4" /> 결산 비교
           </button>
         )}
         {onShowAll && insights.length > 0 && (
@@ -305,7 +315,10 @@ export default function ClientTopPicks({
   onCommitQuiet,
   userId = null,
   compact = false,
+  onFin,
 }: {
+  /** D-1104 결산 비교 창 열기 */
+  onFin?: () => void
   /** D-627 글자 수 한도 — 처음엔 한 줄(먼저 제안할 모듈 이름만). 누르면 카드 전체(기억 · [모두 펼치기] 따름) */
   compact?: boolean
   record: ClientOpsRecord
@@ -335,6 +348,7 @@ export default function ClientTopPicks({
   // D-971 개요에서 드려도 '반응 확인' 할 일 · 상태 한 줄(맞춤 추천 탭과 같은 훅)
   const pitch = usePitchFollow({ enabled: !!onCommitQuiet, workspaceId, userId: userId ?? null, record, today, commit: onCommitQuiet })
   const [open, setOpen] = useFold('overview.picks', false)
+  const finReady = useMemo(() => finPair(finYearsOf(record)) !== null, [record])
   if (compact && !open) {
     const picks = topPicks(insights)
     return (
@@ -364,6 +378,7 @@ export default function ClientTopPicks({
         onDiagnosis={() => setDiag(true)}
         onTalk={() => setTalk(true)}
         onYearPlan={() => setYear(true)}
+        onFin={finReady ? onFin : undefined}
         diagNote={diagNote}
         pitch={pitch.line}
         pitchReply={pitch.reply}

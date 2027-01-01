@@ -416,7 +416,7 @@ export const HESITATE: readonly TalkQA[] = [
  * 미팅 대본 한 장 — 먼저 제안할 것(같은 엔진 · 같은 순서) 그대로.
  * 제안이 없으면 '자료 받는 미팅'(판정에 필요한 것부터 여쭙기).
  */
-export function meetingScript(record: Pick<ClientOpsRecord, 'companyName'> & Partial<Pick<ClientOpsRecord, 'decided' | 'taxProfile' | 'docRequests' | 'documents' | 'customDocuments'>>, insights: readonly Insight[], news: readonly string[] = [], season: readonly string[] = []): MeetingScript {
+export function meetingScript(record: Pick<ClientOpsRecord, 'companyName'> & Partial<Pick<ClientOpsRecord, 'decided' | 'taxProfile' | 'docRequests' | 'documents' | 'customDocuments'>>, insights: readonly Insight[], news: readonly string[] = [], season: readonly string[] = [], fin: readonly string[] = []): MeetingScript {
   const company = record.companyName || '이 회사'
   const picks = topPicks(insights).map((p) => ({ p, card: talkCard(p) })).filter((x): x is { p: Insight; card: TalkCard } => !!x.card)
   const need = missingForPicks(insights, 4)
@@ -438,6 +438,8 @@ export function meetingScript(record: Pick<ClientOpsRecord, 'companyName'> & Par
     title: '먼저 여쭤볼 것',
     lines: [...new Set([...(asked.length ? [`지난번에 부탁드린 ${josa(asked.map(shortName).join(' · '), '은/는')} 언제쯤 받을 수 있을까요?`] : []), ...need.filter((n) => !asked.includes(n) && !(n === '가지급금 잔액' && heard.asks.some((x) => x.includes('가지급금')))).map(askLine), ...heard.asks, ...(heard.hire ? [] : ['올해 사람을 더 뽑을 계획이 있으세요?']), ...(heard.fund ? [] : ['요즘 회사 자금은 어디에 가장 많이 필요하세요?'])])],
   })
+  // D-1104 결산 이야기 — 지난해와 견준 사실 · 여쭤볼 것(`finCompare finSay` · 묵은 결산 · 견줄 해가 없으면 없음)
+  if (fin.length) sections.push({ id: 'fin', title: '결산 이야기', lines: [...fin] })
   // D-1087 올해 달라진 것 — 이 회사에 해당되는 것만(`talkNews`)
   if (news.length) sections.push({ id: 'news', title: '올해 달라진 것', lines: [...news] })
   // D-1095 곧 열리는 정부 사업 — 이 회사에 말할 만한 것만(`season seasonSay`)

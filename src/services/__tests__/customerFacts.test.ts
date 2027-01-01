@@ -3655,6 +3655,7 @@ await (async () => {
   check('D-1082 증명의 2025년 합계가 결산 매출과 같으면 2026년 매출로 바꾼다', same.won === '4100000000' && same.asOf === '2026' && same.ask === 0, JSON.stringify(same))
   const part = await rev(['900,000,000', '1,000,000,000'])
   check('D-1082 다르면(면세 매출이 빠졌을 수 있음) 예전처럼 묻는다', part.won === '3000000000' && part.ask === 1, JSON.stringify(part))
+  await (await import('./finYearCases')).finYearCases(check)
 })()
 
 console.log(`\ncustomer-facts: ${passed} passed, ${failed} failed`)

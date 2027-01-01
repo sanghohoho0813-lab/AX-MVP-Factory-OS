@@ -9,9 +9,10 @@ import { dueMd, requestSummary } from '../../services/docRequests'
 import { outboundNotices } from '../../services/outbound'
 import { careItemFor } from '../../services/clientCare'
 import { isNowNews, monthWord, openWork } from '../../services/monthNews'
+import { freshFinYear } from '../../services/finLight'
 import { useSenderLine } from '../layout/useCurrentUser'
 
-export type NowKind = 'uploads' | 'notices' | 'docreq' | 'renewal' | 'twin' | 'news' | 'refer'
+export type NowKind = 'uploads' | 'notices' | 'docreq' | 'renewal' | 'twin' | 'news' | 'refer' | 'fin'
 
 export interface NowItem {
   kind: NowKind
@@ -51,6 +52,9 @@ export function clientNowItems(record: ClientOpsRecord, today: string, sender: s
     const when = daysLeft > 0 ? `${daysLeft}일` : daysLeft === 0 ? '오늘' : `${-daysLeft}일 지남`
     out.push({ kind: 'renewal', short: `계약 끝 ${when}`, label: '계약 끝', value: `${dueMd(endsAt)}(${daysLeft > 0 ? `${when} 남음` : when})`, go: '재계약 챙기기', danger: daysLeft <= 0 })
   }
+  // D-1104 새 재무제표로 지난해와 견줄 수 있게 됐는데 아직 이야기를 안 드렸으면(30일)
+  const fin = freshFinYear(record, today)
+  if (fin) out.push({ kind: 'fin', short: '결산 비교', label: '새 결산', value: `${fin - 1}년 → ${fin}년`, go: '무엇이 달라졌나 보기', danger: false })
   // D-1021 매달 받는 고객 — 25일부터 다음 달 10일까지 그 달에 한 일을 아직 안 알렸으면(부르는 쪽이 useMonthNewsDue 로 넘긴다)
   // D-1054 매달 받지 않아도 맡은 일이 진행 중인데 2주째 소식이 없으면 '진행 상황'(newsYm = 'now')
   if (newsYm) out.push(isNowNews(newsYm) ? { kind: 'news', short: '진행 상황 알리기', label: '진행 상황', value: '2주 넘게 소식 없음', go: '글 만들기', danger: false } : { kind: 'news', short: '한 일 알리기', label: '한 일 알리기', value: monthWord(newsYm), go: '글 만들기', danger: false })

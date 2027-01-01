@@ -25,7 +25,7 @@ import { companyNoAnchor, foreignDocNote, foreignDocOf, otherNameOf, strangerDoc
 import { strangerMemo } from './docOwner'
 import type { ClientOpsRecord, DocumentKey, DocumentState } from '../types/clientOps'
 import { withToolResult } from './clientOpsService'
-import { formatWon, pendingFacts, readFact, usableFactValue, withFactCandidates, withFactDecisions, withFactValue, NOTE_OTHER_NAME } from './customerFacts'
+import { CUSTOM_FACT_PREFIX, formatWon, pendingFacts, readFact, usableFactValue, withFactCandidates, withFactDecisions, withFactValue, NOTE_OTHER_NAME } from './customerFacts'
 import { placeOf } from './grants/grantMatch'
 import { NOTE_CONFLICT, autoFillFromDocs, latestFsYear, type FilledFact, type ReadDoc } from './docAutoFill'
 import { holdersLine, looksLikeShareholderRegister, readShareholderDoc, type RegisterRead } from './shareholderDoc'
@@ -35,6 +35,9 @@ import { detectDocSource } from './koreanDocParser'
 import { fixOcrHeads } from './docClassify'
 import { employeeCountOf } from '../tools/shared/clientPrefill'
 import { parseFinancialStatement } from './finStatementParser'
+import { finRowsOfDoc, interimOf, shortFin, withFinRows } from './finYears'
+import { finLabel } from './finLight'
+import { settleMonthOf } from './fiscalMonth'
 import { latestFullYear, looksLikeVatCert, readVatCert, vatSummary } from './vatDoc'
 import { ceoWageReceipt, looksLikePayrollLedger, looksLikeWageReceipt, monthlyPayOf, readLedgerCeoPay, readWageReceipts } from './wageReceipt'
 
@@ -314,6 +317,12 @@ export async function analyzeUploadedDocs(
       continue
     }
     // D-305 재무제표 → 가지급금 잔액 · 배당 가능한 이익(미처분이익잉여금) · 직전 연도 순이익
+    // D-1104 가결산 · 반년 치는 한 해 결산이 아니다 — 절세 현황에도 지난해 비교에도 쓰지 않는다
+    const part = interimOf(d, { founded: usableFactValue(rec, 'establishedAt'), settle: settleMonthOf(rec) })
+    if (part) {
+      warnings.push(`${d.fileName}: ${part}라 한 해 결산으로 쓰지 않았어요 — 결산이 끝난 재무제표를 올리면 지난해와 견줘 드려요.`)
+      continue
+    }
     if (isFs(d)) {
       const f = parseFinancialStatement(d.text)
       const fy = Number(f.year) || 0
@@ -348,6 +357,14 @@ export async function analyzeUploadedDocs(
     // 정관 배수가 세법 한도보다 크면 계산은 한도로(절세 설계와 같은 규칙) — 보이는 글에 함께
     const cap = Number(ASSUMPTIONS.retireMultPost)
     if (mult !== null) putProfile('retireMult', String(mult), '퇴직금 배수', `정관 · 대표이사 ${mult}배${mult > cap ? ` (계산은 세법 한도 ${cap}배)` : ''}`, d.fileName, true, '')
+  }
+
+  // 5-2. D-1104 해마다의 결산 숫자 — 회사 정보는 최근 한 해만 남아 지난해와 견줄 수 없었다. 이름이 다른 회사 서류는 쓰지 않는다
+  for (const d of factDocs) {
+    if (strangers.has(d)) continue
+    const out = withFinRows(rec, finRowsOfDoc(d, { founded: usableFactValue(rec, 'establishedAt'), settle: settleMonthOf(rec) }))
+    rec = out.record
+    for (const p of out.put) entered.push({ key: `${CUSTOM_FACT_PREFIX}${finLabel(p.year)}`, label: finLabel(p.year), display: shortFin(p.text), fileName: d.fileName })
   }
 
   // 6. D-342 대표 월 급여 — 급여대장(이번 달 대표 줄 과세 급여)이 먼저, 없으면 근로소득 원천징수영수증(총급여 ÷ 근무한 달 수).

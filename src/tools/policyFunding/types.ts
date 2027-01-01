@@ -167,6 +167,10 @@ export interface DiagnosisInput {
   haveDocs?: string[];
   // 재무제표로 셈한 부채비율(%) — 업체로 열면 채운다(사람이 고르는 칸이 아니다). 자본잠식은 9999. 업종별 제한 비율과 견준다
   debtRatioPct?: number;
+  // 해마다의 결산으로 아는 것(사람이 고르는 칸이 아니다 · 모르면 없음) — 중진공 '한계기업' 기준: 2년 연속 적자 · 3년 연속 이자보상배율 1 미만 · 업력 5년 초과
+  lossTwoYears?: boolean;
+  lowCoverage3y?: boolean;
+  over5Years?: boolean;
   /** 대표 NICE 점수(조회서 · 회사 정보 칸) — 소상공인 자금의 839점 · 919점 기준에 대어 본다. 사람이 고르는 칸이 아니다 */
   niceScore?: number;
   // 업체 기록에 직원 수가 없어 기본값으로 센 칸 — 그때의 값(사람이 바꾸면 employees 와 달라져 더는 가정이 아니다)

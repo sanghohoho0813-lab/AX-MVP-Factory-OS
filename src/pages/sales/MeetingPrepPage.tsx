@@ -24,7 +24,7 @@ import { copyText } from '../../lib/copyText'
 import { savedBook } from '../../lib/savedBook'
 import { NEXT_QUICK_DAYS, friendlyDate } from '../../services/clientOpsNextAction'
 import { useDraftState } from '../../lib/useSessionDraft'
-import { Check, ChevronDown, ChevronRight, FileText, MessageCircle, NotebookPen, Phone, Presentation, ScanSearch, Send } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, FileText, MessageCircle, NotebookPen, Phone, Presentation, ScanSearch, Send, Scale } from 'lucide-react'
 import { WorkspaceScope } from '../../components/workspace/WorkspaceScope'
 import { useToast } from '../../components/ui/toastContext'
 import { LINK_BUTTON } from '../../components/sales/salesStyle'
@@ -84,6 +84,7 @@ import { josa, particle } from '../../lib/josa'
 import { SALES_SIMPLE } from '../../config/salesSimple'
 import { FromPostLine } from '../../components/sales/FromPostLine'
 import { FromLine, LeftWordsLine } from '../../components/sales/LeftWordsLine'
+import { freshFinYear } from '../../services/finLight'
 import { referIndex, referredBy } from '../../services/referral'
 import { customerWho } from '../../services/customerWho'
 import { HintTip } from '../../components/ui/fold'
@@ -977,6 +978,12 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                 <Link to={`/ops/clients/${record.id}?tab=smart&talk=1`} state={fromState(location)} data-testid="meeting-talk" className="tap t-sub inline-flex min-h-10 items-center gap-1.5 self-start rounded-(--radius-control) border border-slate-200 bg-white px-3 font-semibold text-slate-800 hover:border-brand-400">
                   <MessageCircle aria-hidden="true" className="size-4" /> 판정 그대로 말하기 대본 — 미팅 순서 · 고객에게 이렇게 말하세요
                 </Link>
+                )}
+                {/* D-1104 새 결산이 들어온 업체 — 만나면 숫자 이야기부터 */}
+                {freshFinYear(record, today) && (
+                  <Link to={`/ops/clients/${record.id}?fin=1`} state={fromState(location)} data-testid="meeting-fin" className="tap t-sub inline-flex min-h-10 items-center gap-1.5 self-start font-semibold text-brand-700 hover:underline">
+                    <Scale aria-hidden="true" className="size-4" /> {freshFinYear(record, today)}년 결산 — 지난해와 견줘 보기
+                  </Link>
                 )}
                 <div className="border-t border-slate-100 pt-2.5">
                   {/* D-218: 업체를 바꾸면 새로 — 예전엔 열어 둔 고치기 창이 앞 업체의 글 · 날짜를 다음 업체로 가져갔다 */}

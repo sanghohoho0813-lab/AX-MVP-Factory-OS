@@ -445,7 +445,7 @@ function factWas(v: unknown): { was?: NonNullable<DocUploadLog['entered'][number
   if (!v || typeof v !== 'object') return {}
   const w = v as Record<string, unknown>
   if (typeof w.value !== 'string' || w.value === '') return {}
-  return { was: { value: w.value.slice(0, 200), ...(isFactSource(w.source) ? { source: w.source } : {}), ...(w.status === 'entered' || w.status === 'confirmed' || w.status === 'estimated' ? { status: w.status } : {}), ...(typeof w.asOf === 'string' ? { asOf: w.asOf.slice(0, 20) } : {}) } }
+  return { was: { value: w.value.slice(0, 300), ...(isFactSource(w.source) ? { source: w.source } : {}), ...(w.status === 'entered' || w.status === 'confirmed' || w.status === 'estimated' ? { status: w.status } : {}), ...(typeof w.asOf === 'string' ? { asOf: w.asOf.slice(0, 20) } : {}) } }
 }
 function normalizeDocUploads(value: unknown): { docUploads?: DocUploadLog[] } {
   if (!Array.isArray(value)) return {}
@@ -465,7 +465,7 @@ function normalizeDocUploads(value: unknown): { docUploads?: DocUploadLog[] } {
       at: v.at,
       files: n(v.files),
       placed: arr(v.placed, 60, (x) => (typeof x.fileName === 'string' ? { fileName: str(x.fileName), label: str(x.label), other: x.other === true, numbered: x.numbered === true, ...(x.same === true ? { same: true } : {}), ...(typeof x.key === 'string' && x.key ? { key: str(x.key) } : {}) } : null)),
-      entered: arr(v.entered, 40, (x) => (typeof x.key === 'string' ? { key: str(x.key, 80), label: str(x.label, 80), display: str(x.display), ...(typeof x.value === 'string' ? { value: str(x.value) } : {}), ...factWas(x.was), fileName: str(x.fileName) } : null)),
+      entered: arr(v.entered, 40, (x) => (typeof x.key === 'string' ? { key: str(x.key, 80), label: str(x.label, 80), display: str(x.display), ...(typeof x.value === 'string' ? { value: str(x.value, 300) } : {}), ...factWas(x.was), fileName: str(x.fileName) } : null)),
       flagged: arr(v.flagged, 40, (x) => (typeof x.key === 'string' ? { key: str(x.key, 80), label: str(x.label, 80), display: str(x.display), fileName: str(x.fileName), note: str(x.note) } : null)),
       ...(cretop && typeof cretop.fileName === 'string' ? { cretop: { fileName: str(cretop.fileName), filled: Array.isArray(cretop.filled) ? cretop.filled.filter((s): s is string => typeof s === 'string').slice(0, 20) : [] } } : {}),
       ...(roster && typeof roster.fileName === 'string' ? { roster: { fileName: str(roster.fileName), employees: n(roster.employees), active: n(roster.active), candidates: n(roster.candidates), youthDeadlines: n(roster.youthDeadlines) } } : {}),

@@ -126,8 +126,10 @@ export function formatWon(won: number): string {
   const a = Math.abs(Math.round(won))
   // D-303: 1만원 아래는 그대로(1주 액면가 5,000원이 '1만원' 으로 반올림돼 보이던 것)
   if (a < 1e4) return `${sign}${a.toLocaleString('ko-KR')}원`
-  const eok = Math.floor(a / 1e8)
-  const man = Math.round((a % 1e8) / 1e4)
+  // 만원으로 먼저 반올림한다 — 199,996,000원이 '1억 10,000만원' 으로 나오지 않게
+  const all = Math.round(a / 1e4)
+  const eok = Math.floor(all / 1e4)
+  const man = all % 1e4
   if (eok > 0 && man > 0) return `${sign}${eok.toLocaleString('ko-KR')}억 ${man.toLocaleString('ko-KR')}만원`
   if (eok > 0) return `${sign}${eok.toLocaleString('ko-KR')}억원`
   if (man > 0) return `${sign}${man.toLocaleString('ko-KR')}만원`

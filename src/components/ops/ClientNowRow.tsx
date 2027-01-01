@@ -11,7 +11,7 @@
  */
 import { useMemo } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronRight, ClipboardCheck, Inbox, ListChecks, MailQuestion, RefreshCcw, Send, UserPlus, Users, type LucideIcon } from 'lucide-react'
+import { ChevronRight, ClipboardCheck, Inbox, ListChecks, MailQuestion, RefreshCcw, Scale, Send, UserPlus, Users, type LucideIcon } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import { BottomSheet } from '../ui/primitives'
@@ -21,7 +21,7 @@ import { careItemFor } from '../../services/clientCare'
 import { CareRow } from './CareRow'
 import { useSubsidyBooks } from './useSubsidyBook'
 
-const ICON: Record<NowKind, LucideIcon> = { uploads: Inbox, notices: Send, docreq: MailQuestion, renewal: RefreshCcw, twin: Users, news: ClipboardCheck, refer: UserPlus }
+const ICON: Record<NowKind, LucideIcon> = { uploads: Inbox, notices: Send, docreq: MailQuestion, renewal: RefreshCcw, twin: Users, news: ClipboardCheck, refer: UserPlus, fin: Scale }
 
 /** 알약 하나 — 하나뿐이면 그 일로 바로, 여럿이면 목록 판으로 */
 export function ClientNowPill({ items, onRun }: { items: NowItem[]; onRun: (what: NowKind | 'list') => void }) {

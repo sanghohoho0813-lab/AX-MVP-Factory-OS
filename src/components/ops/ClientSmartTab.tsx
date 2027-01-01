@@ -61,6 +61,8 @@ import { INSIGHT_TONE_LABEL, buildInsights, insightChanges, recommendNextSteps, 
 import { batchOfLog, type DocBatchSummary } from '../../services/docAutoAnalyze'
 import { docShelfSummary, dupShelfBases, shelfBaseOf } from '../../services/docShelf'
 import { addDaysLocal, withNextAction } from '../../services/clientOpsNextAction'
+import { finPair } from '../../services/finCompare'
+import { finYearsOf } from '../../services/finYears'
 import { nowIso } from '../../lib/appClock'
 import { activeApplications, applyReadiness, applyStage, openApplications } from '../../services/grants/grantApply'
 
@@ -80,10 +82,13 @@ export default function ClientSmartTab({
   onCommitQuiet,
   onRequestText,
   onOffer,
+  onFin,
   touch = null,
 }: {
   /** D-1026 이 업체의 업무 일기 마지막 연락 — 없으면 '다시 연락' 은 묻지 않는다 */
   touch?: DecisionTouch
+  /** D-1104 결산 비교 창 열기 */
+  onFin?: () => void
   /** D-1012 구독 계정 — 제안서 한 장(상품·제안 화면이 닫힌 계정만 준다) */
   onOffer?: () => void
   /** D-191: '받으면 더 추천' 자료 요청 문구를 띄운다(업체 상세의 문구 창) · D-313 제목 · 설명이 다른 문구(정책자금 신청 서류)는 meta 로 */
@@ -191,6 +196,7 @@ export default function ClientSmartTab({
   }
   // D-640 1년 자금 일정표(주소 ?year=1 로도)
   const [yearOpen, setYearOpen] = useState(() => params.get('year') === '1')
+  const finReady = useMemo(() => finPair(finYearsOf(record)) !== null, [record])
   // D-366 지난번 드린 진단서와 견준 한 줄
   const diagNote = useMemo(() => diagnosisNote(record, insights, today), [record, insights, today])
   // D-971 진단서를 드린 뒤 — '반응 확인' 할 일 한 줄 · 상태 한 줄(개요 탭과 같은 훅). 오늘 '먼저 제안할 것' 이 이 할 일로 상태를 읽는다
@@ -237,7 +243,7 @@ export default function ClientSmartTab({
       <CriticalIdCheck record={record} now={nowIso} onSave={(next, msg) => void onCommit(next, msg)} />
       {/* 0. D-190: 먼저 제안할 것 — 아래 '모듈별 판정' 중 좋은 것 3개를 맨 위에 */}
       {!customer && (
-        <TopPicksCard insights={insights} pendingKeys={pendingKeySet} onUpload={onUpload} showUpload={false} onDiagnosis={() => setDiagOpen(true)} onTalk={() => setTalk(null)} onYearPlan={() => setYearOpen(true)} diagNote={diagNote} pitch={pitch.line} pitchReply={pitch.reply} pitchNote={pitch.lastReplyExtra} pitchYes={pitch.yesNext} onRequest={onRequestText && requestText ? () => onRequestText(requestText) : undefined} onPickRequest={onRequestText ? (p) => p.request && onRequestText(p.request.text, { title: p.request.title, description: p.request.description }) : undefined} onShowAll={() => {
+        <TopPicksCard insights={insights} pendingKeys={pendingKeySet} onUpload={onUpload} showUpload={false} onDiagnosis={() => setDiagOpen(true)} onTalk={() => setTalk(null)} onYearPlan={() => setYearOpen(true)} onFin={finReady ? onFin : undefined} diagNote={diagNote} pitch={pitch.line} pitchReply={pitch.reply} pitchNote={pitch.lastReplyExtra} pitchYes={pitch.yesNext} onRequest={onRequestText && requestText ? () => onRequestText(requestText) : undefined} onPickRequest={onRequestText ? (p) => p.request && onRequestText(p.request.text, { title: p.request.title, description: p.request.description }) : undefined} onShowAll={() => {
             openFold('smart.verdicts')
             window.setTimeout(() => document.getElementById('module-verdicts')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
           }} />
@@ -293,9 +299,9 @@ export default function ClientSmartTab({
 
         {/* 2. 방금 올린 서류 — D-183: 새로고침해도 지난 올리기 기록이 보인다(업체 기록에 남김) */}
         {lastBatch ? (
-          <BatchSummary dupBases={dupBases} batch={lastBatch} fresh onRetry={onUpload} opened={opened} inboxCount={pending} />
+          <BatchSummary onFin={finReady ? onFin : undefined} dupBases={dupBases} batch={lastBatch} fresh onRetry={onUpload} opened={opened} inboxCount={pending} />
         ) : record.docUploads?.[0] ? (
-          <BatchSummary dupBases={dupBases} batch={batchOfLog(record.docUploads[0])} fresh={false} onRetry={onUpload} inboxCount={pending} />
+          <BatchSummary onFin={finReady ? onFin : undefined} dupBases={dupBases} batch={batchOfLog(record.docUploads[0])} fresh={false} onRetry={onUpload} inboxCount={pending} />
         ) : null}
 
 
@@ -526,7 +532,7 @@ function goToInsight(key: string) {
   window.setTimeout(() => document.querySelector(`[data-testid="smart-insight"][data-key="${key}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80)
 }
 
-function BatchSummary({ batch, fresh, onRetry, opened = [], dupBases = new Set<string>(), inboxCount = 0 }: { batch: DocBatchSummary; fresh: boolean; onRetry: () => void; opened?: Insight[]; dupBases?: ReadonlySet<string>; inboxCount?: number }) {
+function BatchSummary({ batch, fresh, onRetry, opened = [], dupBases = new Set<string>(), inboxCount = 0, onFin }: { onFin?: () => void; batch: DocBatchSummary; fresh: boolean; onRetry: () => void; opened?: Insight[]; dupBases?: ReadonlySet<string>; inboxCount?: number }) {
   const customer = useCustomerAudience()
   const when = batch.at ? new Date(batch.at) : null
   const time = when ? (fresh ? when.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) : when.toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : ''
@@ -598,6 +604,12 @@ function BatchSummary({ batch, fresh, onRetry, opened = [], dupBases = new Set<s
             ))}
           </ul>
         </div>
+      )}
+      {/* D-1104 이번에 결산 숫자가 들어왔고 그 앞 해도 있으면 — 지난해와 견준 한 장 */}
+      {onFin && batch.entered.some((f) => f.key.startsWith('cf:결산 ')) && (
+        <Button variant="secondary" size="sm" className="self-start" onClick={onFin} data-testid="smart-batch-fin" data-guide="fn-fin-compare">
+          지난해와 결산 견줘 보기
+        </Button>
       )}
       {/* D-444 바로 아래 '확인이 필요한 정보' 카드가 같은 것을 다 보여 주면 — 여기는 한 줄만(같은 목록을 두 번 늘어놓지 않는다) */}
       {batch.flagged.length > 0 && inboxCount > 0 && (

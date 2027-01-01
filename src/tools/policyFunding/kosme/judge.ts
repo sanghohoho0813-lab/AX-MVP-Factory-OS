@@ -164,10 +164,26 @@ export function judgeKosme(p: Profile): KosmeJudgement {
     else if (!low && ratio > (making ? KOSME_DEBT_MANUFACTURING_MIN : 300)) checks.push(`부채비율 ${pct(ratio)} — 세부 업종마다 기준이 달라요(${making ? '제조업 약 212 ~ 500%' : '약 314 ~ 500%'}) · 공고 별표 6에서 확인`)
   }
   // ⑪ 한계기업 — 업력 5년 초과 + (2년 연속 적자 · 전액 잠식 / 3년 연속 이자보상 1.0 미만 — 이자가 없어도 영업손실이면)
-  if (!young7 || i.years === '3~7년') {
-    const five = young7 ? '업력이 5년을 넘었고 ' : ''
-    if (i.netProfit === '적자' && ratio !== null && ratio >= DEBT_RATIO_NO_EQUITY) holds.push(`적자에 자본잠식이에요 — ${five}2년 연속 적자면 신청이 제한돼요. 지난해 결산부터 확인`)
-    else if (i.netProfit === '적자' || i.interestCoverage === '낮음') checks.push(`${i.netProfit === '적자' ? '적자예요' : '번 돈으로 이자를 내기 빠듯해요'} — ${five}2년 연속 적자에 자본이 모두 잠식됐거나, 3년 연속 이자를 못 벌었으면 신청이 제한돼요`)
+  // 업력 5년이 안 된 회사는 보지 않는다 · 두 해 · 세 해 결산을 알면(D-1104) 아는 대로 — 해당하면 막힘, 아니면 묻지 않는다
+  if ((!young7 || i.years === '3~7년') && i.over5Years !== false) {
+    const sure5 = !young7 || i.over5Years === true
+    const five = sure5 ? '' : '업력이 5년을 넘었고 '
+    const noEquity = ratio !== null && ratio >= DEBT_RATIO_NO_EQUITY
+    const limit = (text: string) => {
+      if (sure5) stops.push({ rule: '⑪', text, except: '공고의 성과창출기업이면 별도 평가로 볼 수 있어요 — 관할 지부에 확인' })
+      else holds.push(`${text} — 업력이 5년을 넘었으면 신청이 제한돼요`)
+    }
+    const lossLimit = i.lossTwoYears === true && noEquity
+    if (lossLimit) limit('2년 연속 적자에 자본이 모두 잠식돼 한계기업 제한에 걸려요')
+    if (i.lowCoverage3y === true) limit('3년 연속 번 돈(영업이익)으로 이자를 다 내지 못해 한계기업 제한에 걸려요')
+    // 아직 모르는 것만 묻는다 — 자본이 남아 있는 것을 알면 '전액 잠식' 은 묻지 않는다
+    const askLoss = i.lossTwoYears !== false && !lossLimit && i.netProfit === '적자' && (ratio === null || noEquity)
+    const askCover = i.lowCoverage3y === undefined && (i.netProfit === '적자' || i.interestCoverage === '낮음')
+    const state = i.netProfit === '적자' ? '적자예요' : '번 돈으로 이자를 내기 빠듯해요'
+    if (askLoss && noEquity) holds.push(`적자에 자본잠식이에요 — ${five}2년 연속 적자면 신청이 제한돼요. 지난해 결산부터 확인`)
+    else if (askLoss && askCover) checks.push(`${state} — ${five}2년 연속 적자에 자본이 모두 잠식됐거나, 3년 연속 이자를 못 벌었으면 신청이 제한돼요`)
+    else if (askLoss) checks.push(`${state} — ${five}2년 연속 적자에 자본이 모두 잠식됐으면 신청이 제한돼요. 자산 · 부채부터 확인`)
+    else if (askCover && !lossLimit) checks.push(`${state} — ${five}3년 연속 이자를 못 벌었으면(영업손실 포함) 신청이 제한돼요. 앞선 두 해 결산부터 확인`)
   }
 
   /* ── 맞는 자금 ── */

@@ -30,10 +30,11 @@ import { headcountOf, headText } from '../tools/employment/lib/taxCredit'
 import { creditBandOf, creditScoreDateOf, lowestScoreOf, niceScoreOf } from './creditScoreDoc'
 import { wonOf } from './taxPlan'
 import { DEBT_RATIO_NO_EQUITY } from '../tools/policyFunding/kosme/notice2027'
+import { coverageOf, finIsRecent, finSignals, finYearsOf } from './finYears'
 
 export interface PolicyEvidence {
   /** 진단 입력에 덮어쓸 값(미확인을 채우는 것만) */
-  input: Partial<Pick<DiagnosisInput, 'taxArrears' | 'insuranceArrears' | 'debtRatioStatus' | 'bonusItems' | 'strengths' | 'youthEmployment' | 'haveDocs' | 'revenueTrend3y' | 'thisYearTrend' | 'creditBand' | 'niceScore' | 'debtRatioPct'>>
+  input: Partial<Pick<DiagnosisInput, 'taxArrears' | 'insuranceArrears' | 'debtRatioStatus' | 'bonusItems' | 'strengths' | 'youthEmployment' | 'haveDocs' | 'revenueTrend3y' | 'thisYearTrend' | 'creditBand' | 'niceScore' | 'debtRatioPct' | 'lossTwoYears' | 'lowCoverage3y' | 'over5Years' | 'interestCoverage'>>
   /** 무엇으로 채웠는지 한 줄씩 */
   notes: string[]
   /** 받으면 확인되는 서류(있으면 더 정확) */
@@ -74,7 +75,7 @@ function freshest(record: ClientOpsRecord, today: string): Record<Kind, { day: s
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 
-export function policyEvidence(record: ClientOpsRecord, facts: Pick<ClientFacts, 'totalAssets' | 'totalLiabilities'> & Partial<Pick<ClientFacts, 'representativeAge' | 'netIncome'>>, today: string): PolicyEvidence {
+export function policyEvidence(record: ClientOpsRecord, facts: Pick<ClientFacts, 'totalAssets' | 'totalLiabilities'> & Partial<Pick<ClientFacts, 'representativeAge' | 'netIncome' | 'months'>>, today: string): PolicyEvidence {
   const input: PolicyEvidence['input'] = {}
   const notes: string[] = []
   const want: string[] = []
@@ -105,6 +106,20 @@ export function policyEvidence(record: ClientOpsRecord, facts: Pick<ClientFacts,
     input.debtRatioStatus = '높음'
     notes.push(`자본잠식(자산 ${Math.round(a / 1e6).toLocaleString('ko-KR')}백만 ≤ 부채 ${Math.round(l / 1e6).toLocaleString('ko-KR')}백만) — 부결의 흔한 원인`)
   }
+  // D-1104 해마다의 결산 — 중진공 '한계기업'(업력 5년 초과 · 2년 연속 적자에 전액 잠식 / 3년 연속 이자보상배율 1 미만). 최근 결산이 묵었으면 모르는 것으로
+  const years = finYearsOf(record)
+  const latest = years[0]
+  if (latest && finIsRecent(latest.year, today)) {
+    const s = finSignals(years)
+    if (s.lossTwoYears !== null) input.lossTwoYears = s.lossTwoYears
+    if (s.lowCoverage3y !== null) input.lowCoverage3y = s.lowCoverage3y
+    const cover = coverageOf(latest)
+    if (cover !== null && cover < 1) {
+      input.interestCoverage = '낮음'
+      notes.push(cover > 0 ? `${latest.year}년 영업이익이 이자비용보다 적어요(${(Math.round(cover * 10) / 10).toLocaleString('ko-KR')}배)` : `${latest.year}년 영업손실이에요 — 이자를 번 돈으로 내지 못했어요`)
+    }
+  }
+  if (typeof facts.months === 'number') input.over5Years = facts.months >= 60
   // 추천 기관이 바뀌는 근거(가점 · 고용)는 맨 앞에 — 맞춤 추천 카드는 앞의 몇 줄만 보인다
   const front: string[] = []
   // D-381 대표 신용점수(조회서 · 직접 적은 칸) → 엔진 '대표 신용'. NICE · KCB 둘이면 낮은 쪽

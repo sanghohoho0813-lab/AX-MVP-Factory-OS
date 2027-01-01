@@ -227,6 +227,7 @@
     "qa:reread": "node e2e/reread-cloud.mjs",
     "qa:yeardocs": "node e2e/yeardocs.mjs",
     "qa:filing": "node e2e/filing.mjs",
+    "qa:finyear": "node e2e/finyear.mjs",
     "qa:go": "node e2e/go.mjs",
     "test:partaccept": "vite build --config vite.partaccept.config.mjs && node .partaccept-out/partAccept.mjs",
     "test:card": "vite build --config vite.card.config.mjs && node .card-out/card.mjs",

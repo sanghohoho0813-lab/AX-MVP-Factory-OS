@@ -30,6 +30,7 @@ const taxKey = (key: string) => (key.startsWith('taxProfile.') ? key.slice('taxP
 function enteredValue(record: ClientOpsRecord, e: FilledFact): string {
   if (taxKey(e.key)) return String(record.taxProfile?.[taxKey(e.key)] ?? '') || e.display
   if (e.key === 'shareholderRegister') return record.shareholderRegister.filter((r) => r.name.trim() && r.shares > 0).map((r) => `${r.name.trim()}:${r.shares}`).join('|').slice(0, 200) || e.display
+  if (e.key.startsWith('cf:')) return record.customFields.find((f) => f.label === e.key.slice(3))?.value || e.display
   return readFact(record, e.key)?.value || e.display
 }
 

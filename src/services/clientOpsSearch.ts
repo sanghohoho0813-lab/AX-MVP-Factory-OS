@@ -13,6 +13,10 @@
 
 import type { ClientOpsRecord } from '../types/clientOps'
 import { compactName } from './clientOrder'
+import { FIN_LABEL_RE } from './finLight'
+
+/** D-1104 해마다의 결산 줄은 찾기에서 뺀다 — 숫자가 많아 전화번호 조각 · '매출' 같은 말에 모든 업체가 걸린다 */
+const typedFields = (r: ClientOpsRecord) => r.customFields.filter((f) => !FIN_LABEL_RE.test(f.label.trim()))
 
 /** 검색 대상 문자열 하나로 모은다 (소문자). 화면은 이것을 includes 로만 본다. */
 export function clientSearchText(r: ClientOpsRecord): string {
@@ -31,7 +35,7 @@ export function clientSearchText(r: ClientOpsRecord): string {
     r.businessItem,
     r.businessAddress,
     r.homepage,
-    ...r.customFields.flatMap((f) => [f.label, f.value]),
+    ...typedFields(r).flatMap((f) => [f.label, f.value]),
     ...r.fees.map((f) => f.agentName),
     ...r.contract.policies.flatMap((p) => [p.insurer, p.productName]),
   ]
@@ -43,7 +47,7 @@ export function clientSearchText(r: ClientOpsRecord): string {
 
 /** 숫자만 남긴 검색 대상 — 번호 조각으로 찾을 때 */
 function digitsText(r: ClientOpsRecord): string {
-  return [r.contactPhone, r.companyPhone, r.businessNumber, r.corporateNumber, ...r.customFields.map((f) => f.value)]
+  return [r.contactPhone, r.companyPhone, r.businessNumber, r.corporateNumber, ...typedFields(r).map((f) => f.value)]
     .map((v) => v.replace(/\D/g, ''))
     .filter((v) => v !== '')
     .join(' ')
@@ -80,7 +84,7 @@ export function searchHit(r: ClientOpsRecord, query: string): SearchHit | null {
     ['종목', r.businessItem],
     ['주소', r.businessAddress],
     ['홈페이지', r.homepage],
-    ...r.customFields.map((f): [string, string] => [f.label, f.value]),
+    ...typedFields(r).map((f): [string, string] => [f.label, f.value]),
     ...r.fees.filter((f) => f.agentName.trim() !== '').map((f): [string, string] => ['영업자', f.agentName]),
     ...r.contract.policies.flatMap((p): [string, string][] => [['보험사', p.insurer], ['보험 상품', p.productName]]),
   ]

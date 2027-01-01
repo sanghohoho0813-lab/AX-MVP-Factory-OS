@@ -28,6 +28,20 @@ export interface FinStatementValues {
   retainedEarningsPrev?: number
   /** D-419: 손익계산서 경상연구개발비 · 연구개발비(당기) — 무형자산 '개발비' 는 아님 */
   rnd?: number
+  /** D-1104 결산 한 장 — 지난해와 견줄 때 쓰는 것(전기 칸 · 원가 · 판매관리비 · 이자비용). 부호를 알 수 없는 전기 손실은 내지 않는다 */
+  operatingProfitPrev?: number
+  totalAssetsPrev?: number
+  totalLiabilitiesPrev?: number
+  costOfSales?: number
+  costOfSalesPrev?: number
+  sga?: number
+  sgaPrev?: number
+  interest?: number
+  interestPrev?: number
+  /** 당기가 몇 달인지 — 첫해 · 가결산은 열두 달이 아니다(기간을 못 읽었으면 없음) */
+  months?: number
+  /** 당기 끝나는 날 'YYYY-MM-DD'(읽었으면) */
+  endsOn?: string
   /** 당기 결산 연도(찾았으면) */
   year?: string
   /**
@@ -42,7 +56,7 @@ export interface FinStatementValues {
 const LOAN = /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*|[(（]?\d{1,2}[)）]\s*)?(?:(?:단\s*기\s*|장\s*기\s*)?대\s*여\s*금\s*[(（]\s*가\s*지\s*급\s*금\s*[)）]|가\s*지\s*급\s*금|주\s*[.·ㆍ,]?\s*임\s*[.·ㆍ,]?\s*종\s*(?:단\s*기|장\s*기)?\s*(?:채\s*권|대\s*여\s*금)|주\s*주\s*[.·ㆍ,]?\s*임\s*원\s*[.·ㆍ,]?\s*종\s*업\s*원\s*(?:단\s*기|장\s*기)?\s*(?:채\s*권|대\s*여\s*금))/
 const RETAINED = /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*|[(（]?\d{1,2}[)）]\s*)?미\s*처\s*분\s*이\s*익\s*잉\s*여\s*금(\s*[(（]\s*미\s*처\s*리\s*결\s*손\s*금\s*[)）])?/
 
-const ITEMS: [keyof Omit<FinStatementValues, 'year' | 'verified'>, RegExp, boolean][] = [
+const ITEMS: ['revenue' | 'operatingProfit' | 'netIncome' | 'totalAssets' | 'totalLiabilities', RegExp, boolean][] = [
   ['revenue', /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*)?(?:매\s*출\s*액|영\s*업\s*수\s*익|수\s*익\s*\(\s*매\s*출\s*액\s*\))/, false],
   ['operatingProfit', /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*)?영\s*업\s*(이\s*익|손\s*실|이\s*익\s*\(\s*손\s*실\s*\))/, true],
   ['netIncome', /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*)?당\s*기\s*순\s*(이\s*익|손\s*실|이\s*익\s*\(\s*손\s*실\s*\))/, true],
@@ -103,6 +117,23 @@ export function parseFinancialStatement(text: string): FinStatementValues {
   return parseOneStatement(text)
 }
 
+/**
+ * D-1104 한 파일에 든 모든 해 — 해마다 한 벌(합친 PDF 는 여러 벌 · 보통은 한 벌). 읽는 규칙은 위와 같고, 가장 최근 해만 고르지 않을 뿐이다.
+ */
+export function parseFinancialStatements(text: string): FinStatementValues[] {
+  const body = fixAmountNoise(String(text || ''))
+  const all = body.split(/\r?\n/)
+  const heads = all.map((l, i) => ({ i, y: curYearOfLine(l) })).filter((h): h is { i: number; y: number } => h.y !== null)
+  const years = [...new Set(heads.map((h) => h.y))].sort((a, b) => b - a)
+  if (years.length < 2) return [parseOneStatement(body)]
+  const unit = all.find((l) => /단\s*위\s*[:：]?\s*(백만\s*원|천\s*원|원)/.test(l))
+  return years.map((y) => {
+    const part = heads.flatMap((h, k) => (h.y === y ? [all.slice(k === 0 ? 0 : h.i, k + 1 < heads.length ? heads[k + 1].i : all.length).join('\n')] : [])).join('\n')
+    const v = parseOneStatement(!/단\s*위/.test(part) && unit ? `${unit}\n${part}` : part)
+    return { ...v, year: String(y) }
+  })
+}
+
 /** D-419 경상연구개발비 · 연구개발비 · 경상개발비 */
 const RND = /^(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+\s*[.)]?\s*|\d{1,2}\s*[.)]\s*|[(（]?\d{1,2}[)）]\s*)?(?:경\s*상\s*(?:연\s*구\s*)?개\s*발\s*비|연\s*구\s*(?:개\s*발\s*)?비)/
 
@@ -115,7 +146,23 @@ const CHECK_ITEMS: [string, RegExp, boolean][] = [
   ['pretax', new RegExp(PFX + String.raw`법\s*인\s*세\s*(?:비\s*용\s*)?차\s*감\s*전\s*(?:순\s*)?(이\s*익|손\s*실|이\s*익\s*\(\s*손\s*실\s*\))`), true],
   ['incomeTax', new RegExp(PFX + String.raw`법\s*인\s*세\s*(?:비\s*용|등)(?!\s*차\s*감)`), false],
   ['totalEquity', new RegExp(PFX + String.raw`자\s*본\s*총\s*계`), false],
+  ['interest', new RegExp(PFX + String.raw`이\s*자\s*비\s*용`), false],
 ]
+
+const YMD = String.raw`(20\d{2})\s*[년.\-/]\s*(\d{1,2})\s*[월.\-/]\s*(\d{1,2})\s*일?`
+const PERIOD = new RegExp(String.raw`${YMD}\s*\.?\s*(?:부\s*터|에서|~|-|\u2013|\u223c)\s*${YMD}`, 'g')
+const AS_OF = new RegExp(String.raw`${YMD}\s*현\s*재`)
+/** 당기가 언제 끝나고 몇 달인지 — '2026년 1월 1일부터 2026년 12월 31일까지' · 재무상태표만 있으면 '12월 31일 현재'(달 수는 모름) */
+function periodOf(text: string, year: string | undefined): { months?: number; endsOn?: string } {
+  const pad = (v: string) => v.padStart(2, '0')
+  for (const m of text.matchAll(PERIOD)) {
+    if (year && m[4] !== year) continue
+    const months = (Number(m[4]) - Number(m[1])) * 12 + Number(m[5]) - Number(m[2]) + (Number(m[6]) >= Number(m[3]) ? 1 : 0)
+    if (months >= 1 && months <= 12) return { months, endsOn: `${m[4]}-${pad(m[5])}-${pad(m[6])}` }
+  }
+  const a = AS_OF.exec(text)
+  return a && (!year || a[1] === year) ? { endsOn: `${a[1]}-${pad(a[2])}-${pad(a[3])}` } : {}
+}
 
 type Cols = Record<string, [number | undefined, number | undefined]>
 /** D-446 셈 넷(매출−원가=총이익 · 총이익−판관비=영업이익 · 세전−법인세=순이익 · 자산=부채+자본)에서 한 칸만 틀렸으면 고친다. 고친 [과목, 열] */
@@ -242,7 +289,21 @@ function parseOneStatement(text: string): FinStatementValues {
     }
   }
   if (verified.length) out.verified = verified
+  // D-1104 지난해와 견줄 칸 — 전기 손익은 '이익' 이라고 적힌 줄이거나 셈이 맞은 것만(손실만 적힌 줄은 전기 부호를 모른다)
+  const prevOf = (k: string) => cols[k]?.[1]
+  const surePrev = (k: string) => !lossOf[k] || verified.includes(`${k}Prev`)
+  if (prevOf('operatingProfit') !== undefined && surePrev('operatingProfit')) out.operatingProfitPrev = prevOf('operatingProfit')
+  if (prevOf('totalAssets') !== undefined) out.totalAssetsPrev = prevOf('totalAssets')
+  if (prevOf('totalLiabilities') !== undefined) out.totalLiabilitiesPrev = prevOf('totalLiabilities')
+  for (const k of ['costOfSales', 'sga', 'interest'] as const) {
+    const [now, before] = cols[k] ?? []
+    if (now !== undefined) out[k] = now
+    if (before !== undefined) out[`${k}Prev`] = before
+  }
   const y = /(20\d{2})\s*년\s*(?:0?1[0-2]|0?[1-9])\s*월\s*\d{1,2}\s*일\s*(?:현재|까지)/.exec(text) ?? /제\s*\d+\s*\(?\s*당\s*\)?\s*기[^\d]{0,12}(20\d{2})/.exec(text)
   if (y) out.year = y[1]
+  const period = periodOf(text, out.year)
+  if (period.months !== undefined) out.months = period.months
+  if (period.endsOn) out.endsOn = period.endsOn
   return out
 }

@@ -173,6 +173,7 @@ const loadBulkSheet = () => import('../components/ops/BulkDocUploadSheet')
 const DocResortSheet = lazy(() => import('../components/ops/DocResortSheet').then((m) => ({ default: m.DocResortSheet })))
 const DocTransferSheet = lazy(() => import('../components/ops/DocTransferSheet').then((m) => ({ default: m.DocTransferSheet })))
 const BulkDocUploadSheet = lazy(() => loadBulkSheet().then((m) => ({ default: m.BulkDocUploadSheet })))
+const FinSheet = lazy(() => import('../components/ops/FinSheet').then((m) => ({ default: m.FinSheet })))
 const DocImportModal = lazy(() => loadDocImport().then((m) => ({ default: m.DocImportModal })))
 // D-1055 탭 · 창은 열 때 받는다 — 업체 화면이 처음 열릴 때 보이지도 않는 수금 · 고객 플랫폼 · 보고서 · 계산 규칙까지 받아 가장 늦게 떴다
 const loadFeesTab = () => import('../components/ops/FeesPanel')
@@ -659,6 +660,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [referParam, recordName])
+  // D-1104 결산 한 장 — 지금 할 것 · 먼저 제안할 것 · 재무제표 칸 · ?fin=1(말로)이 같은 창
+  const [finOpen, setFinOpen] = useState(false)
+  const finParam = searchParams.get('fin') === '1'
+  useEffect(() => {
+    if (!finParam || !recordName) return
+    setFinOpen(true)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('fin')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [finParam, recordName])
   const leadJournal = useLeadJournal(record, workspaceId, viewingPilot, `${tab}|${record?.updatedAt ?? ''}`)
   const leadTouch = useMemo(() => (leadJournal ? journalTouch(leadJournal, today) : null), [leadJournal, today])
   const progressNow = useProgressDue(self, today, workspaceId, leadTouch)
@@ -693,6 +710,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       const now = latestRef.current ?? record
       if (now) openRefer(now)
     } else if (what === 'uploads') setUplView('inbox')
+    else if (what === 'fin') setFinOpen(true)
     else setTab('docs')
   }
   const contractAge = contractAgeShort(record?.contract.signedAt ?? '', today)
@@ -1603,6 +1621,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         <Suspense fallback={<p className="t-sub text-slate-500">맞춤 추천을 계산하는 중…</p>}>
           <ClientSmartTab
             onOffer={offerEnabled ? () => openOffer(latestRef.current ?? record) : undefined}
+            onFin={() => setFinOpen(true)}
             touch={leadTouch}
             record={record}
             today={today}
@@ -1651,6 +1670,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       <Suspense fallback={<TopPicksPlaceholder />}>
         <ClientTopPicks
           compact
+          onFin={() => setFinOpen(true)}
           record={record}
           today={today}
           workspaceId={workspaceId}
@@ -2658,6 +2678,12 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                   {open && (
                     <div className="flex flex-col gap-2.5" data-doc-open={meta.key}>
                       {meta.hint && <span className="block text-[0.875rem] break-keep text-slate-500">{meta.hint}</span>}
+                      {/* D-1104 재무제표 칸 — 지난해와 견주는 한 장 */}
+                      {got && /재무\s*제표/.test(meta.label) && (
+                        <Button variant="secondary" size="sm" className="self-start" data-testid={`doc-fin-${meta.key}`} data-guide="fn-fin-compare" onClick={() => setFinOpen(true)}>
+                          지난해와 견줘 보기
+                        </Button>
+                      )}
                       {/* 받음은 여기서만 손으로 — 파일을 넣으면 저절로 받음(파일이 있는 칸은 '안 받음' 이 될 수 없다) */}
                       {!got && (
                         <Button
@@ -3016,6 +3042,21 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       {goOut.sheet}
       {kakao.sheet}
       {offerSheet.sheet}
+      {finOpen && (
+        <Suspense fallback={null}>
+          <FinSheet
+            record={record}
+            today={today}
+            workspaceId={workspaceId}
+            onSaved={adoptSaved}
+            onUpload={() => {
+              setFinOpen(false)
+              openUpload()
+            }}
+            onClose={() => setFinOpen(false)}
+          />
+        </Suspense>
+      )}
       {monthNews.sheet(newsDue, progressNow)}
       {refer.sheet(referDue)}
 

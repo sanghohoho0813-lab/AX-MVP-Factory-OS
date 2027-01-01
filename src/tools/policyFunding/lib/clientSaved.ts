@@ -129,7 +129,7 @@ export function prefillPolicyInput(base0: DiagnosisInput, facts0: ClientFacts, o
   // D-306 서류함 납세증명서 · 완납증명서 → 체납 없음 · 자본잠식 → 부채비율 높음(맞춤 추천과 같은 근거) — 아직 '미확인' 인 칸만
   if (opts.record) {
     const ev = policyEvidence(opts.record, facts, opts.today)
-    const put = <K extends 'taxArrears' | 'insuranceArrears' | 'debtRatioStatus' | 'youthEmployment' | 'creditBand' | 'revenueTrend3y' | 'thisYearTrend'>(k: K, label: string) => {
+    const put = <K extends 'taxArrears' | 'insuranceArrears' | 'debtRatioStatus' | 'youthEmployment' | 'creditBand' | 'revenueTrend3y' | 'thisYearTrend' | 'interestCoverage'>(k: K, label: string) => {
       const v = ev.input[k]
       if (v && isUntouched(k) && (next[k] ?? '미확인') === '미확인') {
         next[k] = v as DiagnosisInput[K]
@@ -162,6 +162,12 @@ export function prefillPolicyInput(base0: DiagnosisInput, facts0: ClientFacts, o
     // 재무제표로 셈한 부채비율 — 사람이 고르는 칸이 아니라 늘 지금 기록대로
     if (ev.input.debtRatioPct === undefined) delete next.debtRatioPct
     else next.debtRatioPct = ev.input.debtRatioPct
+    // D-1104 해마다의 결산으로 아는 것도 늘 지금 기록대로
+    for (const k of ['lossTwoYears', 'lowCoverage3y', 'over5Years'] as const) {
+      if (ev.input[k] === undefined) delete next[k]
+      else next[k] = ev.input[k]
+    }
+    put('interestCoverage', '이자보상배수 낮음(재무제표)')
     // D-307 가점(특허 · 연구소 · 벤처 · 이노비즈 …) — 아직 아무것도 고르지 않았을 때만
     if (ev.input.bonusItems?.length && isUntouched('bonusItems') && (next.bonusItems ?? []).filter((b) => b !== '없음').length === 0) {
       next.bonusItems = ev.input.bonusItems
