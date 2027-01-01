@@ -160,7 +160,7 @@ check('회사 이름과 함께', companyWho(rec()) === '한솔테크(주) 대표
   const one = bundleNotice(mine)
   const text = one?.text ?? ''
   const at = (w: string) => text.indexOf(w)
-  check('겹친 업체만 묶을 수 있다', groups.size === 1 && mine.length === 4 && !groups.has('c2'), [...groups].map(([k, v]) => [k, v.map((n) => n.kind)]))
+  check('겹친 업체만 묶을 수 있다', groups.size === 1 && mine.length === 3 /* D-1103 서류 요청 둘은 이미 한 통 */ && !groups.has('c2'), [...groups].map(([k, v]) => [k, v.map((n) => n.kind)]))
   check('한 통 — 인사 · 머리말 · 끝인사는 한 번씩', text.split('안녕하세요').length === 2 && text.split('감사합니다').length === 2 && text.split('[서류]').length === 2 && text.split('이민수입니다').length === 2, text)
   check('차례 — 일정 → 서류 → 입금', at('[일정]') > 0 && at('[일정]') < at('[서류]') && at('[서류]') < at('[입금]') && one?.title === '일정 · 서류 · 입금' && text.includes('3가지'), text)
   check('저마다의 안내가 말한 것이 모두 들어 있다', ['내일 12월 29일', '오후 2시', '주주명부', '정관', '통장 사본', '잔금 200만원', '중도금 100만원', '모두 300만원', '국민은행 123-45-678901'].every((w) => text.includes(w)), text)

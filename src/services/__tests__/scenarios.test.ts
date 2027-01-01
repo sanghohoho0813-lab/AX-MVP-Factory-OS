@@ -261,7 +261,26 @@ check('F16 연구소가 이미 있으면 "연구소 설립" 은 안 맞음(까�
 // 개인 카페 · 부산 · 설립 1년
 const cafe = mk({ id: 'cafe', companyName: '행복카페', businessNumber: '123-45-67890', businessCategory: '숙박 및 음식점업', businessItem: '커피전문점', establishedAt: '2025-01-10', employeeCount: '3', representativeBirth: '1990-07-07', businessAddress: '부산광역시 해운대구 1', factValues: { revenue: '200,000,000' } })
 const cK = kinds(runScenarios(cafe, today))
-check('F17 개인 카페(부산 · 설립 1년) — 창업감면 맞음 · 본점 이전은 안 맞음(이미 과밀억제권역 밖) · 법인 전환 안 맞음 · 상속 안 맞음(만 36세)', cK['startup-new'] === 'fit' && cK['startup-move'] === 'no' && cK['startup-convert'] === 'no' && cK['tax-inherit'] === 'no' && cK['policy-working'] === 'fit', cK)
+// D-1100 커피전문점은 창업감면 대상 업종이 아니다 — 예전에는 여섯 상황 가운데 '새로 창업' 만 맞음이라고 했다
+check('F17 개인 카페(부산 · 설립 1년) — 창업감면 여섯 상황 모두 안 맞음(대상 업종 아님) · 법인 전환 안 맞음 · 상속 안 맞음(만 36세)', Object.entries(cK).filter(([k]) => k.startsWith('startup-')).every(([, v]) => v === 'no') && cK['tax-inherit'] === 'no' && cK['policy-working'] === 'fit', cK)
+const diner = mk({ ...JSON.parse(JSON.stringify(cafe)), id: 'diner', companyName: '행복밥상', businessItem: '한식' })
+const dK = kinds(runScenarios(diner, today))
+check('F17b 같은 회사가 한식당이면 새로 창업한 경우 맞음 · 본점 이전은 안 맞음(이미 과밀억제권역 밖)', dK['startup-new'] === 'fit' && dK['startup-move'] === 'no' && dK['startup-convert'] === 'no', dK)
+// D-1100 대표 답 하나가 여섯 상황 · 설계서 · 카드에 같이 이어진다
+const answered = (k: string, o: object = {}) => mk({ ...JSON.parse(JSON.stringify(diner)), id: `said-${k}`, businessAddress: '서울특별시 강남구 1', representativeBirth: '1978-01-01', decided: { [`scn.${k}`]: { a: 'yes', at: '2026-01-02T00:00:00.000Z' } }, ...o })
+for (const [k, word, own] of [['acquired', '넘겨받아', 'startup-acquire'], ['reopened', '같은 업종', 'startup-reopen']] as const) {
+  const runs = runScenarios(answered(k), today).filter((x) => x.id.startsWith('startup-'))
+  const by = Object.fromEntries(runs.map((x) => [x.id, x]))
+  check(`F17c ${k} 네 — 새 창업 · 본점 이전 · 벤처 확인은 안 맞음(까닭에 그 답) · 그 상황만 맞음`, ['startup-new', 'startup-move', 'startup-venture'].every((id) => by[id]?.fit.kind === 'no' && by[id].fit.why.includes(word)) && by[own]?.fit.kind === 'fit', runs.map((x) => `${x.id}:${x.fit.kind}:${x.fit.why}`))
+}
+
+{
+  // 설계서도 같은 판정 — '감면 가능성 높음' 이라고 하지 않는다 · '올해 포함 n년 남음' 도 없다
+  const plan = (r: ClientOpsRecord) => buildSituationPlan('startup-hire', r, today).blocks.find((b) => b.key === 'startup')
+  const taken = plan(answered('reopened', { businessAddress: '충청북도 청주시 흥덕구 1' }))
+  const fresh = plan(mk({ ...JSON.parse(JSON.stringify(diner)), id: 'fresh', representativeBirth: '1978-01-01', businessAddress: '충청북도 청주시 흥덕구 1' }))
+  check('F17d 설계서 — 같은 업종 재창업이면 불가 쪽 · 남은 기간 글 0 · 새로 창업한 곳은 그대로', !!taken && /불가/.test(taken.headline) && !/년 남음/.test(taken.lines.join()) && /폐업한 뒤 같은 업종/.test(taken.lines.join()) && !!fresh && /가능성 높음/.test(fresh.headline) && /년 남음/.test(fresh.lines.join()), [taken, fresh])
+}
 
 // 빈 업체 — 아무것도 '맞음' 이 아니다
 const eRuns = runScenarios(empty, today)

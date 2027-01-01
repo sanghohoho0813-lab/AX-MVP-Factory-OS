@@ -18,7 +18,8 @@ import type { ClientOpsRecord, ShareholderRow } from '../types/clientOps'
 import { clientFacts, type ClientFacts } from '../tools/shared/clientPrefill'
 import { customFactValue, formatWon, parseWonInput, researchLabOf } from './customerFacts'
 import { continuingOf } from './workRules'
-import { startupRegion } from './clientInsights'
+import { savedStartupFor, startupRegion } from './clientInsights'
+import { notNewStart } from '../tools/startupTax/lib/judgement'
 import { VENTURE_UNTIL, startupRates, startupZone, ventureDeadline } from '../tools/startupTax/lib/rules'
 import { industryClassOf, industryRow } from '../tools/startupTax/lib/industries'
 import { ZONE27_FROM, ventureRateOf } from '../tools/startupTax/lib/zones'
@@ -96,7 +97,7 @@ export interface FitContext {
 
 export function fitContext(record: ClientOpsRecord, today: string): FitContext {
   const facts = clientFacts(record, new Date(`${today}T00:00:00`))
-  const industryText = facts.industryText || [record.businessCategory, record.businessItem].map((v) => (v ?? '').trim()).filter(Boolean).join(' ')
+  const industryText = facts.industryText || [record.businessCategory, record.businessItem].map((v) => (v ?? '').trim()).filter(Boolean).join(' · ')
   const base: TaxProfile = Object.fromEntries(Object.entries(record.taxProfile ?? {}).filter(([, v]) => typeof v === 'string' && v.trim() !== ''))
   const profile: TaxProfile = { ...base }
   for (const s of profileSuggestions(record, base, today)) profile[s.key] = s.value
@@ -233,6 +234,15 @@ function specialCorpFit(c: FitContext, what: string, q: QuestionKey, yes: string
 /** 연구소를 둘 만한 업종인가(제조 · IT · 연구 · 설계 …) — 서비스 · 도소매도 전담부서는 되지만 묻는다 */
 const RND_INDUSTRY = /제조|소프트웨어|정보통신|정보서비스|IT|아이티|연구|개발|엔지니어링|바이오|전자|기계|화학|의료기기|반도체|설계|플랫폼|인공지능|AI|데이터|부품|소재|장비|시스템/i
 
+/** 창업을 어떻게 시작했나 — 창업감면 판정기에서 고른 답 → 상황 질문에 대표가 답한 것. said 가 비면 새로 창업했거나 모른다 */
+export function startedAs(record: ClientOpsRecord, facts: Pick<ClientFacts, 'startupSaid'>): { said: string; not: boolean } {
+  const form = savedStartupFor(record).form
+  const kind = form?.startupForm || facts.startupSaid || ''
+  const not = form?.startupForm ? notNewStart(form) : kind === 'acquisition' || kind === 'reopen_same'
+  const said = kind === 'acquisition' ? '남의 사업을 넘겨받아 시작함' : kind === 'succession' ? '가족이 하던 사업을 물려받음' : kind === 'reopen_same' ? '같은 업종을 접고 다시 시작함' : kind === 'conversion' ? '개인사업자에서 법인으로 바꿈' : ''
+  return { said, not }
+}
+
 export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
   const f = c.facts
   const age = f.representativeAge
@@ -240,6 +250,9 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
   const est = f.establishedAt
   /** D-1100 창업감면 대상 업종이 아니면 법인전환 · 이전 · 벤처 확인을 따져 볼 것이 없다 */
   const offList = industryClassOf(f.industry) === 'excluded' ? `업종(${c.industryText || (industryRow(f.industry)?.label ?? '')}) — 창업감면 대상 업종이 아니에요` : ''
+  /** 창업으로 보지 않는 회사(이어받음 · 같은 업종 재창업) — 판정기에서 고른 답이 먼저, 없으면 대표 답. 벤처 확인 · 이전으로도 달라지지 않는다 */
+  const began = s.module === 'startup-tax' ? startedAs(c.record, f) : null
+  const notNew = began?.not ? `${began.said} — 창업으로 보지 않는 것이 원칙이라` : ''
   switch (s.id) {
     /* 절세 — 목돈 · 급여 */
     case 'tax-cash-1e':
@@ -402,6 +415,8 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
     case 'startup-new':
       if (!est || months === null) return data('설립일을 알면 판단해요(창업 5년 안이 대상)', ['설립일(창업일)'])
       // D-1090 감면은 '창업일부터 5년' 이 아니라 처음 소득이 난 해부터 5개 과세연도 — 첫 해들이 적자였으면 아직 남아 있을 수 있다
+      if (offList) return no(offList)
+      if (began?.said) return no(`${began.said} — 새로 창업한 경우가 아니에요`)
       if (months >= 60) return no(`설립 ${est} — 창업 5년이 지났어요(처음 이익이 난 해부터 5년이라, 첫 몇 해가 적자였으면 창업감면 판정에서 확인)`)
       return fit(`설립 ${est} — 창업 ${Math.floor(months / 12)}년 ${months % 12}개월(5년 안)`)
     case 'startup-convert':
@@ -411,6 +426,7 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
       return byAnswer(c, 'conversion', '개인사업자에서 법인으로 바꿈', '처음부터 법인')
     case 'startup-move': {
       if (offList) return no(offList)
+      if (notNew) return no(`${notNew} 본점을 옮겨도 달라지지 않아요`)
       if (months !== null && months >= 60) return no(`설립 ${est} — 창업 5년이 지났어요`)
       const { region, over } = startupRegion(f.address)
       if (!region) return data('본점 주소를 알면 판단해요(수도권 과밀억제권역 안이 대상)', ['회사 주소'])
@@ -422,6 +438,7 @@ export function scenarioFit(s: ScenarioPreset, c: FitContext): ScenarioFit {
     // D-328 창업 3년 안 벤처 확인 — 과밀억제권역 · 수도권(2026~ 25%) 일반 창업만 오른다
     case 'startup-venture': {
       if (offList) return no(offList)
+      if (notNew) return no(`${notNew} 벤처 확인을 받아도 달라지지 않아요`)
       if (!est || months === null) return data('설립일을 알면 판단해요(창업 3년 안이 대상)', ['설립일(창업일)'])
       // D-1090 창업 3년이 되는 날까지 · 지금 법은 2027년 12월 31일 확인까지
       const due = ventureDeadline(est)

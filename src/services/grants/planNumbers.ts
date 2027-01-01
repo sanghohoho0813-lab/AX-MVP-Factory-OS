@@ -46,14 +46,24 @@ function tableIn(s: string, unit: number): { at: number; end: number; won: numbe
 const OTHERS = /(?:고객사|거래처|납품처|매입처|협력사|경쟁(?:사|업체|\s*회사)|타사|[A-Z]\s?사|상사|대기업|업계|모기업|원청|동종\s*업체|선도\s*(?:기업|업체)|글로벌\s*기업)(?:들)?(?:인\s+\S+)?(?:의|는|은|이|가)(?:\s|$)|시장\s*규모|(?:이전|전|다니던)\s*(?:직장|회사)|첫\s*(?:회사|사업|창업)|폐업/
 /** 회사 전체의 한 해 매출이 아닌 것 */
 /** '매출' 바로 뒤가 이런 말이면 매출이 아니다 — 매출원가 · 매출채권 · 매출총이익 · '매출 중 30억원은' */
-const NOT_SALES = /^\s*(?:원가|채권|채무|총?\s*이익|손실|손해|처|비중|비율|할인|누락|감소|증가|(?:중|가운데)(?:에서?|의)?\s)/
+const NOT_SALES = /^\s*(?:의\s|에서\s|원가|채권|채무|총?\s*이익|손실|손해|처|비중|비율|할인|누락|감소|증가|(?:중|가운데)(?:에서?|의)?\s)/
 /** '연매출 3억원 이하 소상공인을 대상으로' — 대상을 가르는 금액 */
 const BAND = /^\s*(?:이하|미만|초과|이상(?:인|의|되는)?\s*(?:기업|업체|소상공인|회사|사업자|고객|점포|매장|법인))/
-const PART = /제품|서비스|품목|모델|온라인|오프라인|수출|해외|내수|지점|매장|점포|도매|소매|월\s*(?:평균|매출)?|분기|반기|누적|건당|인당|(?:^|\s)(?:목표|예상|추정|신규|추가)/
+const PART = /제품|서비스|품목|모델|온라인|오프라인|수출|해외|내수|지점|매장|점포|도매|소매|월\s*(?:평균|매출)?|분기|반기|누적|건당|인당|(?:^|\s)(?:목표|예상|추정|신규|추가)|첫\s*해|창업\s*당시|(?:이|본|해당|그)\s*(?:기술|사업|과제|계약|프로젝트|장비|제품)(?:으로|로|에서)|(?:으로|에서)\s*(?:발생|생긴|얻은)/
 /** 바로 앞에 붙었을 때만 일부 매출인 말 — '공공기관 납품으로 2025년 매출 30억원' 은 회사 전체 이야기다 */
-const PART_NEXT = /(?:수도권|지방|지역|국내|공공|민간|관급|상위\s*\d*\s*(?:개|곳|위)?\s*\S{0,6})(?:\s*(?:부문|시장|분야|쪽))?(?:의|에서의?)?\s*(?:20\d{2}\s*년(?:도)?(?:의)?\s*)?$/
-const LATER = /^\s*(?:을|를|이|가|은|는|으로|로|까지|이상|의)?\s*(?:목표|예상|전망|계획|예정|달성\s*(?:할|하겠|목표|예정|계획|하고자)|추가|증가|감소|늘|줄|상승|성장|돌파\s*(?:할|목표|예정))/
+const PART_NEXT = /(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충[청북남]|전[라북남]|경[상북남]|제주|수도권|지방|지역|국내|공공|민간|관급(?:\s*공사)?|상위\s*\d*\s*(?:개|곳|위)?\s*\S{0,6})(?:[도시북남]|특별자치[도시])?(?:\s*(?:부문|시장|분야|쪽))?(?:의|에서의?)?\s*(?:20\d{2}\s*년(?:도)?(?:의)?\s*)?$/
+const LATER = /^\s*(?:을|를|이|가|은|는|으로|로|까지|이상|의)?\s*(?:목표|예상|기대|전망|계획|예정|달성\s*(?:할|하겠|목표|예정|계획|하고자)|추가|증가|감소|늘|줄|상승|성장|돌파\s*(?:할|목표|예정))/
 const OURS = /^(?:당사|저희|우리|회사|자사|본사|총|연|전체)$/
+/** '현대차 매출 · 정비 매출 · 지역 내 매출' — 매출 바로 앞에 다른 이름이 붙으면 회사 전체 매출이 아니다. 때를 이르는 말 · 조사로 끝난 말은 빼고 본다 */
+const WHEN = /^(?:20\d{2}|\d{1,2}월?|년|년도|년도?[에의]?|연간|연|총|전체|지난해|작년|전년|전년도|올해|금년|당해|최근|결산|기준|귀속|회계연도|확정|말|현재|이후|당사|저희|우리|회사|자사|본사|-|·|[:：])$/
+const PARTICLE = /(?:은|는|이|가|을|를|의|에|로|와|과|도|해|하여|아|어|서|며|고|면|인|한|된|할|던|져|쳐|켜|려|[.)\]:：])$/
+function namedPart(lead: string): boolean {
+  const words = lead.replace(/20\d{2}\s*년(?:도)?(?:에는|에|의|도|은|는)?/g, ' ').trim().split(/\s+/).filter(Boolean)
+  const w = words.at(-1) ?? ''
+  return !!w && !WHEN.test(w) && !PARTICLE.test(w) && /[가-힣A-Za-z]/.test(w)
+}
+/** 앞으로의 이야기 — '매출 100억원 기업으로 성장하겠습니다' */
+const FUTURE = /하겠|되겠|키우|만들겠|계획|목표|예정|전망|도약|향후|앞으로|\d\s*년\s*(?:뒤|후|안에)/
 
 const YEAR = /(20\d{2})\s*(?:년(?:도)?|\)|\s|$|[:：])/g
 
@@ -68,8 +78,15 @@ function salesIn(s: string): { year: string; won: number }[] {
     const last = joints.at(-1)
     const cut = Math.max(last ? last.index + last[0].length - 1 : -1, i ? heads[i - 1].index + heads[i - 1][0].length - 1 : -1)
     const lead = s.slice(cut + 1, h.index)
+    // '2026년에는 45억원의 매출을 올렸습니다' — 금액이 매출 앞에
+    const front = moniesIn(lead).at(-1)
+    if (front && /^\s*(?:의|규모의)?\s*(?:연\s*|총\s*)?$/.test(lead.slice(front.end))) {
+      const head = lead.slice(0, front.at)
+      if (!PART.test(head) && !namedPart(head) && !PART_NEXT.test(head) && !FUTURE.test(s.slice(h.index))) out.push({ year: [...head.matchAll(YEAR)].at(-1)?.[1] ?? '', won: front.won })
+      return
+    }
     const owner = /([가-힣A-Za-z0-9]+)의\s*(?:20\d{2}\s*년(?:도)?\s*)?(?:총\s*|연\s*|전체\s*)?$/.exec(lead)?.[1] ?? ''
-    if (PART.test(lead) || PART_NEXT.test(lead) || (owner && !OURS.test(owner))) return
+    if (PART.test(lead) || PART_NEXT.test(lead) || (owner && !OURS.test(owner)) || namedPart(lead)) return
     const seg = s.slice(h.index + h[0].length, heads[i + 1]?.index ?? s.length)
     if (NOT_SALES.test(seg)) return
     const unit = HEAD_UNIT.exec(seg.slice(0, 20))
@@ -91,7 +108,7 @@ function salesIn(s: string): { year: string; won: number }[] {
         if (near) year = near.year
         else if (!first) year = ''
       }
-      const skip = PART.test(between) || PART_NEXT.test(between) || LATER.test(body.slice(m.end)) || BAND.test(body.slice(m.end)) || /대비|보다/.test(between) || (!first && !year)
+      const skip = PART.test(between) || PART_NEXT.test(between) || LATER.test(body.slice(m.end)) || FUTURE.test(/^[^,]*?(?=,|으?며\s|이?고\s|지만|$)/.exec(body.slice(m.end))?.[0] ?? '') || BAND.test(body.slice(m.end)) || /대비|보다/.test(between.replace(/(?:대비|보다)\s*(?:약\s*)?[\d.]+\s*%\s*(?:이상\s*)?(?:늘어난|증가한|성장한|커진|줄어든|감소한)\s*$/, '')) || (!first && !year)
       if (!skip) out.push({ year, won: m.won })
       from = m.end
       first = false
@@ -118,6 +135,37 @@ function linesOf(text: string): string[] {
   return out.filter((s) => s.trim())
 }
 
+const WHO = '임직원|상시\\s*근로자|근로자|직원|종업원'
+/** '직원 15명 · 직원 수: 15명 · 직원 수는 2026년 말 기준 15명' */
+const STAFF = new RegExp(`(?<who>${WHO})(?<count>\\s*수)?(?:는|은|이|가)?\\s*[:：]?\\s*(?:(?<y>20\\d{2})\\s*년\\s*(?:\\d{1,2}\\s*월)?\\s*(?:말)?\\s*(?:기준|현재)?(?:으로)?\\s*)?(?<all>현재|총|약|모두|대표(?:자|님)?\\s*(?:포함|제외))?\\s*(?<n>\\d{1,4})\\s*명`, 'g')
+/** '15명의 직원이 근무' */
+const STAFF_OF = new RegExp(`(?<all>총|전체|모두|현재)?\\s*(?<!\\d)(?<n>\\d{1,4})\\s*명의\\s*(?<who>${WHO})`, 'g')
+const TEAM = /(?:팀|부|부서|직|파트|라인|공정|생산|개발|영업|관리|사무|현장|물류|기술|디자인|품질|담당|전담|해당|여성|남성|고령|시간제|마다|사업장\s*내|공장\s*내|가입|(?<!(?:당사|회사|저희|우리)(?=에))(?:에는|에서는?|에))\s*$/
+
+/**
+ * 회사 전체의 지금 직원 수를 말한 것인가 — '몇 명이 근무한다 · 몇 명을 고용하고 있다 · 몇 명인 회사' 처럼 전체를 말하는 꼴일 때만.
+ * '당사 직원 3명이 특허를 출원 · 직원 3명을 품질검사에 투입 · 직원 5명을 보유한 협력사와 · 3명으로 시작해' 는 전체가 아니다. 헷갈리면 짚지 않는다.
+ */
+function wholeStaff(s: string, m: RegExpMatchArray): boolean {
+  const at = m.index ?? 0
+  const g = m.groups ?? {}
+  const near = s.slice(Math.max(0, at - 14), at)
+  const tail = s.slice(at + m[0].length).replace(/^\s*\([^)]*\)/, '').slice(0, 30)
+  if (!Number(g.n) || TEAM.test(near)) return false
+  // 새로 뽑을 사람 · 뽑겠다는 목표는 지금 직원 수가 아니다
+  if (/신규|추가|새로|더\s|목표|외국인|청년|연구/.test(near) || /^[^,]{0,14}(?:추가|신규|더\s|채용|충원|고용\s*(?:할|예정|계획|창출)|뽑|늘|목표|까지|확대|증원)/.test(tail)) return false
+  const clause = s.slice(0, at).split(/,|(?:으며|이며|하며|하고|있고|지만|는데|면서)\s/).at(-1)! + (/^.*?(?=,|(?:으며|이며|하며|하고|있고|지만|는데|면서)\s|$)/.exec(s.slice(at))?.[0] ?? '')
+  if (FUTURE.test(clause)) return false
+  if (/투입|파견|전환|출원|담당|맡|배치|수료|취득|이수|출장|하루/.test(tail.slice(0, 18))) return false
+  const stays = /^\s*(?:이|은)?\s*(?:함께\s*)?(?:근무|일하|일합|일해|재직|있습|있고|있으며)/.test(tail) && !/^\s*(?:이|은)?\s*(?:함께\s*)?(?:(?:근무|일|재직)하는\s+(?!회사|기업|업체|중소|곳)|(?:근무|일)할)/.test(tail)
+  const says = /^\s*$|^\s*[.,]|^\s*(?:입니다|이다|이며|이고|이에요|규모|으로\s*(?:구성|이루|운영)|과\s*함께|이\s*(?:한마음|모두|전원))/.test(tail)
+  const firm = /^\s*(?:인|의)\s*(?:중?소?|강소|제조|전문\s*)(?:기업|회사|업체)/.test(tail)
+  const keeps = /^\s*(?:을|를)?\s*(?:보유|고용)\s*(?:하고\s*있|중(?:이|\s|$|\.)|하며|(?:한|하는)\s*(?:\S{1,4}\s)?\S{0,4}(?:기업|회사|업체)(?:입니다|이다|으로서|로서|이며|이에요))/.test(tail)
+  if (g.count || stays || says || firm || keeps) return true
+  // '전 직원 15명이 참여 · 총 15명의 직원이' — 전체라고 적었다
+  return /(?:총|전체|현재|(?:^|\s)전)\s*$/.test(near) || /총|모두|전체|현재|대표/.test(g.all ?? '')
+}
+
 /** 글의 회사 숫자가 기록과 다른가 — 같은 해(또는 해를 안 적은) 숫자만 · 5% 안은 같은 것으로 */
 export function numberFindings(text: string, record: ClientOpsRecord): NumberFinding[] {
   const out: NumberFinding[] = []
@@ -142,20 +190,11 @@ export function numberFindings(text: string, record: ClientOpsRecord): NumberFin
   }
   const staff = held('employeeCount')
   for (const s of staff ? lines : []) {
-    const m = /(임직원|상시\s*근로자|근로자|직원|종업원)(\s*수)?(?:는|은|이|가)?\s*(현재|총|약|모두|대표(?:자|님)?\s*(?:포함|제외))?\s*(\d{1,4})\s*명/.exec(s) ?? /()()(총|전체|모두|현재)?\s*(?<!\d)(\d{1,4})\s*명의\s*(?:임직원|상시\s*근로자|근로자|직원|종업원)/.exec(s)
+    const m = [...s.matchAll(STAFF), ...s.matchAll(STAFF_OF)].find((x) => wholeStaff(s, x))
     if (!m || !staff) continue
-    const a = Number(m[4])
+    const a = Number(m.groups?.n)
     const near = s.slice(Math.max(0, m.index - 14), m.index)
-    const tail = s.slice(m.index + m[0].length, m.index + m[0].length + 14)
-    // 회사 전체를 말한 것만 — '직원 2명이 하루 3시간씩 검사' · '개발팀 직원 3명' 은 회사 직원 수가 아니다
-    // '당사는 직원 15명을 고용' · '직원이 15명인 회사' · '15명의 직원이 근무' 도 회사 전체다
-    const ours = /(?:당사|저희|우리|본사|회사)\S{0,4}\s*(?:\S{1,8}\s*)?$/.test(near) && /^\s*(?:을|를|이|의|$|[.,]|으로)/.test(tail)
-    const allOf = !/이\s*하루/.test(tail) && (/^\s*$|^(?:이|은)?\s*(?:근무|일하|재직)|^\s*인\s*(?:중?소?기업|회사|업체)/.test(tail) || /^\s*(?:을|를)?\s*(?:보유|고용(?!\s*(?:할|예정|계획|창출|해|하겠)))/.test(tail))
-    const whole = ours || allOf || !!m[2] || /총|모두|현재|대표/.test(m[3] ?? '') || /임직원|상시/.test(m[1]) || /(?:총|전체|현재)\s*$/.test(near) || /^\s*(?:입니다|이다|이며|이고|규모|으로\s*(?:구성|이루)|이?\s*(?:함께\s*)?(?:일하|일합|일해|근무|재직|있습|있고))/.test(tail)
-    if (!whole || /(?:팀|부|부서|직|파트|라인|공정|생산|개발|영업|관리|사무|현장|물류|기술|디자인|품질|담당|전담|해당|여성|남성|고령|시간제|(?<!(?:당사|회사|저희|우리)(?=에))(?:에는|에서는?|에))\s*$/.test(near)) continue
-    // 새로 뽑을 사람 · 뽑겠다는 목표는 지금 직원 수가 아니다
-    if (!a || /신규|추가|새로|더\s|목표|외국인|청년|연구/.test(near) || /추가|신규|더\s|채용|충원|고용\s*(?:할|예정|계획|창출)|뽑|늘|목표|까지|확대|증원/.test(tail)) continue
-    const year = /(20\d{2})\s*년/.exec(near)?.[1] ?? ''
+    const year = m.groups?.y ?? /(20\d{2})\s*년/.exec(near)?.[1] ?? ''
     // '임직원' 은 대표님까지 센 수일 수 있다 — 한 명 차이는 짚지 않는다
     if (a === staff.n || (a === staff.n + 1 && /임직원|포함/.test(s)) || (year && staff.asOf && year !== staff.asOf)) continue
     push('직원 수', `${a}명`, `${staff.n}명${staff.asOf ? `(${staff.asOf}년)` : ''}`)

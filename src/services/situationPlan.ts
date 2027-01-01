@@ -18,10 +18,10 @@
  */
 import type { ClientOpsRecord, ToolDeadline } from '../types/clientOps'
 import { clientFacts, type ClientFacts } from '../tools/shared/clientPrefill'
-import { manwonText, smeConfirmed, startupRegion } from './clientInsights'
+import { manwonText, savedStartupFor, smeConfirmed, startupRegion } from './clientInsights'
 import { requestItemFor, requestMessage, type RequestItem } from './recoRequest'
 import { scenarioPath, scenarioPreset } from './scenarioPresets'
-import { fitContext, scenarioFit, type FitContext, type ScenarioFit } from './scenarioFit'
+import { fitContext, scenarioFit, startedAs, type FitContext, type ScenarioFit } from './scenarioFit'
 import { startupFormOf, type ScenarioNeed } from './scenarios'
 import { addDaysLocal } from './clientOpsNextAction'
 import { placeOf } from './grants/grantMatch'
@@ -389,12 +389,17 @@ function startupBlock(record: ClientOpsRecord, facts: ClientFacts, today: string
   const base = { key: 'startup' as const, label: '창업감면', won: 0, laterWon: 0, amount: '', needs, openPath: scenarioPath({ id: 'startup-new', module: 'startup-tax' }, record.id), openLabel: '창업감면 판정에서 이어서' }
   const core = needs.slice(0, 2).filter((n) => !n.ok)
   if (core.length) return { ...base, state: 'need', headline: `${josa(core.map((n) => n.label).join(' · '), '을/를')} 받으면 창업감면도 같이 판정해요`, lines: [], assumptions: [] }
-  const r = judge(startupFormOf(facts, { startupForm: 'brand_new' }), new Date(`${today}T00:00:00`))
+  // D-1100 창업 형태는 판정기에서 고른 답 · 상황 질문의 대표 답 그대로 — 모르면 새로 창업한 회사로 보고(그렇게 봤다고 적는다)
+  const mine = savedStartupFor(record).form
+  const kind = mine?.startupForm || facts.startupSaid || ''
+  const r = judge({ ...startupFormOf(facts, { startupForm: kind || 'brand_new' }), ...(mine?.startupForm ? { advanced: mine.advanced } : {}) }, new Date(`${today}T00:00:00`))
   if (r.notice) return { ...base, state: 'need', headline: r.notice, lines: [], assumptions: [] }
   const item = r.coreItems.find((i) => i.key === 'incomeTax')
   // 감면 기간 — 판정기와 같이 보수적으로 '창업한 해 + 4년'(최초 소득이 늦게 생겼으면 더 뒤까지)
-  const from = Number(facts.establishedAt.slice(0, 4))
+  const from = Number((r.lineage.effectiveStartDate || facts.establishedAt).slice(0, 4))
   const to = from + 4
+  // 법인전환인데 개인사업을 처음 연 날을 모른다 — 법인 설립일로 세면 기간이 길게 나온다
+  const noStart = r.lineage.needsOriginalDate
   const left = to - Number(today.slice(0, 4)) + 1
   const off = r.overall === 'bad'
   return {
@@ -406,7 +411,9 @@ function startupBlock(record: ClientOpsRecord, facts: ClientFacts, today: string
       ...(item?.reasons ?? r.keyReasons).slice(0, 2),
       // 감면을 받기 어려운 회사(대상 업종이 아님 · 감면율 0%)에 '올해 포함 n년 남음' 이라고 하지 않는다
       ...(off && left > 0 ? [] : [
-        left > 0
+        noStart
+          ? '감면 기간: 개인사업을 처음 시작한 해부터 5년 — 개인 개업일을 알아야 셀 수 있어요(★ 확인)'
+          : left > 0
           ? `감면 기간: ${from}~${to}년(창업한 해부터 5년으로 보수적으로) — 올해 포함 ${left}년 남음. ${startupCreditOverlap(facts.establishedAt) === 'excluded' ? '뽑은 해엔 통합고용세액공제와 큰 쪽을 골라요(2025년 이후 창업)' : '뽑은 해부터 남은 해까지 함께 챙겨요'}`
           : `감면 기간: 창업한 해부터 5년이면 ${to}년에 끝 — 최초 소득이 늦게 생겼으면 올해도 남았을 수 있어요(★ 확인)`,
       ]),
@@ -414,7 +421,7 @@ function startupBlock(record: ClientOpsRecord, facts: ClientFacts, today: string
       ...(off ? [] : ['★ 감면 기간 중 직원이 늘어난 해에는 늘어난 만큼 더 감면받는 규정도 있어요(업종별 직원 수 기준) — 세무사 확인']),
     ],
     assumptions: [
-      '새로 창업한 회사(이어받지 않음)로 보고 판정 — 법인전환 · 사업 양수면 달라요(★)',
+      kind && kind !== 'brand_new' ? `창업 형태는 답하신 대로 — ${startedAs(record, facts).said || '판정기에서 고른 것'}` : '새로 창업한 회사(이어받지 않음)로 보고 판정 — 법인전환 · 사업 양수면 달라요(★)',
       '감면율 · 기간은 판정기 규칙 — 업종 · 권역 · 창업 형태에 따라 달라요(★ 세무사 확인)',
       '감면 금액은 그해 낼 세금을 알아야 해서 계산하지 않았어요 — 판정만',
     ],

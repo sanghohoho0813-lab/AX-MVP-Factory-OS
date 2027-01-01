@@ -67,7 +67,7 @@ export function TodayGreet({
     for (const s of lib.seasonsNow(today)) {
       const p = store?.key === `${workspaceId ?? ''}|${s.id}` ? store.prefs : readGreetPrefs(workspaceId, s.id)
       if (p.skip) continue
-      const left = lib.greetRows(clients, s, today, '', touch, '', p.tell).filter((r) => !r.sentOn && isPicked(p, r)).length
+      const left = lib.greetRows(clients, s, today, '', touch, '', p.tell).filter((r) => !r.sentOn && isPicked(p, r) && !p.skipped?.includes(r.id)).length
       if (left > 0) return { now: s, count: left }
     }
     return none
@@ -137,9 +137,11 @@ export function TodayGreet({
               onSkip={
                 !shown.wide && lib?.seasonsNow(today).some((s) => s.id === shown.id)
                   ? () => {
-                      keep({ ...prefs, skip: true })
+                      // 세금 신고는 회사마다 때가 다르다 — 지금 보이는 곳만 넘기고, 나중에 신고가 가까워지는 곳은 그때 다시
+                      const skipped = shown.kind === 'tax' ? lib.greetRows(clients, shown, today, '', touch).map((r) => r.id) : []
+                      keep(shown.kind === 'tax' ? { ...prefs, skipped: [...new Set([...(prefs.skipped ?? []), ...skipped])] } : { ...prefs, skip: true })
                       setShown(null)
-                      showToast(shown.kind === 'law' ? '올해는 보내지 않기로 했어요' : shown.kind === 'docs' ? '이번에는 부탁하지 않기로 했어요' : shown.kind === 'tax' ? '이번 신고에는 보내지 않기로 했어요' : `이번 ${shown.word}는 넘겼어요`, { label: '되돌리기', onClick: () => keep({ ...prefs, skip: false }) })
+                      showToast(shown.kind === 'law' ? '올해는 보내지 않기로 했어요' : shown.kind === 'docs' ? '이번에는 부탁하지 않기로 했어요' : shown.kind === 'tax' ? '이번 신고에는 보내지 않기로 했어요' : `이번 ${shown.word}는 넘겼어요`, { label: '되돌리기', onClick: () => keep({ ...prefs, skip: false, skipped: prefs.skipped ?? [] }) })
                     }
                   : undefined
               }

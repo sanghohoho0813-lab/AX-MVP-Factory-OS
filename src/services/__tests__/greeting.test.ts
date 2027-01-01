@@ -204,6 +204,7 @@ check('한 곳만 말한 것은 인사 창으로 가로채지 않는다', !one?.
 ;(await import('./yearDocsCases')).runYearDocs(check)
 ;(await import('./yearNoteCases')).runYearNotes(check)
 ;(await import('./filingCases')).runFiling(check)
+;(await import('./nudgeCases')).runNudge(check)
 
 console.log(`greeting: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

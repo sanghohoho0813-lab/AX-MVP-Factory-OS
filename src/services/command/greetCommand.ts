@@ -38,6 +38,6 @@ export function yearDocsAsk(text: string): boolean {
 const TAX = new RegExp(`^${WHO}(?:세금|법인세|종합\\s*소득세|종소세|소득세)\\s*신고\\s*(?:하기\\s*)?(?:전|앞두고|앞둔)(?:에|으로)?\\s*(?:세무사(?:님)?(?:한테|에게|께)?\\s*)?(?:미리\\s*)?(?:확인|점검|챙길|챙겨|전할|알려\\s*줄|알릴|물어볼|여쭤볼|보낼)`)
 export function filingAsk(text: string): boolean {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[.!~?]+$/, '')
-  return t.length >= 8 && t.length <= 44 && TAX.test(t) && !/(?:해야|하는\s*법|어떻게|뭐|뭘|무엇)/.test(t) && (DOCS_ASK.test(t) || /(?:확인|점검|거|것)$/.test(t))
+  return t.length >= 8 && t.length <= 44 && TAX.test(t) && !/(?:해야|하는\s*법|어떻게|뭐|뭘|무엇)/.test(t) && (DOCS_ASK.test(t) || /(?:확인|점검|거|것)$|(?:글|문구|문자|쪽지|안내|카톡)(?:을|를|좀|도)?\s*(?:좀\s*)?(?:줘|줄래|주세요|보여\s*줘|만들어\s*줘|써\s*줘)?$/.test(t))
 }
-export const greetPath = (kind: GreetKind | 'holiday'): string => `/?greet=${kind}`
+export const greetPath = (kind: GreetKind | 'holiday', clientId = ''): string => `/?greet=${kind}${clientId ? `&only=${encodeURIComponent(clientId)}` : ''}`

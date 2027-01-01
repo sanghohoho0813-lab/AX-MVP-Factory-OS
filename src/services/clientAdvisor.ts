@@ -139,7 +139,7 @@ const ceo = (r: ClientOpsRecord) => customerWho(r)
 
 function factsOf(ctx: AdvisorContext): ClientFacts {
   const base = clientFacts(ctx.record, new Date(`${ctx.today}T00:00:00`))
-  return base.industryText ? base : { ...base, industryText: [ctx.record.businessCategory, ctx.record.businessItem].filter(Boolean).join(' ') }
+  return base.industryText ? base : { ...base, industryText: [ctx.record.businessCategory, ctx.record.businessItem].filter(Boolean).join(' · ') }
 }
 
 function insightOf(ctx: AdvisorContext, key: string): Insight | null {

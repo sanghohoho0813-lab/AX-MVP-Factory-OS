@@ -130,11 +130,11 @@ function judgeStartupRecognition(form: FormData): { verdict: Verdict; note: stri
 }
 
 /**
- * D-1100 다른 사람이 하던 사업을 통째로 이어받은 것(양수 · 가족 승계) — 창업으로 보지 않는 것이 원칙이다(조특법 §6⑩1호).
+ * D-1100 다른 사람이 하던 사업을 통째로 이어받은 것(양수 · 가족 승계)과 폐업 뒤 같은 업종을 다시 시작한 것 — 창업으로 보지 않는 것이 원칙이다(조특법 §6⑩1 · 3호).
  * 법인전환은 다르다: 새로 시작되지는 않지만 개인사업 때 남은 감면 기간을 이어받는지 볼 수 있다. 인수한 자산이 30% 이하라고 적었으면 단정하지 않는다.
  */
-function takenOver(form: FormData): boolean {
-  if (form.startupForm === 'succession') return true
+export function notNewStart(form: Pick<FormData, 'startupForm' | 'advanced'>): boolean {
+  if (form.startupForm === 'succession' || form.startupForm === 'reopen_same') return true
   if (form.startupForm !== 'acquisition') return false
   const ratio = form.advanced.assetTakeoverRatio.trim()
   return ratio === '' || !(Number(ratio) <= 30)
@@ -645,7 +645,7 @@ function taxRateOf(facts: Facts, isYouth: boolean | null, form: FormData): Judge
   const where = after2027 && zone === 'metro' ? '1권역(과밀억제권역 밖)' : zone === 'outside' && after2026 ? (form.region === 'gyeonggi_incheon' ? '수도권 인구감소지역' : '수도권 밖') : ZONE_LABEL[zone]
   const when = after2027 ? '2027년 이후 창업' : after2026 ? '2026년 이후 창업' : '2025년까지 창업'
   // D-1100 대상 업종 목록에 없는 업종 — '감면율 청년 100%' 를 불가 판정 옆에 두지 않는다(숫자는 그대로 · 글과 남은 기간만)
-  const out = industryClassOf(form.industry) === 'excluded' ? industryRow(form.industry)?.note : takenOver(form) ? '다른 사람이 하던 사업을 이어받으면 창업으로 보지 않는 것이 원칙이에요(조특법 제6조 제10항)' : undefined
+  const out = industryClassOf(form.industry) === 'excluded' ? industryRow(form.industry)?.note : notNewStart(form) ? (form.startupForm === 'reopen_same' ? '폐업한 뒤 같은 업종을 다시 시작하면 창업으로 보지 않는 것이 원칙이에요(조특법 제6조 제10항)' : '다른 사람이 하던 사업을 이어받으면 창업으로 보지 않는 것이 원칙이에요(조특법 제6조 제10항)') : undefined
   const line = out ?? (
     ventureWins && applied !== null
       ? `감면율 ${applied}%${facts.ventureLoose ? ' 이상(권역 확인 전)' : ''} — 창업벤처중소기업(창업 3년 안 벤처 확인${(form.ventureDate ?? '') >= ZONE27_FROM ? ` · 2027년부터 확인은 권역마다` : ' · 권역 무관'})`

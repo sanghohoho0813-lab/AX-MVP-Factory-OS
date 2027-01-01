@@ -184,12 +184,31 @@ await go(`/sales/proposal?client=${other[0]}`)
 await page.waitForTimeout(300)
 check('V6f 기록이 바뀌면 그 숫자로', /정부 지원사업 선정 — 함께한 회사 1곳(?! · )/.test(await docOf()), (await docOf()).slice(-900))
 
+/* V8 받은 고용지원금도 센다(D-1102) — 모듈에서 [수령 확인] 한 회차만 · 금액 · 직원 이름 0 */
+await page.evaluate(({ client }) => {
+  const key = 'axmvp.module.employment.employees'
+  const at = '2026-12-01T00:00:00.000Z'
+  const row = (id, name, rounds) => ({ id, clientId: client, createdAt: at, updatedAt: at, data: { _v: 'orig', name, programId: 'youth_jump', hireDate: '2026-02-02', rounds } })
+  const rows = [row('re1', '김견본', [{ label: '1회차', isPaid: true, received: 3600000, paidDate: '2026-09-30' }, { label: '2회차', isPaid: false, received: 0, paidDate: '' }]), row('re2', '이견본', [{ label: '1회차', isPaid: false, received: 0, paidDate: '' }])]
+  localStorage.setItem(key, JSON.stringify([...JSON.parse(localStorage.getItem(key) || '[]').filter((r) => !['re1', 're2'].includes(r.id)), ...rows]))
+}, { client: A[0] })
+await go(`/sales/proposal?client=${other[0]}`)
+await page.waitForTimeout(300)
+await T_('offer-track-open').click()
+await page.locator('[data-testid="offer-track-item"][data-key="subsidy"]').click()
+await page.waitForTimeout(300)
+const hired = await docOf()
+check('V8a 고용지원금을 받은 회사 수 — 문서에 · 금액 · 직원 이름 0', /· 고용지원금 — 함께한 회사 1곳/.test(hired) && !/견본|360만|3,600,000/.test(hired), hired.slice(hired.indexOf('■ 지금까지'), hired.indexOf('■ 지금까지') + 220))
+await T_('offer-track').scrollIntoViewIfNeeded()
+await shot('rv-08-hiring')
+check('V8b 넘침 0', (await wide()) <= 1)
+
 /* V7 내 정보 — 확인된 사실에 넣기 */
 await go('/me?open=me')
 await T_('track-fact-put').click()
 await page.waitForTimeout(700)
 const factText = await T_('me-facts').inputValue()
-check('V7a 업체 기록에서 센 한 줄 — 오늘 기준 · 이름 0', /2026년 12월까지 기록 기준 — 정부 지원사업 선정 1곳, 벤처인증 1곳/.test(factText) && !factText.includes(core), factText)
+check('V7a 업체 기록에서 센 한 줄 — 오늘 기준 · 이름 0', /2026년 12월까지 기록 기준 — 정부 지원사업 선정 1곳, 고용지원금 1곳, 벤처인증 1곳/.test(factText) && !/견본|360/.test(factText) && !factText.includes(core), factText)
 await T_('track-fact-put').click()
 await page.waitForTimeout(500)
 check('V7b 또 눌러도 한 줄', (await T_('me-facts').inputValue()) === factText)

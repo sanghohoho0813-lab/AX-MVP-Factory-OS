@@ -11,6 +11,8 @@ export interface GreetPrefs {
   off: string[]
   extra: string
   skip?: boolean
+  /** D-1101 세금 신고 전 확인 — 이번 신고에 안 보내기로 한 회사(신고하는 때가 회사마다 달라 철 하나로 넘기지 않는다) */
+  skipped?: string[]
   /** D-1079 제도 안내에 넣을 것 — 없으면 처음 켜 둔 것 그대로 */
   tell?: TellId[]
 }
@@ -23,7 +25,7 @@ export function readGreetPrefs(ws: string | null, season: string): GreetPrefs {
   try {
     const v = JSON.parse(localStorage.getItem(keyOf(ws, season)) ?? 'null') as Partial<GreetPrefs> | null
     if (!v || typeof v !== 'object') return NO_GREET_PREFS
-    return { on: ids(v.on), off: ids(v.off), extra: typeof v.extra === 'string' ? v.extra.slice(0, 200) : '', ...(v.skip === true ? { skip: true } : {}), ...(Array.isArray(v.tell) ? { tell: TELL_ORDER.filter((id) => (v.tell as unknown[]).includes(id)) } : {}) }
+    return { on: ids(v.on), off: ids(v.off), extra: typeof v.extra === 'string' ? v.extra.slice(0, 200) : '', ...(v.skip === true ? { skip: true } : {}), ...(Array.isArray(v.skipped) ? { skipped: ids(v.skipped) } : {}), ...(Array.isArray(v.tell) ? { tell: TELL_ORDER.filter((id) => (v.tell as unknown[]).includes(id)) } : {}) }
   } catch {
     return NO_GREET_PREFS
   }
@@ -36,5 +38,5 @@ export function writeGreetPrefs(ws: string | null, season: string, p: GreetPrefs
   }
 }
 
-/** 계약 고객 · 이야기 나눈 분은 켠 채, 그 밖에는 끈 채 */
-export const isPicked = (p: GreetPrefs, r: Pick<GreetRow, 'id' | 'group'>): boolean => (r.group === 'other' ? p.on.includes(r.id) : !p.off.includes(r.id))
+/** 계약 고객 · 이야기 나눈 분은 켠 채, 그 밖에는 끈 채 · 며칠 안에 다른 글이 간 분도 그때까지는 끈 채(D-1103) */
+export const isPicked = (p: GreetPrefs, r: Pick<GreetRow, 'id' | 'group' | 'rest'>): boolean => (r.group === 'other' || (r.rest && !p.off.includes(r.id)) ? p.on.includes(r.id) : !p.off.includes(r.id))

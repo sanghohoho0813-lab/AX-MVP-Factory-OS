@@ -1389,12 +1389,15 @@ async function run() {
     )
     const week = `2026-12-0${1 + (FEE_QUIET_DAYS - 7)}`
     check(
-      "K53 D-653 지난 돈은 보낸 뒤 7일 조용 → 그래도 안 들어왔으면 다시 · 서류는 다시 부탁한 날부터 3일 뒤 다시",
-      outboundNotices([s3.record], '2026-11-30').every((n) => n.mark.type !== 'notice' || n.mark.id !== 'fee:over') &&
+      "K53 D-653 지난 돈은 보낸 뒤 7일 조용 → 그래도 안 들어왔으면 다시 · 서류는 다시 부탁한 날부터 3일 뒤 다시(다른 요청과 한 통 · D-1103)",
+      // D-1103 28일부터는 다른 돈(30일)의 입금 안내가 나가며 그 통에 같이 들어간다
+      outboundNotices([s3.record], '2026-11-27').every((n) => n.mark.type !== 'notice' || n.mark.id !== 'fee:over') &&
         outboundNotices([s3.record], week).some((n) => n.mark.type === 'notice' && n.mark.id === 'fee:over') &&
-        !outboundNotices([s3.record], '2026-11-26').some((n) => n.mark.type === 'resend' && n.mark.reqId === 'r1') &&
-        outboundNotices([s3.record], '2026-11-26').some((n) => n.mark.type === 'resend' && n.mark.reqId === 'r2') &&
-        outboundNotices([s3.record], '2026-11-27').some((n) => n.mark.type === 'resend' && n.mark.reqId === 'r1'),
+        // D-1103 이틀 전에 다시 부탁드렸으면 다른 요청도 쉬었다가 — 27일에 두 요청을 한 통으로
+        !outboundNotices([s3.record], '2026-11-26').some((n) => n.mark.type === 'resend') &&
+        outboundNotices([s3.record], '2026-11-27').filter((n) => n.mark.type === 'resend').length === 1 &&
+        outboundNotices([s3.record], '2026-11-27').some((n) => n.mark.type === 'resend' && n.mark.reqId === 'r1' && n.mark.more?.join() === 'r2'),
+      ['2026-11-26', '2026-11-27', '2026-11-30', week].map((d) => [d, outboundNotices([s3.record], d).map((n) => n.mark)]),
     )
     const norm = normalizeNotices({ 'meet:2026-11-25': '2026-11-24', 'fee:abc': '2026-11-20', bad: '2026-11-20', 'fee:x': 'yesterday', 'meet:': '2026-11-01' })
     const round = normalizeClientOps(JSON.parse(JSON.stringify(s3.record)))

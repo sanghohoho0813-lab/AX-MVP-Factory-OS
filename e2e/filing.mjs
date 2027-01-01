@@ -2,7 +2,7 @@
  * qa:filing — 세금 신고 전 확인(D-1101 · 연습 모드 · 외부 발송 0 · 문자 앱은 열지 않는다).
  *
  *   FL1 2/20 오늘 '세금 신고 전 확인 n분' — 법인만(개인은 5월) · 근거 있는 고객만 → 창: 왜 이 고객인지 한 줄 · 세무사께 전할 글 · '나만 보기' 는 글 밖에 · 글에 금액 · 판정 0
- *   FL2 [복사] = 보이는 글 · [문자로 열기] · [보냈어요] → 그 업체에 신고하는 해로 적힘 → [되돌리기] → 다시
+ *   FL2 [복사] = 보이는 글 · [문자로 열기] · [보냈어요] → 그 업체에 신고서가 다루는 해로 적힘 → [되돌리기] → 다시
  *   FL3 [이번엔 안 보내기] → 칩이 다음 것으로 · 5/3 에는 개인이 다시(3월에 넘긴 것이 5월을 숨기지 않는다)
  *   FL4 업체 1년 일정표의 신고 줄 [열기] → 그 업체 글만 · 말로 '세금 신고 전에 확인할 고객 누구야' → 창
  *   FL5 보낸 곳은 신고가 끝난 4월 '지난해 서류 부탁' 에 신고서가 더해진다
@@ -95,6 +95,8 @@ const chip = (page) => page.getByTestId('today-greet').first()
   check('FL1 글에 금액 · 감면율 · 된다는 말 0', !/만\s*원|%|가능성|대상입니다|환급/.test(t) && /세무사님 판단이 기준입니다/.test(t), t)
   const inner = await page.getByTestId('greet-inner').innerText()
   check("FL1 '나만 보기' — 우리가 센 금액은 글 밖에", /글에는 들어가지 않아요/.test(inner) && /약 [\d,]+만원/.test(inner), inner)
+  const care = (await page.getByTestId('greet-care').innerText().catch(() => '')) ?? ''
+  check('FL1b 보내기 전에 내가 볼 것 — 글 밖에 · 화면 말 없이', /연구노트/.test(care) && !care.split('\n').some((l) => l.trim() && t.includes(l.trim())), care)
   check('FL6 한 분 화면 단추 40px 이상 · 넘침 0', (await small(dialog(page))).length === 0 && (await over(page)) <= 0, await small(dialog(page)))
   await shot(page, '390-03-one')
   const href = await page.getByTestId('greet-sms').getAttribute('href')
@@ -102,11 +104,11 @@ const chip = (page) => page.getByTestId('today-greet').first()
   await page.getByTestId('greet-copy').click()
   check('FL2 [복사] = 보이는 글', (await page.evaluate(() => navigator.clipboard.readText())) === t)
   await page.getByTestId('greet-sent').click()
-  check('FL2 [보냈어요] → 신고하는 해로 적힘', await until(async () => (await stored(page, 'c_a')).notices?.['greet:2027-tax'] === TODAY), (await stored(page, 'c_a')).notices)
+  check('FL2 [보냈어요] → 신고서가 다루는 해로 적힘', await until(async () => (await stored(page, 'c_a')).notices?.['greet:2026-tax'] === TODAY), (await stored(page, 'c_a')).notices)
   check('FL2 활동 기록 한 줄', (await stored(page, 'c_a')).activity.some((a) => /고객에게 안내 보냄 — 세금 신고 전 확인/.test(a.text)), (await stored(page, 'c_a')).activity)
   check('FL2 다 보낸 뒤 글', /세금 신고 전 확인을 다 보냈어요/.test(await page.getByTestId('greet-over').innerText()), await page.getByTestId('greet-over').innerText())
   await page.getByRole('button', { name: '되돌리기' }).first().click()
-  check('FL2 [되돌리기] → 안 보낸 것으로', await until(async () => !(await stored(page, 'c_a')).notices?.['greet:2027-tax']))
+  check('FL2 [되돌리기] → 안 보낸 것으로', await until(async () => !(await stored(page, 'c_a')).notices?.['greet:2026-tax']))
   await page.keyboard.press('Escape')
   await until(async () => (await sheet(page).count()) === 0)
   await chip(page).click()
@@ -118,6 +120,36 @@ const chip = (page) => page.getByTestId('today-greet').first()
   await chip(page).click()
   await page.getByTestId('greet-start').click()
   check('FL3 개인은 종합소득세 · 성실신고 6월 30일도', /2026년분 종합소득세 신고/.test(await text(page)) && /6월 30일까지/.test(await text(page)), await text(page))
+  await ctx.close()
+}
+
+/* ---------------- 안 보내기 — 그때 본 업체만 ---------------- */
+{
+  const late = base('c_d', '새봄테크(주)', '최새봄', '010-7777-8888', { establishedAt: '2023-09-01', representativeBirth: '1991-02-02', customFields: [{ id: 'lab', group: 'growth', label: '기업부설연구소', value: '2024-06-01 인정' }] })
+  const { ctx, page } = await open(390)
+  await chip(page).waitFor({ timeout: 15_000 })
+  await chip(page).click()
+  await page.getByTestId('greet-skip').click()
+  await until(async () => !/세금 신고/.test((await chip(page).innerText().catch(() => '')) ?? ''))
+  await page.evaluate((c) => {
+    const all = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify([...all, c]))
+  }, late)
+  await page.reload()
+  check('FL3b 넘긴 뒤 새로 확인할 것이 생긴 업체는 다시 알린다 — 넘긴 업체는 빼고', await until(async () => /세금 신고 전 확인\s*1분/.test(((await chip(page).innerText().catch(() => '')) ?? '').replace(/\n/g, ' ')), 15_000), await chip(page).innerText().catch(() => ''))
+  await ctx.close()
+}
+
+/* ---------------- 방금 다른 글을 드린 분 — 며칠 쉬었다가 ---------------- */
+{
+  const { ctx, page } = await open(390, TODAY, CLIENTS.map((c) => (c.id === 'c_a' ? { ...c, notices: { 'greet:2027-docs': '2027-02-19' } } : c)))
+  await page.goto(`${BASE}/?greet=tax`)
+  await sheet(page).waitFor({ timeout: 15_000 })
+  const r = sheet(page).locator('[data-testid=greet-row][data-client=c_a]')
+  const other = sheet(page).getByTestId('greet-group-other')
+  if ((await r.count()) === 0 && (await other.count())) await other.locator('button').first().click()
+  check('FL7 어제 서류를 부탁드린 분은 꺼 둔 채 · 언제부터인지', (await r.getAttribute('data-on')) === '0' && /2\/19 .*보냄 · 2\/22부터/.test((await r.innerText()).replace(/\n/g, ' ')), await r.innerText().catch(() => ''))
+  await shot(page, '390-05-rest')
   await ctx.close()
 }
 
@@ -141,13 +173,15 @@ const chip = (page) => page.getByTestId('today-greet').first()
   await page.keyboard.press('Escape')
   await page.goto(`${BASE}/?ask=${encodeURIComponent('세금 신고 전에 확인할 고객 누구야')}`)
   check('FL4 말로도 같은 창', await sheet(page).waitFor({ timeout: 15_000 }).then(() => true, () => false))
+  await page.goto(`${BASE}/?ask=${encodeURIComponent('한빛정밀 법인세 신고 전에 세무사한테 전할 글 줘')}`)
+  check('FL4 업체를 말하면 그 업체 것만', await sheet(page).waitFor({ timeout: 15_000 }).then(async () => until(async () => (await sheet(page).locator('[data-testid=greet-row]').count()) === 1 && /한빛정밀/.test(await sheet(page).innerText())), () => false))
   check('FL6 넘침 0(1440)', (await over(page)) <= 0)
   await ctx.close()
 }
 
 /* ---------------- 신고가 끝난 뒤 — 신고서 ---------------- */
 {
-  const told = CLIENTS.map((c) => (c.id === 'c_a' ? { ...c, notices: { 'greet:2027-tax': TODAY } } : c))
+  const told = CLIENTS.map((c) => (c.id === 'c_a' ? { ...c, notices: { 'greet:2026-tax': TODAY } } : c))
   const { ctx, page } = await open(390, '2027-04-12', told)
   await page.goto(`${BASE}/?greet=docs`)
   await sheet(page).waitFor({ timeout: 15_000 })

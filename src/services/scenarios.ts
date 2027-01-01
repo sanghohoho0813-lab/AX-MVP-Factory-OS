@@ -325,6 +325,7 @@ export function startupFormOf(facts: ClientFacts, over: ScenarioPreset['startup'
     industry: (facts.industry || '') as StartupForm['industry'],
     region,
     overconcentration: oc,
+    startupForm: facts.startupSaid ?? '',
     ...(over ?? {}),
   }
 }
@@ -414,7 +415,7 @@ function runPolicy(s: ScenarioPreset, facts: ClientFacts, record: ClientOpsRecor
 /** 상황 하나 → 이 업체 숫자로 설계(맞는 상황인지도 함께 — D-201) */
 export function runScenario(s: ScenarioPreset, record: ClientOpsRecord, today: string, ctx: FitContext = fitContext(record, today)): ScenarioRun {
   const facts = clientFacts(record, new Date(`${today}T00:00:00`))
-  const f = facts.industryText ? facts : { ...facts, industryText: [record.businessCategory, record.businessItem].map((v) => (v ?? '').trim()).filter(Boolean).join(' ') }
+  const f = facts.industryText ? facts : { ...facts, industryText: [record.businessCategory, record.businessItem].map((v) => (v ?? '').trim()).filter(Boolean).join(' · ') }
   const body =
     s.calc ? runCalcScenario(s, record, today) : s.module === 'tax' ? runTax(s, record, today) : s.module === 'employment' ? runHiring(s, f, today) : s.module === 'labcare' ? runLab(s, f) : s.module === 'startup-tax' ? runStartup(s, f, today) : runPolicy(s, f, record, today)
   const moduleLabel = SCENARIO_MODULE_LABEL[s.module]

@@ -2,12 +2,13 @@
 import { ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { RESULTS_MAX, pickTrack, trackItems } from '../../services/trackRecord'
+import type { SubsidyBook } from '../../services/subsidyIncome'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
-export function TrackPicker({ records, client, works, picked, onPicked }: { records: readonly ClientOpsRecord[]; /** 제안을 받는 업체(이 업체 것은 세지 않는다) */ client: ClientOpsRecord; works: readonly string[]; picked: readonly string[]; onPicked: (keys: string[]) => void }) {
+export function TrackPicker({ records, client, works, picked, onPicked, subsidy, note }: { records: readonly ClientOpsRecord[]; /** 제안을 받는 업체(이 업체 것은 세지 않는다) */ client: ClientOpsRecord; works: readonly string[]; picked: readonly string[]; onPicked: (keys: string[]) => void; /** 받은 고용지원금(D-1102) */ subsidy?: ReadonlyMap<string, SubsidyBook>; /** 아직 못 읽은 것이 있으면 그렇다고 */ note?: string }) {
   const names = works.join('|')
   const keep = picked.join('|')
-  const items = useMemo(() => trackItems(records, { for: client, works: names.split('|').filter(Boolean), keep: keep.split('|').filter(Boolean) }), [records, client, names, keep])
+  const items = useMemo(() => trackItems(records, { for: client, works: names.split('|').filter(Boolean), keep: keep.split('|').filter(Boolean), subsidy }), [records, client, names, keep, subsidy])
   const chosen = useMemo(() => pickTrack(items, picked), [items, picked])
   const [open, setOpen] = useState(false)
   const [full, setFull] = useState(false)
@@ -27,7 +28,7 @@ export function TrackPicker({ records, client, works, picked, onPicked }: { reco
       </button>
       {open && (
         <>
-          <p className="t-sub break-keep text-slate-600">업체 기록에 있는 것만 셌어요. 회사 이름은 나가지 않아요.</p>
+          <p className="t-sub break-keep text-slate-600">업체 기록에 있는 것만 셌어요. 회사 이름은 나가지 않아요.{note ? ` ${note}` : ''}</p>
           <ul className="flex flex-col gap-1.5">
             {items.map((x) => {
               const on = chosen.some((c) => c.key === x.key)

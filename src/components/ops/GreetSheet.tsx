@@ -133,7 +133,8 @@ export function GreetSheet({
   const toggle = (r: GreetRow) => {
     const on = isPicked(prefs, r)
     const strip = (l: string[]) => l.filter((x) => x !== r.id)
-    onPrefs({ ...prefs, on: on ? strip(prefs.on) : [...strip(prefs.on), r.id], off: on ? [...strip(prefs.off), r.id] : strip(prefs.off) })
+    // 쉬는 분(D-1103)을 켰다 끈 것은 '안 보냄' 이 아니다 — 며칠 뒤에는 다시 켜진 채로
+    onPrefs({ ...prefs, on: on ? strip(prefs.on) : [...strip(prefs.on), r.id], off: on && !r.rest ? [...strip(prefs.off), r.id] : strip(prefs.off) })
   }
 
   const copy = async (r: GreetRow) => {
@@ -201,7 +202,7 @@ export function GreetSheet({
                   {r.sentOn ? <Check aria-hidden="true" className="size-5 shrink-0 text-success-700" /> : <input type="checkbox" checked={isPicked(prefs, r)} onChange={() => toggle(r)} className="size-5 shrink-0 accent-brand-600" />}
                   <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
                     <span className="t-body min-w-0 font-medium break-keep text-slate-900 [overflow-wrap:anywhere]">{r.name}</span>
-                    <span className="t-sub break-keep text-slate-600">{[r.who, r.why, r.sentOn ? `${md(r.sentOn)} 보냄` : texts[r.id] ? '고친 글' : ''].filter(Boolean).join(' · ')}</span>
+                    <span className="t-sub break-keep text-slate-600">{[r.who, r.why, r.sentOn ? `${md(r.sentOn)} 보냄` : texts[r.id] ? '고친 글' : '', r.rest].filter(Boolean).join(' · ')}</span>
                   </span>
                 </label>
               </li>
@@ -355,6 +356,15 @@ export function GreetSheet({
                   className="t-body w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 leading-relaxed break-keep text-slate-800 focus:border-brand-500 focus:outline-none"
                   data-testid="greet-text"
                 />
+                {tax && !!row.care?.length && (
+                  <ul className="flex flex-col gap-1" data-testid="greet-care">
+                    {row.care.map((line) => (
+                      <li key={line} className="t-sub break-keep text-slate-700">
+                        {line}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {tax && !customer && !!row.inner?.length && (
                   <div className="rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2.5" data-testid="greet-inner">
                     <p className="t-sub font-semibold text-slate-800">나만 보기 — 글에는 들어가지 않아요</p>

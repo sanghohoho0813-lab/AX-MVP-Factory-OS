@@ -4,6 +4,7 @@
  * 컨설턴트가 매일 아침 머릿속으로 챙기던 '오늘 연락드릴 곳' 세 가지를 업체 기록에서 골라 문구까지 만든다.
  *   - 약속 안내   다음 약속이 미팅 · 상담 · 방문이고 내일(또는 오늘)이면 → '내일 ○시 미팅 확인차 연락드립니다'
  *   - 서류 독촉   보낸 서류 요청에 아직 안 온 것이 있고 3일이 지났으면 → 남은 것만 다시 부탁(D-512 다시 요청과 같은 글)
+ *                 그 뒤로는 기다린 만큼 더 쉬었다가(D-1103 nudgeRest — 3일마다 끝없이 재촉하지 않는다) · 요청이 둘이어도 한 통
  *   - 받을 돈     받기로 한 날이 2일 안 · 오늘 · 지났으면(조건 대기는 빼고 — D-140 수금 상태 그대로) → 입금 안내
  *                 조건을 채웠다고 사람이 적었는데 날짜가 없는 돈(D-986) → 청구 안내 · 보낸 지 7일 넘게 아직이면 다시
  *   - 첫 인사     상담 신청 링크로 들어온 잠재고객에게 아직 연락 전이면(D-658) → '상담 신청 감사합니다 · 통화 편한 시간'
@@ -29,6 +30,7 @@ import { openRequests, requestProgress, resendText, todoStillWaiting, withReques
 import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
+import { CALL_HINT, longAsked, nudgeRest } from './nudgeRest'
 import { customerWho } from './customerWho'
 import { apptSayName, isOthersMeet, publicName, sayName, sayTerms } from './sayName'
 import { HELLO_NEXT_ACTION, leftWords, type LeftWords } from './leftWords'
@@ -86,7 +88,7 @@ export interface OutboundNotice {
    */
   mark:
     | { type: 'notice'; id: string; resendReqId?: string; closeReqId?: string; /** D-1026 '다시 연락' 으로 잡아 둔 다음 약속 — 보냈으면 그 약속은 끝난 것 */ closeNext?: { text: string; date: string }; /** D-1016 한 글로 같이 말한 다른 요청들 */ more?: { ids: string[]; resend: string[]; close: string[] } }
-    | { type: 'resend'; reqId: string }
+    | { type: 'resend'; reqId: string; /** D-1103 같은 통에 모은 다른 요청 */ more?: string[] }
   /** D-668 그 요청으로 만든 '받았는지 확인' 할 일 — 다 받았다고 알리면 화면이 같이 끝낸다(이 파일은 업무 일기를 건드리지 않는다) */
   todoId?: string
   /** 같은 글로 끝난 다른 요청의 확인 할 일 */
@@ -132,6 +134,10 @@ export const GOT_KEEP_DAYS = 2
 export const FEE_AHEAD_DAYS = 2
 /** 받을 돈 — 안내를 보낸 뒤 며칠 동안은 다시 띄우지 않나 */
 export const FEE_QUIET_DAYS = 7
+/** D-1103 받을 돈 — 몇 번 말씀드린 뒤에는 이만큼까지 쉬었다가(돈은 너무 오래 놓아 두지 않는다) */
+export const FEE_REST_MAX = 14
+/** D-1103 다른 돈을 안내하는 날 같은 통에 넣으려면 이만큼은 지났어야(어제 말씀드린 돈을 또 적지 않는다) */
+const FEE_JOIN_DAYS = 3
 /** 받을 돈 — 이보다 오래 지난 미수금은 여기 말고 수금 탭에서(오래된 기록이 매일 쌓이지 않게) */
 export const FEE_STALE_DAYS = 90
 /** 보낸 기록을 얼마나 남기나(지난 약속 · 받은 돈 기록이 끝없이 늘지 않게) */
@@ -356,34 +362,44 @@ function gotNotices(record: ClientOpsRecord, today: string, sender: string): Out
 }
 
 function docsNotices(record: ClientOpsRecord, today: string, sender: string, skip: ReadonlySet<string>): OutboundNotice[] {
-  const out: OutboundNotice[] = []
   // D-1073 이미 올리셨는데 우리가 아직 칸에 안 넣었다 — '도착하지 않아 다시 부탁' 이라고 보내지 않는다(오늘 '받은 서류' 줄이 먼저)
   if (waitingUploads(record.id) > 0) return []
-  for (const req of openRequests(record)) {
-    // D-666 '받았어요' 안내가 남은 서류를 같이 부탁한다 — 같은 요청을 두 줄로 띄우지 않는다
-    if (skip.has(req.id)) continue
-    const p = requestProgress(record, req, today)
-    if (!p.pending.length || p.waitingDays < DOCS_NUDGE_DAYS) continue
-    const body = resendText(record, req, today)
-    if (!body) continue
-    // 다시 요청 글의 첫 줄(인사)만 이 목록의 인사로 — 본문 · 서류 목록 · 끝인사는 서류함 [다시 요청] 과 글자까지 같다
-    const lines = body.split('\n')
-    lines[0] = greet(record, sender)
-    out.push({
-      key: `${record.id}|docs:${req.id}`,
+  // D-666 '받았어요' 안내가 남은 서류를 같이 부탁한다 — 같은 요청을 두 줄로 띄우지 않는다
+  const waiting = openRequests(record)
+    .filter((req) => !skip.has(req.id))
+    .map((req) => ({ req, p: requestProgress(record, req, today), first: req.dueOn && (!req.resentAt || req.dueOn < req.resentAt) ? req.dueOn : req.sentAt }))
+    .filter((x) => x.p.pending.length > 0)
+  // D-1103 다른 요청을 다시 부탁드린 지 사흘 안이거나 오늘 새로 부탁드렸으면 또 재촉하지 않는다 — 며칠 뒤 한 통으로
+  if (waiting.some((x) => (x.req.resentAt ? daysBetween(x.req.resentAt, today) < DOCS_NUDGE_DAYS : x.req.sentAt === today))) return []
+  const restOf = (x: (typeof waiting)[number]) => (x.req.resentAt ? nudgeRest(DOCS_NUDGE_DAYS, x.first, x.req.resentAt) : DOCS_NUDGE_DAYS)
+  const ripe = waiting.filter((x) => x.p.waitingDays >= restOf(x))
+  if (!ripe.length) return []
+  // 한 요청을 다시 부탁할 때면 곧 때가 되는 다른 요청도 같은 통에(사흘 뒤 또 한 통 나가지 않게)
+  const list = waiting.filter((x) => x.p.waitingDays >= DOCS_NUDGE_DAYS && x.p.waitingDays >= restOf(x) - DOCS_NUDGE_DAYS)
+  const body = resendText(record, list.length === 1 ? list[0].req : list.map((x) => x.req), today)
+  if (!body) return []
+  // 다시 요청 글의 첫 줄(인사)만 이 목록의 인사로 — 본문 · 서류 목록 · 끝인사는 서류함 [다시 요청] 과 글자까지 같다
+  const lines = body.split('\n')
+  lines[0] = greet(record, sender)
+  const waited = Math.max(...list.map((x) => x.p.waitingDays))
+  const count = new Set(list.flatMap((x) => x.p.pending.map((v) => v.item.label))).size
+  const long = list.some((x) => !!x.req.resentAt && longAsked(DOCS_NUDGE_DAYS, x.first, x.req.resentAt, today))
+  return [
+    {
+      key: `${record.id}|docs:${list[0].req.id}`,
       kind: 'docs',
       clientId: record.id,
       companyName: record.companyName || '(이름 없음)',
-      title: `서류 ${p.pending.length}가지 · ${p.waitingDays}일째 안 옴`,
+      title: `서류 ${count}가지 · ${waited}일째 안 옴`,
       text: lines.join('\n'),
       piece: { head: '서류', lines: bodyOf(lines) },
       phone: record.contactPhone ?? '',
-      mark: { type: 'resend', reqId: req.id },
+      mark: { type: 'resend', reqId: list[0].req.id, ...(list.length > 1 ? { more: list.slice(1).map((x) => x.req.id) } : {}) },
+      ...(long ? { doubt: CALL_HINT } : {}),
       // 오래 기다린 것이 위 — rank 3 안에서 기다린 날로 한 번 더 줄 세운다
-      rank: 3 - Math.min(p.waitingDays, 99) / 100,
-    })
-  }
-  return out
+      rank: 3 - Math.min(waited, 99) / 100,
+    },
+  ]
 }
 
 /**
@@ -401,7 +417,8 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
   const id = `fee:${fee.id}`
   // D-1039 일부만 받아 나눈 나머지 — 나누기 전에 청구한 날이 곧 이 돈을 청구한 날이다 · 일부가 들어온 지 이레 안에는 또 재촉하지 않는다
   const sentAt = feeToldOn(record, fee)
-  if (sentAt && daysBetween(sentAt, today) < FEE_QUIET_DAYS) return null
+  if (sentAt && daysBetween(sentAt, today) < FEE_JOIN_DAYS) return null
+  const ready = !sentAt || daysBetween(sentAt, today) >= nudgeRest(FEE_QUIET_DAYS, metAt, sentAt, FEE_REST_MAX)
   // 조건이 되기 전에 먼저 일부를 보내셨으면(착수 때 선입금) 나머지는 이제 처음 청구하는 것 — 이레를 기다리지 않는다
   const got = lastPartPaid(record, fee)
   if (got && (sentAt || got.on >= metAt) && daysBetween(got.on, today) < FEE_QUIET_DAYS) return null
@@ -441,12 +458,15 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
       amount,
       say: again ? `${friendlyDate(sentAt as string)} 청구드렸으나 아직 확인되지 않았습니다` : `${partWhy(fee, label, why)} 청구드립니다`,
       when: again ? `청구한 지 ${daysBetween(sentAt as string, today)}일` : '청구할 때',
+      ready,
+      again,
+      long: again && longAsked(FEE_QUIET_DAYS, metAt, sentAt, today),
     },
   }
 }
 
 /** D-1033 받을 돈 안내 하나 — 같은 업체에 둘이 넘으면 한 통으로 묶을 때 쓸 조각을 같이 들고 다닌다(화면 · 저장에는 안 나간다) */
-type FeeNotice = OutboundNotice & { part: { /** '잔금 200만원' */ name: string; amount: number | null; /** 고객 글의 한 줄 */ say: string; /** 우리 화면의 때 — '예정일 3일 지남' */ when: string } }
+type FeeNotice = OutboundNotice & { part: { /** '잔금 200만원' */ name: string; amount: number | null; /** 고객 글의 한 줄 */ say: string; /** 우리 화면의 때 — '예정일 3일 지남' */ when: string; /** D-1103 이 돈만으로도 오늘 보낼 때인가(아니면 다른 돈이 나갈 때 같이) */ ready: boolean; /** 이미 한 번 말씀드린 돈 */ again: boolean; /** 여러 번 말씀드렸다 — 전화를 권한다 */ long: boolean } }
 
 /** 묶은 글에서는 어느 일의 돈인지도 — '맡겨 주신 일' 이 두 줄이면 고객이 가르지 못한다(이름에 이미 있으면 그대로) */
 function partWhy(fee: ClientOpsRecord['fees'][number], label: string, why: string): string {
@@ -472,7 +492,7 @@ function oneFeeLetter(record: ClientOpsRecord, list: readonly FeeNotice[], sende
   const plain = (n: FeeNotice): OutboundNotice => {
     const { part: _part, ...rest } = n
     void _part
-    return { ...rest, piece: piece([n]) }
+    return { ...rest, piece: piece([n]), ...(list.some((x) => x.part.long) ? { doubt: CALL_HINT } : {}) }
   }
   if (list.length < 2) return list.map(plain)
   const sorted = [...list].sort((a, b) => a.rank - b.rank)
@@ -692,7 +712,7 @@ function replyNotice(record: ClientOpsRecord, today: string, sender: string): Ou
   if (docTouched) return null
   // 7일 조용은 업체마다 — 가장 최근에 보낸 회신 부탁부터(업무가 하나 더 기준을 넘어도 이틀 만에 또 띄우지 않는다)
   const lastSent = Object.entries(notices).filter(([k, v]) => k.startsWith('reply:') && DAY.test(v)).map(([, v]) => v).sort().at(-1) ?? ''
-  if (lastSent && daysBetween(lastSent, today) < FEE_QUIET_DAYS) return null
+  if (lastSent && daysBetween(lastSent, today) < (lastSent >= waiting[0].day ? nudgeRest(FEE_QUIET_DAYS, waiting[0].day, lastSent) : FEE_QUIET_DAYS)) return null
   const latest = waiting[waiting.length - 1].day
   const id = `reply:${latest}`
   // 이번에 기다리기 시작한 뒤에 보낸 회신 부탁이 있으면 '다시 여쭤본'
@@ -715,6 +735,7 @@ function replyNotice(record: ClientOpsRecord, today: string, sender: string): Ou
     piece: { head: '여쭤본 것', lines: [`${what} 여쭤본 내용을 아직 받지 못했습니다. 편하실 때 알려 주시면 바로 이어서 진행하겠습니다.`] },
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id },
+    ...(again && longAsked(FEE_QUIET_DAYS, waiting[0].day, sentAt, today) ? { doubt: CALL_HINT } : {}),
     // 서류 다시 부탁(3) 다음 · 오늘 돈(4) 앞 — 둘 다 고객을 기다리는 일
     rank: 3.5,
   }
@@ -743,7 +764,9 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
     // D-1039 나눈 나머지 — 받을 날이 그대로면 나누기 전에 보낸 글이 곧 이 돈의 글이고(새 날을 정했으면 그날 다시 알린다), 일부가 들어온 지 이레 안에는 재촉하지 않는다
     const sameDay = feeFamily(record.fees, fee.id).some((f) => f.id !== fee.id && f.dueDate === fee.dueDate)
     const sentAt = sameDay ? feeToldOn(record, fee) : record.notices?.[id]
-    if (sentAt && daysBetween(sentAt, today) < FEE_QUIET_DAYS) continue
+    if (sentAt && daysBetween(sentAt, today) < FEE_JOIN_DAYS) continue
+    const since = state === 'overdue' && sentAt && sentAt > fee.dueDate ? fee.dueDate : ''
+    const ready = !sentAt || daysBetween(sentAt, today) >= (since ? nudgeRest(FEE_QUIET_DAYS, since, sentAt, FEE_REST_MAX) : FEE_QUIET_DAYS)
     const part = sameDay ? lastPartPaid(record, fee) : null
     if (part && daysBetween(part.on, today) < FEE_QUIET_DAYS) continue
     // D-1028 계약 첫 안내가 이 돈을 말했으면 그날은 또 보내지 않고, 며칠 뒤 입금일을 미리 알리는 글도 건너뛴다(입금 당일 · 지난 돈은 그대로 알린다)
@@ -778,9 +801,13 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
       mark: { type: 'notice', id },
       // 지난 돈(2) → 오늘(4) → 곧(5) · 지난 돈은 오래 지난 것이 위
       rank: state === 'overdue' ? 2 - Math.min(-left, 99) / 100 : left === 0 ? 4 : 5,
-      part: { name: `${label}${money}`, amount, say, when },
+      part: { name: `${label}${money}`, amount, say, when, ready, again: !!sentAt, long: !!since && !!sentAt && longAsked(FEE_QUIET_DAYS, since, sentAt, today) },
     })
   }
+  // D-1103 돈마다 따로 이레를 세면 계약금 · 중도금이 밀린 분께 사나흘마다 한 통씩 나간다 — 다시 재촉하는 것은 업체마다 이레에 한 통
+  if (!out.some((n) => n.part.ready)) return []
+  const last = Object.entries(record.notices ?? {}).reduce((m, [k, v]) => (k.startsWith('fee:') && DAY.test(v) && v <= today && v > m ? v : m), '')
+  if (!out.some((n) => !n.part.again) && last && daysBetween(last, today) < FEE_QUIET_DAYS) return []
   return oneFeeLetter(record, out, sender, bank)
 }
 
@@ -939,8 +966,9 @@ export function withNoticeSent(
       trace.next = { text: plan.text, date: plan.date }
     }
   } else {
-    trace.resent = [[mark.reqId, resentOf(mark.reqId)]]
-    next = withRequestResent(record, mark.reqId, today)
+    const ids = [mark.reqId, ...(mark.more ?? [])]
+    trace.resent = ids.map((id) => [id, resentOf(id)])
+    for (const id of ids) next = withRequestResent(next, id, today)
   }
   const todos = [notice.todoId, ...(notice.moreTodoIds ?? [])].filter((x): x is string => !!x)
   if (todos.length) trace.todos = todos

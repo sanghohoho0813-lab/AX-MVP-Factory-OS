@@ -16,6 +16,7 @@ import { savedBook } from '../../lib/savedBook'
 import { useDraftState } from '../../lib/useSessionDraft'
 import { pickVoices, voiceLine } from '../../services/clientReviews'
 import { VoicePicker } from '../../components/sales/VoicePicker'
+import { useSubsidyBooks } from '../../components/ops/useSubsidyBook'
 import { TrackPicker } from '../../components/sales/TrackPicker'
 import { pickTrack, trackItems } from '../../services/trackRecord'
 import { ChevronDown, ChevronRight, FileSignature, PackageSearch, Search } from 'lucide-react'
@@ -234,6 +235,7 @@ function ProposalWork({
   judged,
   onSave,
   onSaveOffer,
+  hiring,
 }: {
   record: ClientOpsRecord
   /** 맞춤 추천의 판정(D-1010) */
@@ -244,6 +246,8 @@ function ProposalWork({
   onSave: (next: ClientOpsRecord, msg: string) => void | boolean | Promise<boolean>
   /** D-1011 제안 저장 — 저장한 뒤 고객에게 나간 제안이면 '영업 제안 반응 확인' 할 일까지 */
   onSaveOffer: (next: ClientOpsRecord, msg: string) => Promise<boolean>
+  /** D-1102 업체마다 받은 고용지원금 — 함께한 결과에 센다 */
+  hiring: ReturnType<typeof useSubsidyBooks>
 }) {
   /** D-122: 계약 완료 확인 시트(받을 날 · 영업자 · 계약 방식 · 보험 · 업무까지 한 번에) */
   const [closing, setClosing] = useState<ContractCloseDraft | null>(null)
@@ -311,9 +315,12 @@ function ProposalWork({
   // D-1066 허락받은 다른 고객의 후기 — 볼 때마다 지금 기록에서(그 사이 허락을 거두었으면 빠진다)
   const voices = pickVoices(records, d.voices ?? [], record.id)
   // D-1099 함께한 결과 — 숫자는 볼 때마다 지금 기록에서
-  const results = d.results?.length ? pickTrack(trackItems(records, { for: record, works: picked.map((p) => p.name), keep: d.results }), d.results) : []
+  const results = d.results?.length ? pickTrack(trackItems(records, { for: record, works: picked.map((p) => p.name), keep: d.results, subsidy: hiring.books }), d.results) : []
+  // 고른 결과를 아직 다 못 읽었으면 글을 내주지 않는다 — 한 줄 빠진 제안서가 복사되지 않게
+  const resultsWait = !!d.results?.length && hiring.state === 'loading' && (doc === 'visit' || doc === 'client')
   const resultLines = results.map((x) => x.text)
   const docText = (() => {
+    if (resultsWait) return ''
     if (picked.length === 0 && doc !== 'kakao' && doc !== 'docs' && doc !== 'visit') return ''
     switch (doc) {
       case 'visit':
@@ -474,7 +481,7 @@ function ProposalWork({
             </select>
           </label>
         )}
-        {(doc === 'visit' || (doc === 'client' && picked.length > 0)) && <TrackPicker records={records} client={record} works={picked.map((p) => p.name)} picked={d.results ?? []} onPicked={(keys) => setD((x) => ({ ...x, results: keys }))} />}
+        {(doc === 'visit' || (doc === 'client' && picked.length > 0)) && <TrackPicker records={records} client={record} works={picked.map((p) => p.name)} picked={d.results ?? []} onPicked={(keys) => setD((x) => ({ ...x, results: keys }))} subsidy={hiring.books} note={hiring.state === 'failed' ? '고용지원금 기록은 읽지 못해 빠졌어요.' : ''} />}
         {(doc === 'visit' || (doc === 'client' && picked.length > 0)) && <VoicePicker records={records} except={record.id} works={picked.map((p) => p.name)} picked={d.voices ?? []} onPicked={(keys) => setD({ ...d, voices: keys })} />}
         {docText ? (
           <div className="relative rounded-(--radius-control) border border-slate-200 bg-slate-50">
@@ -484,7 +491,7 @@ function ProposalWork({
             <pre data-testid="proposal-doc" className="t-sub max-h-[28rem] overflow-auto p-3.5 pr-20 font-[inherit] break-keep whitespace-pre-wrap text-slate-700">{docText}</pre>
           </div>
         ) : (
-          <p className="t-sub text-slate-400">상품을 하나 이상 고르면 문서가 만들어집니다.</p>
+          <p className="t-sub text-slate-400">{resultsWait ? '함께한 결과를 읽는 중…' : '상품을 하나 이상 고르면 문서가 만들어집니다.'}</p>
         )}
         {/* D-1072 대표님께 드릴 글만 — 내부용(수임료 · 영업 포인트)과 글 묶음은 맡기지 않는다 */}
         {docText && (doc === 'visit' || doc === 'client' || doc === 'scope' || doc === 'quote') && (
@@ -687,6 +694,8 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
   }, [load])
 
   const catalog = useMemo(() => catalogWithPrices(prices), [prices])
+  const ids = useMemo(() => records.filter((r) => !r.archivedAt).map((r) => r.id), [records])
+  const hiring = useSubsidyBooks(workspaceId, ids)
   const live = useMemo(() => records.filter((r) => r.archivedAt === null), [records])
   const grouped = useMemo(
     () => SALES_STAGE_ORDER.map((st) => ({ st, list: live.filter((r) => salesStageOf(r) === st).sort((a, b) => a.companyName.localeCompare(b.companyName, 'ko')) })).filter((g) => g.list.length > 0),
@@ -837,7 +846,7 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
                 {(record.sales?.interests?.length ?? 0) > 0 && stageReached(record, 'm1done') && <PillList items={record.sales?.interests ?? []} />}
               </p>
               {judged ? (
-                <ProposalWork key={record.id} record={record} records={records} catalog={catalog} kinds={kinds} judged={judged} onSave={(n, m) => persist(n, m)} onSaveOffer={saveOffer} />
+                <ProposalWork key={record.id} record={record} records={records} catalog={catalog} kinds={kinds} judged={judged} onSave={(n, m) => persist(n, m)} onSaveOffer={saveOffer} hiring={hiring} />
               ) : (
                 <p role="status" className="t-sub text-slate-500">맞춤 추천을 읽는 중…</p>
               )}

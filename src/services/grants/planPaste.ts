@@ -168,7 +168,9 @@ export const toughOf = (topic: PlanTopic): readonly string[] => TOPIC_BY.get(top
 
 const HEAD_WORD = /^(?:구\s*분|평가\s*(?:항목|지표|내용|기준|요소|방법|분야)|심사\s*(?:항목|기준|내용|지표)|세\s*부|세부\s*(?:평가\s*)?(?:항목|지표|내용|기준)|배\s*점|점\s*수|비\s*고|주요\s*내용|항\s*목|내\s*용|지\s*표|평\s*가|평가표|심사표|연번|번호|No\.?)$/i
 /** '합계 100' · '총 점 100' · '합 계 100(+3)' — 표의 끝 */
-const SUM_WORD = /^(?:합\s*계|총\s*점|총\s*계|소\s*계|계|총\s*배점)(?:\s*[:=]?\s*\(?\s*\d{1,3}\s*점?\s*\)?)?(?:\s*\(\s*\+\s*\d+\s*점?\s*\))?$/
+const SUM_WORD = /^(?:(?:총\s*)?합\s*계|총\s*합|합\s*산|총\s*점|총\s*계|소\s*계|계|총\s*배점|배점\s*합\s*계|total|sub\s*total)(?:\s*\([^)\d]{1,12}\))?(?:\s*[:=]?\s*\(?\s*\d{1,3}\s*점?\s*\)?)?(?:\s*\(\s*\+\s*\d+\s*점?\s*\))?$/i
+/** 표 가운데의 작은 합 — 여기서 읽기를 멈추지 않는다(뒤 항목이 통째로 빠졌다) */
+const SUB_SUM = /^(?:소\s*계|sub\s*total)/i
 /** '□ 사업 운영일정' · '< 소공인 현장평가지표(안) >' — 표 밖의 제목 */
 const SECTION = /^\s*(?:[□■]|[<〈《【[][^>〉》】\]]{2,40}[>〉》】\]]\s*$)/
 const BULLET = /^\s*(?:[-–—•·∙\u2218ㆍ◦○●▪▫▶▷*o✓]|\(\d{1,2}\)|\d{1,2}\)(?!\s*\d))\s*/
@@ -305,7 +307,7 @@ export function readCriteria(text: string): OwnItem[] {
         continue
       }
       if (cells.some((c) => SUM_WORD.test(c) && !ONLY_POINT.test(c))) {
-        if (out.length >= 2) break
+        if (out.length >= 2 && !cells.some((c) => SUB_SUM.test(c))) break
         continue
       }
       const nums = cells.filter((c) => ONLY_POINT.test(c)).map((c) => Number(ONLY_POINT.exec(c)?.[1]))
@@ -319,7 +321,7 @@ export function readCriteria(text: string): OwnItem[] {
       continue
     }
     if (SUM_WORD.test(t)) {
-      if (out.length >= 2 && out.some((x) => x.own || x.sub)) break
+      if (out.length >= 2 && !SUB_SUM.test(t) && out.some((x) => x.own || x.sub)) break
       skipNext = true
       continue
     }

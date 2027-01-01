@@ -350,11 +350,17 @@ export function rndFactOf(record: ClientOpsRecord): { won: number; year: string;
  * D-340 연구소(전담부서) — 회사 정보 '연구소' 글. 비었으면 올린 인정서(기업부설연구소 · 연구개발전담부서 칸).
  * '없음 · 아니오 · 미보유' 같은 글은 연구소가 아니다(예전엔 글만 있으면 '있음' 으로 봤고, 올린 인정서는 못 봤다).
  */
+const LAB_GONE = /취소|반납|철회|폐쇄|해산/
+const LAB_SURE = /20\d{2}[^,]*인정(?!\s*(?:예정|신청|심사|준비|대기))|인정\s*(?:일|서|받)/
+const NO_LAB = /^(?:없|아니|미보유|미설립|해당\s*없|-$|무$|x$)|(?:설립|인정|신청|접수)\s*(?:을|를)?\s*(?:준비|예정|계획|추진|검토|진행|심사|대기|중)|준비\s*중|예정|신청\s*(?:중|함|했|완료|접수)|심사\s*중/i
+/** 연구소 칸의 글이 '지금 인정받은 연구소가 있다' 는 뜻인가 */
+const isLab = (text: string): boolean => !LAB_GONE.test(text) && (LAB_SURE.test(text) || !NO_LAB.test(text))
 export function researchLabOf(record: ClientOpsRecord): string {
   const text = usableFactValue(record, 'researchLab').trim()
-  if (text && !/^(없음|아니오|아니요|미보유|해당\s*없음|-)$/.test(text)) return text
+  // '설립 준비 중 · 9월 설립 예정 · 신청 중 · 인정 취소' 는 연구소가 있는 것이 아니다
+  if (text && isLab(text)) return text
   const cert = customFactEntries(record).find(([k]) => /^cf:(기업부설연구소|연구개발전담부서)/.test(k))
-  return cert ? `${cert[0].slice(CUSTOM_FACT_PREFIX.length).replace(/\s*\(\d+\)$/, '')}(${cert[1]})` : ''
+  return cert && isLab(cert[1]) ? `${cert[0].slice(CUSTOM_FACT_PREFIX.length).replace(/\s*\(\d+\)$/, '')}(${cert[1]})` : ''
 }
 
 function customFieldOf(record: ClientOpsRecord, label: string) {

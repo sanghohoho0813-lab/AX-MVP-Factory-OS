@@ -323,7 +323,8 @@ check('AV-11c 다녀왔지만 못 만났다 → "못 만났어요" 를 고른 �
   const [a, b] = [p.docRequests?.find((r) => r.items[0].label === '최근 재무제표'), p.docRequests?.find((r) => r.items[0].label === '정관')]
   const at = (r: typeof a, d: string) => r && requestProgress(p, r, d)
   check('PD-11 말한 날 전에는 기다린 날 0 · 그날부터 센다 · 말한 날이 다르면 요청을 나눈다', at(a, '2026-09-20')?.waitingDays === 0 && at(a, '2026-09-20')?.due === '2026-09-25' && at(a, '2026-09-29')?.waitingDays === 4 && at(b, '2026-09-09')?.waitingDays === 3, p.docRequests)
-  const nudged = (d: string) => outboundNotices([p], d, '담당자').filter((n) => n.kind === 'docs').map((n) => n.key)
+  // D-1103 요청이 둘이어도 한 통 — 몇 요청을 다시 부탁하는지로 본다
+  const nudged = (d: string) => outboundNotices([p], d, '담당자').filter((n) => n.kind === 'docs').flatMap((n) => (n.mark.type === 'resend' ? [n.mark.reqId, ...(n.mark.more ?? [])] : []))
   check('PD-12 보낼 안내 — 말한 날 전에 "아직 도착하지 않아" 를 띄우지 않는다', nudged('2026-09-20').length === 1 && nudged('2026-09-29').length === 2, [nudged('2026-09-20'), nudged('2026-09-29')])
   check('PD-13 저장된 값을 다시 읽어도 주시기로 한 날이 남는다', normalizeDocRequests(p.docRequests).docRequests?.find((r) => r.id === a?.id)?.dueOn === '2026-09-25')
   const asked = { ...visit, docRequests: [newDocRequest(visit, { id: 'q', title: '요청', text: '1. 주주명부(최근 것)\n2. 통장사본\n3. 정관 사본\n4. 임원 퇴직금 규정', today: T, nowIso: AT })!] }

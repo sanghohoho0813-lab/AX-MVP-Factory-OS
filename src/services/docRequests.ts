@@ -399,25 +399,29 @@ export function withRequestResentLogged(record: ClientOpsRecord, id: string, tod
 /** 아직 안 온 것만 다시 부탁하는 문구 — 같은 '1. 이름 / - 어디서' 모양(다시 [보냈어요] 로 이어짐) */
 export function resendText(
   record: Pick<ClientOpsRecord, 'contactName' | 'representativeName' | 'companyName' | 'customDocuments' | 'documents'> & Pick<Partial<ClientOpsRecord>, 'uploadHint'>,
-  req: DocRequest,
+  /** 여럿이면 한 통에 모은다(D-1103 — 요청을 두 번 나눠 드렸다고 독촉도 두 통 나가지 않게) */
+  asked: DocRequest | readonly DocRequest[],
   today: string,
   origin?: string,
 ): string {
-  const pending = requestProgress(record, req, today).pending
+  const reqs = (Array.isArray(asked) ? asked : [asked]) as readonly DocRequest[]
+  const once = new Set<string>()
+  const pending = reqs.flatMap((r) => requestProgress(record, r, today).pending).filter((v) => !once.has(v.item.label) && !!once.add(v.item.label))
   if (!pending.length) return ''
   const name = customerWho(record)
   const body = pending.map((v, i) => [`${i + 1}. ${sayName(v.item.label) || v.item.label}`, v.item.where ? `   - ${v.item.where}` : ''].filter(Boolean).join('\n')).join('\n')
   // D-1059 언제 부탁한 것인지 — 다시 부탁했으면 그날로, 주시기로 한 날이 지났으면 그 약속으로. 두 달 넘은 부탁은 날짜 대신 '앞서'(작년 12월을 올해처럼 읽지 않게)
   const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`
-  const last = req.resentAt || req.sentAt
-  const when =
+  const whenOf = (req: DocRequest): string =>
     !req.resentAt && req.dueOn && req.dueOn < today
       ? `${md(req.dueOn)}까지 주시기로 하신`
-      : dayDiff(last, today) > 60
+      : dayDiff(req.resentAt || req.sentAt, today) > 60
         ? '앞서 부탁드린'
         : req.resentAt && req.resentAt !== req.sentAt
           ? `${md(req.resentAt)}에 다시 부탁드린`
           : `${md(req.sentAt)}에 부탁드린`
+  const whens = [...new Set(reqs.map(whenOf))]
+  const when = whens.length === 1 ? whens[0] : '앞서 부탁드린'
   return [
     `안녕하세요, ${name}.`,
     '',

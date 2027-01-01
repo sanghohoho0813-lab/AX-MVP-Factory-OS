@@ -17,6 +17,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { josa } from '../../lib/josa'
 import { customFactEntries, readFact, usableFactValue, wonOf } from '../../services/customerFacts'
 import { entityKindOf } from '../../services/clientOrder'
+import { saidStartupForm } from '../../services/scenarioAnswers'
 import { oldIndustryOf, startupIndustryOf } from '../startupTax/lib/industries'
 
 /**
@@ -128,6 +129,8 @@ export interface ClientFacts {
   ventureValidNow?: boolean
   /** D-329 중소기업 확인서의 기업 규모(유효한 것) — 연구소 전담요원 기준(소기업 3 · 중기업 5). 모르면 '' */
   smeSize?: '소기업' | '중기업' | ''
+  /** D-1100 창업 형태 — 상황 질문에 대표가 답한 것(넘겨받음 · 같은 업종 재창업 · 법인전환). 모르면 '' */
+  startupSaid?: '' | 'acquisition' | 'reopen_same' | 'conversion'
 }
 
 const UNTIL = /(\d{4}-\d{2}-\d{2})\s*까지/
@@ -179,7 +182,7 @@ export function clientFacts(record: ClientOpsRecord, today: Date): ClientFacts {
     industryWas: oldIndustryOf(record),
     industry: industryValueOf([record.businessCategory, record.businessItem, record.industry].map((v) => (v ?? '').trim()).filter(Boolean).join(' · ')),
     // D-165: 업종 칸이 비면 사업자등록증의 업태 · 종목으로 — 업체 상세 판정 카드와 도구가 같은 업종을 쓴다
-    industryText: (record.industry ?? '').trim() || [record.businessCategory, record.businessItem].map((v) => (v ?? '').trim()).filter(Boolean).join(' '),
+    industryText: (record.industry ?? '').trim() || [record.businessCategory, record.businessItem].map((v) => (v ?? '').trim()).filter(Boolean).join(' · '),
     employeeCount: employeeCountOf(usableFactValue(record, 'employeeCount')),
     years: yearsInBusiness(established, today),
     months: monthsInBusiness(established, today),
@@ -196,6 +199,7 @@ export function clientFacts(record: ClientOpsRecord, today: Date): ClientFacts {
     ventureConfirmedAt: ventureConfirmedAt(record),
     ventureValidNow: ventureValidOn(record, isoDay(today)),
     smeSize: smeSizeOf(record, isoDay(today)),
+    startupSaid: saidStartupForm(record),
   }
 }
 

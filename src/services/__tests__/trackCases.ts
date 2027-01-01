@@ -55,6 +55,18 @@ export function runTrack(check: (name: string, ok: boolean, detail?: unknown) =>
   const crowd = trackItems([...four, more, lead], { for: lead, keep: ['case:k4', 'grant'] })
   check('TR18 고른 회사가 차례에서 밀려도 종이에서 빠지지 않는다', pickTrack(crowd, ['case:k4', 'grant']).length === 2 && !trackItems([...four, more, lead], { for: lead }).some((x) => x.key === 'case:k4'), crowd.map((x) => x.key))
 
+  // D-1102 받은 고용지원금 — 모듈에서 [수령 확인] 한 회차
+  const got = (n: number, name = '청년일자리도약장려금') => ({ paid: [{ programName: name, who: 'w1', date: '2026-09-30', amount: n }] })
+  const hired = trackItems([...all, lead], { for: lead, works: ['고용지원금'], subsidy: new Map([['a', got(3_600_000)], ['e', got(7_200_000)], ['z', got(1_000_000)]]) })
+  const pick = (list: typeof items, k: string) => list.find((x) => x.key === k)?.text ?? ''
+  check('TR19 고용지원금 — 실제로 받은 회사만 · 보관한 업체는 빼고 · 금액 · 이름 0', pick(hired, 'subsidy') === '고용지원금 — 함께한 회사 2곳' && !items.some((x) => x.key === 'subsidy') && !/청년|360|[만\d]원/.test(pick(hired, 'subsidy')), hired.map((x) => x.text))
+  check('TR19b 비슷한 회사 줄에도 · 돈의 합에도(세 회사가 넘으면)', /고용지원금/.test(pick(hired, 'case:a')) && /함께한 회사 4곳이 받은 지원금 · 자금을 더하면 1억 6,080만원/.test(pick(hired, 'money')), hired.map((x) => x.text))
+  const both = [c('h', '하나상사', { fundingApplications: [app('h1', { programName: '청년일자리도약장려금(2026)', executedAmount: 3_600_000, executedAt: '2026-09-30' })] }), ...[2, 3].map((i) => c(`h${i}`, `두리${i}`, { fundingApplications: [app(`h${i}`, { programName: '수출바우처', executedAmount: 10_000_000, executedAt: '2026-09-30' })] }))]
+  check('TR19c 신청 건으로도 적은 같은 지원금의 돈은 두 번 더하지 않는다', /더하면 2,360만원/.test(pick(trackItems(both, { subsidy: new Map([['h', got(3_600_000)]]) }), 'money')), trackItems(both, { subsidy: new Map([['h', got(3_600_000)]]) }).map((x) => x.text))
+  const worked = [c('i', '미래정공', { services: { employmentSubsidy: { status: 'done', completedAt: '2026-11-01', updatedAt: AT }, subsidy: { status: 'done', completedAt: '2026-11-01', updatedAt: AT } } })]
+  check('TR19d 고용지원금 업무를 마친 것과 두 줄로 세지 않는다', trackItems(worked, { subsidy: new Map([['i', got(3_600_000)]]) }).filter((x) => /고용지원금/.test(x.text)).length === 1, trackItems(worked, { subsidy: new Map([['i', got(3_600_000)]]) }).map((x) => x.text))
+  check('TR19e 확인된 사실 한 줄에도', /고용지원금 1곳/.test(trackFactLine(all, '2027-01-01', new Map([['a', got(3_600_000)]]))), trackFactLine(all, '2027-01-01', new Map([['a', got(3_600_000)]])))
+
   const fact = trackFactLine(all, '2027-01-01')
   check('TR16 확인된 사실 한 줄 — 오늘 기준 · 이름 · 돈 0', /^2027년 1월까지 기록 기준 — 정부 지원사업 선정 2곳 · 3건, 정책자금 · 보증 2곳, 벤처.* 2곳$/.test(fact), fact)
   const twice = withTrackFact(withTrackFact('경력 7년', fact), fact.replace('1월', '3월'))

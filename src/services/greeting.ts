@@ -16,10 +16,10 @@ import { PRIVATE_WORK } from './sayName'
 import { localDateOf } from '../lib/appClock'
 import { phoneDigits } from './clientTwin'
 import { customerWho } from './customerWho'
-import { GREET_PREFIX, GREET_WORD, type GreetKind } from './greetMark'
+import { GREET_PREFIX, GREET_WORD, greetWordOf, type GreetKind } from './greetMark'
 import { KR_PUBLIC_HOLIDAYS } from './krHolidays'
 import { leftAs } from './leftClient'
-import type { OutboundNotice } from './outbound'
+import { NOTICE_KIND_WORD, type NoticeKind, type OutboundNotice } from './outbound'
 import { lastContact, talkedOn, type ContactTouch } from './recontact'
 import { salesStageOf } from './salesPipeline'
 import { docSeason, yearDocRows } from './yearDocs'
@@ -140,10 +140,48 @@ export interface GreetRow {
   text: string
   /** 이번 인사를 보낸 날(안 보냈으면 '') */
   sentOn: string
-  /** 보낸 표시 열쇠가 철과 다를 때 — 세금 신고는 회사마다 신고하는 해가 다르다 */
+  /** 보낸 표시 열쇠가 철과 다를 때 — 세금 신고는 회사마다 신고서가 다루는 해가 다르다 */
   mark?: string
   /** 나만 보는 줄 — 고객에게 가지 않는다 */
   inner?: string[]
+  /** D-1101 보내기 전에 볼 것(금액 아님) — 나만 보는 줄과 달리 구독 고객에게도 보인다 */
+  care?: string[]
+  /** D-1103 며칠 안에 다른 글이 간 분 — 그때까지 꺼 둔다('1/4 새해 인사 보냄 · 1/7부터') */
+  rest?: string
+}
+
+/** D-1103 급하지 않은 안내(올해 달라진 것 · 지난해 서류 · 신고 전 확인)는 다른 글을 보낸 지 이만큼 지난 뒤에 */
+export const GREET_REST_DAYS = 3
+
+/** 이 분들께 마지막으로 보낸 글 — 그 날 · 무엇(이번 철 것은 빼고) */
+export function lastTold(records: readonly ClientOpsRecord[], today: string, except = ''): { on: string; word: string } | null {
+  let best: { on: string; word: string } | null = null
+  const put = (on: string, word: string) => {
+    if (DAY.test(on) && on <= today && (!best || on > best.on)) best = { on, word }
+  }
+  for (const r of records) {
+    for (const [k, v] of Object.entries(r.notices ?? {})) {
+      if (k === except) continue
+      put(v, k.startsWith(GREET_PREFIX) ? greetWordOf(k) : (NOTICE_KIND_WORD[k.split(':')[0] as NoticeKind] ?? '안내'))
+    }
+    for (const q of r.docRequests ?? []) if (q.id !== except) put(q.resentAt ?? q.sentAt, '서류 부탁')
+  }
+  return best
+}
+
+const mdOf = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+
+/** 아직 안 보낸 줄에 쉬는 표시 — 인사(새해 · 명절)와 사람이 일부러 연 것 · 곧 철이 끝나는 것은 쉬지 않는다 */
+function withRest(rows: GreetRow[], records: readonly ClientOpsRecord[], season: GreetSeason, today: string): GreetRow[] {
+  if (!(season.kind === 'law' || season.kind === 'docs' || season.kind === 'tax') || season.only || today < season.from || today > season.until) return rows
+  const by = new Map(records.map((r) => [r.id, r]))
+  return rows.map((row) => {
+    if (row.sentOn) return row
+    const told = lastTold(row.ids.flatMap((id) => by.get(id) ?? []), today, row.mark ?? season.id)
+    const back = told ? addDays(told.on, GREET_REST_DAYS) : ''
+    if (!told || back <= today || back > season.until) return row
+    return { ...row, rest: `${told.on === today ? '오늘' : mdOf(told.on)} ${told.word} 보냄 · ${mdOf(back)}부터` }
+  })
 }
 
 function groupOf(r: ClientOpsRecord, today: string, touch?: ContactTouch): { group: GreetGroup; why: string } {
@@ -158,8 +196,8 @@ const ORDER: Readonly<Record<GreetGroup, number>> = { client: 0, talk: 1, other:
 
 /** 인사 드릴 분들 — 계약 고객 → 이야기 나눈 분 → 그 밖에(보관한 업체는 뺀다) */
 export function greetRows(records: readonly ClientOpsRecord[], season: GreetSeason, today: string, sender = '', touch?: ReadonlyMap<string, ContactTouch> | null, extra = '', tell: readonly TellId[] = TELL_DEFAULT): GreetRow[] {
-  if (season.kind === 'docs') return yearDocRows(records, season, today, sender, extra)
-  if (season.kind === 'tax') return filingRows(records, season, today, sender, extra, touch)
+  if (season.kind === 'docs') return withRest(yearDocRows(records, season, today, sender, extra), records, season, today)
+  if (season.kind === 'tax') return withRest(filingRows(records, season, today, sender, extra, touch), records, season, today)
   const on = new Set(tell)
   const people = new Map<string, { r: ClientOpsRecord; group: GreetGroup; why: string; who: string }[]>()
   for (const r of records) {
@@ -195,7 +233,7 @@ export function greetRows(records: readonly ClientOpsRecord[], season: GreetSeas
       sentOn: list.map((x) => x.r.notices?.[season.id] ?? '').filter(Boolean).sort().at(-1) ?? '',
     })
   }
-  return out.sort((a, b) => ORDER[a.group] - ORDER[b.group] || a.name.localeCompare(b.name, 'ko'))
+  return withRest(out, records, season, today).sort((a, b) => ORDER[a.group] - ORDER[b.group] || a.name.localeCompare(b.name, 'ko'))
 }
 
 /* ------------------------------------------------------------------ */

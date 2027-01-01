@@ -301,6 +301,7 @@ function startupFormOf(facts: ClientFacts): StartupForm {
     industry: (facts.industry || '') as StartupForm['industry'],
     region,
     overconcentration: over,
+    startupForm: facts.startupSaid ?? '',
   }
 }
 
@@ -322,6 +323,11 @@ export function prefillStartupForm(form: StartupForm, facts: ClientFacts): { nex
   if (!next.startupDate && facts.establishedAt) {
     next.startupDate = facts.establishedAt
     filled.push('창업일')
+  }
+  // D-1100 상황 질문에 대표가 답한 창업 형태 — 판정기에서 고른 것이 있으면 그것이 먼저
+  if (!next.startupForm && facts.startupSaid) {
+    next.startupForm = facts.startupSaid
+    filled.push('창업 형태')
   }
   // D-1100 예전 화면에 없던 이름(카페 · 통신판매 · 건설 …)은 사람이 새 목록에서 고른 적이 없을 때만 업체 기록대로
   const finer = next.industryPicked ? null : finerIndustry(next.industry, facts.industry, facts.industryWas)
@@ -551,9 +557,13 @@ export function employmentRefund(record: ClientOpsRecord, facts: ClientFacts, ye
 }
 
 /** 연구소 글 · 인정서 값에서 인정(설립)한 해 — '…까지' 날짜(유효기간)는 빼고 첫 날짜 */
-export function labYearOf(lab: string): number | null {
-  for (const m of String(lab).matchAll(/(20\d{2})[-.년]\s*\d{1,2}[-.월]\s*\d{1,2}\s*일?(\s*까지)?/g)) if (!m[2]) return Number(m[1])
+export function labDayOf(lab: string): string | null {
+  for (const m of String(lab).matchAll(/(20\d{2})[-.년]\s*(\d{1,2})[-.월]\s*(\d{1,2})\s*일?(\s*까지)?/g)) if (!m[4]) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`
   return null
+}
+export const labYearOf = (lab: string): number | null => {
+  const d = labDayOf(lab)
+  return d ? Number(d.slice(0, 4)) : null
 }
 
 /** D-378 연구소 — 가장 최근 신고서에 연구 · 인력개발비 세액공제가 없을 때. 연구소가 그해 전부터 있었는지 알면 '분명' */
@@ -958,7 +968,7 @@ function withLast(ins: Insight, record: ClientOpsRecord): Insight {
 export function buildInsights(record: ClientOpsRecord, today: string, notices: readonly GrantNotice[], usable: (key: string) => boolean = () => true, light = false): Insight[] {
   const base = clientFacts(record, new Date(`${today}T00:00:00`))
   // 업종 칸이 비어 있으면 사업자등록증의 업태 · 종목으로(서류만 올려도 판정이 나오게)
-  const facts = base.industryText ? base : { ...base, industryText: [record.businessCategory, record.businessItem].map((v) => (v ?? '').trim()).filter(Boolean).join(' ') }
+  const facts = base.industryText ? base : { ...base, industryText: [record.businessCategory, record.businessItem].map((v) => (v ?? '').trim()).filter(Boolean).join(' · ') }
   const ctx: InsightContext = { record, today, facts, notices, light }
   const out: Insight[] = []
   for (const p of INSIGHT_PROVIDERS) {

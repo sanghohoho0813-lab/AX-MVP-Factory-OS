@@ -134,9 +134,9 @@ export function yearDocsOf(record: ClientOpsRecord, today: string): YearDoc[] {
   if (!corp && md >= '07-01' && profit < last && !cameSince(record, '소득금액증명', `${y}-07-01`))
     add({ id: 'income', label: '소득금액증명', of: `${last}년 귀속 · 종합소득세 신고자용`, where: '홈택스에서 발급' })
 
-  // D-1101 신고 전에 확인 글을 보냈으면 마친 뒤 신고서를 — 결산이 끝난 날과 신고를 마친 날 사이에 보낸 것만
-  const taxed = corp ? { from: addDays(closed.readyOn, -100), to: closed.readyOn, year: closed.year, label: '세무조정계산서', say: `${closing} 법인세 신고서(세무조정계산서)` } : { from: `${y}-01-01`, to: `${y}-07-01`, year: last, label: '종합소득세 신고서', say: `${last}년 귀속 종합소득세 신고서` }
-  const told = Object.entries(record.notices ?? {}).some(([k, on]) => /^greet:\d{4}-tax$/.test(k) && on >= taxed.from && on < taxed.to)
+  // D-1101 신고 전에 확인 글을 보냈으면 마친 뒤 신고서를 — 표시는 신고서가 다루는 해로 적혀 있다
+  const taxed = corp ? { to: closed.readyOn, year: closed.year, label: '세무조정계산서', say: `${closing} 법인세 신고서(세무조정계산서)` } : { to: `${y}-07-01`, year: last, label: '종합소득세 신고서', say: `${last}년 귀속 종합소득세 신고서` }
+  const told = (record.notices?.[`greet:${taxed.year}-tax`] ?? '') !== ''
   if (told && today >= taxed.to && today <= addDays(taxed.to, 213) && !reliefYearsOf(customFactEntries(record), 'cf:').some((x) => x.year === taxed.year) && !cameSince(record, taxed.label, addDays(taxed.to, -31)))
     add({ id: 'return', label: taxed.label, of: corp ? closing : `${last}년 귀속`, where: `세무사 사무실에 '${taxed.say} 사본' 이라고 하시면 됩니다` })
 

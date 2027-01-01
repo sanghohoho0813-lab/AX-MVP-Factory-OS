@@ -1216,7 +1216,7 @@ check('칸 이름: 설명문처럼 긴 글은 이름으로 쓰지 않는다', cl
   check('D-165 칸 이름은 여전히 axmvp.tools. 로 시작(백업 · 사람별 금고)', kB.startsWith('axmvp.tools.'))
 
   const base = normalizeClientOps({ id: 'x', companyName: '가', industry: '', businessCategory: '제조업', businessItem: '정밀기계', employeeCount: '12명(2025.6 기준)' } as Record<string, unknown>)
-  check('D-165 업종 칸이 비면 업태 · 종목으로(업체 카드와 같은 업종)', clientFacts(base, new Date('2026-09-23T00:00:00')).industryText === '제조업 정밀기계', clientFacts(base, new Date('2026-09-23T00:00:00')).industryText)
+  check('D-165 업종 칸이 비면 업태 · 종목으로(업체 카드와 같은 업종)', clientFacts(base, new Date('2026-09-23T00:00:00')).industryText === '제조업 · 정밀기계', clientFacts(base, new Date('2026-09-23T00:00:00')).industryText)
   check('D-165 고용지원금 직원 수: 첫 숫자만(1220256 이 아님)', osCompanyDefaults(base).empCount === '12', osCompanyDefaults(base).empCount)
 }
 

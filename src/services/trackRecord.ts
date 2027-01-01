@@ -5,6 +5,7 @@
  * 여기서는 기록에 있는 것만 센다(지어낸 숫자 0):
  *   - 정부 지원사업 선정 — 신청 건이 '선정' 인 것(회사 수 · 건수)
  *   - 정책자금 · 보증 — 실제 입금액을 적은 것만(승인만 된 것은 세지 않는다)
+ *   - 고용지원금 — 고용지원금 모듈에서 [수령 확인] 한 회차가 있는 회사(예상액 0 · 직원 이름 0 · D-1102)
  *   - 마친 일 — 업무 탭에서 '완료' 로 둔 일(벤처인증 · 연구소 …)
  *   - 받은 지원금 · 자금의 합 — 세 회사가 넘을 때만(두 곳의 합은 한 곳을 짐작하게 한다)
  *   - 비슷한 회사 — 업종 · 맡길 일이 같은 곳. 시 · 도 · 업종 · 규모대까지만(회사 · 사람 이름 · 사업 이름 · 해는 쓰지 않는다 — 선정된 회사 명단은 공개되는 일이 많아 짐작된다)
@@ -16,6 +17,7 @@ import { serviceCallName } from '../content/clientOpsCatalog'
 import { wonShortText } from './feeAsk'
 import { isLoanApp } from './grants/afterShape'
 import { depositsOf } from './grants/deposits'
+import { sameSubsidy, type SubsidyBook } from './subsidyIncome'
 import { buildNameIndex, findClientNames, industryOf, regionOf, sizeBand } from './marketing/clientCase'
 
 /** 제안서에 넣는 줄 */
@@ -25,7 +27,7 @@ const MONEY_MIN = 3
 const CASES_MAX = 4
 
 export interface TrackItem {
-  /** 'grant' · 'loan' · 'money' · 'work:벤처인증' · 'case:<업체 id>' */
+  /** 'grant' · 'loan' · 'subsidy' · 'money' · 'work:벤처인증' · 'case:<업체 id>' */
   key: string
   text: string
   /** 이 화면에만 보이는 말(비슷한 회사의 업체 이름) */
@@ -38,16 +40,21 @@ const squash = (v: string) => v.replace(/[\s·/,()]+/g, '')
 interface Done {
   grants: number
   loan: boolean
+  subsidy: boolean
   money: number
   works: string[]
 }
 
 /** 한 업체와 이룬 것 */
-function doneOf(r: ClientOpsRecord): Done {
+function doneOf(r: ClientOpsRecord, book?: Pick<SubsidyBook, 'paid'>): Done {
   const apps = (r.fundingApplications ?? []).filter((a) => a.status === 'selected')
   const won = apps.filter((a) => isLoanApp(a) === false)
   const paid = apps.map((a) => depositsOf(a).reduce((s, d) => s + d.amount, 0))
   const loan = apps.some((a, i) => isLoanApp(a) === true && paid[i] > 0)
+  // 받은 고용지원금 — 같은 이름의 입금을 신청 건으로도 적어 두었으면 그쪽 돈만(두 번 세지 않는다)
+  const paidApps = apps.filter((_, i) => paid[i] > 0).map((a) => a.programName)
+  const extra = (book?.paid ?? []).filter((p) => !paidApps.some((n) => sameSubsidy(n, p.programName))).reduce((s, p) => s + p.amount, 0)
+  const subsidy = (book?.paid.length ?? 0) > 0
   const works: string[] = []
   for (const k of Object.keys(r.services ?? {}) as ServiceKey[]) {
     const st = serviceStateOf(r.services, k)
@@ -57,19 +64,20 @@ function doneOf(r: ClientOpsRecord): Done {
     // 같은 일을 두 줄로 세지 않는다 — 신청 건으로 센 자금 · 지원사업
     if (loan && /정책자금|보증|융자/.test(name)) continue
     if (won.length && /지원\s*사업/.test(name)) continue
+    if (subsidy && /고용\s*지원금|고용\s*장려금/.test(name)) continue
     works.push(name)
   }
-  return { grants: won.length, loan, money: paid.reduce((s, n) => s + n, 0), works }
+  return { grants: won.length, loan, subsidy, money: paid.reduce((s, n) => s + n, 0) + extra, works }
 }
 
 const live = (records: readonly ClientOpsRecord[], except?: string) => records.filter((r) => !r.archivedAt && r.id !== except)
 
-const listWork = (d: Done): string[] => [...(d.grants ? ['정부 지원사업 선정'] : []), ...(d.loan ? ['정책자금 · 보증'] : []), ...d.works]
+const listWork = (d: Done): string[] => [...(d.grants ? ['정부 지원사업 선정'] : []), ...(d.loan ? ['정책자금 · 보증'] : []), ...(d.subsidy ? ['고용지원금'] : []), ...d.works]
 
 /** 고를 수 있는 것 — 큰 것부터. for 를 넘기면 그 업체와 비슷한 회사도(맡길 일 · 업종) */
-export function trackItems(records: readonly ClientOpsRecord[], o: { for?: Pick<ClientOpsRecord, 'id' | 'industry' | 'businessCategory' | 'businessItem' | 'businessAddress'>; works?: readonly string[]; /** 이미 고른 것 — 다른 회사가 늘어 차례가 밀려도 목록에 둔다(말없이 종이에서 빠지지 않게) */ keep?: readonly string[] } = {}): TrackItem[] {
+export function trackItems(records: readonly ClientOpsRecord[], o: { for?: Pick<ClientOpsRecord, 'id' | 'industry' | 'businessCategory' | 'businessItem' | 'businessAddress'>; works?: readonly string[]; /** 이미 고른 것 — 다른 회사가 늘어 차례가 밀려도 목록에 둔다(말없이 종이에서 빠지지 않게) */ keep?: readonly string[]; /** 업체마다 받은 고용지원금(subsidyIncome) — 그 모듈이 열린 계정만 */ subsidy?: ReadonlyMap<string, Pick<SubsidyBook, 'paid'>> } = {}): TrackItem[] {
   const keep = new Set(o.keep ?? [])
-  const rows = live(records, o.for?.id).map((r) => ({ r, d: doneOf(r) }))
+  const rows = live(records, o.for?.id).map((r) => ({ r, d: doneOf(r, o.subsidy?.get(r.id)) }))
   const out: TrackItem[] = []
   const grant = rows.filter((x) => x.d.grants > 0)
   if (grant.length) {
@@ -78,6 +86,8 @@ export function trackItems(records: readonly ClientOpsRecord[], o: { for?: Pick<
   }
   const loan = rows.filter((x) => x.d.loan)
   if (loan.length) out.push({ key: 'loan', text: `정책자금 · 보증 — 함께한 회사 ${loan.length}곳` })
+  const hired = rows.filter((x) => x.d.subsidy)
+  if (hired.length) out.push({ key: 'subsidy', text: `고용지원금 — 함께한 회사 ${hired.length}곳` })
   const paid = rows.filter((x) => x.d.money > 0)
   if (paid.length >= MONEY_MIN) out.push({ key: 'money', text: `함께한 회사 ${paid.length}곳이 받은 지원금 · 자금을 더하면 ${wonShortText(paid.reduce((s, x) => s + x.d.money, 0))}` })
   const names = new Map<string, number>()
@@ -116,8 +126,8 @@ export function pickTrack(items: readonly TrackItem[], keys: readonly string[] |
 }
 
 /** 내 정보 '확인된 사실' 에 넣을 한 줄 — 비슷한 회사 · 돈의 합은 빼고 · 오늘 기준 */
-export function trackFactLine(records: readonly ClientOpsRecord[], today: string): string {
-  const list = trackItems(records).filter((x) => x.key !== 'money')
+export function trackFactLine(records: readonly ClientOpsRecord[], today: string, subsidy?: ReadonlyMap<string, Pick<SubsidyBook, 'paid'>>): string {
+  const list = trackItems(records, { subsidy }).filter((x) => x.key !== 'money')
   if (!list.length || !DAY.test(today)) return ''
   return `${Number(today.slice(0, 4))}년 ${Number(today.slice(5, 7))}월까지 기록 기준 — ${list.map((x) => x.text.replace(' — 함께한 회사 ', ' ').replace(/^함께한 회사 /, '')).join(', ')}`
 }

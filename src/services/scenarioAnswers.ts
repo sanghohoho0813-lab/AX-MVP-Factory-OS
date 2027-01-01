@@ -39,6 +39,11 @@ export function scenarioAnswer(record: Pick<ClientOpsRecord, 'decided'>, q: Ques
   return record.decided?.[answerKey(q)]?.a ?? null
 }
 
+/** D-1100 창업을 어떻게 시작했는지 대표가 답한 것 — 이어받음 · 같은 업종 재창업 · 법인전환(판정기 · 카드 · 설계서 · 세무사께 보낼 글이 같이 본다) */
+export function saidStartupForm(record: Pick<ClientOpsRecord, 'decided'>): '' | 'acquisition' | 'reopen_same' | 'conversion' {
+  return scenarioAnswer(record, 'acquired') === 'yes' ? 'acquisition' : scenarioAnswer(record, 'reopened') === 'yes' ? 'reopen_same' : scenarioAnswer(record, 'conversion') === 'yes' ? 'conversion' : ''
+}
+
 /** 대표의 답 저장(null 이면 지운다 — 답 바꾸기) */
 export function withScenarioAnswer(record: ClientOpsRecord, q: QuestionKey, a: 'yes' | 'no' | null, now: string): ClientOpsRecord {
   const decided = { ...(record.decided ?? {}) }
