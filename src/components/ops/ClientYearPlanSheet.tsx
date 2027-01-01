@@ -22,10 +22,13 @@ import { useToast } from '../ui/toastContext'
 
 const md = (d: string) => `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`
 
+/** 달 줄에 먼저 보일 일 — 늦은 일 · 놓치면 끝 · 함께 할 일 · 세무서에 내는 날 차례('3건' 만으로는 무슨 달인지 모른다) */
+const headOf = (items: readonly YearItem[]) => (items.find((x) => x.late) ?? items.find((x) => x.hard) ?? items.find((x) => !x.office) ?? items[0]).title.split(' — ')[0]
+
 function ItemRow({ x, onGo, todo }: { x: YearItem; onGo?: () => void; todo?: boolean }) {
   return (
     <li className="flex min-w-0 items-start gap-2.5 py-2" data-testid="year-item" data-kind={x.kind} data-hard={x.hard ? '1' : undefined}>
-      <span className={`t-meta mt-0.5 w-12 shrink-0 font-bold tabular-nums ${x.late ? 'text-danger-700' : 'text-slate-600'}`}>{x.late ? '늦음' : x.date ? md(x.date) : '이번 달'}</span>
+      <span className={`t-meta mt-0.5 w-12 shrink-0 font-bold tabular-nums ${x.late ? 'text-danger-700' : 'text-slate-600'}`}>{x.late ? '늦음' : x.date ? md(x.date) : `${Number(x.month.slice(5))}월 중`}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="t-sub font-semibold break-keep text-slate-900 [overflow-wrap:anywhere]">
           {x.title}
@@ -55,16 +58,16 @@ function YearPlanDocument({ p, sender }: { p: YearPlan; sender: string }) {
         </div>
         <p className="text-[0.875rem] text-slate-600">{p.range}</p>
       </header>
-      <table className="mt-4 w-full border-collapse text-[0.9375rem]">
+      <table className="mt-3 w-full border-collapse text-[0.875rem]">
         <tbody>
           {p.months.map((m) => (
             <tr key={m.key} className="avoid-break border-b border-slate-200 align-top">
-              <th className="w-24 py-2 pr-3 text-left font-bold whitespace-nowrap text-slate-800">{m.label}</th>
-              <td className="py-2">
+              <th className="w-24 py-1.5 pr-3 text-left font-bold whitespace-nowrap text-slate-800">{m.label}</th>
+              <td className="py-1.5">
                 {m.items.length === 0 ? (
                   <span className="text-slate-400">—</span>
                 ) : (
-                  <ul className="flex flex-col gap-1">
+                  <ul className="flex flex-col gap-0.5">
                     {m.items.map((x) => (
                       <li key={x.id} className="break-keep text-slate-800">
                         {yearItemText(x)}
@@ -78,7 +81,7 @@ function YearPlanDocument({ p, sender }: { p: YearPlan; sender: string }) {
           ))}
         </tbody>
       </table>
-      <footer className="mt-6 flex flex-col gap-0.5 border-t border-slate-200 pt-2 text-[0.8rem] text-slate-500">
+      <footer className="mt-4 flex flex-col gap-0.5 border-t border-slate-200 pt-2 text-[0.8rem] text-slate-500">
         {p.notes.map((n) => (
           <p key={n}>※ {n}</p>
         ))}
@@ -259,10 +262,11 @@ export function ClientYearPlanSheet({
                     onClick={() => setOpen(on ? null : m.key)}
                     disabled={m.items.length === 0}
                     aria-expanded={m.items.length ? on : undefined}
-                    className="tap flex w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 disabled:cursor-default disabled:hover:bg-transparent"
+                    className="tap flex w-full min-w-0 items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-slate-50 disabled:cursor-default disabled:hover:bg-transparent"
                   >
                     <span className="t-body w-24 shrink-0 font-bold text-slate-900">{m.label}</span>
-                    <span className={`t-sub min-w-0 flex-1 truncate ${m.items.length ? 'font-semibold text-slate-700' : 'text-slate-400'}`}>{m.items.length ? `${m.items.length}건` : '—'}</span>
+                    <span className={`t-sub min-w-0 flex-1 truncate ${m.items.length ? 'font-semibold text-slate-700' : 'text-slate-400'}`}>{m.items.length ? headOf(m.items) : '—'}</span>
+                    {m.items.length > 1 && <span className="t-meta shrink-0 font-semibold whitespace-nowrap text-slate-500">외 {m.items.length - 1}</span>}
                     {m.hardCount > 0 && <span className="t-meta shrink-0 font-bold text-danger-700">놓치면 끝 {m.hardCount}</span>}
                     {m.items.length > 0 && <ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-slate-500 transition-transform ${on ? 'rotate-180' : ''}`} />}
                   </button>
@@ -277,7 +281,7 @@ export function ClientYearPlanSheet({
               )
             })}
           </ol>
-          <p className="t-meta break-keep text-slate-500">대표님께 드리는 종이예요 — 수수료 · 내부 메모는 들어가지 않아요. &apos;확인&apos; 은 해마다 비슷한 때라 공고 · 세무사와 한 번 더 봐요.</p>
+          <p className="t-meta break-keep text-slate-500">대표님께 드리는 종이예요 — 수수료 · 내부 메모는 들어가지 않아요. &apos;확인&apos; 은 해마다 비슷한 때이거나 12월 결산으로 본 날이에요.</p>
         </div>
         )}
       </Modal>

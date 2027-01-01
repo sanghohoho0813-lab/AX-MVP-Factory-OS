@@ -22,7 +22,7 @@ import { talkCard } from './consultTalk'
 import { splitNextTime } from './clientOpsNextAction'
 import { customerWho } from './customerWho'
 import { apptSayName, isOthersMeet } from './sayName'
-import { josa } from '../lib/josa'
+import { customerAction, customerLine, customerText } from './customerLine'
 
 export interface DiagnosisLine {
   key: string
@@ -68,30 +68,6 @@ export interface DiagnosisSheet {
   /** 부르는 말(담당자만 아는 곳은 담당자로 · customerWho) */
   who?: string
   notes: string[]
-}
-
-/** 화면 안내 말 · 내부 표시를 고객 말로 — '★ 세무사' 같은 표시 · '(추정)' 은 그대로 두지 않는다 */
-export function customerText(s: string): string {
-  return s
-    .replace(/\s*\(★[^)]*\)/g, '')
-    .replace(/★\s*/g, '')
-    .replace(/\s*·\s*신고 때 빠졌으면[^·]*/g, '')
-    // 자료 요청 표의 'PDF를 올리면 … 채워집니다' 는 우리 화면 안내 — 고객 종이에서는 뺀다(괄호 속 안내는 남김)
-    .replace(/\s*—\s*[^—()]*올리면[^—()]*(?=\(|$)/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim()
-}
-
-/** 우리 화면을 쓰는 사람에게 하는 말('… 넣으면 · 올리면 · 3칸') — 고객 종이 · 문자에는 쓰지 않는다 */
-const SCREEN_TALK = /넣으면|올리면|누르면|눌러|화면|모듈|\d+칸|판정돼요|판정해요/
-
-/** D-1059 판정 한 줄을 고객 말로 — '직원 수만 넣으면 바로 판정돼요' 는 '직원 수를 알려 주시면 확인해 드릴게요' */
-export function customerLine(headline: string): string {
-  const s = customerText(headline).replace(/^(?:.*— )?([^—]+?)만 넣으면 바로 판정돼요$/, (_, what: string) => `${josa(what.trim(), '을/를')} 알려 주시면 확인해 드릴게요`)
-  if (!SCREEN_TALK.test(s)) return s
-  // 앞마디가 고객에게 해도 되는 말이면 그것만
-  const head = s.split(' — ')[0].trim()
-  return head !== s && !SCREEN_TALK.test(head) ? head : ''
 }
 
 const ORDER: Record<InsightTone, number> = { good: 0, maybe: 1, need: 2, done: 3, no: 4 }
@@ -236,7 +212,7 @@ export function buildDiagnosis(record: ClientOpsRecord, insights: readonly Insig
 
   const steps: string[] = []
   if (requests.length) steps.push(`아래 자료 ${requests.length}가지를 보내 주세요 — 받는 대로 나머지 진단을 마저 해 드립니다.`)
-  for (const p of topPicks(insights)) steps.push(p.action && !SCREEN_TALK.test(customerText(p.action)) ? customerText(p.action) : `${p.label} — 진행 여부를 함께 정하고 준비를 시작합니다.`)
+  for (const p of topPicks(insights)) steps.push(customerAction(p.action) || `${p.label} — 진행 여부를 함께 정하고 준비를 시작합니다.`)
   const moreGood = insights.filter(isOffer).length - picks.length
   if (moreGood > 0) steps.push(`검토해 볼 만한 것 ${moreGood}가지는 위 결과를 보고 순서를 정합니다.`)
   steps.push('진행하는 것마다 마감 · 서류를 저희가 챙기고, 결과가 나오면 다시 정리해 드립니다.')

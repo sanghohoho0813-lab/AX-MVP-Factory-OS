@@ -13,7 +13,14 @@ const LATIN_BATCHIM = new Set(['l', 'm', 'n', 'r'])
 
 /** 받침이 있나 — 모르면 null. 'ㄹ' 받침이면 'rieul' */
 export function batchimOf(word: string): 'none' | 'some' | 'rieul' | null {
-  const trimmed = word.replace(/[\s)\]}'"’”·.,!?]+$/u, '').replace(/\([^()]*\)$/u, '').trimEnd()
+  // 괄호 덩이를 먼저 뗀다 — 닫는 괄호부터 지우면 '후보(학위 · 경력)' 가 '력' 으로 읽혀 '후보(…)을' 이 됐다.
+  // 한 글자 괄호('(주)' · '(금)')는 소리 내어 읽는 말이라 그 글자로 본다 — '한솔정밀(주)를' · '12/25 (금)은'
+  let trimmed = word.trimEnd()
+  for (let before = ''; before !== trimmed; ) {
+    before = trimmed
+    trimmed = trimmed.replace(/[\s\]}'"’”·.,!?]+$/u, '').replace(/(?<=\S)\s*\([^()]{2,}\)$/u, '')
+  }
+  trimmed = trimmed.replace(/[\s)\]}'"’”·.,!?]+$/u, '')
   const ch = trimmed.slice(-1)
   if (!ch) return null
   const code = ch.charCodeAt(0)

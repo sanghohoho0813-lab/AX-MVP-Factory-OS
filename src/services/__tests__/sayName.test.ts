@@ -9,7 +9,8 @@ import { feeSayName } from '../feeParts'
 import { invoiceCopyText } from '../taxInvoice'
 import { resendText } from '../docRequests'
 import { applyNews, grantDocRequestMessage } from '../grants/grantApply'
-import { customerLine } from '../clientDiagnosis'
+import { josa } from '../../lib/josa'
+import { customerLine } from '../customerLine'
 import { companyWho } from '../customerWho'
 import { buildClientReport, reportKakao, reportPeriods, reportPeriodWord } from '../clientReport'
 import { careMessage } from '../clientCare'
@@ -118,6 +119,7 @@ check('고객 없이 하는 만남', ['세무사 미팅', '팀 회의', '내부 
 }
 /* 판정 · 보고서 */
 {
+  check('D-1084 괄호로 끝나면 괄호 앞 글자를 본다 — 여러 낱말 · 겹 괄호 · 한 글자 괄호(주 · 금)는 읽는 소리대로', josa('연구전담요원 후보(학위 · 전공 · 경력)', '을/를').endsWith(')를') && josa('가람정밀(주)', '을/를') === '가람정밀(주)를' && josa('한솔테크(주)', '으로/로') === '한솔테크(주)로' && josa('재무 분석(크레탑) (새 것)', '은/는').endsWith(')은') && josa('12/25 (금)', '은/는').endsWith(')은') && josa('(주)', '을/를') === '(주)를', [josa('가람정밀(주)', '을/를'), josa('(주)', '을/를')])
   check('화면 말은 고객 말로', customerLine('연구소 설립 — 직원 수만 넣으면 바로 판정돼요') === '직원 수를 알려 주시면 확인해 드릴게요' && customerLine('절세 현황 3칸 · 주주 2명 — 원하는 결과를 고르세요') === '' && customerLine('후보 3곳 — 청년전용창업자금') === '후보 3곳 — 청년전용창업자금', customerLine('연구소 설립 — 직원 수만 넣으면 바로 판정돼요'))
   const insights = [{ key: 'policy-funding', label: '정책자금', tone: 'good', headline: '진행 가능성 높음 — 연 3천만원 예상', missing: [] }]
   const pitch = answerFor('pitch', { record: rec(), today: T, notices: [], insights } as never).copyText

@@ -78,6 +78,7 @@ import { DIGEST_LIMIT, defaultDigestPicks, digestCandidates, digestExtra, digest
 import type { SentRecord } from '../grants/grantStore'
 import { isGrantBookmark } from '../../types/clientOps'
 import { DOC_FIELDS, docReadLine, readNoticeDoc } from '../grants/grantDoc'
+import { runYearDates } from './yearDatesCases'
 import { buildYearPlan, refundDeadline, yearItemText, yearPlanKakao, yearTodoChoices, yearTodoOf, type YearItem } from '../yearPlan'
 import { expectedRetryMonth, programKey, rejectReasonText, rejectedTwinOf, retryHits, retrySourceOf, retryTips, sameProgramAcrossYears, withRejectInfo } from '../grants/grantRetry'
 import type { Insight } from '../clientInsights'
@@ -1406,7 +1407,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   check('YP10 먼저 제안할 것 → 이번 달(가능성 높음 · 검토해 볼 만함만 · 지원사업 · 크레탑은 따로 안 넣음)', nov.length === 2 && nov.some((x) => x.title === '정책자금 상담 — 중진공 쪽으로 준비' && x.detail === '최대 1억원') && nov.some((x) => x.title.startsWith('창업감면 — 2021년분')) && !all.some((x) => x.title.includes('명부를 올리면')), nov)
   check('YP11 2021년분 경정청구 → 2027-03-31 마감(법인 · 5년) · 놓치면 끝', month('2027-03').items.some((x) => x.title === '2021년분 경정청구 마감 — 창업감면' && x.date === '2027-03-31' && x.hard) && refundDeadline(2021, 'corporation') === '2027-03-31' && refundDeadline(2021, 'individual') === '2027-05-31')
   check('YP12 법인세 신고 달 — 반영 확인: 창업감면(확인 · 짐작한 때)', month('2027-03').items.some((x) => x.title === '법인세 신고 — 반영 확인: 창업감면' && x.approx && !x.hard), month('2027-03').items)
-  check('YP13 정책자금이 제안이면 새해 1월 융자 공고 확인(확인)', month('2027-01').items.some((x) => x.title === '새해 정책자금 융자 공고 확인' && x.approx), month('2027-01').items)
+  check('YP13 정책자금이 제안이면 새해 1월 첫 신청(확인)', month('2027-01').items.some((x) => x.title === '새해 정책자금 첫 신청' && x.approx), month('2027-01').items)
   check('YP14 달 안 순서: 늦음 → 날짜 → 달 안 아무 때나', month('2026-11').items.map((x) => x.late ? 'late' : x.date ? 'date' : 'any').join(',').replace(/,?date/g, '') === 'late,any,any' || month('2026-11').items[0].late, month('2026-11').items.map((x) => x.title))
   check('YP15 합계 · 놓치면 끝 수', p.total === all.length && p.hardCount === all.filter((x) => x.hard).length && p.months.every((m) => m.hardCount === m.items.filter((x) => x.hard).length))
 
@@ -1425,7 +1426,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   check('YP20 빈 업체: 할 일 0 · 12달은 그대로', blank.total === 0 && blank.months.length === 12)
 
   const k = yearPlanKakao(p, '담당 김대리')
-  check('YP21 카톡: 회사 · 기간 · 일 있는 달만 · 놓치면 끝 · 확인 · 안내 · 서명', k.startsWith('한빛정밀 대표님, 앞으로 1년 자금 일정을 정리했어요(2026년 11월 ~ 2027년 10월).') && k.includes('[12월]') && k.includes('· 12.10 스마트공장 구축 지원 (놓치면 끝)') && k.includes('새해 정책자금 융자 공고 확인 (확인)') && !k.includes('[2027년 10월]') && k.includes('※ 선정 · 승인 · 환급을 약속하는 일정이 아니에요.') && k.trim().endsWith('담당 김대리'), k)
+  check('YP21 카톡: 회사 · 기간 · 일 있는 달만 · 놓치면 끝 · 확인 · 안내 · 서명', k.startsWith('한빛정밀 대표님, 앞으로 1년 자금 일정을 정리했어요(2026년 11월 ~ 2027년 10월).') && k.includes('[12월]') && k.includes('· 12.10 스마트공장 구축 지원 (놓치면 끝)') && k.includes('새해 정책자금 첫 신청 (확인)') && !k.includes('[2027년 10월]') && k.includes('※ 선정 · 승인 · 환급을 약속하는 일정이 아니에요.') && k.trim().endsWith('담당 김대리'), k)
   check('YP22 카톡: 수수료 · AI 말 없음', !/착수금|수수료|AI/.test(k))
   check('YP23 빈 업체 카톡: 지금은 정해진 기한 없음', yearPlanKakao(blank).includes('지금은 정해진 기한이 없어요'))
   check('YP24 한 줄 글: 늦음 · 날짜 · 달 안', yearItemText(late).startsWith('늦음 늦은 신청') && yearItemText(month('2026-12').items[0]).startsWith('12.'), [yearItemText(late), yearItemText(month('2026-12').items[0])])
@@ -1434,6 +1435,9 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   const lab = pn.months[0].items.find((x) => x.kind === 'propose')
   check('YP25 할 일 문장 없는 제안: 제목 "연구소 검토" · 아래 줄 금액 · 판정 문장', lab?.title === '연구소 검토' && lab.detail.startsWith('연 1,200만원 · 연구소 설립 — 기업 규모'), lab)
 }
+
+/* ---------------- D-1084 1년 일정표 — 해마다 돌아오는 날 · 접수일 · 문턱 ---------------- */
+runYearDates(check)
 
 /* ---------------- D-641 떨어진 신청 — 까닭 기록 · 다음 해 다시 도전 ---------------- */
 {
@@ -1544,7 +1548,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
     { id: 'a3', programName: '결과 기다림', status: 'submitted', applyDueDate: '2026-10-01', resultDueDate: '2027-03-20', institution: '' },
   ] } as never), [], [], T)
   const ch = yearTodoChoices(plan, T)
-  check('YT8 고를 목록: 늦음 → 놓치면 끝 → 날짜 순 · 일정표 일 수와 같음', ch.length === plan.total && ch[0].item.late && ch[1].item.hard && ch.slice(2).every((c, i, a) => i === 0 || a[i - 1].todo.dueDate <= c.todo.dueDate), ch.map((c) => c.todo.content))
+  check('YT8 고를 목록: 늦음 → 놓치면 끝 → 날짜 순 → 세무서에 내는 날(D-1084) · 일정표 일 수와 같음', ch.length === plan.total && ch[0].item.late && ch[1].item.hard && ch.slice(2).every((c, i, a) => i === 0 || (!a[i - 1].item.office && c.item.office) || (Boolean(a[i - 1].item.office) === Boolean(c.item.office) && a[i - 1].todo.dueDate <= c.todo.dueDate)), ch.map((c) => c.todo.content))
 }
 
 /* D-958 기업마당 받아오기 주소 꼴 — 아무 값이나 붙여 캐시를 건너뛰며 키 한도를 바닥내지 못하게 */

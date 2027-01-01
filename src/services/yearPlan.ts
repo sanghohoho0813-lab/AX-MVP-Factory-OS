@@ -9,7 +9,10 @@
  *  3. 먼저 제안할 것(buildInsights 의 가능성 높음 · 검토해 볼 만함) — 이번 달에 시작할 일.
  *     세액공제 · 감면이 걸린 판정은 신고 달(법인 3월 31일 · 개인 5월 31일 — 12월 결산 기준)에 '반영 확인'.
  *     판정에 'n년분 경정청구' 가 있으면 그 경정청구 마감(법정신고기한 뒤 5년 — 국세기본법 제45조의2)이 12개월 안이면 '놓치면 끝나는 기한'.
- *     정책자금이 제안이면 다음 1월에 '새해 융자 공고 확인'(해마다 연초 — 짐작한 때로 표시).
+ *     정책자금이 제안이면 그해 공고의 실제 접수일(D-1084 — 진단 화면 · 목록과 같은 `kosmeClients` 판정) · 다음 해 공고 · 첫 신청은 짐작한 때로.
+ *     곧 넘는 문턱(`Insight.soon`)은 그날에 — 고객에게 해도 되는 글(`soon.customer`)이 있을 때만(대표 나이 문턱은 비어 있다).
+ *  4. D-1084 해마다 돌아오는 날(`yearDates` — 부가세 · 법인세/종합소득세 · 중간예납 · 총회 · 새 재무제표 · 결산 전) — 법 조문으로 확인한 날만.
+ *  글은 고객 말로(`customerLine`) — '직원 수만 넣으면 바로 판정돼요' 같은 우리 화면 말이 종이에 찍히지 않게.
  *  선정 · 승인을 약속하지 않는다. 짐작한 때(해마다 · 결산 기준)는 approx 로 표시해 '확인' 이라고 쓴다.
  */
 import type { ClientOpsRecord } from '../types/clientOps'
@@ -19,8 +22,17 @@ import type { GrantMatch } from './grants/grantMatch'
 import { buildClientSchedule, type ScheduleEvent } from './clientOpsSchedule'
 import { businessTypeOf } from '../tools/shared/clientPrefill'
 import { expectedRetryMonth, isRetryable, retryHits } from './grants/grantRetry'
+import { customerAction, customerLine, customerText } from './customerLine'
+import { usableFactValue } from './customerFacts'
+import { filingDate, refundDeadline, yearDatesOf } from './yearDates'
+import { vatTraceOf } from './yearDocs'
+import { kosmeClients } from './kosmeClients'
+import { KOSME_FIRST_ROUNDS, KOSME_SOURCE, KOSME_YEAR } from '../tools/policyFunding/kosme/notice2027'
+import { kosmeInYear, kosmeOpensText, kosmeRoundOf } from '../tools/policyFunding/kosme/judge'
+import { SEMAS_FUNDS, SEMAS_SOURCE, type SemasFundKey } from '../tools/policyFunding/semas/notice2027'
+import { semasInYear } from '../tools/policyFunding/semas/judge'
 
-export type YearItemKind = 'deadline' | 'grant' | 'propose' | 'tax'
+export type YearItemKind = 'deadline' | 'grant' | 'propose' | 'tax' | 'care'
 
 export interface YearItem {
   id: string
@@ -37,6 +49,8 @@ export interface YearItem {
   late: boolean
   /** 짐작한 때(해마다 · 12월 결산 기준) — '확인' 이라고 쓴다 */
   approx: boolean
+  /** 세무서에 내는 날 — 할 일로 미리 골라 두지 않는다 */
+  office?: boolean
   /** 화면에서 누르면 갈 곳(종이에는 없음) */
   path: string
 }
@@ -83,18 +97,53 @@ function customerEvent(e: ScheduleEvent): boolean {
   return true
 }
 
-/** 신고 달 — 법인 3월 31일 · 개인 5월 31일(12월 결산 기준). from 이후 첫 번째 */
-function filingDate(type: '' | 'individual' | 'corporation', from: string): { date: string; name: string } {
-  const md = type === 'individual' ? '05-31' : '03-31'
-  const name = type === 'individual' ? '종합소득세 신고' : type === 'corporation' ? '법인세 신고' : '법인세 · 종합소득세 신고'
-  const y = Number(from.slice(0, 4))
-  const date = `${y}-${md}` >= from ? `${y}-${md}` : `${y + 1}-${md}`
-  return { date, name }
-}
+export { refundDeadline }
 
-/** 'n년분 경정청구' → 그해 분 경정청구 마감(법정신고기한 뒤 5년 · 12월 결산 기준) */
-export function refundDeadline(year: number, type: '' | 'individual' | 'corporation'): string {
-  return `${year + 6}-${type === 'individual' ? '05-31' : '03-31'}`
+/**
+ * D-1084 정책자금 신청하는 때 — 그해 공고에서 확인한 날만(중진공 첫 신청 · 소상공인 자금이 열리는 날), 그 뒤는 '매월 초' 라고만.
+ * 맞는 자금인지는 진단 화면 · 목록과 같은 판정(`kosmeClients`)을 읽는다. 그 자금 신청을 이미 잡아 두었으면 그 건의 기한이 말한다.
+ */
+function fundDates(record: ClientOpsRecord, today: string, start: string, endYm: string): { id: string; date: string; month: string; title: string; detail: string; approx?: boolean }[] {
+  const out: { id: string; date: string; month: string; title: string; detail: string; approx?: boolean }[] = []
+  const going = record.fundingApplications.filter((a) => a.status !== 'rejected' && a.status !== 'given_up').map((a) => a.programName)
+  const started = (name: string) => going.some((g) => g.includes(name))
+  const day = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`
+
+  const k = kosmeInYear(today) ? kosmeClients([record], today, 'kosme').open[0] : undefined
+  if (k?.fund && !started(k.fund)) {
+    const address = usableFactValue(record, 'businessAddress')
+    const round = kosmeRoundOf(address)
+    const last = round?.to ?? KOSME_FIRST_ROUNDS.metro.to
+    if (today <= last) {
+      const from = round && today < round.from ? round.from : ''
+      out.push({
+        id: 'pf:kosme',
+        date: from || (round?.to ?? ''),
+        month: ymOf(last),
+        title: round ? `중진공 ${k.fund} 첫 신청(${md(round.from)} ~ ${md(round.to)})` : `중진공 ${k.fund} 첫 신청`,
+        detail: round ? '누리집에서 대표님이 직접 · 그 뒤로는 매월 초' : kosmeOpensText(today),
+      })
+    } else {
+      const month = addMonths(start, 1)
+      if (month < endYm && Number(month.slice(0, 4)) === KOSME_YEAR) out.push({ id: 'pf:kosme', date: '', month, title: `중진공 ${k.fund} 신청`, detail: '신청은 매월 초 · 날짜는 중진공 누리집에서 확인해요', approx: true })
+    }
+  }
+  const s = semasInYear(today) ? kosmeClients([record], today, 'semas').open[0] : undefined
+  if (s?.fundKey && !started(s.fund)) {
+    const on = SEMAS_FUNDS[s.fundKey as SemasFundKey]?.opensOn ?? ''
+    if (on >= today) out.push({ id: 'pf:semas', date: on, month: ymOf(on), title: `소상공인 ${s.fund} 접수 시작`, detail: '예산이 다 쓰이면 끝나요 · 서류를 미리' })
+  }
+
+  // 다음 해 — 공고는 12월, 첫 신청은 1월(2027년분이 그랬다). 날짜는 그해 공고에서
+  for (let i = 0; i < 12; i += 1) {
+    const month = addMonths(start, i)
+    const next = Number(month.slice(0, 4)) + 1
+    if (month.endsWith('-12') && next !== KOSME_YEAR)
+      out.push({ id: 'pf:notice', date: '', month, title: `${next}년 정책자금 공고`, detail: `${KOSME_YEAR}년 공고는 ${day(KOSME_SOURCE.on)}(중진공) · ${Number(SEMAS_SOURCE.on.slice(8))}일(소상공인)에 나왔어요`, approx: true })
+    if (month.endsWith('-01') && i > 0)
+      out.push({ id: 'pf:new-year', date: '', month, title: '새해 정책자금 첫 신청', detail: '연초에 그해 예산이 열려요 · 서류를 미리', approx: true })
+  }
+  return out
 }
 
 const TAX_KEYS = new Set(['startup-tax', 'labcare', 'employment'])
@@ -105,7 +154,7 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
   const inWindow = (d: string) => d >= `${start}-01` && ymOf(d) < endYm
   const type = businessTypeOf(record)
   const items: YearItem[] = []
-  const push = (x: Omit<YearItem, 'month' | 'late' | 'approx' | 'path' | 'hard'> & Partial<Pick<YearItem, 'late' | 'approx' | 'path' | 'hard'>> & { month?: string }) =>
+  const push = (x: Omit<YearItem, 'month' | 'late' | 'approx' | 'path' | 'hard'> & Partial<Pick<YearItem, 'late' | 'approx' | 'path' | 'hard' | 'office'>> & { month?: string }) =>
     items.push({ late: false, approx: false, path: '', hard: false, ...x, month: x.month ?? ymOf(x.date) })
 
   // 1. 기한 — 지난 것은 30일 안 · 안 끝낸 것만 이번 달 맨 위로
@@ -202,10 +251,14 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
       month: start,
       kind: 'propose',
       // 할 일 문장이 없는 제안은 제목을 짧게('연구소 검토') — 긴 판정 문장은 아래 한 줄로
-      title: p.action ? clip(p.action, 60) : `${p.label} 검토`,
-      detail: [p.amount ?? '', p.action ? '' : clip(p.headline, 70)].filter(Boolean).join(' · '),
+      // D-1084 글은 고객 말로 — 우리 화면 안내('… 넣으면 바로 판정돼요')는 종이에 쓰지 않는다
+      title: clip(customerAction(p.action), 60) || `${p.label} 검토`,
+      detail: [p.amount ? customerText(p.amount) : '', customerAction(p.action) ? '' : clip(customerLine(p.headline), 70)].filter(Boolean).join(' · '),
       path: p.openPath,
     })
+    // D-1084 곧 넘는 문턱은 그날에 — 고객에게 해도 되는 글이 있을 때만(대표 나이 문턱은 비어 있다)
+    if (p.soon?.customer && inWindow(p.soon.on) && p.soon.on >= today)
+      push({ id: `sn:${p.key}`, date: p.soon.on, kind: 'propose', title: `${p.soon.customer.replace(/^20\d{2}\.\d{1,2}\.\d{1,2}\s+/, '')} ${p.label} 검토`, detail: '이날이 지나면 조건이 달라져요', path: p.openPath })
     const refund = /(\d{4})년분\s*경정청구/.exec(`${p.action ?? ''} ${p.headline}`)
     if (refund) {
       const due = refundDeadline(Number(refund[1]), type)
@@ -214,15 +267,38 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
     }
     if (TAX_KEYS.has(p.key) && (p.key !== 'employment' || /세액공제/.test(`${p.action ?? ''} ${p.headline} ${p.detail}`))) taxBits.push(p.key === 'startup-tax' ? '창업감면' : p.key === 'labcare' ? '연구개발비 세액공제' : '통합고용세액공제')
   }
-  if (taxBits.length) {
-    const f = filingDate(type, today)
-    if (inWindow(f.date))
-      push({ id: 'tx:filing', date: f.date, kind: 'tax', title: `${f.name} — 반영 확인: ${[...new Set(taxBits)].join(' · ')}`, detail: '신고서에 빠지지 않게 세무사와 미리 맞춰요', approx: true })
+  const filing = filingDate(type, today)
+  if (inWindow(filing.date) && (taxBits.length || type)) {
+    const bits = [...new Set(taxBits)]
+    push({
+      id: bits.length ? 'tx:filing' : 'yd:filing',
+      date: filing.date,
+      kind: 'tax',
+      title: bits.length ? `${filing.name} — 반영 확인: ${bits.join(' · ')}` : filing.name,
+      detail: bits.length ? '신고서에 빠지지 않게 세무사와 미리' : type === 'individual' ? '성실신고확인 대상이면 6월 30일까지예요' : '작년 결산으로 신고해요 · 신고 전에 재무제표를 함께 봐요',
+      approx: bits.length > 0 || type !== 'individual',
+      office: bits.length === 0,
+    })
   }
-  if (picks.some((p) => p.key === 'policy-funding') && Number(start.slice(5, 7)) !== 1) {
-    const jan = `${Number(start.slice(0, 4)) + 1}-01`
-    if (jan < endYm) push({ id: 'pf:new-year', date: '', month: jan, kind: 'propose', title: '새해 정책자금 융자 공고 확인', detail: '해마다 연초에 그해 융자 계획이 공고돼요 — 예산이 열리면 바로 낼 수 있게 서류를 미리', approx: true, path: picks.find((p) => p.key === 'policy-funding')?.openPath ?? '' })
-  }
+
+  const fund = picks.find((p) => p.key === 'policy-funding')
+  if (fund) for (const x of fundDates(record, today, start, endYm)) push({ ...x, kind: 'propose', path: fund.openPath })
+
+  // 4. 해마다 돌아오는 날
+  const trace = vatTraceOf(record)
+  for (const d of yearDatesOf(
+    {
+      type,
+      companyName: record.companyName,
+      industry: `${record.industry ?? ''} ${record.businessCategory ?? ''} ${record.businessItem ?? ''}`.trim(),
+      establishedAt: usableFactValue(record, 'establishedAt'),
+      vatSeen: trace.seen,
+      vatFreeSeen: trace.exempt,
+    },
+    today,
+    endYm,
+  ))
+    push({ ...d, id: `yd:${d.id}`, kind: d.office ? 'tax' : 'care' })
 
   // 달마다 — 늦음 → 날짜순 → 달 안 아무 때나
   const months: YearMonth[] = []
@@ -242,7 +318,7 @@ export function buildYearPlan(record: ClientOpsRecord, insights: readonly Insigh
     total: items.length,
     hardCount: items.filter((x) => x.hard).length,
     notes: [
-      '날짜는 공고 · 서류 · 등기에 적힌 기한이에요. \'확인\' 이라고 쓴 때는 해마다 비슷한 때(12월 결산 기준)라 공고 · 세무사와 한 번 더 확인해요.',
+      '날짜는 공고 · 서류 · 등기 · 세법에 적힌 날이에요. \'확인\' 이라고 쓴 때는 해마다 비슷한 때이거나 12월 결산으로 본 날이라 공고 · 세무사와 한 번 더 확인해요.',
       '선정 · 승인 · 환급을 약속하는 일정이 아니에요.',
     ],
   }
@@ -325,7 +401,7 @@ export function yearTodoOf(x: YearItem, companyName: string, today: string): Yea
     content = `${co} · ${x.title}`
   }
   const soon = x.month <= monthAdd(today.slice(0, 7), 1)
-  return { itemId: x.id, content, dueDate: due, preselect: x.hard || x.late || soon }
+  return { itemId: x.id, content, dueDate: due, preselect: !x.office && (x.hard || x.late || soon) }
 }
 
 /** 고를 목록 — 놓치면 끝 · 늦음 먼저, 그다음 날짜 순(같은 글은 한 번) */
@@ -340,6 +416,7 @@ export function yearTodoChoices(p: YearPlan, today: string): { item: YearItem; t
       out.push({ item: x, todo })
     }
   }
-  const rank = (c: { item: YearItem }) => (c.item.late ? 0 : c.item.hard ? 1 : 2)
+  // 세무서에 내는 날은 세무사가 하는 일 — 걸 수는 있지만 맨 뒤에
+  const rank = (c: { item: YearItem }) => (c.item.late ? 0 : c.item.hard ? 1 : c.item.office ? 3 : 2)
   return out.sort((a, b) => rank(a) - rank(b) || a.todo.dueDate.localeCompare(b.todo.dueDate))
 }

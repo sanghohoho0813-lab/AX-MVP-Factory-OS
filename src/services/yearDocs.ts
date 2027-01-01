@@ -17,7 +17,7 @@ import { contractStageOf, type ClientOpsRecord, type DocRequest } from '../types
 import { withActivity } from './clientOpsActivity'
 import { documentStatus } from './clientOpsAlerts'
 import { allDocumentMetas } from './clientOpsDocuments'
-import { readFact } from './customerFacts'
+import { customFactValue, readFact } from './customerFacts'
 import { customerWho } from './customerWho'
 import { awaitedNames, newDocRequest, requestProgress, requestSentText, slotsFor, withDocRequest } from './docRequests'
 import { GREET_WORD } from './greetMark'
@@ -57,6 +57,15 @@ function cameSince(record: ClientOpsRecord, label: string, since: string): boole
 }
 const everHad = (record: ClientOpsRecord, label: string): boolean => slotsFor(record, label).some((k) => record.documents[k]?.received)
 
+/** 부가세를 내는 곳인가 — 받은 서류의 자취로만(면세사업자 서류 · 부가세 증명 · 부가세 신고서). 둘 다 아니면 모른다 */
+export function vatTraceOf(record: ClientOpsRecord): { exempt: boolean; seen: boolean } {
+  const source = readFact(record, 'revenue')?.source
+  return {
+    exempt: source === 'siteReport' || everHad(record, '면세사업자 수입금액증명') || everHad(record, '사업장현황신고서'),
+    seen: source === 'vatCertificate' || everHad(record, '부가가치세 과세표준증명') || !!customFactValue(record, '부가세 신고 매출'),
+  }
+}
+
 /** 지난해 것이 없는 서류 — 부탁해 두고 기다리는 것은 뺀다 */
 export function yearDocsOf(record: ClientOpsRecord, today: string): YearDoc[] {
   const y = Number(today.slice(0, 4))
@@ -83,7 +92,7 @@ export function yearDocsOf(record: ClientOpsRecord, today: string): YearDoc[] {
   if (!rosterFresh && ((count ?? 0) > 0 || everHad(record, '가입자 명부')))
     add({ id: 'roster', label: '4대보험 사업장 가입자 명부', of: md < '04-01' ? `${last}년 12월 말 기준` : '최근 것', where: '4대사회보험 정보연계센터(4insure.or.kr)에서 출력 · 회사 급여 담당자나 세무사 사무실에 말씀하셔도 됩니다' })
 
-  const exempt = readFact(record, 'revenue')?.source === 'siteReport' || everHad(record, '면세사업자 수입금액증명') || everHad(record, '사업장현황신고서')
+  const exempt = vatTraceOf(record).exempt
   if (sales < last && (corp ? md < '04-01' : md < '07-01')) {
     const late = md < '02-15'
     if (exempt && !corp) {
