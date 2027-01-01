@@ -94,6 +94,7 @@ const CretopWorkbench = lazy(() => import('../../tools/cretop/CretopWorkbench').
 const SalesJourneyCard = lazy(() => import('../../components/sales/SalesJourneyCard').then((m) => ({ default: m.SalesJourneyCard })))
 const DirectPickPanel = lazy(() => import('../../components/sales/DirectPickPanel').then((m) => ({ default: m.DirectPickPanel })))
 const CretopFollowUp = lazy(() => import('../../components/sales/CretopFollowUp').then((m) => ({ default: m.CretopFollowUp })))
+const MeetingYearNews = lazy(() => import('../../components/sales/MeetingYearNews'))
 const MeetingGrantTalk = lazy(() => import('../../components/grants/MeetingGrantTalk').then((m) => ({ default: m.MeetingGrantTalk })))
 
 /** D-167: 1차 미팅 준비 방법 — 고른 쪽을 이 브라우저에 남긴다(크레탑을 안 쓰는 사람은 매번 고르지 않게) */
@@ -1107,6 +1108,8 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
               )}
 
               {(round === 2 || round === 3) && <LaterRoundPlan record={record} item={item} round={round} onGoFirst={() => setRound(1)} onOffer={customer ? () => offer.open(record) : undefined} />}
+
+              {round !== 0 && !ahead && <Suspense fallback={null}><MeetingYearNews record={record} today={today} /></Suspense>}
 
               {round !== 0 && !ahead && <MeetingRecorder
                   key={`${record.id}-${round}`}

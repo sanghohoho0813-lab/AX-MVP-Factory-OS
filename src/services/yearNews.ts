@@ -15,7 +15,7 @@ import type { ClientOpsRecord } from '../types/clientOps'
 export const NEWS_YEAR = 2027
 export const NEWS_CHECKED_ON = '2027-01-01'
 
-export type NewsId = 'minwage' | 'insure' | 'freelance' | 'kosme' | 'semas' | 'childcare' | 'startup' | 'succession' | 'treasury'
+export type NewsId = 'minwage' | 'insure' | 'freelance' | 'kosme' | 'semas' | 'childcare' | 'startup' | 'succession' | 'treasury' | 'aijob'
 
 export interface NewsFact {
   id: NewsId
@@ -110,6 +110,21 @@ export const NEWS: readonly NewsFact[] = [
     lines: ['회사가 자기주식을 사면 사는 목적과 상관없이 판 사람의 이익을 배당으로 과세', '예전처럼 양도소득으로 보는 것은 회사가 아닌 다른 사람에게 팔 때', '작년까지 회사가 산 것은 예전 기준 그대로'],
     source: '소득세법 제17조(법률 제22151호)',
   },
+  {
+    id: 'aijob',
+    name: '청년 AI 채용',
+    topic: '청년 AI 첫 일자리, 기업 신청 1월 21일까지',
+    head: 'AI 일을 맡길 청년을 뽑는 회사에 인건비를 주는 사업이 1월 21일까지 신청을 받아요',
+    lines: [
+      '기업 신청은 1월 6일 ~ 21일 18시 — HRD4U(hrd4u.or.kr/youthfirstjob)에서',
+      '직원 10명 이상 1,000명 미만인 회사, AI 솔루션을 만들거나 파는 회사는 5명부터',
+      'AI 훈련을 마친 청년 한 명에 월 최대 225만 원 + 멘토수당 10만 원(월급은 225만 원 이상)',
+      '근무 시작은 5월 1일 또는 7월 1일 · 500곳 안팎을 심사로 고른다',
+    ],
+    source: '한국산업인력공단 2027년 청년 AI 첫 일자리 경력지원 공고(2026.12.29)',
+    until: '2027-01-21',
+    later: { after: '2027-01-21', head: '청년 AI 첫 일자리 사업의 기업 신청은 1월 21일에 끝났어요', drop: 0 },
+  },
 ]
 export const newsOf = (id: NewsId): NewsFact => NEWS.find((n) => n.id === id) ?? NEWS[0]
 
@@ -132,10 +147,10 @@ export const newsNow = (today: string): NewsFact[] => NEWS.filter((n) => live(n,
 /* ------------------------------------------------------------------ */
 
 /** 고객 글에 넣을 수 있는 것 — 보이는 차례. 세무 · 승계 이야기는 글이 아니라 만나서(민감한 말은 글에 쓰지 않는다) */
-export const TELL_ORDER = ['minwage', 'insure', 'freelance', 'kosme', 'semas', 'childcare'] as const
+export const TELL_ORDER = ['minwage', 'insure', 'freelance', 'kosme', 'semas', 'aijob', 'childcare'] as const
 export type TellId = (typeof TELL_ORDER)[number]
 /** 처음에는 꺼 둔 것 — 누구에게나 걸리는 이야기가 아니다 */
-export const TELL_OFF: ReadonlySet<TellId> = new Set(['childcare'])
+export const TELL_OFF: ReadonlySet<TellId> = new Set(['childcare', 'aijob'])
 
 const workOf = (r: ClientOpsRecord): string => [r.industry, r.businessCategory, r.businessItem].filter(Boolean).join(' ')
 const headsOf = (r: ClientOpsRecord): number | null => {
@@ -153,6 +168,13 @@ const smallShop = (r: ClientOpsRecord): boolean | null => {
 /** 정책자금 공고가 빼는 업종이 또렷한 곳 — 접수일을 알려 드릴 까닭이 없다 */
 const NO_FUND = /병원|의원|한의원|치과|약국|변호사|법무|세무|회계|노무|변리|부동산|임대|금융|보험|대부|유흥|주점|단란|사행|골프장|안마/
 
+/** AI 솔루션을 만들거나 파는 곳으로 보이는가 — 직원 5명부터 신청할 수 있다(공고 2. 신청 자격 ①) */
+const AI_MAKER = /인공지능|(?<![a-z])AI(?![a-z])|소프트웨어|솔루션|플랫폼|응용\s*프로그램/i
+const aiJobSize = (r: ClientOpsRecord): boolean => {
+  const n = headsOf(r)
+  return n !== null && n < 1000 && n >= (AI_MAKER.test(workOf(r)) ? 5 : 10)
+}
+
 /** 이 업체에 해당되는 것 — 모르는 것은 '있으시면' 으로 쓸 수 있을 때만 남긴다 */
 export function newsFor(r: ClientOpsRecord, today: string): TellId[] {
   const staff = !noStaff(r)
@@ -164,6 +186,7 @@ export function newsFor(r: ClientOpsRecord, today: string): TellId[] {
     // 규모를 모르면 두 자금을 모두 늘어놓지 않는다
     if (id === 'kosme') return fund && small === false
     if (id === 'semas') return fund && small === true
+    if (id === 'aijob') return aiJobSize(r)
     return true
   })
 }
@@ -195,6 +218,8 @@ export function tellLine(id: TellId, r: ClientOpsRecord, today: string): string 
     case 'semas':
       if (today > '2027-01-26') return '소상공인 정책자금 — 올해 신청이 시작됐습니다. 예산이 다 쓰이면 일찍 닫힐 수 있습니다.'
       return '소상공인 정책자금 — 대환대출 · 일시적경영애로자금은 1월 4일, 신용취약 · 재도전 자금은 1월 11일, 성장촉진자금은 1월 26일부터 신청을 받습니다.'
+    case 'aijob':
+      return `청년 AI 채용 — AI 일을 맡길 청년을 새로 뽑으실 계획이 있으시면, 인건비를 지원하는 사업이 ${today < '2027-01-06' ? '1월 6일부터 21일 오후 6시까지' : '1월 21일 오후 6시까지'} 기업 신청을 받습니다.`
     case 'childcare':
       return '육아휴직 — 올해 시작하는 남성 직원 육아휴직은 사업장의 세 번째까지 회사가 받는 지원금이 월 20만 원 더 나옵니다.'
   }
@@ -217,11 +242,11 @@ export const newsTopicSeason = (today: string): boolean => newsInYear(today) && 
 
 /** 관심 분야 묶음마다 먼저 내밀 것 */
 const FIELD_NEWS: Readonly<Record<string, readonly NewsId[]>> = {
-  gov_money: ['kosme', 'semas', 'childcare'],
+  gov_money: ['kosme', 'semas', 'aijob', 'childcare'],
   tax: ['freelance', 'startup', 'treasury'],
   corp: ['succession', 'treasury', 'startup'],
   cert: ['kosme', 'startup'],
-  hr: ['minwage', 'insure', 'childcare'],
+  hr: ['minwage', 'aijob', 'insure', 'childcare'],
   finance: ['semas', 'kosme'],
 }
 /** 분야를 돌아가며 하나씩 → 누구나 찾는 것(최저임금 · 4대보험 · 프리랜서) → 나머지 */
@@ -257,6 +282,7 @@ export const newsFactLines = (n: NewsFact): string => `${NEWS_YEAR}년 기준(�
 /* ------------------------------------------------------------------ */
 
 const WORDS: Readonly<Record<NewsId, RegExp>> = {
+  aijob: /청년\s*(?:AI|에이아이|인공지능)|(?:AI|에이아이|인공지능)\s*(?:첫\s*)?일자리|청년\s*첫\s*일자리/i,
   minwage: /최저\s*(?:임금|시급)/,
   insure: /4대\s*보험|사대\s*보험|국민\s*연금|고용\s*보험|장기\s*요양|건강\s*보험|실업\s*급여/,
   freelance: /프리랜서|원천\s*(?:징수|세)|3\.3\s*(?:%|퍼센트|프로)|2\.2\s*(?:%|퍼센트|프로)/,

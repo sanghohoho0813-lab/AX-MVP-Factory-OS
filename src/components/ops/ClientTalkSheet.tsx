@@ -27,6 +27,7 @@ import { QuickCapture } from '../journal/QuickCapture'
 import { createJournalEntry } from '../../services/journalService'
 import { applyTalk, hasTalk, talkFound } from '../../services/homeAsk/talkApply'
 import { nowIso, todayLocalDate } from '../../lib/appClock'
+import { talkNews } from '../../services/talkNews'
 import { recordRequestSent } from '../../services/docRequests'
 import { uploadHintLines } from '../../services/uploadHint'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
@@ -435,7 +436,7 @@ export function ClientTalkSheet({
   memo?: TalkMemoTarget
 }) {
   const { showToast } = useToast()
-  const script = useMemo(() => meetingScript(record, insights), [record, insights])
+  const script = useMemo(() => meetingScript(record, insights, talkNews(record, todayLocalDate()).map((n) => n.say)), [record, insights])
   // 탭: 미팅 순서 + 먼저 제안할 것(같은 순서) + 눌러서 연 모듈(제안 밖이면 맨 뒤에)
   const tabs = useMemo<Tab[]>(() => {
     const list: Tab[] = [{ id: 'script', label: '미팅 순서', card: null, ins: null }]

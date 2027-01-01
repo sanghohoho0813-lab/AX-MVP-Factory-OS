@@ -1,7 +1,7 @@
 /**
  * qa:yearnews — 올해 달라진 것(D-1079 · 연습 모드 · 외부 발송 0 · AI 는 진짜 서버 함수 대신 보낸 자료만 본다).
  *
- *   YN1 오늘(1/12) '올해 달라진 것 안내 n분' → 창: 무엇을 알릴지 칩(곳 수) · 처음에는 육아휴직만 꺼진 채 · 해당되는 것이 없는 분은 목록에 없음
+ *   YN1 오늘(1/12) '올해 달라진 것 안내 n분' → 창: 무엇을 알릴지 칩(곳 수) · 처음에는 육아휴직 · 청년 AI 채용만 꺼진 채 · 해당되는 것이 없는 분은 목록에 없음
  *   YN2 한 분씩 — 22명 제조업은 중소기업 정책자금 · 3명 음식점은 소상공인 정책자금 · 직원 0명은 최저임금 없음 · 판정 · 예상 금액 0
  *   YN3 칩을 끄면 글에서 빠지고 새로 고쳐도 그대로 · [보냈어요] → 업체 기록 · 활동 기록 → [되돌리기]
  *   YN4 새해 인사가 남아 있으면(1/5) 인사가 먼저 · 다 보냈으면 제도 안내 · 3월에는 칩 0
@@ -33,7 +33,7 @@ const base = (id, name, who, phone, over = {}) => ({
   contract: { signedAt: '2026-03-02', kind: 'service' }, services: {}, documents: {}, fees: [], activity: [], createdAt: at(300), updatedAt: at(0), ...over,
 })
 const CLIENTS = [
-  base('c_a', '한솔테크(주)', '박한솔', '010-1111-2222', { industry: '금속가공 제조업', employeeCount: '22', businessAddress: '경남 창원시 성산구 공단로 1' }),
+  base('c_a', '한솔테크(주)', '박한솔', '010-1111-2222', { industry: '금속가공 제조업', employeeCount: '22', businessAddress: '경남 창원시 성산구 공단로 1', representativeBirth: '1962-05-01', establishedAt: '2011-03-02' }),
   base('c_b', '두리분식', '김두리', '010-2222-3333', { industry: '음식점업', employeeCount: '3', businessAddress: '서울 마포구 1' }),
   base('c_c', '혼자상사', '이혼자', '010-3333-4444', { industry: '도소매업', employeeCount: '0' }),
   base('c_d', '새봄약국', '정새봄', '010-4444-5555', { industry: '약국', employeeCount: '2' }),
@@ -95,7 +95,7 @@ for (const width of [390, 1440]) {
   await sheet(page).waitFor()
   const chips = (await page.getByTestId('greet-tell').innerText()).replace(/\s+/g, ' ')
   check(`YN1 알릴 것 칩 · 곳 수(${width})`, /최저임금 3곳/.test(chips) && /프리랜서 원천징수 4곳/.test(chips) && /중소기업 정책자금 1곳/.test(chips) && /소상공인 정책자금 2곳/.test(chips), chips)
-  check(`YN1 육아휴직만 꺼진 채(${width})`, (await page.getByTestId('greet-tell').locator('[aria-pressed=false]').count()) === 1 && (await page.getByTestId('greet-tell-childcare').getAttribute('aria-pressed')) === 'false')
+  check(`YN1 육아휴직 · 청년 AI 채용만 꺼진 채(${width})`, (await page.getByTestId('greet-tell').locator('[aria-pressed=false]').count()) === 2 && (await page.getByTestId('greet-tell-childcare').getAttribute('aria-pressed')) === 'false' && (await page.getByTestId('greet-tell-aijob').getAttribute('aria-pressed')) === 'false')
   check(`YN6 창 넘침 0 · 작은 단추 0(${width})`, (await over(page)) <= 0 && (await small(dialog(page))).length === 0, await small(dialog(page)))
   await shot(page, `${width}-02-list`)
   const t = await allTexts(page)
@@ -163,7 +163,7 @@ for (const width of [390, 1440]) {
   check(`YN5 최저임금 한 장 — 숫자 · 출처(${width})`, ['10,700원', '2,236,300원', '제2026-60호'].every((x) => one.includes(x)), one)
   await shot(page, `${width}-04-ask`)
   const list = await ask('올해 뭐 달라졌어')
-  check(`YN5 올해 달라진 것 모두(${width})`, /9가지/.test(list) && /가업승계/.test(list) && /프리랜서/.test(list), list)
+  check(`YN5 올해 달라진 것 모두(${width})`, /10가지/.test(list) && /가업승계/.test(list) && /프리랜서/.test(list), list)
   await shot(page, `${width}-05-list`)
   const mine = await ask('한솔테크에 해당되는 올해 달라진 거 뭐야')
   check(`YN5 그 업체 문구(${width})`, mine.includes('한솔테크') && mine.includes('10,700원') && /복사/.test(mine), mine)
@@ -171,6 +171,40 @@ for (const width of [390, 1440]) {
   check(`YN6 말 화면 넘침 0(${width})`, (await over(page)) <= 0)
   await page.goto(`${BASE}/?ask=${encodeURIComponent('고객들한테 올해 달라진 거 알려 주자')}`)
   check(`YN5 고객에게 알리자 → 창(${width})`, await sheet(page).waitFor({ timeout: 15_000 }).then(() => true, () => false))
+  await ctx.close()
+}
+
+/* ---------------- D-1087 만나서 할 말 ---------------- */
+for (const width of [390, 1440]) {
+  const lead = (id, name, who, extra) => base(id, name, who, '010-7777-8888', { contract: {}, status: 'lead', sales: { stage: 'meeting1', leadSource: '', meetings: [] }, ...extra })
+  const { ctx, page } = await open(width, DAY, [
+    lead('c_m', '한솔정밀(주)', '박한솔', { industry: '금속가공 제조업', employeeCount: '22', businessAddress: '경남 창원시 1', representativeBirth: '1962-05-01', establishedAt: '2011-03-02', decided: { 'scn.loan': { a: 'yes', at: at(3) } } }),
+    lead('c_n', '새싹상사', '이새싹', { industry: '도소매업', employeeCount: '0' }),
+  ])
+  await page.goto(`${BASE}/sales/meeting?client=c_m&round=1`)
+  const box = page.getByTestId('prep-news')
+  await box.waitFor({ timeout: 15_000 })
+  const head = (await box.innerText()).replace(/\s+/g, ' ')
+  check(`YN7 미팅 준비 — 접힌 한 줄(${width})`, /올해 달라진 것 4가지/.test(head) && !/6월 30일/.test(head), head)
+  await box.getByRole('button').first().click()
+  await page.waitForTimeout(250)
+  const body = (await box.innerText()).replace(/\s+/g, ' ')
+  check(`YN7 펼치면 읽을 말 — 승계 갈림길 · 자기주식 · 청년 AI 채용 1/21 · 정책자금(${width})`, ['6월 30일이 갈림길', '배당으로 보고 과세', '1월 21일 오후 6시까지', '매월 초'].every((x) => body.includes(x)) && !/습니다|가능성|예상/.test(body), body)
+  check(`YN7 넘침 0 · 작은 단추 0(${width})`, (await over(page)) <= 0 && (await small(box)).length === 0, await small(box))
+  await box.scrollIntoViewIfNeeded()
+  await shot(page, `${width}-07-prep`)
+  await page.getByTestId('prep-news-copy').click()
+  check(`YN7 [할 말 복사] = 보이는 말(${width})`, await until(async () => (await page.evaluate(() => navigator.clipboard.readText())).split('\n').filter((l) => l.startsWith('· ')).length === 4))
+  await page.goto(`${BASE}/ops/clients/c_m?tab=smart&talk=1`)
+  const sec = page.locator('[data-testid="talk-script-section"][data-id="news"]')
+  await sec.waitFor({ timeout: 15_000 })
+  check(`YN7 말하기 대본 — 같은 네 줄 · 여쭤볼 것 다음(${width})`, (await sec.locator('li').count()) === 4 && (await page.locator('[data-testid="talk-script-section"]').nth(2).getAttribute('data-id')) === 'news', await sec.innerText())
+  await sec.scrollIntoViewIfNeeded()
+  await shot(page, `${width}-08-talk`)
+  await page.goto(`${BASE}/sales/meeting?client=c_n&round=1`)
+  await page.getByTestId('prep-news').waitFor({ timeout: 15_000 })
+  const small1 = (await page.getByTestId('prep-news').innerText()).replace(/\s+/g, ' ')
+  check(`YN7 직원 없는 개인 — 급여 · 승계 이야기 0(${width})`, !/가업승계|급여|자기주식|청년/.test(small1) && /프리랜서/.test(small1), small1)
   await ctx.close()
 }
 

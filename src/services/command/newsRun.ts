@@ -3,6 +3,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { greetRows, newsSeason } from '../greeting'
 import { NEWS_CHECKED_ON, NEWS_YEAR, newsAt, newsFor, newsNow, newsOf, newsSource, tellLine } from '../yearNews'
 import { newsHeard, type NewsAsk } from './newsCommand'
+import { talkNews } from '../talkNews'
 import type { CommandResult } from './types'
 
 const TELL = { label: '고객에게 알리기', path: '/?greet=law' }
@@ -13,11 +14,14 @@ export function newsResult(ask: NewsAsk, today: string, client: ClientOpsRecord 
     const lines = newsFor(client, today).map((id) => tellLine(id, client, today))
     const season = newsSeason(today)
     const text = season ? (greetRows([client], season, today, sender)[0]?.text ?? '') : ''
+    // D-1087 보내는 글에는 쓰지 않는 것(승계 · 자기주식)은 만나서 할 말로 — 줄에만(보낼 문구 · AI 0)
+    const talk = talkNews(client, today).filter((n) => n.id === 'succession' || n.id === 'treasury')
+    const meet = talk.map((n) => ({ label: `만나서 · ${n.name}`, value: n.say }))
     return {
       ...base,
-      title: lines.length ? `${client.companyName}에 알려 드릴 것 ${lines.length}가지예요` : `${client.companyName}에 해당되는 것은 찾지 못했어요`,
+      title: lines.length + talk.length ? `${client.companyName}에 알려 드릴 것 ${lines.length + talk.length}가지예요` : `${client.companyName}에 해당되는 것은 찾지 못했어요`,
       heard: [client.companyName, newsHeard(ask)],
-      rows: text ? [] : lines.map((l) => ({ label: l.split(' — ')[0], value: l.split(' — ').slice(1).join(' — ') })),
+      rows: [...(text ? [] : lines.map((l) => ({ label: l.split(' — ')[0], value: l.split(' — ').slice(1).join(' — ') }))), ...meet],
       ...(text ? { texts: [{ title: '보낼 문구', body: text }] } : {}),
       notes: ['회사 정보의 직원 수 · 업종을 보고 골랐어요 — 안 적힌 것은 넓게 적거나 뺐어요'],
       links: [TELL],

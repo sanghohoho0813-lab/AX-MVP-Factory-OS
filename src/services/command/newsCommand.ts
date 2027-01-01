@@ -34,7 +34,7 @@ export function newsAsk(text: string, today: string, named: readonly string[] = 
   const first = ids[0]
   const plain = first === 'minwage' || first === 'insure' || first === 'freelance'
   // 늘 묻는 숫자(최저임금 · 4대보험 · 프리랜서)는 '얼마 · 몇 %' 만으로도 · 나머지는 '바뀐 것' 을 물었을 때만
-  if (!(CHANGED.test(t) || (plain && RATE.test(t)) || (first === 'minwage' && /^(?:올해|2027\s*년?|새해)?\s*최저\s*(?:임금|시급)(?:은|이|을|를)?\s*(?:알려\s*줘|뭐야|어떻게\s*돼)?\??$/.test(t)) || ((first === 'kosme' || first === 'semas') && /언제/.test(t)))) return null
+  if (!(CHANGED.test(t) || (plain && RATE.test(t)) || (first === 'minwage' && /^(?:올해|2027\s*년?|새해)?\s*최저\s*(?:임금|시급)(?:은|이|을|를)?\s*(?:알려\s*줘|뭐야|어떻게\s*돼)?\??$/.test(t)) || ((first === 'kosme' || first === 'semas' || first === 'aijob') && /언제/.test(t)) || (first === 'aijob' && /(?:뭐|알려|어떤|마감|신청|모집)/.test(t)))) return null
   if (/작년|지난해|2026|2025|내년|2028/.test(t) && !CHANGED.test(t)) return null
   return { ids: plain ? ids.filter((x) => ['minwage', 'insure', 'freelance'].includes(x)) : [first], ...(client ? { clientId: client } : {}) }
 }

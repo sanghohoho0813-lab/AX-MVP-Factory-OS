@@ -11,6 +11,7 @@ import { newsAsk, newsTellAsk } from '../command/newsCommand'
 import { newsResult } from '../command/newsRun'
 import { greetRows, newsSeason, seasonsNow } from '../greeting'
 import { myTopics } from '../marketing/myTopics'
+import { talkNews } from '../talkNews'
 import { NEWS, newsFactLines, newsFactText, newsFor, newsInYear, newsNow, newsOf, newsOfTopic, newsTopics, tellLine, type TellId } from '../yearNews'
 
 export function yearNewsCases(check: (name: string, ok: boolean, got?: unknown) => void, rec: (over?: Record<string, unknown>) => ClientOpsRecord): void {
@@ -51,11 +52,13 @@ export function yearNewsCases(check: (name: string, ok: boolean, got?: unknown) 
 
   /* ③ 업체마다 해당되는 것 */
   const FOR: [string, Record<string, unknown>, string][] = [
-    ['제조 22명', { industry: '금속가공 제조업', employeeCount: '22' }, 'minwage insure freelance kosme childcare'],
+    ['제조 22명', { industry: '금속가공 제조업', employeeCount: '22' }, 'minwage insure freelance kosme aijob childcare'],
     ['제조 8명 — 소상공인', { industry: '금속가공 제조업', employeeCount: '8명(대표 포함)' }, 'minwage insure freelance semas childcare'],
     ['음식점 3명', { industry: '음식점업', employeeCount: '3' }, 'minwage insure freelance semas childcare'],
     ['직원 없음', { industry: '도소매업', employeeCount: '0' }, 'freelance semas'],
     ['직원 수를 모름 — 정책자금은 뺀다', { industry: '도소매업', employeeCount: '' }, 'minwage insure freelance childcare'],
+    ['소프트웨어 7명 — AI 솔루션 공급기업은 5명부터', { industry: '소프트웨어 개발업', employeeCount: '7' }, 'minwage insure freelance kosme aijob childcare'],
+    ['소프트웨어 4명', { industry: '소프트웨어 개발업', employeeCount: '4' }, 'minwage insure freelance semas childcare'],
     ['공고가 빼는 업종', { industry: '부동산 임대업', employeeCount: '2' }, 'minwage insure freelance childcare'],
     ['약국(이름으로)', { companyName: '새봄약국', industry: '', employeeCount: '3' }, 'minwage insure freelance childcare'],
   ]
@@ -84,6 +87,22 @@ export function yearNewsCases(check: (name: string, ok: boolean, got?: unknown) 
   check('같은 분의 두 곳 — 한 통 · 같은 줄은 한 번', twin.length === 1 && twin[0].text.split('최저임금 —').length === 2 && has(twin[0].text, '중소기업 정책자금', '소상공인 정책자금'), twin.map((r) => r.text))
   check('직원 수를 모르면 단정하지 않는다', tellLine('minwage', rec({ employeeCount: '' }), D).includes('직원이 있으시면'))
 
+  /* ④-2 D-1087 만나서 할 말 — 해당되는 것만 · 급한 것부터 · 보내는 글과 같은 사실 */
+  const ids = (r: ClientOpsRecord, on = D) => talkNews(r, on).map((n) => n.id).join(' ')
+  const corp = (over: Record<string, unknown> = {}) => rec({ companyName: '한솔테크(주)', businessNumber: '123-81-00001', industry: '금속가공 제조업', employeeCount: '22', businessAddress: '경남 창원시', establishedAt: '2011-03-02', representativeBirth: '1962-05-01', ...over })
+  const say = (r: ClientOpsRecord, id: string, on = D) => talkNews(r, on).find((n) => n.id === id)?.say ?? ''
+  check('만나서 — 승계 갈림길(업력 15년 · 만 64세)', ids(corp()).startsWith('succession aijob kosme minwage') && has(say(corp(), 'succession'), '6월 30일', '20년 이상', '혹시'), ids(corp()))
+  check('만나서 — 20년 넘은 회사는 다른 말', has(say(corp({ establishedAt: '2001-03-02' }), 'succession'), '5년에서 10년') && !say(corp({ establishedAt: '2001-03-02' }), 'succession').includes('회사만'))
+  check('만나서 — 물려줄 계획이 있다고 했으면 그렇게 연다', say(corp({ decided: { 'scn.succession': { a: 'yes', at: '' } } }), 'succession').startsWith('자녀분께 회사를 물려주실 때'))
+  for (const [name, over] of [['젊은 대표', { representativeBirth: '1985-01-01' }], ['나이 모름', { representativeBirth: '' }], ['업력 짧음', { establishedAt: '2019-01-01' }], ['개인사업자', { companyName: '한솔상사', businessNumber: '123-01-00001' }], ['계획 없다고 함', { decided: { 'scn.succession': { a: 'no', at: '' } } }]] as const) check(`만나서 — ${name} 이면 승계 이야기 0`, !ids(corp(over)).includes('succession'), ids(corp(over)))
+  check('만나서 — 가지급금이 있다고 들은 곳에만 자기주식', ids(corp({ decided: { 'scn.loan': { a: 'yes', at: '' } } })).includes('treasury') && ids(corp({ taxProfile: { loanBalance: '3억' } })).includes('treasury') && !ids(corp()).includes('treasury'))
+  check('만나서 — 7월부터는 갈림길이라고 하지 않는다', ids(corp(), '2027-07-01') === '' && ids(corp(), '2027-05-02') === 'succession' && ids(corp(), '2028-01-05') === '')
+  check('만나서 — 마감이 지난 것은 뺀다', !ids(corp(), '2027-01-22').includes('aijob') && ids(corp(), '2027-01-21').includes('aijob'))
+  check('만나서 — 읽는 말(습니다 · 줄 머리 0) · 많아도 넷', talkNews(corp(), D).every((n) => !/습니다|^· | — /.test(n.say)) && talkNews(corp({ decided: { 'scn.loan': { a: 'yes', at: '' } } }), D).length === 4, talkNews(corp(), D))
+  check('만나서 — 직원 수를 모르면 급여 이야기 0', !ids(rec({ employeeCount: '' })).includes('minwage'))
+  const meet = newsResult({ ids: [] }, D, corp())
+  check('한 장 — 만나서 할 말은 줄에만(보낼 문구에는 0)', meet.rows.some((r) => r.label === '만나서 · 가업승계') && !/승계|자기주식/.test(meet.texts?.[0].body ?? '') && !meet.aiText, meet)
+
   /* ⑤ 글 주제 */
   check('분야에 맞는 것 먼저', newsTopics(D, ['hr'])[0].id === 'minwage' && newsTopics(D, ['gov_money'])[0].id === 'kosme' && newsTopics(D, ['corp', 'tax'])[0].id === 'succession')
   check('4월부터는 내밀지 않는다', newsTopics('2027-04-01').length === 0)
@@ -108,6 +127,9 @@ export function yearNewsCases(check: (name: string, ok: boolean, got?: unknown) 
     ['창업감면 올해 뭐 바뀌었어', 'startup'],
     ['가업승계 7월부터 바뀌는 거 뭐야', 'succession'],
     ['소상공인 자금 언제 열려', 'semas'],
+    ['청년 AI 첫 일자리 언제까지야', 'aijob'],
+    ['청년 AI 일자리 사업 알려 줘', 'aijob'],
+    ['청년 2명 뽑으면 얼마 받아', null],
     ['중진공 정책자금 언제부터 신청이야', 'kosme'],
     // 다른 길의 말
     ['4대보험 얼마 냈어', null],
