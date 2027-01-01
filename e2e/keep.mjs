@@ -139,6 +139,13 @@ for (const phone of [true, false]) {
   await page.evaluate(() => { Storage.prototype.setItem = window.__real })
   await page.getByTestId('keep-add-save').click()
   check(`K3g 다시 누르면 한 줄(${w})`, await until(async () => (await fields(page, 'c_a')).filter((x) => /40-7654321/.test(x)).length === 1) && (await page.locator('[data-testid=keep-row][data-kind=trademark]').count()) === 1, await fields(page, 'c_a'))
+  // 번호를 모르는 특허를 하나 더 — 있던 특허의 등록일을 덮지 않는다
+  await page.getByTestId('keep-add').click()
+  await page.getByTestId('keep-add-kind').selectOption('patent')
+  await page.getByTestId('keep-add-day').fill('2025-06-07')
+  const wasPatent = (await fields(page, 'c_a')).filter((x) => /10-1234567/.test(x)).join()
+  await page.getByTestId('keep-add-save').click()
+  check(`K3h 번호를 모르는 특허는 새 칸에(${w})`, await until(async () => (await fields(page, 'c_a')).some((x) => /^특허 2=등록일 2025-06-07$/.test(x))) && (await fields(page, 'c_a')).filter((x) => /10-1234567/.test(x)).join() === wasPatent, await fields(page, 'c_a'))
   await shot(page, `${w}-04-added`)
   await page.context().close()
 }

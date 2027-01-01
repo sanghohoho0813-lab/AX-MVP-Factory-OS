@@ -19,6 +19,7 @@ import { withCustomField } from './clientOpsService'
 import { parseKoreanDate } from './koreanDate'
 import { localDateOf } from '../lib/appClock'
 import { editDistance, jamoOf } from './jamo'
+import { rightNumbers, tidyNumbers } from './keepRead'
 
 /* ------------------------------------------------------------------ */
 /* 사실 목록                                                             */
@@ -596,24 +597,24 @@ export function withFactConfirmed(record: ClientOpsRecord, key: string, now: str
 
 /** D-1110 한 회사에 여럿일 수 있는 등록 권리 */
 const MANY_RIGHTS = /^(특허|실용신안|디자인|상표)(?:\s+(\d{2}-\d{7}\S*))?$/
-const rightNoOf = (text: string): string => /번호\s*(\d{2}-\d{7}[\d-]*)/.exec(text)?.[1] ?? ''
+const rightNosOf = (text: string): string[] => rightNumbers(tidyNumbers(text)).map((x) => x.no)
 /**
  * D-1110 두 번째 특허증 — 예전에는 칸이 '특허' 하나라 새 등록증이 앞 특허를 밀어냈다. 번호가 다르면 '특허 10-1234567' 칸을 따로 만든다
  * (첫 번째는 예전 그대로 '특허' 칸 · 같은 번호를 또 올리면 그 칸으로).
  */
 function rightsApart(record: ClientOpsRecord, found: Omit<FactCandidate, 'id' | 'foundAt'>[]): Omit<FactCandidate, 'id' | 'foundAt'>[] {
-  const held: { label: string; no: string }[] = [
-    ...record.customFields.map((f) => ({ label: f.label.trim(), no: rightNoOf(f.value) })),
-    ...(record.factInbox ?? []).filter((c) => isCustomFactKey(c.key)).map((c) => ({ label: c.key.slice(CUSTOM_FACT_PREFIX.length), no: rightNoOf(c.value) })),
+  const held: { label: string; nos: string[] }[] = [
+    ...record.customFields.map((f) => ({ label: f.label.trim(), nos: rightNosOf(f.value) })),
+    ...(record.factInbox ?? []).filter((c) => isCustomFactKey(c.key)).map((c) => ({ label: c.key.slice(CUSTOM_FACT_PREFIX.length), nos: rightNosOf(c.value) })),
   ].filter((x) => MANY_RIGHTS.test(x.label))
   return found.map((f) => {
     const name = isCustomFactKey(f.key) ? f.key.slice(CUSTOM_FACT_PREFIX.length) : ''
-    const no = MANY_RIGHTS.test(name) ? rightNoOf(f.value) : ''
+    const no = MANY_RIGHTS.test(name) ? (rightNosOf(f.value)[0] ?? '') : ''
     if (!no) return f
     const kind = MANY_RIGHTS.exec(name)![1]
-    const same = held.find((x) => x.label.startsWith(kind) && x.no === no)
-    const label = same ? same.label : held.some((x) => x.label === kind && x.no && x.no !== no) ? `${kind} ${no}` : name
-    held.push({ label, no })
+    const same = held.find((x) => x.label.startsWith(kind) && x.nos.length === 1 && x.nos[0] === no)
+    const label = same ? same.label : held.some((x) => x.label === kind && x.nos.length) ? `${kind} ${no}` : name
+    held.push({ label, nos: [no] })
     return label === name ? f : { ...f, key: `${CUSTOM_FACT_PREFIX}${label}`, label }
   })
 }

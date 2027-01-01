@@ -29,7 +29,8 @@ import { parseFinancialStatement } from './finStatementParser'
 import { interimOf } from './finYears'
 import { settleMonthOf } from './fiscalMonth'
 import { looksLikeShareholderRegister, readShareholderDoc } from './shareholderDoc'
-import { ID_CERT_RE, otherNameOf } from './foreignDoc'
+import { isCertificateValue } from './certDocParser'
+import { ID_CERT_RE, certHolder, otherNameOf } from './foreignDoc'
 
 export type ReadMethod = 'pdf_text' | 'ocr' | 'text' | 'xlsx' | 'hwp' | 'docx' | 'xls' | 'doc' | 'pptx' | 'none'
 
@@ -405,6 +406,8 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
     const others = new Set(sureNos.filter((_, j) => j !== i).flat())
     const checked = ocrSelfChecked(doc)
     const stranger = otherNameOf(doc, record) !== ''
+    // D-1110 다른 회사 이름이 적힌 인증서 · 특허증 — 빈 칸이어도 바로 넣지 않는다(그 회사 만료일이 이 업체 것이 된다)
+    const holder = certHolder(doc.text, record)
     // D-1104 가결산 · 반년 치 재무제표 — 한 해 숫자가 아니다. 이미 한 해 결산이 있으면 쓰지 않고(예전에는 6월까지의 매출이 지난해 매출을 밀어냈다),
     //        아무것도 없으면 그렇다고 알리며 묻는다. 지난해와 견준 줄(매출 추이 · 연구개발비 비중)은 만들지 않는다
     const part = interimOf(doc, { founded: usableFactValue(record, 'establishedAt'), settle: settleMonthOf(record) })
@@ -418,7 +421,7 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
       if (pick) return { key: c.key, value: pick, source: c.source, asOf: c.asOf, ref: c.ref }
       const isAgreed = agreed.has(`${c.key}|${sameKey(c.key, c.value)}`) || heldAgrees(c)
       const note = noteFor(doc, c.key, c.value, isAgreed, (checked.has(c.key) && (c.source === 'financialStatements' || c.source === 'taxReturn' || c.source === 'incomeCertificate')) || (c.key === 'businessCategory' && isStandardBizCategory(c.value)) || ((c.key === 'establishedAt' || c.key === 'representativeBirth') && checked.has(c.key)))
-      if (stranger && !note) return { ...c, note: NOTE_OTHER_NAME }
+      if ((stranger || (holder === 'other' && c.source === 'certificate')) && !note) return { ...c, note: NOTE_OTHER_NAME }
       // D-255: 다른 서류(크레탑 · 등기)가 같은 번호를 말하면 — 스캔 한 번 읽기 · 후보 까닭을 지운다(서로 맞춰 봤다)
       if (isAgreed && !note) return { key: c.key, value: c.value, source: c.source, asOf: c.asOf, ref: c.ref, ...(c.label ? { label: c.label } : {}), ...(c.group ? { group: c.group } : {}) }
       return note ? { ...c, note } : c
@@ -452,9 +455,10 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
       //        종류가 다르면(부가세 과세표준은 면세 매출이 빠짐 — D-311) · 사람이 적은 값이면 그대로 묻는다
       return FIN_KEYS.has(p.key) && !!m && finFamily(p.source) !== '' && finFamily(p.source) === finFamily(m.source) && /^\d{4}/.test(p.asOf) && /^\d{4}/.test(m.asOf ?? '') && p.asOf.slice(0, 4) > (m.asOf ?? '').slice(0, 4)
     }
-    // D-1110 새로 받은 확인서 — 같은 인증이고 끝나는 날이 더 뒤면 묻지 않고 새것으로(끝난 확인서가 적힌 채 남지 않게)
+    // D-1110 새로 받은 확인서 — 같은 인증이고 끝나는 날이 더 뒤면 묻지 않고 새것으로(끝난 확인서가 적힌 채 남지 않게).
+    //        이 업체 이름 · 번호가 적힌 증서이고, 지금 값이 예전 증서에서 온 그대로일 때만 — 사람이 덧붙인 글이 있으면 묻는다
     const certEnd = (v: string) => /(\d{4}-\d{2}-\d{2})까지/.exec(v)?.[1] ?? ''
-    const laterCert = (p: PendingFact) => p.source === 'certificate' && p.key.startsWith(CUSTOM_FACT_PREFIX) && certEnd(p.current) !== '' && certEnd(p.value) > certEnd(p.current)
+    const laterCert = (p: PendingFact) => p.source === 'certificate' && holder === 'own' && p.key.startsWith(CUSTOM_FACT_PREFIX) && isCertificateValue(p.current) && certEnd(p.current) !== '' && certEnd(p.value) > certEnd(p.current)
     const auto = mine.filter((p) => !p.note && (p.current === '' || regWins(p) || newerMonth(p) || laterCert(p)))
     // 다른 값이 이미 적혀 있으면 덮지 않고 묻는다
     const conflicts = mine.filter((p) => !p.note && p.current !== '' && !auto.includes(p))

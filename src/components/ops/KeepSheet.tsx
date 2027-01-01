@@ -12,7 +12,7 @@ import { nowIso } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { undoEdits } from '../../services/clientMerge'
 import { editClient } from '../../services/clientOpsService'
-import { KEEP_CHECKED_ON, KEEP_RULES, keepDues, keepLetter, keepRights, keepStage, keepWhen, withKeepDate, withKeepDone, withKeepUndone, type KeepDue, type KeepKind, type KeepRight } from '../../services/keepRights'
+import { KEEP_CHECKED_ON, KEEP_RULES, keepDues, keepLetter, keepRights, keepStage, keepWhen, withKeepAdded, withKeepDate, withKeepDone, withKeepUndone, type KeepDue, type KeepKind, type KeepRight } from '../../services/keepRights'
 import { generateId } from '../../storage/localStore'
 import { Button } from '../ui/Button'
 import { DayInput } from '../ui/DayInput'
@@ -36,7 +36,8 @@ export function KeepSheet({ record, today, workspaceId, onSaved, onLetter, onClo
   const uid = useId()
   const [busy, setBusy] = useState(false)
   const rights = keepRights(record)
-  const dues = new Map(keepDues(record, today).map((d) => [d.right.id, d]))
+  // 한 권리에 챙길 날이 둘이면(상표 등록료 두 번째 몫 · 갱신) 이른 것
+  const dues = new Map([...keepDues(record, today)].reverse().map((d) => [d.right.id, d]))
   // 급한 것 먼저 — 날짜를 모르는 것은 맨 뒤
   const order = [...rights].sort((a, b) => (dues.get(a.id)?.by ?? '9999').localeCompare(dues.get(b.id)?.by ?? '9999'))
   const [openId, setOpenId] = useState('')
@@ -92,14 +93,9 @@ export function KeepSheet({ record, today, workspaceId, onSaved, onLetter, onClo
     }
   }
   const addDraft = async (): Promise<void> => {
-    const rule = KEEP_RULES[draft.kind]
     const no = draft.no.trim()
-    const many = isYearly(draft.kind) || draft.kind === 'trademark'
-    const taken = record.customFields.some((f) => f.label.trim() === rule.field)
-    const r: KeepRight = { id: many && no ? `${draft.kind}-${no}` : draft.kind, kind: draft.kind, name: many && no ? `${rule.label} 제${no}호` : rule.label, field: many && no && taken ? `${rule.field} ${no}` : rule.field, until: '', regOn: '', filedOn: '', paidTo: '' }
-    if (await save((fresh) => withKeepDate(fresh, r, draft.day, generateId), `${r.name} — 적었어요. 때가 되면 알려 드려요`)) {
-      setAdding(false)
-    }
+    const { name } = withKeepAdded(record, draft.kind, no, draft.day, generateId)
+    if (await save((fresh) => withKeepAdded(fresh, draft.kind, no, draft.day, generateId).record, `${name} — 적었어요. 때가 되면 알려 드려요`)) setAdding(false)
   }
   const many = isYearly(draft.kind) || draft.kind === 'trademark'
   const noBad = many && draft.no.trim() !== '' && !/^\d{2}-\d{7}$/.test(draft.no.trim())
@@ -162,11 +158,11 @@ export function KeepSheet({ record, today, workspaceId, onSaved, onLetter, onClo
                           onClick={() =>
                             void save(
                               (fresh) => (d.done ? withKeepUndone(fresh, d.id) : withKeepDone(fresh, d.id, nowIso())),
-                              d.done ? '아직 신청 전으로 되돌렸어요' : d.year ? `${d.year}년차 연차료를 내신 것으로 적었어요 — 다음 해 몫을 챙길게요` : '다시 신청하신 것으로 적었어요 — 끝나는 날이 지나면 새 증서를 부탁해요',
+                              d.done ? '아직 신청 전으로 되돌렸어요' : d.year ? `${d.year}년차 연차료를 내신 것으로 적었어요 — 다음 해 몫을 챙길게요` : d.half ? '등록료는 더 낼 것이 없는 것으로 적었어요' : '다시 신청하신 것으로 적었어요 — 끝나는 날이 지나면 새 증서를 부탁해요',
                             )
                           }
                         >
-                          {d.done ? '아직 신청 전이에요' : d.year ? '연차료를 내셨어요' : '다시 신청하셨어요'}
+                          {d.done ? '아직 신청 전이에요' : d.year ? '연차료를 내셨어요' : d.half ? '더 낼 등록료가 없어요' : '다시 신청하셨어요'}
                         </Button>
                       )}
                       <p className="t-sub break-keep text-slate-500" data-testid="keep-law">

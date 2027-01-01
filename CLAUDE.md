@@ -125,6 +125,7 @@ MIRAE AI LAB OS × Customer Platform.
   결산월은 `settleMonthOf` · 주식회사만(`yearDates noShares` 한 함수) · 임기는 **이사로 취임한 날부터** · 지난 것과 앞날은 오늘과 견준다 · 오늘 칩의 차례는 `greeting seasonsNow`(마감 열흘 안인 것이 앞지른다 `TodayGreet`) — 그 줄에 새 안내를 더하면 그 철에 도는 e2e 의 칩도 같이 본다.
   **인증 · 특허가 끊기기 전에(D-1110)** — 다시 신청할 날 · 연차료 내는 날은 `services/keepRights.ts KEEP_RULES` 한 표(조문 확인한 날 `KEEP_CHECKED_ON` · 벤처 · 이노비즈 · 메인비즈 날 수는 기업인증과 한 표 `certification/rules/renewalRules.ts`) —
   '만료일' 이 아니라 **이어지려면 신청해야 하는 마지막 날**로 말한다 · 연차료 금액 · '대신 내 드린다' 0 · 안 냈다고 단정하지 않는다 · 고객마다 한 통(`keep:<권리>@<끝나는 날>`) → 두 주 뒤 묻기(`decided['ask:keep:…']`) · 날짜를 모르면 짐작하지 않고 여쭙는다 · 등록 권리는 번호마다 칸 하나(`customerFacts rightsApart`).
+  칸 · 증서의 글에서 날과 번호를 읽는 곳은 `services/keepRead.ts` 하나(무슨 날인지 모르면 비운다 · 가지고 있다는 근거가 있어야 센다 — 고치면 `__tests__/keepCases.ts` 에 그 글을 먼저) · 증서에 적힌 회사가 이 업체가 아니면 바로 넣지 않는다(`foreignDoc certHolder`) · 쉬는 날은 권리마다가 아니라 고객마다.
   화면에서 `{숫자를 돌려주는 함수 && <칸>}` 로 쓰지 않는다 — 0 이 글자로 찍힌다(`> 0`).
   **앱 뼈대는 가볍게(D-1109)** — 업체 기록 창고(`clientOpsService`)와 머리줄이 들여오는 파일은 어느 화면을 열든 꼭 받는다. 저장 다듬기처럼 늘 쓰는 짧은 것은 아무것도 들여오지 않는 파일에 두고(`noticeShape.ts`), 안내 · 판정 · 서류 읽기는 그 화면이 받게 한다 — `npm run test:shellimports` 가 막는다.
   **한 분께 글이 몰리지 않게(D-1103)** — 새로 재촉하는 글을 만들면 간격은 `services/nudgeRest.ts` 로(갈수록 드물게 · 길어도 두 주) · 서류 요청이 둘 이상이면 한 통 · 급하지 않은 안내는 다른 글이 간 지 사흘 뒤에(`greeting withRest`) · 막지는 않는다(사람이 켜면 보낸다).

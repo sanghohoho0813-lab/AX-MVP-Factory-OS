@@ -637,6 +637,7 @@ function keepResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: strin
   const places = new Set(rows.map((x) => x.r.id)).size
   const say = (x: (typeof rows)[number]): string => {
     const { d } = x
+    if (d.half) return `${d.right.name} 등록료 — 나눠 냈으면 ${md(d.ends)}까지 두 번째 몫`
     if (d.year) return d.ends < today ? `${d.right.name} ${d.year}년차 연차료 — ${md(d.graceOn)}까지 더 내고 낼 수 있어요` : `${d.right.name} ${d.year}년차 연차료 — ${md(d.ends)} 전까지`
     if (d.ends < today) return `${d.right.name} — ${md(d.ends)}에 끝났어요`
     return d.by === d.ends ? `${d.right.name} — ${md(d.ends)}까지` : `${d.right.name} — ${today > d.by ? `신청할 날(${md(d.by)})이 지났어요` : `${md(d.by)}까지 다시 신청`} · ${md(d.ends)}에 끝나요`

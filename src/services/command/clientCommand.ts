@@ -127,8 +127,10 @@ const LEFT_ASK = /(?:챙길|챙겨야\s*할|해\s*줄|해야\s*할)\s*(?:거|것
 /** D-885 보유 인증을 묻는 말 — 인증 이름 + 있어 · 받았어 · 보유 · 언제까지 · 만료 */
 const CERT_ASK = /((?:벤처|이노비즈|메인비즈|여성\s*기업)(?:\s*기업)?(?:\s*(?:인증|확인))?|(?:기업\s*)?(?:부설\s*)?연구소|(?:연구\s*개발\s*)?전담\s*부서|(?:보유\s*)?인증)\s*(?:이|은|는|도|을|를|이나)?\s*(?:있어|있나|있니|있는지|있지|있음|없어|없나|받았|땄|보유\s*(?:했|하고|중이|여부|하나|인가|야\s*\??$)|가지고\s*있|갖고\s*있|뭐\s*있|뭐야|뭐가\s*있|몇\s*개|현황|언제\s*(?:까지|만료|끝)|유효\s*기간|만료)/
 /** 될지 · 만들 수 있는지 묻는 말(모듈 판정) · 서류 이야기는 인증 보유가 아니다 */
-/** D-1110 연차료 · 다시 신청하는 날 */
-const KEEP_ASK = /(연차료|(?:특허|상표|디자인|실용신안)\s*등록료|(?:벤처|이노비즈|메인비즈|여성\s*기업|직접\s*생산|ISO|인증|확인서)[^?]{0,8}(?:갱신|재확인|다시\s*(?:신청|받)|연장))/i
+/** D-1110 연차료 · 다시 신청하는 날 — 언제까지인지만. 공동인증서 · 중소기업확인서는 서류 유효기간이 · 미팅 · 돈 · 업무 · 지난 일은 그 길이 답한다 */
+const KEEP_ASK = /(연차료|(?:특허|상표|디자인|실용신안)\s*등록료|(?:벤처|이노비즈|메인비즈|여성\s*기업|직접\s*생산|ISO|상표|인증|확인서)[^?]{0,8}(?:갱신|재확인|다시\s*(?:신청|받)|연장))/i
+const KEEP_NOT = /(공동|금융|범용)\s*인증|중소\s*기업\s*확인|미팅|약속|회의|통화|방문|잔금|계약금|보수|비용|얼마|입금|받을\s*돈|할\s*일|업무|세금|감면|제안|상담|하기로|(?:신청|갱신|연장)\s*(?:했|한\s*(?:날|게|거))|받았|끝났|냈/
+const keepAsk = (t: string): boolean => KEEP_ASK.test(t) && !KEEP_NOT.test(t)
 const CERT_VERDICT = /(돼\s*\??$|되나|될까|되는지|가능|수\s*있|만들|세울|설립|신청|준비|요건|조건|방법|어떻게|확인서|인증서|서류|파일)/
 /** D-875 업무 진행을 묻는 말 */
 // D-945 '○○ 업무 진행 상황 · 업무 상황 · 업무 진행' 도(전에는 '진행 상황' 이 한눈에 한 장 — 대표 · 전화까지 — 으로 갔다)
@@ -193,7 +195,7 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   // D-885 보유 인증 — '○○ 벤처 인증 있어? · 연구소 있어? · 이노비즈 받았어? · 인증 뭐 있어 · 벤처 인증 언제까지야'(회사 정보의 보유 인증 · 올린 인증서 — 지원사업 맞추기와 같은 함수).
   //   될지 묻는 말('연구소 만들 수 있어 · 벤처 돼?')은 모듈 판정이다
   // D-1110 '○○ 특허 연차료 언제 내 · ○○ 벤처 언제까지 다시 신청해야 돼' — 날짜만 답한다(되는지는 모듈 판정)
-  if (KEEP_ASK.test(t) && /(언제|며칠|날짜|기한|까지)/.test(t)) return { kind: 'info', clientId, fields: ['certs'], heard: `${name} 인증 · 특허 챙길 날`, said: t }
+  if (keepAsk(t) && /(언제|며칠|날짜|기한|까지)/.test(t)) return { kind: 'info', clientId, fields: ['certs'], heard: `${name} 인증 · 특허 챙길 날`, said: t }
   if (CERT_ASK.test(t) && !CERT_VERDICT.test(t)) return { kind: 'info', clientId, fields: ['certs'], heard: `${name} 보유 인증`, said: t }
   // '이번 달 · 지난달 · 이번 주 매출' 은 내 돈 이야기(돈 한 장)다 — 업체 매출(재무제표의 한 해 매출)로 읽지 않는다(D-792 · 골라 둔 업체가 있어도)
   const myMoney = /(이번\s*달|지난\s*달|저번\s*달|이번\s*주|지난\s*주|오늘|금월)/.test(t)
@@ -406,9 +408,9 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       const vMd = vWork.on ? `${Number(vWork.on.slice(5, 7))}/${Number(vWork.on.slice(8, 10))}` : ''
       if (vWork.on && (!asked.length || asked.includes('venture'))) notes.push(`벤처인증 업무는 ${vMd}에 끝냈어요 — 받은 ${vWork.renewal ? '새 ' : ''}확인서를 서류함에 넣거나 회사 정보 '보유 인증' 칸에 적으면 '있음' 으로 봐요`)
       // D-1110 언제까지 다시 신청해야 이어지는지 · 연차료 — 보낼 안내와 같은 날(계약 전 업체에는 챙길 날을 말하지 않는다)
-      if (!asked.length || KEEP_ASK.test(ask.said ?? '')) {
+      if (!asked.length || keepAsk(ask.said ?? '')) {
         const dues = keepDues(record, today).filter((d) => !d.done)
-        if (KEEP_ASK.test(ask.said ?? '')) {
+        if (keepAsk(ask.said ?? '')) {
           rows.splice(0, rows.length, ...dues.slice(0, 6).map((d, i) => ({ label: d.right.name, value: keepWhen(d, today), strong: i === 0 })))
           heads.splice(0, heads.length, dues.length ? `${dues[0].right.name} — ${keepWhen(dues[0], today)}` : '챙길 날이 적힌 인증 · 특허가 없어요')
         } else for (const d of dues.slice(0, 4)) notes.push(`${d.right.name} — ${keepWhen(d, today)}`)

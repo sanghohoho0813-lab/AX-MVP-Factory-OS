@@ -54,7 +54,7 @@ import { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter, type Decisi
 import { isRetryable, rejectReasonText, retryHits } from './grants/grantRetry'
 import { applyAsks, withApplyAnswer, type ApplyAnswer } from './grants/applyFollow'
 import { customerWho } from './customerWho'
-import { isKeepDoc, keepAsks } from './keepRights'
+import { keepAsks, keepCoversDoc } from './keepRights'
 import { planAskId, planAsks, planInfo, planTitle, planWhat, withPlanApplied, withPlanNotYet, withPlanOff, withPlanStill } from './hirePlan'
 import { planWhenText } from './hirePlanShape'
 export { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter }
@@ -337,8 +337,8 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   }
 
   // 4) 서류 기한 — 끝났거나 14일 안. 맞으면 서류 요청 문구 복사
-  //    인증 · 확인서는 빼다 — 끝나기 14일 전은 이미 늦다. 한참 앞서 알리고 묻는 길이 따로 있다(5e)
-  const due = documentsWithExpiry(record, today).filter(({ meta, view }) => view.daysLeft !== null && view.daysLeft <= 14 && !isKeepDoc(meta.label))
+  //    5e 가 한참 앞서 알리고 묻는 인증 · 확인서는 뺀다(끝나기 14일 전은 이미 늦다) — 거기서 챙기지 않는 것(계약 전 · 끝난 지 오래된 것)은 그대로 묻는다
+  const due = documentsWithExpiry(record, today).filter(({ meta, view }) => view.daysLeft !== null && view.daysLeft <= 14 && !keepCoversDoc(record, meta.label, view.expiresOn, today))
   if (due.length && salesStageOf(record) !== 'lost') {
     const first = due[0]
     const names = due.map((d) => d.meta.label).slice(0, 3).join(' · ')

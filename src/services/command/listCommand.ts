@@ -360,11 +360,13 @@ const CERT_HAVE = /(있는|받은|보유|가진|딴|인증\s*(?:업체|기업|�
 const CERT_NOT = /(되는|돼\??$|되나|될까|가능|수\s*있|만들|세울|설립|신청|준비|요건|조건|방법|어떻게|왜|만료|유효\s*기간|갱신|확인서|인증서|서류|등록|추가해|넣어|적어|메모|바꿔|지워|문구|문자|써\s*줘|콘텐츠|주제|열어|화면|공고|지원\s*사업|자금|지원금|진행|업무|끝난|하고\s*있)/
 /** '만료되는 …' 는 서류 만료 목록(D-885)이 그대로 받는다. */
 /** D-1110 곧 다시 신청할 인증 · 특허 연차료 — '연차료 낼 업체 어디야 · 인증 갱신할 고객 누구야 · 벤처 곧 끝나는 업체' */
-const KEEP_LIST = /(?:연차료|등록료|(?:인증|벤처|이노비즈|메인비즈|여성\s*기업|직접\s*생산|ISO|아이에스오|특허|상표|확인서)[^?]{0,10}(?:갱신|재확인|다시\s*(?:신청|받)|이어|연장|(?:곧|이제)?\s*끝나))/i
+const KEEP_LIST = /연차료|등록료|(?:인증|벤처|이노비즈|메인비즈|여성\s*기업|직접\s*생산|ISO|아이에스오|특허|상표|확인서)[^?]{0,10}(?:갱신|재확인|다시\s*(?:신청해야|신청할|받아야|받을)|이어\s*(?:갈|가야)|연장할|연장해야|(?:곧|이제)?\s*끝나|챙길|챙겨야)/i
+/** 다른 목록이 받을 말 — 공동인증서 · 중소기업확인서(서류 유효기간) · 업무 · 출원 · 제안 · 지난 일 */
+const KEEP_LIST_NOT = /(끝난|만료된|지난|이번\s*[달주]|다음\s*[달주]|올해|내년)|(공동|금융|범용)\s*인증|중소\s*기업\s*확인|업무|출원|제안|미팅|잔금|(?:신청|갱신|연장|재확인)한|받은|(?:해|써|적어|넣어|보내)\s*(?:줘|주세요)\s*$/
 export function keepListAsk(text: string): ListAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
-  if (t.length < 5 || t.length > 40 || !KEEP_LIST.test(t) || /(끝난|만료된|지난|이번\s*[달주]|다음\s*[달주]|올해|내년)|(?:해|써|적어|넣어|보내)\s*(?:줘|주세요)\s*$/.test(t)) return null
-  return (MANY.test(t) || /(?:인증|특허)\s*(?:이|가|은|는)?\s*(?:뭐|무엇)/.test(t)) && WHICH.test(t) ? { key: 'keep', heard: '곧 챙길 인증 · 특허' } : null
+  if (t.length < 5 || t.length > 40 || !KEEP_LIST.test(t) || KEEP_LIST_NOT.test(t)) return null
+  return (MANY.test(t) || /(?:인증|특허)\s*(?:이|가|은|는)?\s*(?:뭐|무엇)|챙(?:길|겨야\s*할)\s*(?:거|것|게|인증|특허)/.test(t)) && WHICH.test(t) ? { key: 'keep', heard: '곧 챙길 인증 · 특허' } : null
 }
 export function certListAsk(text: string): ListAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())

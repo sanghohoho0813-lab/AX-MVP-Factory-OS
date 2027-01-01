@@ -9,6 +9,7 @@
  */
 
 import { parseKoreanDate } from './koreanDocParser'
+import { keepDateOf, rightNumbers, tidyNumbers } from './keepRead'
 import { fixDateNoise } from './ocrNumbers'
 
 export interface ParsedCertificate {
@@ -52,6 +53,9 @@ const KINDS: { re: RegExp; name: string; verb: string }[] = [
   { re: /직\s*접\s*생\s*산\s*확\s*인\s*증\s*명/, name: '직접생산확인', verb: '확인' },
   { re: /특\s*허\s*증/, name: '특허', verb: '등록' },
 ]
+
+/** 등록번호 앞 두 자리 — 특허 10 · 실용신안 20 · 디자인 30 · 상표 40 · 41 · 45 */
+const RIGHT_PREFIX: Record<string, RegExp> = { 특허: /^10-/, 실용신안: /^20-/, 디자인: /^30-/, 상표: /^4[015]-/ }
 
 /** 알려진 발급기관 — 라벨이 없을 때 본문에서 찾는다 */
 const ISSUERS = [
@@ -106,19 +110,18 @@ export function parseCertificateDocument(raw: string): ParsedCertificate | null 
     } else if (dates.length === 1) validUntil = dates[0]
   }
 
-  // D-1110 등록 권리(특허 · 실용신안 · 디자인 · 상표) — 등록증은 '등 록 일' 처럼 띄어 찍히고, 제목의 '등록' 뒤 날짜가 먼저 잡히기도 한다
-  const right = kind.verb === '등록'
-  const spaced = (re: RegExp): string => {
-    const m = re.exec(text)
-    return m ? firstDate(m[1]) : ''
+  // D-1110 등록 권리(특허 · 실용신안 · 디자인 · 상표) — 등록번호만(출원번호의 뒤쪽 조각은 번호가 아니다) · 날짜는 무슨 날인지 아는 것만
+  let filed = ''
+  const prefix = RIGHT_PREFIX[kind.name]
+  if (prefix) {
+    // 아직 출원만 한 것(출원서 · 출원번호통지서 · 출원사실증명원)은 등록된 권리가 아니다
+    if (/출\s*원\s*(?:서|번호\s*통지|사실\s*증명)/.test(text.slice(0, 400))) return null
+    const tidy = tidyNumbers(text)
+    number = rightNumbers(tidy).find((x) => prefix.test(x.no))?.no ?? ''
+    date = keepDateOf(tidy, 'reg')
+    validUntil = keepDateOf(tidy, 'until')
+    filed = keepDateOf(tidy, 'filed')
   }
-  if (right) {
-    date = spaced(/등\s*록\s*일\s*자?\s*[:：]?\s*([^\n]{6,24})/) || date
-    validUntil = spaced(/만\s*료\s*일\s*[:：]?\s*([^\n]{6,24})/) || validUntil
-    const no = /(\d{2}-\d{7})(?:-\d{2}){0,2}(?![\d-])/.exec(text)
-    if (no) number = no[1]
-  }
-  const filed = right ? spaced(/출\s*원\s*일\s*자?\s*[:：]?\s*([^\n]{6,24})/) : ''
 
   // 기관 — 라벨 → 알려진 기관 이름
   let issuer = ''
@@ -161,3 +164,7 @@ export function certificateValue(c: ParsedCertificate): string {
   ].filter(Boolean)
   return parts.length > 0 ? parts.join(' · ') : '있음'
 }
+
+/** 증서에서 읽어 넣은 그대로의 값인가 — 사람이 덧붙인 글('담당 이부장')이 있으면 아니다 */
+export const isCertificateValue = (value: string): boolean =>
+  value.split(' · ').every((x) => /^(?:인정|확인|인증|등록)번호 \S+$|^(?:(?:인정|확인|인증|등록|출원)일 )?\d{4}-\d{2}-\d{2}(?:까지)?$|^(?:소기업\(소상공인\)|소기업|중기업|소상공인)$/.test(x.trim()) || ISSUERS.includes(x.trim()) || /^[가-힣A-Za-z()·]{2,30}(?:협회|기관|진흥원|공단|센터|청|처|인증원|중앙회)$/.test(x.trim()))
