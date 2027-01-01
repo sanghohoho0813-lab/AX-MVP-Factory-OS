@@ -4,7 +4,7 @@
  *   YN1 오늘(1/12) '올해 달라진 것 안내 n분' → 창: 무엇을 알릴지 칩(곳 수) · 처음에는 육아휴직만 꺼진 채 · 해당되는 것이 없는 분은 목록에 없음
  *   YN2 한 분씩 — 22명 제조업은 중소기업 정책자금 · 3명 음식점은 소상공인 정책자금 · 직원 0명은 최저임금 없음 · 판정 · 예상 금액 0
  *   YN3 칩을 끄면 글에서 빠지고 새로 고쳐도 그대로 · [보냈어요] → 업체 기록 · 활동 기록 → [되돌리기]
- *   YN4 새해 인사가 남아 있으면(1/5) 인사가 먼저 · 다 보냈으면 제도 안내 · 2월에는 칩 0
+ *   YN4 새해 인사가 남아 있으면(1/5) 인사가 먼저 · 다 보냈으면 제도 안내 · 3월에는 칩 0
  *   YN5 말 — '올해 최저임금 얼마야' 숫자 · 출처 한 장(AI 0) · '한솔테크에 해당되는 올해 달라진 거 뭐야' → 그 업체 문구 · '고객들한테 올해 달라진 거 알려 주자' → 창
  *   YN6 스레드 · 릴스 주제 칩에 '올해 …' 하나 → 사실 한 줄 · 출처 · AI 에 보낸 자료에 그 숫자 · 390/1440 넘침 0 · 40px · 화면 오류 0
  */
@@ -136,9 +136,9 @@ for (const width of [390, 1440]) {
   await b.page.getByTestId('today-greet').first().waitFor({ timeout: 15_000 })
   check('YN4 다 보냈으면 제도 안내', /올해 달라진 것 안내\s*4분/.test(await b.page.getByTestId('today-greet').first().innerText()))
   await b.ctx.close()
-  const c = await open(390, '2027-02-15')
+  const c = await open(390, '2027-03-15')
   await c.page.waitForTimeout(1500)
-  check('YN4 2월에는 칩 0', (await c.page.getByTestId('today-greet').count()) === 0)
+  check('YN4 3월에는 칩 0', (await c.page.getByTestId('today-greet').count()) === 0)
   await c.page.goto(`${BASE}/?greet=law`)
   check('YN4 2월에도 말 · 주소로는 열림', await sheet(c.page).waitFor({ timeout: 15_000 }).then(() => true, () => false))
   await c.ctx.close()

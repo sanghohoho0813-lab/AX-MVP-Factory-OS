@@ -1880,7 +1880,8 @@ try {
     const mine = await chips()
     await go('/marketing/shorts')
     const mineS = await chips('sht')
-    check("첫 글2 '정부 돈' 을 고르면 글 · 대본 화면의 앞 주제가 정책자금 · 고용지원금 · 정부지원사업", before.slice(0, 3).join() !== mine.slice(0, 3).join() && mine.slice(0, 3).join() === '정책자금,고용지원금,정부지원사업' && mineS.slice(0, 3).join() === mine.slice(0, 3).join(), { before: before.slice(0, 3), mine: mine.slice(0, 3), mineS: mineS.slice(0, 3) })
+    // D-1079 1월 ~ 3월에는 확인한 사실이 있는 '올해 … 정책자금' 이 내 분야 자리에 먼저 온다
+    check("첫 글2 '정부 돈' 을 고르면 글 · 대본 화면의 앞 주제가 정책자금 · 고용지원금 · 정부지원사업", before.slice(0, 3).join() !== mine.slice(0, 3).join() && /^정책자금,고용지원금,(?:정부지원사업|올해 (?:중소기업|소상공인) 정책자금)$/.test(mine.slice(0, 3).join()) && mineS.slice(0, 3).join() === mine.slice(0, 3).join(), { before: before.slice(0, 3), mine: mine.slice(0, 3), mineS: mineS.slice(0, 3) })
     // 2. 업체 기록에 고민이 쌓이면 → 그 주제가 맨 앞
     add('cw-p1', '비밀정공', '김숨김', { concern: '가지급금이 3억 넘게 있어서 걱정이에요' })
     add('cw-p2', '비밀푸드', '이숨김', { concern: '가지급금 정리하고 싶어요', interests: ['가지급금'] })
@@ -1893,7 +1894,7 @@ try {
     await go('/marketing/threads')
     const asked = await chips()
     await shot('chips')
-    check('첫 글4 글 화면 — 관심 주제 둘 다음에 내 분야', asked.slice(0, 3).join() === '가지급금 3곳,벤처인증,정책자금', asked.slice(0, 4))
+    check('첫 글4 글 화면 — 관심 주제 둘 다음에 내 분야', /^가지급금 3곳,벤처인증,(?:정책자금|올해 (?:중소기업|소상공인) 정책자금)$/.test(asked.slice(0, 3).join()), asked.slice(0, 4))
     await T('thr-qs-chip').first().click()
     const note = await flat(T('thr-qs-asked'))
     check('첫 글5 고르면 까닭 한 줄 — 고민으로 말한 곳만 센다(관심 칸만 있는 곳은 빼고)', note === '내 고객 3곳의 관심 주제예요 — 고민으로 말한 2곳은 글에도 써요.', note)
