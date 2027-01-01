@@ -49,6 +49,7 @@ import { CONVERT_MIN, businessIncomeOf, convertCompare, diligentLine } from './c
 import { scenarioPath, scenarioPreset } from './scenarioPresets'
 import { heardHiring, heardTax, type HeardNeed } from './heardNeeds'
 import { refundOpen, reliefYearsOf, type ReliefYear } from './taxReturnDoc'
+import { labFit } from './labFit'
 
 // D-479 판정 이름표는 작은 파일에 — AI 지시문 묶음이 이름표 때문에 판정 엔진 전체를 받지 않게(여기서 다시 내보낸다)
 import { INSIGHT_TONE_LABEL, needsDocs, type InsightTone } from './insightLabels'
@@ -64,6 +65,10 @@ export interface Insight {
   detail: string
   /** 판정에 더 필요한 것(서류 · 정보 이름) */
   missing: string[]
+  /** D-1111 이 회사에 꺼내는 까닭 — 대본 첫머리('제품을 직접 만드시니'). 업체 기록에 있는 근거만 */
+  because?: string
+  /** D-1111 꺼낼 근거가 없는 판정(음식점의 연구소) — 판정은 그대로 보이되, 이것 때문에 대표님께 여쭙거나 자료를 부탁하지 않는다 */
+  quiet?: boolean
   openPath: string
   openLabel: string
   /** 다음 행동으로 걸 만한 한 줄(없으면 null) */
@@ -775,10 +780,17 @@ const labInsight: Provider = ({ record, facts, today }) => {
   // 모듈에 답해 둔 것이 있으면 그 답 그대로 — 그래서 모듈 화면 맨 위 '지금 판정' 과 글자까지 같다.
   // D-619 답은 이 브라우저 것과 업체 기록에 붙인 것(다른 기기 · 다른 사람이 붙인 것 포함) 가운데 새것.
   const { line } = fe
+  // D-1111 아직 답한 것이 없을 때 먼저 권하는 것은 만드는 일 · 기술이 있는 회사에만(직원 수만 보면 분식집 · 편의점까지 모두 같은 추천이 된다)
+  const fit = line.tone === 'need' ? labFit(record, today) : null
+  const pick = !!fit?.ok && facts.employeeCount !== null && facts.employeeCount >= 2
+  // 모듈에서 후보자를 적기 시작했으면 근거가 없어도 그 답을 마저 채우게 둔다
+  const quiet = !!fit && !fit.ok && !answered
   return {
     key: 'labcare',
     label: '연구소',
-    tone: line.tone === 'need' && facts.employeeCount !== null && facts.employeeCount >= 2 ? 'maybe' : line.tone,
+    tone: pick ? 'maybe' : line.tone,
+    ...(pick && fit?.because ? { because: fit.because } : {}),
+    ...(quiet ? { quiet: true } : {}),
     headline: line.headline,
     detail: line.detail,
     missing: line.needs,
@@ -937,7 +949,7 @@ const taxInsight: Provider = ({ record, facts, today, light }) => {
 // D-170: 기업인증 — 기업인증 Core 판정 그대로(업체 사정 칩은 화면에서 더 정확해진다)
 const certInsight: Provider = ({ record, today }) => {
   const c = certInsightOf(record, today)
-  return { key: 'cert-os', label: '기업인증', tone: c.tone, headline: c.headline, detail: c.detail, missing: c.missing, openPath: `/tools/cert-os${q(record)}`, openLabel: '인증 한눈에', action: null }
+  return { key: 'cert-os', label: '기업인증', tone: c.tone, headline: c.headline, detail: c.detail, missing: c.missing, openPath: `/tools/cert-os${q(record)}`, openLabel: '인증 한눈에', action: null, ...(c.tone === 'need' && !labFit(record, today).ok ? { quiet: true } : {}) }
 }
 
 export const INSIGHT_PROVIDERS: { key: string; run: Provider }[] = [

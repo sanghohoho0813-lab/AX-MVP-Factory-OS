@@ -15,7 +15,7 @@ import { josa } from '../lib/josa'
 import { contractStageOf, type ClientOpsRecord, type CustomProfileField } from '../types/clientOps'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { CUSTOM_FACT_PREFIX, usableFactValue } from './customerFacts'
-import { keepDateOf, keepDates, keepHeldWord, keepNotHeld, rightNumbers, rightParts, tidyNumbers, type KeepDateRole } from './keepRead'
+import { OLD_NOTE, SHARED, keepDates, fragsOf, readEnd, readReg, rightNumbers, rightTexts, tidyNumbers, withEndDay, withFiledDay, withRegDay, withRightEnd } from './keepRead'
 import { leftAs } from './leftClient'
 
 export type KeepKind = 'venture' | 'innobiz' | 'mainbiz' | 'women' | 'direct' | 'iso9001' | 'iso14001' | 'iso45001' | 'patent' | 'utility' | 'design' | 'trademark'
@@ -103,13 +103,15 @@ export interface KeepRight {
   filedOn: string
   /** 연차료를 낸 데까지 — 모르면 '' */
   paidTo: string
+  /** 날짜가 적혀 있는데 무슨 날인지 또렷하지 않다 — 적힌 글 그대로(고객 글에는 쓰지 않고 여쭌다) */
+  ask?: string
 }
 
 /** 이름 뒤에 붙어도 그 인증 · 권리를 가리키는 말 — 이것 말고 다른 글이 남으면('이노비즈 점수 · 특허 비용') 가진 것의 이름이 아니다 */
 const SUFFIX = /기업|중소기업|확인|인증|등록|증명|유효|기간|번호|여부|만료|보유|현황|건수|건|서|증|권|원부|일|갱신본|최신|사본|원본|품질|환경|안전보건|경영|시스템|20\d\d|\d+|[\s()·:：/,.-]/g
 /** 이름(칸 · 서류)이 가리키는 것들 — 'ISO 9001/14001' 은 둘 */
 function kindsOf(name: string): { kinds: KeepKind[]; /** 이름에 모르는 글이 더 있다(특허 제목일 수 있다) */ more: boolean } {
-  const t = name.trim()
+  const t = noOffice(name).trim()
   const kinds = KINDS.filter((k) => KEEP_RULES[k].re.test(t) || (k.startsWith('iso') && /ISO/i.test(t) && t.includes(k.slice(3))))
   if (!kinds.length) return { kinds, more: false }
   const left = kinds.reduce((x, k) => x.replace(new RegExp(KEEP_RULES[k].re.source.replace('^', ''), 'gi'), ''), t.replace(/ISO/gi, '')).replace(/실용\s*신안|상표|특허|디자인/g, '').replace(SUFFIX, '')
@@ -136,54 +138,96 @@ export function keepWhen(d: KeepDue, today: string): string {
 }
 const ymdSay = (d: string): string => `${d.slice(0, 4)}년 ${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`
 
+const NAMES = KINDS.map((k) => ({ k, re: new RegExp(KEEP_RULES[k].re.source.replace('^', ''), 'gi') }))
+/** 기관 이름('중소벤처기업부 장관 · 서울지방중소벤처기업청장')은 인증 이름이 아니다 */
+const noOffice = (t: string): string => t.replace(/(?:[가-힣]{2,4}지방\s*)?중소\s*벤처\s*기업\s*(?:부|청|진흥\s*공단)?\s*(?:장관|장)?|벤처\s*기업\s*협회/g, ' ')
+const isoWord = (raw: string): string => {
+  const t = noOffice(raw)
+  return t.replace(/(ISO\s*)?(9001|14001|45001)(?!\d)/gi, (m: string, _iso: string, no: string, at: number) => (/\d/.test(t[at - 1] ?? '') ? m : `ISO ${no}`))
+}
+/** 이 조각이 이름을 부르는 것 — '이노비즈 준비 중' */
+const namedIn = (words: string): KeepKind[] => {
+  const t = isoWord(words)
+  return NAMES.filter(({ re }) => t.search(re) >= 0).map(({ k }) => k)
+}
+/** 인증 · 권리 이름을 지운 글 — 남은 것이 아는 말뿐인지 본다 */
+const withoutNames = (words: string): string => NAMES.reduce((x, { re }) => x.replace(re, ' '), isoWord(words)).replace(/ISO|실용\s*신안|특허|상표|디자인/gi, ' ')
+
+/** 한 칸에 여러 인증을 적은 글 — 이름이 바뀌는 데서 나눈다. 이름이 없는 조각은 앞 이름의 것(맨 앞은 칸 이름의 것) */
+function groupsOf(text: string, first: readonly KeepKind[]): { kinds: readonly KeepKind[]; text: string }[] {
+  const out: { kinds: readonly KeepKind[]; from: number; to: number }[] = first.length ? [{ kinds: first, from: 0, to: 0 }] : []
+  for (const f of fragsOf(text)) {
+    const named = namedIn(f.words)
+    const cur = out[out.length - 1]
+    if (named.length && (!cur || !named.every((k) => cur.kinds.includes(k)) || (!first.length && cur.to > cur.from))) out.push({ kinds: named, from: f.from, to: f.to })
+    else if (cur) cur.to = f.to
+  }
+  const all = out.filter((g) => g.to > g.from).map((g) => ({ ...g, text: text.slice(g.from, g.to) }))
+  // '9001, 14001 (둘 다 2028.6.15까지)' — 날짜가 없는 앞 것들도 같은 날
+  const last = all[all.length - 1]
+  if (all.length > 1 && SHARED.test(last.text) && keepDates(last.text).length && all.slice(0, -1).every((g) => !keepDates(g.text).length)) return [{ kinds: [...new Set(all.flatMap((g) => g.kinds))], text: text.slice(all[0].from, last.to) }]
+  return all.map((g) => ({ kinds: g.kinds, text: g.text }))
+}
+
+/** 여러 인증 · 권리를 한 칸에 적는 칸 이름 */
+const LIST_FIELD = /^(?:보유\s*)?(?:인증서?|지식\s*재산권?|산업\s*재산권?|지재권)\s*(?:보유)?\s*(?:현황|내역|목록)?$/
+
+type Found = KeepRight & { /** 이 권리만 적힌 칸(3) · 여러 건이 적힌 칸(2) · 보유 인증 글(1) */ rank: number }
+const known = (r: KeepRight): boolean => !r.ask && Boolean(r.until || r.regOn)
+
 /** 업체 기록에서 읽은 인증 · 확인서 · 산업재산권 — 같은 것은 가장 늦게 끝나는 것 하나 */
-export function keepRights(record: ClientOpsRecord): KeepRight[] {
-  const out = new Map<string, KeepRight>()
-  const put = (r: KeepRight): void => {
+export function keepRights(record: ClientOpsRecord, today = ''): KeepRight[] {
+  const out = new Map<string, Found>()
+  const put = (r: Found): void => {
     const cur = out.get(r.id)
-    // 날짜를 아는 쪽 · 더 늦게 끝나는 쪽
-    if (!cur || (!cur.until && !cur.regOn && (r.until || r.regOn)) || (r.until && r.until > cur.until)) out.set(r.id, { ...r, field: r.field || cur?.field || '' })
+    if (!cur) return void out.set(r.id, r)
+    // 번호를 모르는 서로 다른 칸의 권리가 같은 날 등록됐으면 둘이다
+    if (isManyKind(r.kind) && !numberOf(r) && r.regOn && r.rank === 3 && cur.rank === 3 && r.field !== cur.field) return put({ ...r, id: `${r.id}-${[...out.keys()].filter((k) => k.startsWith(r.id)).length + 1}` })
+    // 날짜를 아는 쪽 → 그 권리만 적힌 칸(번호 있는 것) → 더 늦게 끝나는 쪽
+    const wins = known(r) !== known(cur) ? known(r) : known(r) ? (isManyKind(r.kind) && r.rank !== cur.rank ? r.rank > cur.rank : r.until > cur.until) : Boolean(r.ask) && !cur.ask
+    if (wins) out.set(r.id, { ...r, field: r.field || cur.field })
   }
-  const make = (kind: KeepKind, no: string, field: string, text: string, printed = ''): KeepRight => {
+  const make = (kind: KeepKind, no: string, field: string, rank: number, x: { until: string; regOn?: string; filedOn?: string; paidTo?: string; ask?: string }): Found => {
     const rule = KEEP_RULES[kind]
-    const many = isManyKind(kind)
-    const regOn = many ? keepDateOf(text, 'reg') : ''
-    const until = rule.yearly ? '' : printed || keepDateOf(text, 'until') || (rule.years && regOn ? addMonths(regOn, rule.years * 12) : '')
+    const regOn = x.regOn ?? ''
+    const until = rule.yearly ? '' : x.until || (rule.years && regOn ? addMonths(regOn, rule.years * 12) : '')
     // 번호를 모르는 것이 여럿일 수 있다 — 등록한 날로 가른다
-    const id = no ? `${kind}-${no}` : many && (regOn || until) ? `${kind}-${regOn || until}` : kind
-    return { id, kind, name: no ? `${rule.label} 제${no}호` : rule.label, field, until, regOn, filedOn: many ? keepDateOf(text, 'filed') : '', paidTo: rule.yearly ? keepDateOf(text, 'paid') : '' }
+    const id = no ? `${kind}-${no}` : isManyKind(kind) && (regOn || until) ? `${kind}-${regOn || until}` : kind
+    return { id, kind, name: no ? `${rule.label} 제${no}호` : rule.label, field, until, regOn, filedOn: x.filedOn ?? '', paidTo: rule.yearly ? (x.paidTo ?? '') : '', ...(x.ask ? { ask: x.ask } : {}), rank }
   }
+  const read = (kinds: readonly KeepKind[], text: string, field: string, rank: number, labelNo = '', strict = false, bare = false): Found[] =>
+    kinds.flatMap((kind): Found[] => {
+      if (!isManyKind(kind)) {
+        const e = readEnd(text, withoutNames, bare, today)
+        return e.held ? [make(kind, '', field, rank, { until: e.until, ...(e.ask ? { ask: text.trim() } : {}) })] : []
+      }
+      if (kind !== kinds.find(isManyKind)) return []
+      const texts = rightTexts(text)
+      return texts.flatMap((t): Found[] => {
+        const no = t.no || (texts.length === 1 ? labelNo : '')
+        const e = readReg(t.text, no !== '', withoutNames, bare, today, (no ? BY_NUMBER[no.slice(0, 2)] : kind) === 'trademark')
+        // 번호 · 등록한 날이 없으면 가지고 있다고 적은 글이어야 하고, 칸 이름에 다른 말이 섞이지 않아야 한다('특허 담당자' · '특허 비용')
+        if (!e.held || (strict && !no && !e.reg && !e.until)) return []
+        return [make(no ? BY_NUMBER[no.slice(0, 2)] : kind, no, field, texts.length > 1 ? Math.min(rank, 2) : rank, { until: e.until, regOn: e.reg, filedOn: e.filed, paidTo: e.paid, ...(e.ask ? { ask: t.text.trim() } : {}) })]
+      })
+    })
   const fromField = (label: string, raw: string): void => {
-    // 'ISO 인증 : ISO9001 2027.5.1까지, 14001 보유' — 이름에 번호가 없으면 적힌 글의 조각마다
-    if (/^ISO/i.test(label) && !/\d{4,5}/.test(label)) {
-      const isos = raw.split(/[,;\n]/).filter((x) => /9001|14001|45001/.test(x) && !keepNotHeld(x))
-      if (isos.length && (keepHeldWord(raw) || keepDateOf(raw, 'until'))) for (const x of isos) for (const kind of kindsOf(`ISO ${x.match(/9001|14001|45001/g)!.join('/')}`).kinds) put(make(kind, '', label, x))
-      return
-    }
-    const { kinds, more } = kindsOf(label)
-    if (!kinds.length) return
+    // 여러 가지를 한 칸에 적는 이름 — 'ISO' · '보유 인증' · '지식재산권'
+    const list = LIST_FIELD.test(label)
+    const many = list || (/^ISO/i.test(label) && !/\d{4,5}/.test(label))
+    const { kinds, more } = many ? { kinds: [] as KeepKind[], more: false } : kindsOf(label)
+    if (!kinds.length && !many) return
     // 칸 이름이 무슨 날인지 말하면('이노비즈 만료일 : 2027-06-30') 적힌 글 앞에 붙여 읽는다
     const named = /(만료일?|유효\s*기간|유효\s*기한|등록일)\s*$/.exec(label)?.[1]
     const value = tidyNumbers(named && /^[^가-힣A-Za-z~]*$/.test(raw.trim()) ? `${named} ${raw.trim()}` : raw)
-    const nos = rightNumbers(value)
-    if (isManyKind(kinds[0])) {
-      const inName = nos.length ? [] : rightNumbers(tidyNumbers(label))
-      const parts = nos.length ? rightParts(value) : [{ no: inName[0]?.no ?? '', from: 0, to: value.length }]
-      for (const p of parts) {
-        const text = value.slice(p.from, p.to)
-        if (keepNotHeld(text)) continue
-        const kind = p.no ? BY_NUMBER[p.no.slice(0, 2)] : kinds[0]
-        const r = make(kind, p.no, label, text)
-        // 번호 · 등록한 날이 없으면 가지고 있다고 적은 글이어야 하고, 이름에 다른 말이 섞이지 않아야 한다('특허 담당자' · '특허 비용')
-        if (p.no || r.regOn || r.until || (!more && keepHeldWord(value))) put(r)
-      }
-      return
-    }
-    if (more || keepNotHeld(value)) return
-    for (const kind of kinds) {
-      const r = make(kind, '', label, value)
-      if (r.until || keepHeldWord(value)) put(r)
-    }
+    const labelNo = rightNumbers(tidyNumbers(label))[0]?.no ?? ''
+    const own = kinds.length === 1 ? 3 : 2
+    groupsOf(value, list && !namedIn(value).length && rightNumbers(value).length ? ['patent'] : kinds).forEach((g, i) => {
+      const mine = i === 0 && !many
+      // 이름에 모르는 말이 섞인 칸('이노비즈 점수 · 벤처 담당자')은 그 인증의 칸이 아니다 — 특허는 제목일 수 있어 번호 · 등록일이 있으면 읽는다
+      if (mine && more && !isManyKind(kinds[0])) return
+      for (const r of read(g.kinds, g.text, mine ? label : '', mine ? own : 2, mine ? labelNo : '', mine && more, many)) put(r)
+    })
   }
   const seen = new Set<string>()
   for (const f of record.customFields ?? []) {
@@ -203,28 +247,21 @@ export function keepRights(record: ClientOpsRecord): KeepRight[] {
       if (KEEP_RULES[kind].yearly) continue
       // 회사 정보 칸에 같은 날로 이미 적혀 있으면(등록증을 올리면 칸도 채워진다) 한 번만
       if (isManyKind(kind) && [...out.values()].some((r) => r.kind === kind && r.until === st.validUntil)) continue
-      put(make(kind, '', '', '', st.validUntil))
+      put(make(kind, '', '', 3, { until: st.validUntil }))
     }
   }
   for (const text of [usableFactValue(record, 'certifications'), usableFactValue(record, 'patents')]) {
-    for (const part of text.split(/[,\n·]|\s\/\s|\/(?!\s*\d)/)) {
-      const t = tidyNumbers(part.trim())
-      if (!t || keepNotHeld(t)) continue
-      const name = t.replace(/[(（:：].*$/s, '')
-      const { kinds, more } = kindsOf(name)
-      const nos = rightNumbers(t)
-      const found = nos.length ? [BY_NUMBER[nos[0].no.slice(0, 2)]] : more ? [] : kinds
-      for (const kind of found) {
-        const r = make(kind, isManyKind(kind) ? (nos[0]?.no ?? '') : '', '', t)
-        // 번호 있는 특허 칸이 이미 있으면 '특허 2건' 같은 글을 하나 더 세지 않는다
-        if (r.id !== kind ? !out.has(r.id) : ![...out.values()].some((x) => x.kind === kind)) put(r)
+    for (const g of groupsOf(tidyNumbers(text), rightNumbers(tidyNumbers(text)).length && !namedIn(text).length ? ['patent'] : []))
+      for (const r of read(g.kinds, g.text, '', 1, '', false, true)) {
+        const same = [...out.values()].filter((x) => x.kind === r.kind)
+        // 번호 있는 특허 칸이 이미 있으면 '특허 2건' 같은 글을 하나 더 세지 않는다 · 인증은 칸에서 날짜를 알면 그것으로
+        if (isManyKind(r.kind) ? !(r.id === r.kind && same.length) && !(out.has(r.id) && known(out.get(r.id)!)) : !same.some(known)) put(r)
       }
-    }
   }
   const all = [...out.values()]
   // 번호를 모르는 같은 권리가 둘 이상이면 등록한 날로 부른다
   const noName = (r: KeepRight): boolean => r.name === KEEP_RULES[r.kind].label
-  return all.map((r) => ({
+  return all.map(({ rank: _rank, ...r }) => ({
     ...r,
     name: isManyKind(r.kind) && noName(r) && (r.regOn || r.until) && all.filter((x) => x.kind === r.kind && noName(x)).length > 1 ? `${r.name}(${r.regOn ? `${ymdSay(r.regOn)} 등록` : `${ymdSay(r.until)}까지`})` : r.name,
     field: r.field || (numberOf(r) ? `${KEEP_RULES[r.kind].field} ${numberOf(r)}` : KEEP_RULES[r.kind].field),
@@ -233,8 +270,38 @@ export function keepRights(record: ClientOpsRecord): KeepRight[] {
 /** 등록번호 — 모르면 '' */
 const numberOf = (r: Pick<KeepRight, 'id' | 'kind'>): string => /^\d{2}-\d{7}$/.exec(r.id.slice(r.kind.length + 1))?.[0] ?? ''
 
+/** 챙기지 못하는 까닭 — day 날짜를 모름 · text 적힌 날이 무슨 날인지 모름 · filed 출원한 날을 알아야 언제까지 내는지 안다 · old 예전 기준의 디자인 · renewed 갱신했는지 모르는 상표 */
+export type KeepWhy = 'day' | 'text' | 'filed' | 'old' | 'renewed'
+/** 이 권리에서 여쭤야 할 것 — 챙길 수 있으면 null. '챙길 것이 없어요' 라고 하기 전에 본다 */
+export function keepWhy(r: KeepRight, today: string): KeepWhy | null {
+  const rule = KEEP_RULES[r.kind]
+  if (r.ask) return 'text'
+  if (rule.yearly) {
+    if (!r.regOn) return 'day'
+    if (addMonths(r.regOn, rule.yearly.term * 12) <= today) return null
+    if (oldDesign(r)) return 'old'
+    if (r.filedOn) return null
+    const next = nextYearly(r.regOn, today)
+    return next >= addMonths(r.regOn, (rule.yearly.term - FILED_GAP) * 12) ? 'filed' : null
+  }
+  if (!r.until) return 'day'
+  return r.kind === 'trademark' && r.regOn && r.until === addMonths(r.regOn, 120) && addMonths(r.until, 6) < today ? 'renewed' : null
+}
+/** 디자인권 존속기간(출원일부터 20년)은 2014-07-01 뒤에 출원한 것부터 — 그 전 것은 남은 기간을 세지 않고 확인하게 한다 */
+const oldDesign = (r: KeepRight): boolean => r.kind === 'design' && (r.filedOn || r.regOn) < (r.filedOn ? DESIGN_NEW_FROM : addMonths(DESIGN_NEW_FROM, 18))
+/** 오늘 뒤로 처음 오는 연차료 내는 날 */
+const nextYearly = (regOn: string, today: string): string => {
+  let n = 3
+  while (n < 25 && addMonths(regOn, n * 12) < today) n += 1
+  return addMonths(regOn, n * 12)
+}
+
 /** 날짜를 몰라 챙기지 못하는 것 — 여쭤볼 것 */
-export const keepUnknown = (record: ClientOpsRecord): KeepRight[] => keepRights(record).filter((r) => (KEEP_RULES[r.kind].yearly ? !r.regOn : !r.until))
+export const keepUnknown = (record: ClientOpsRecord, today: string): (KeepRight & { why: KeepWhy })[] =>
+  keepRights(record, today).flatMap((r) => {
+    const why = keepWhy(r, today)
+    return why ? [{ ...r, why }] : []
+  })
 
 /* ------------------------------------------------------------------ */
 /* 다음에 챙길 날                                                          */
@@ -302,15 +369,16 @@ const isFee = (d: KeepDue): boolean => Boolean(d.year || d.half)
 
 /** 새 벤처 확인 기준이 시행되기 전 마지막 날 — 이날까지는 만료 2개월 전부터 만료 후 1개월까지 신청하면 이어진다 */
 const VENTURE_OLD_UNTIL = '2027-02-20'
-/** 디자인권 존속기간(출원일부터 20년)은 이 날 뒤에 출원한 것부터 — 그 전 것은 세지 않는다 */
 const DESIGN_NEW_FROM = '2014-07-01'
-/** 출원일을 모를 때 — 등록까지 걸린 만큼 먼저 끝난다. 끝나기 전 이만큼은 말하지 않는다 */
+/** 출원일을 모를 때 — 등록까지 걸린 만큼 먼저 끝난다. 끝나기 전 이만큼은 출원한 날부터 여쭌다 */
 const FILED_GAP = 4
 
 /** 권리 하나에서 지금 챙길 날 */
 function duesOf(record: ClientOpsRecord, r: KeepRight, today: string): KeepDue[] {
+  // 또렷하지 않은 것은 고객 글 · 일정에 쓰지 않는다(창 · 미팅 준비에서 여쭌다)
+  if (keepWhy(r, today)) return []
   const rule = KEEP_RULES[r.kind]
-  const key = numberOf(r) ? r.id : r.kind
+  const key = r.id
   const make = (ends: string, more: Partial<KeepDue> = {}): KeepDue => {
     const id = `keep:${key}@${ends}`
     return {
@@ -341,10 +409,8 @@ function duesOf(record: ClientOpsRecord, r: KeepRight, today: string): KeepDue[]
     }
     return out
   }
-  if (!r.regOn) return []
-  if (r.kind === 'design' && (r.filedOn || r.regOn) < (r.filedOn ? DESIGN_NEW_FROM : addMonths(DESIGN_NEW_FROM, 18))) return []
   // 처음 세 해 몫은 등록할 때 낸다 — 4년차분부터 등록한 날에 맞춰 해마다
-  const stop = r.filedOn ? addMonths(r.filedOn, rule.yearly.term * 12) : addMonths(r.regOn, (rule.yearly.term - FILED_GAP) * 12)
+  const stop = addMonths(r.filedOn || r.regOn, rule.yearly.term * 12)
   let doubt = 0
   for (let n = 3; n < 20; n += 1) {
     const ends = addMonths(r.regOn, n * 12)
@@ -370,7 +436,7 @@ function duesOf(record: ClientOpsRecord, r: KeepRight, today: string): KeepDue[]
 /** 가지고 계신 것마다 다음에 챙길 날 — 이른 차례. 날짜를 모르는 것 · 끝난 지 오래된 것은 뺀다 */
 export function keepDues(record: ClientOpsRecord, today: string): KeepDue[] {
   const seen = new Set<string>()
-  return keepRights(record)
+  return keepRights(record, today)
     .flatMap((r) => duesOf(record, r, today))
     .filter((d) => d.ends >= addDays(today, -LATE_DAYS) || (d.graceOn !== '' && d.graceOn >= today))
     .filter((d) => !seen.has(d.id) && seen.add(d.id))
@@ -548,66 +614,77 @@ const freeLabel = (record: ClientOpsRecord, base: string): string => {
   for (let i = 2; ; i += 1) if (!used.has(`${base} ${i}`)) return `${base} ${i}`
 }
 
-/** 이 권리를 읽어 온 회사 정보 칸과 그 안의 자리 — 없으면 null */
-function placeOf(record: ClientOpsRecord, right: KeepRight): { field: CustomProfileField; text: string; from: number; to: number } | null {
+/** 이 권리 하나만 적힌 회사 정보 칸 — 여러 건이 적힌 칸이면 null(그 칸은 건드리지 않고 이 권리의 칸을 새로 만든다) */
+function ownField(record: ClientOpsRecord, right: KeepRight): CustomProfileField | null {
   const no = numberOf(right)
-  const fields = record.customFields.filter((f) => kindsOf(f.label).kinds.length)
-  for (const f of fields) {
-    const text = tidyNumbers(f.value)
-    if (no) {
-      const inText = rightNumbers(text)
-      const part = inText.length ? rightParts(text).find((p) => p.no === no) : rightNumbers(tidyNumbers(f.label)).some((x) => x.no === no) ? { from: 0, to: text.length } : undefined
-      if (part) return { field: f, text, from: part.from, to: part.to }
-    } else if (labelOf(f) === right.field.trim() && !rightNumbers(text).length) {
-      // 같은 이름의 칸이 둘이면 적힌 날이 같은 칸
-      if (fields.filter((x) => labelOf(x) === labelOf(f)).length === 1 || keepDateOf(text, 'reg') === right.regOn) return { field: f, text, from: 0, to: text.length }
-    }
-  }
-  return null
+  const mine = record.customFields.filter((f) => {
+    const { kinds, more } = kindsOf(labelOf(f))
+    if (kinds.length !== 1 || (more && !isManyKind(right.kind))) return false
+    if (!no) return kinds[0] === right.kind && !rightNumbers(tidyNumbers(f.value)).length
+    const nos = rightNumbers(tidyNumbers(f.value)).map((x) => x.no)
+    return nos.length ? nos.length === 1 && nos[0] === no : rightNumbers(tidyNumbers(labelOf(f))).some((x) => x.no === no)
+  })
+  if (no) return mine[0] ?? null
+  const named = mine.filter((f) => labelOf(f) === right.field.trim())
+  // 같은 이름의 칸이 둘이면 적힌 날이 같은 칸
+  if (isManyKind(right.kind)) return named.length === 1 ? named[0] : (named.find((f) => readReg(tidyNumbers(f.value), false, withoutNames).reg === right.regOn) ?? null)
+  return named[0] ?? mine[0] ?? null
 }
 
-/** 회사 정보 칸에 끝나는 날(연차료를 내는 것은 등록일)을 적는다 — 그 권리의 날짜만 바꾼다(같은 칸의 다른 번호 · 적혀 있던 글은 그대로) */
+const dayKey = (r: KeepRight): string => `${r.id} ${r.until} ${r.regOn} ${r.filedOn}`
+/** 그 권리의 칸에 글을 적는다 — 여러 건이 적힌 칸이면 그 건의 조각만, 그래도 그대로 읽히지 않으면 그 권리의 칸을 새로 */
+function withOwnText(record: ClientOpsRecord, right: KeepRight, makeId: () => string, write: (text: string, no: string) => string): ClientOpsRecord {
+  const no = numberOf(right)
+  const at = ownField(record, right)
+  if (!at && no) {
+    const others = keepRights(record).filter((r) => r.id !== right.id).map(dayKey).sort().join()
+    for (const f of record.customFields) {
+      if (!kindsOf(labelOf(f)).kinds.length) continue
+      const value = tidyNumbers(f.value)
+      const part = rightTexts(value).find((x) => x.no === no)?.text.trim()
+      const from = part ? value.indexOf(part) : -1
+      if (!part || from < 0) continue
+      const wrote = write(part, no)
+      if (wrote.includes(OLD_NOTE)) continue
+      const next = { ...record, customFields: record.customFields.map((x) => (x === f ? { ...x, value: `${value.slice(0, from)}${wrote}${value.slice(from + part.length)}` } : x)) }
+      const got = keepRights(next)
+      // 그 건만 바뀌고 나머지가 그대로일 때만
+      if (got.filter((r) => r.id !== right.id).map(dayKey).sort().join() === others && got.some((r) => r.id === right.id && !r.ask && dayKey(r) !== dayKey(right))) return next
+    }
+  }
+  if (at) return { ...record, customFields: record.customFields.map((f) => (f === at ? { ...f, value: write(tidyNumbers(f.value), no) } : f)) }
+  const rule = KEEP_RULES[right.kind]
+  const shared = record.customFields.some((f) => labelOf(f) === right.field.trim())
+  const label = freeLabel(record, no && (shared || !right.field.trim()) ? `${rule.field} ${no}` : !no && !shared ? right.field.trim() || rule.field : no ? right.field.trim() : rule.field)
+  return { ...record, customFields: [...record.customFields, { id: makeId(), group: 'credential', label, value: write(no ? `등록번호 ${no}` : '', no) }] }
+}
+/** 번호를 모르는 권리는 등록한 날이 열쇠다 — 날을 고치면 보낸 표시 · 답도 따라간다 */
+function withKeyMoved(record: ClientOpsRecord, from: string, to: string): ClientOpsRecord {
+  if (from === to) return record
+  const move = <T,>(box: Record<string, T> | undefined): Record<string, T> | undefined => (box ? Object.fromEntries(Object.entries(box).map(([k, v]) => [k.replace(new RegExp(`^(ask:)?keep:${from}@`), `$1keep:${to}@`), v])) : box)
+  return { ...record, ...(record.notices ? { notices: move(record.notices) } : {}), ...(record.decided ? { decided: move(record.decided) } : {}) }
+}
+
+/** 회사 정보 칸에 끝나는 날(연차료를 내는 것은 등록일)을 적는다 — 그 권리의 날짜만 바꾼다(같은 칸의 다른 번호 · 적혀 있던 메모는 그대로) */
 export function withKeepDate(record: ClientOpsRecord, right: KeepRight, date: string, makeId: () => string): ClientOpsRecord {
   if (!DAY.test(date)) return record
   const byReg = Boolean(KEEP_RULES[right.kind].yearly)
-  const role: KeepDateRole = byReg ? 'reg' : 'until'
-  const at = placeOf(record, right)
-  if (!at) {
-    const no = numberOf(right)
-    const label = freeLabel(record, right.field.trim() || KEEP_RULES[right.kind].field)
-    return { ...record, customFields: [...record.customFields, { id: makeId(), group: 'credential', label, value: [no ? `등록번호 ${no}` : '', byReg ? `등록일 ${date}` : `${date}까지`].filter(Boolean).join(' · ') }] }
-  }
-  const part = at.text.slice(at.from, at.to)
-  const all = keepDates(part)
-  // '이노비즈 만료일 : 2027-06-30' — 무슨 날인지 칸 이름이 말하는 날짜 하나
-  const bare = all.length === 1 && !all[0].role && /(?:만료일?|유효\s*기간|등록일)\s*$/.test(labelOf(at.field)) ? all : []
-  const old = [...all.filter((d) => d.role === role), ...bare].sort((a, b) => a.date.localeCompare(b.date))
-  const hit = byReg ? old[0] : old[old.length - 1]
-  let value: string
-  if (hit) value = `${at.text.slice(0, at.from + hit.from)}${date}${at.text.slice(at.from + hit.to)}`
-  else {
-    const word = byReg ? `등록일 ${date}` : `${date}까지`
-    const nos = rightNumbers(at.text)
-    const mine = nos.find((x) => x.no === numberOf(right))
-    // 여러 건이 적힌 칸이면 그 번호 바로 뒤에, 아니면 글 맨 끝에
-    if (nos.length > 1 && mine) value = `${at.text.slice(0, mine.to)} (${word})${at.text.slice(mine.to)}`
-    else {
-      const rest = at.text.trim()
-      value = !rest || keepNotHeld(rest) || /^(?:있음|보유|등록|예|네|유)$/.test(rest) ? word : `${rest} · ${word}`
-    }
-  }
-  return { ...record, customFields: record.customFields.map((f) => (f === at.field ? { ...f, value } : f)) }
+  const next = withOwnText(record, right, makeId, (text, no) => (byReg ? withRegDay(text, no, date, withoutNames) : isManyKind(right.kind) ? withRightEnd(text, no, date, withoutNames) : withEndDay(text, date, withoutNames)))
+  return isManyKind(right.kind) && !numberOf(right) ? withKeyMoved(next, right.id, `${right.kind}-${byReg ? date : right.regOn || date}`) : next
 }
+/** 출원한 날 — 언제까지 연차료를 내는지 정하는 날 */
+export const withKeepFiled = (record: ClientOpsRecord, right: KeepRight, date: string, makeId: () => string): ClientOpsRecord => (DAY.test(date) ? withOwnText(record, right, makeId, (text, no) => withFiledDay(text || (right.regOn ? `등록일 ${right.regOn}` : ''), no, date, withoutNames)) : record)
+/** 적은 날이 그대로 읽히나 — 서류함의 다른 날짜가 이기고 있으면 '적었어요' 라고 하지 않는다 */
+export const keepReads = (record: ClientOpsRecord, kind: KeepKind, date: string): boolean => keepRights(record).some((r) => r.kind === kind && !r.ask && (r.until === date || r.regOn === date))
 
 /** [하나 더 적기] 로 적은 것 — 번호를 모르는 특허가 이미 있으면 그 칸을 덮지 않고 새 칸에 */
 export function withKeepAdded(record: ClientOpsRecord, kind: KeepKind, no: string, date: string, makeId: () => string): { record: ClientOpsRecord; name: string } {
   const rule = KEEP_RULES[kind]
   const many = isManyKind(kind)
   const have = keepRights(record).find((r) => r.kind === kind && (many ? no !== '' && numberOf(r) === no : true))
-  const made: KeepRight = have ?? { id: many && no ? `${kind}-${no}` : kind, kind, name: many && no ? `${rule.label} 제${no}호` : rule.label, field: freeLabel(record, many && no && record.customFields.some((f) => labelOf(f) === rule.field) ? `${rule.field} ${no}` : rule.field), until: '', regOn: '', filedOn: '', paidTo: '' }
-  // 아직 '준비 중' 이라고 적어 둔 칸이 있으면 그 칸에
-  const blank = !have && !many ? record.customFields.find((f) => kindsOf(f.label).kinds[0] === kind && !kindsOf(f.label).more) : undefined
-  return { record: withKeepDate(record, blank ? { ...made, field: labelOf(blank) } : made, date, makeId), name: made.name }
+  const label = many ? freeLabel(record, no && record.customFields.some((f) => labelOf(f) === rule.field) ? `${rule.field} ${no}` : rule.field) : rule.field
+  const made: KeepRight = have ?? { id: many && no ? `${kind}-${no}` : kind, kind, name: many && no ? `${rule.label} 제${no}호` : rule.label, field: label, until: '', regOn: '', filedOn: '', paidTo: '' }
+  return { record: withKeepDate(record, made, date, makeId), name: made.name }
 }
 
 /* ------------------------------------------------------------------ */
@@ -627,11 +704,21 @@ export function keepTalk(record: ClientOpsRecord, today: string): string[] {
       if (d.ends < today) return `${josa(d.right.name, '이/가')} ${say(d.ends, today)}에 끝난 것으로 되어 있는데, 다시 받으셨어요?`
       return `${josa(d.right.name, '이/가')} ${say(d.ends, today)}까지예요. ${d.oldRule ? `${say(d.by, today)}까지는 다시 신청하셔야 이어지는데, 준비하고 계세요?` : rule.byDays ? (today > d.by ? '다시 신청할 날이 이미 지나서 바로 신청하셔야 하는데, 준비하고 계세요?' : `${say(d.by, today)}까지는 다시 신청하셔야 이어지는데, 준비하고 계세요?`) : '그 전에 다시 받으셔야 하는데, 이어 가실 생각이세요?'}`
     })
-  const blank = keepUnknown(record)[0]
+  const blank = keepUnknown(record, today)[0]
   return [
     ...near,
     ...(blank
-      ? [KEEP_RULES[blank.kind].yearly ? `${josa(blank.name, '은/는')} 언제 등록하셨어요? 등록증을 보여 주시면 해마다 내는 연차료를 챙겨 드릴게요.` : `${josa(blank.name, '은/는')} 언제까지예요? 끝나기 전에 미리 알려 드릴게요.`]
+      ? [
+          blank.why === 'text'
+            ? `${josa(blank.name, '을/를')} 받으셨어요? 받으셨으면 ${KEEP_RULES[blank.kind].yearly ? '등록증' : '증서'} 사진을 보내 주세요. 날짜를 적어 두고 미리 알려 드릴게요.`
+            : blank.why === 'filed' || blank.why === 'old'
+              ? `${blank.name} 등록증을 보여 주시겠어요? 연차료를 언제까지 내셔야 하는지 확인해 드릴게요.`
+              : blank.why === 'renewed'
+                ? `${josa(blank.name, '은/는')} 등록한 지 10년이 넘었는데, 갱신하셨어요?`
+                : KEEP_RULES[blank.kind].yearly
+                  ? `${josa(blank.name, '은/는')} 언제 등록하셨어요? 등록증을 보여 주시면 해마다 내는 연차료를 챙겨 드릴게요.`
+                  : `${josa(blank.name, '은/는')} 언제까지예요? 끝나기 전에 미리 알려 드릴게요.`,
+        ]
       : []),
   ]
 }

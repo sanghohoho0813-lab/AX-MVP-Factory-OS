@@ -474,7 +474,7 @@ export const CONTENT_LIB: Record<IndustryKey, ContentLib> = {
     process: [
       { name: '첫 상담', desc: '전화나 방문으로 회사 상황을 여쭤봐요.' },
       { name: '진단 · 제안', desc: '자료를 보고 할 수 있는 일을 정리해 드려요.' },
-      { name: '실행', desc: '서류 준비부터 신청까지 함께 진행해요.' },
+      { name: '실행', desc: '준비하실 서류와 신청하는 날을 함께 챙겨요.' },
       { name: '사후 관리', desc: '결과가 나온 뒤에도 다음 일을 챙겨요.' },
     ],
     faq: [

@@ -14,6 +14,7 @@ import { josa } from '../lib/josa'
 import { manwonText, missingForPicks, topPicks, type Insight } from './clientInsights'
 import { awaitedNames } from './docRequests'
 import { heardFollow } from './heardNeeds'
+import { requestItemFor } from './recoRequest'
 import type { ScenarioRun } from './scenarios'
 import type { InsightTone } from './insightLabels'
 
@@ -207,6 +208,17 @@ const TOPICS: Record<string, Topic> = {
     avoid: ["'100% 통과' — 평가 기관이 정해요."],
     steps: ['조건 점검', '부족한 것 채우기', '신청 · 평가(현장 확인)', '인증서 받기'],
   },
+  // D-1111 ISO 만 권하는 회사에 벤처 · 이노비즈 설명을 붙이지 않는다
+  iso: {
+    easy: 'ISO 인증은 품질(9001) · 환경(14001) · 안전보건(45001)을 관리하는 방식이 국제 기준에 맞는지 인증기관이 심사해 주는 인증이에요. 납품처나 입찰에서 찾을 때 쓰여요.',
+    faq: [
+      { q: '꼭 받아야 하나요?', a: '의무는 아니에요. 거래처나 입찰에서 찾거나 점수를 줄 때 받아요. 찾는 곳이 없으면 급하지 않아요.' },
+      { q: '얼마나 걸려요?', a: '직원 수와 준비 정도에 따라 달라요. 문서와 절차를 갖춰 운영한 기록이 쌓이면 인증기관 심사를 받아요.' },
+      { q: '한 번 받으면 끝인가요?', a: '보통 3년 동안 유효하고, 그동안 해마다 사후심사를 받아요. 3년이 되면 다시 심사를 받아야 해요.' },
+    ],
+    avoid: ["'저희가 인증서를 내 드려요' — 심사와 인증서는 인증기관이 해요."],
+    steps: ['찾는 거래처 · 입찰 확인', '문서 · 절차 갖추기', '인증기관 심사', '인증서 · 해마다 사후심사'],
+  },
   grants: {
     easy: '정부 · 지자체가 공고를 내서 뽑는 지원 프로그램이에요(바우처 · 보조금 · 교육 등). 공고마다 조건 · 마감 · 회사가 내는 몫(자부담)이 달라요.',
     faq: [
@@ -221,6 +233,9 @@ const TOPICS: Record<string, Topic> = {
 }
 
 /** 판정 하나가 어느 이야기인지 — 같은 모듈이라도 머리글로 나눈다 */
+/** 기업인증 머리글이 ISO 만 말하는가 — 'ISO 14001 · ISO 45001 — 준비해 볼 만해요' */
+const ONLY_ISO = /^ISO \d+(?: · ISO \d+)* — /
+
 export function talkTopic(ins: Insight): string | null {
   const h = ins.headline
   const refund = /경정청구/.test(h)
@@ -240,7 +255,7 @@ export function talkTopic(ins: Insight): string | null {
       if (/가져간다면/.test(h)) return 'pay'
       return 'tax'
     case 'cert-os':
-      return 'cert'
+      return ONLY_ISO.test(h) ? 'iso' : 'cert'
     case 'grants':
       return 'grants'
     default:
@@ -267,6 +282,8 @@ const ASK_INFO: [RegExp, string][] = [
   [/창업\s*형태/, '처음 새로 창업하신 건가요, 하던 사업을 이어받으신 건가요?'],
   [/급여/, '대표님 급여는 한 달에 어느 정도 받고 계세요?'],
   [/매출/, '작년 매출은 어느 정도였나요?'],
+  [/^기업\s*규모/, '직원 수와 작년 매출이 어느 정도 되세요?'],
+  [/연구전담요원\s*후보/, '연구 · 개발만 맡길 수 있는 분이 계세요? 전공과 경력은 어떻게 되세요?'],
   [/^직원\s*수/, '직원은 지금 몇 분이세요?'],
   [/설립일|창업일/, '회사는 언제 세우셨어요?'],
   [/취임일/, '대표님은 언제 취임하셨어요?'],
@@ -316,13 +333,14 @@ function sayLines(ins: Insight, topic: string): string[] {
   const retire = /세후 약\s+(\S+)/.exec(ins.headline)
   const pay = /—\s*(급여|배당)\s*쪽/.exec(ins.headline)
   const staff = /^직원\s+(\d+)명\s+—\s+(.+)$/.exec(ins.headline)
+  const certs = /^(.+?) — (?:지금 준비하기 좋아요|준비해 볼 만해요)$/.exec(ins.headline)
   const refund = topic.endsWith('-refund')
   // D-1009 대표님이 하신 말로 나온 추천은 그 말에서 시작한다('재무제표를 보니' 라고 하지 않는다 — 아직 못 봤다)
   const toFill = /^연구소 설립 — (.+)만 넣으면 바로 판정돼요$/.exec(ins.headline)
   if (ins.heard) out.push(ins.heard)
   // '연구소 설립. 기업 규모 …만 넣으면' 은 화면을 채우는 말이다 — 대표님께는 무엇을 알려 주시면 되는지로
   else if (topic === 'lab' && toFill) {
-    out.push('대표님, 연구소를 세우실 수 있는지도 함께 봐 드릴 수 있어요. 인정을 받으면 연구원 인건비 같은 비용을 세금에서 덜어 줘요.')
+    out.push(`대표님, ${ins.because ? `${ins.because} ` : ''}연구소를 세우실 수 있는지도 함께 봐 드릴 수 있어요. 인정을 받으면 연구원 인건비 같은 비용을 세금에서 덜어 줘요.`)
     out.push(`${josa(toFill[1].replace(/\([^)]*\)/g, ''), '을/를')} 알려 주시면 바로 판정해 드릴게요.`)
     return out
   }
@@ -330,6 +348,11 @@ function sayLines(ins: Insight, topic: string): string[] {
   else if (topic === 'loan' && loan) out.push(`대표님, 재무제표를 보니 가지급금이 ${loan[1]} 있어요. 그대로 두면 인정이자 · 세금으로 해마다 손해가 생겨요.`)
   else if (topic === 'retire' && retire) out.push(`대표님, 지금 규정대로 퇴직금을 한도까지 받으시면 세금을 떼고 약 ${retire[1]}이 남는 것으로 계산돼요.`)
   else if (topic === 'pay' && pay) out.push(`대표님이 1억을 더 가져가신다면, 이 회사 숫자로는 ${pay[1]} 쪽이 세금이 덜 나와요.`)
+  // D-1111 인증은 '진행 가능: ISO 14001' 같은 판정 글을 읽지 않는다 — 무엇을 준비할 수 있는지, ISO 는 찾는 곳이 있는지부터
+  else if (topic === 'iso' && certs) {
+    out.push(`대표님, 납품하시거나 입찰하시는 곳에서 ${certs[1]} 인증을 찾는 경우가 있으세요? 있으시면 지금 준비해 볼 만해요.`)
+    return out
+  } else if (topic === 'cert' && certs) out.push(`대표님, ${josa(certs[1], '을/를')} 지금 준비해 보시면 좋겠어요.`)
   else if (staff) out.push(`대표님, 직원이 ${staff[1]}명이시니 ${spoken(staff[2])}`)
   // 머리글에 모듈 이름이 없으면 앞에 붙인다('감면 가능성은 있으나 …' → '창업감면 쪽은 감면 가능성은 있으나 …')
   else out.push(`대표님, ${refund || ins.headline.includes(label.replace(/\s.*$/, '')) ? '' : `${label} 쪽은 `}${spoken(ins.headline)}`)
@@ -406,7 +429,7 @@ export interface MeetingScript {
  */
 export const HESITATE: readonly TalkQA[] = [
   { q: '생각 좀 해 볼게요', a: '네, 천천히 정하셔도 돼요. 자료만 먼저 받아 두면, 정하실 때 바로 시작할 수 있고 기한을 놓치지 않게 챙겨 드려요.' },
-  { q: '세무사님이 다 알아서 해 줘요', a: '세무사님은 신고를 맡으시고, 저희는 받을 수 있는 지원 · 공제를 찾아 신청까지 챙겨요. 찾은 내용은 세무사님과 함께 확인해서 진행해요.' },
+  { q: '세무사님이 다 알아서 해 줘요', a: '세무사님은 신고를 맡으시고, 저희는 받을 수 있는 지원 · 공제를 찾고 준비하실 서류와 날짜를 챙겨 드려요. 찾은 내용은 세무사님과 함께 확인해서 진행해요.' },
   { q: '전에 해 봤는데 안 됐어요', a: '그때 어떤 이유로 안 됐는지 알려 주시면 그 부분부터 먼저 점검해요. 해마다 조건 · 예산이 바뀌기도 해요.' },
   { q: '서류 챙길 시간이 없어요', a: '어디서 떼는지까지 정리한 목록을 보내 드려요. 종이 서류는 휴대폰으로 찍어 보내 주셔도 돼요.' },
   { q: '정말 받을 수 있어요?', a: "확정은 기관 심사(세금은 세무서)로 정해져요. 지금 자료로 될 만한 것과 어려운 것을 솔직하게 나눠 말씀드릴게요." },
@@ -419,7 +442,8 @@ export const HESITATE: readonly TalkQA[] = [
 export function meetingScript(record: Pick<ClientOpsRecord, 'companyName'> & Partial<Pick<ClientOpsRecord, 'decided' | 'taxProfile' | 'docRequests' | 'documents' | 'customDocuments'>>, insights: readonly Insight[], news: readonly string[] = [], season: readonly string[] = [], fin: readonly string[] = [], staff: readonly string[] = [], agm: readonly string[] = [], keep: readonly string[] = []): MeetingScript {
   const company = record.companyName || '이 회사'
   const picks = topPicks(insights).map((p) => ({ p, card: talkCard(p) })).filter((x): x is { p: Insight; card: TalkCard } => !!x.card)
-  const need = missingForPicks(insights, 4)
+  // 크레탑처럼 우리가 직접 조회하는 것은 대표님께 달라고 하지 않는다(진단서 '저희가 직접 조회할 것' 과 같은 표)
+  const need = missingForPicks(insights, 5).filter((n) => requestItemFor(n, '') !== null).slice(0, 4)
   // D-1009 지난 상담에서 이미 들은 것 — 처음처럼 다시 묻지 않고 그다음을 여쭌다
   const heard = heardFollow(record)
   // 이미 부탁드린 서류는 '받아 볼 수 있을까요?' 가 아니라 언제 받을지로
@@ -601,6 +625,7 @@ export const TOPIC_LABEL: Record<string, string> = {
   tax: '절세',
   gift: '증여 · 상속',
   cert: '기업인증',
+  iso: 'ISO 인증',
   grants: '지원사업',
   hesitate: '대표님이 망설이시면',
 }

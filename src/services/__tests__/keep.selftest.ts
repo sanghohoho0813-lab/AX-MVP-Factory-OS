@@ -56,11 +56,11 @@ ok(keepRights(rec([F('벤처기업', '없음')])).length === 0, "'없음' 은 �
 ok(keepRights(rec([F('특허', '10-1111111 (2024.3.5 등록), 10-2222222 (2025.6.7 등록)')])).map((r) => `${r.id}:${r.regOn}`).join() === 'patent-10-1111111:2024-03-05,patent-10-2222222:2025-06-07', '한 칸에 특허 두 건', keepRights(rec([F('특허', '10-1111111 (2024.3.5 등록), 10-2222222 (2025.6.7 등록)')])))
 ok(keepRights(rec([F('특허', '출원번호 10-2024-0001234')])).length === 0, '출원번호만 있으면 등록된 권리로 세지 않는다')
 const typed = rec([], { factValues: { certifications: '벤처, 이노비즈', patents: '특허 2건' } } as never)
-ok(keepUnknown(typed).map((r) => r.kind).sort().join() === 'innobiz,patent,venture', '글로만 적힌 인증은 날짜를 모르는 것', keepUnknown(typed))
-ok(keepUnknown({ ...typed, customFields: v.customFields }).map((r) => r.kind).sort().join() === 'innobiz,patent', '날짜를 아는 칸이 있으면 그것으로')
+ok(keepUnknown(typed, '2027-01-02').map((r) => r.kind).sort().join() === 'innobiz,patent,venture', '글로만 적힌 인증은 날짜를 모르는 것', keepUnknown(typed, '2027-01-02'))
+ok(keepUnknown({ ...typed, customFields: v.customFields }, '2027-01-02').map((r) => r.kind).sort().join() === 'innobiz,patent', '날짜를 아는 칸이 있으면 그것으로')
 
 for (const [l, t, want] of KEEP_READ) {
-  const got = keepRights(rec([F(l, t)])).map((r) => `${r.id.replace(/-\d{4}-\d{2}-\d{2}$/, '')}${r.until || r.regOn ? ` ${r.until}${r.regOn ? `|${r.regOn}` : ''}` : ''}`).sort().join()
+  const got = keepRights(rec([F(l, t)]), '2027-01-02').map((r) => `${r.id.replace(/-\d{4}-\d{2}-\d{2}$/, '')}${r.ask ? ' ?' : r.until || r.regOn ? ` ${r.until}${r.regOn ? `|${r.regOn}` : ''}` : ''}`).sort().join()
   ok(got === want, `읽기 표 — ${l}: ${t}`, `읽음 '${got}' · 맞는 것 '${want}'`)
 }
 
@@ -181,7 +181,7 @@ ok(/이노비즈 확인서 다시 신청할 마지막 날/.test(yp) && /연차�
 /* 7. 만나서 · 날짜 적기 -------------------------------------------------------- */
 ok(/이노비즈 확인서가 4월 30일까지예요\. 3월 26일까지는 다시 신청하셔야/.test(keepTalk(rec([F('이노비즈', '2027-04-30까지')]), '2027-01-25')[0]), '만나서 여쭐 말', keepTalk(rec([F('이노비즈', '2027-04-30까지')]), '2027-01-25'))
 ok(keepTalk(typed, '2027-01-25').length === 1 && /벤처기업확인서는 언제까지예요/.test(keepTalk(typed, '2027-01-25')[0]), '날짜를 모르면 여쭙는다', keepTalk(typed, '2027-01-25'))
-const filled = withKeepDate(typed, keepUnknown(typed).find((r) => r.kind === 'venture')!, '2028-03-01', id)
+const filled = withKeepDate(typed, keepUnknown(typed, '2027-01-02').find((r) => r.kind === 'venture')!, '2028-03-01', id)
 ok(filled.customFields.length === 1 && filled.customFields[0].label === '벤처기업' && filled.customFields[0].value === '2028-03-01까지' && !keepUnknown(filled).some((r) => r.kind === 'venture'), '적으면 회사 정보 칸으로', filled.customFields)
 const again = withKeepDate(v, keepRights(v)[0], '2031-03-01', id)
 ok(again.customFields.length === 1 && /^확인번호 20240101-01 · 확인일 2025-03-02 · 2031-03-01까지 · 벤처기업협회$/.test(again.customFields[0].value), '번호 · 기관은 그대로 · 날짜만', again.customFields[0].value)
@@ -191,7 +191,7 @@ ok(preg.customFields[0].value === '등록번호 10-1234567 · 등록일 2024-03-
 const many2 = rec([F('특허', '10-1111111 (2024.3.5 등록), 10-2222222 (2025.6.7 등록)')])
 ok(withKeepDate(many2, keepRights(many2)[0], '2024-03-06', id).customFields[0].value === '10-1111111 (2024-03-06 등록), 10-2222222 (2025.6.7 등록)', '한 칸에 두 건 — 그 번호의 날짜만', withKeepDate(many2, keepRights(many2)[0], '2024-03-06', id).customFields)
 const noDay = rec([F('특허', '10-1111111, 10-2222222')])
-ok(withKeepDate(noDay, keepRights(noDay)[1], '2025-06-07', id).customFields[0].value === '10-1111111, 10-2222222 (등록일 2025-06-07)' && keepRights(withKeepDate(noDay, keepRights(noDay)[0], '2024-03-05', id)).map((r) => r.regOn).join() === '2024-03-05,', '날짜가 없던 번호 뒤에', withKeepDate(noDay, keepRights(noDay)[0], '2024-03-05', id).customFields)
+ok(withKeepDate(noDay, keepRights(noDay)[1], '2025-06-07', id).customFields[0].value === '10-1111111, 10-2222222 · 등록일 2025-06-07' && keepRights(withKeepDate(noDay, keepRights(noDay)[0], '2024-03-05', id)).map((r) => r.regOn).join() === '2024-03-05,', '날짜가 없던 번호 뒤에', withKeepDate(noDay, keepRights(noDay)[0], '2024-03-05', id).customFields)
 const twin = rec([F('특허', '자동포장기 등록 2024-03-05'), F('특허', '용기뚜껑 등록 2025-06-07')])
 const tw = withKeepDate(twin, keepRights(twin)[1], '2025-06-08', id).customFields.map((f) => f.value)
 ok(keepRights(twin).length === 2 && keepRights(twin)[1].name === '특허(2025년 6월 7일 등록)' && tw.join('|') === '자동포장기 등록 2024-03-05|용기뚜껑 등록 2025-06-08', '이름이 같은 칸 둘 — 맞는 칸에', { tw, r: keepRights(twin) })
@@ -251,6 +251,9 @@ const f4 = fill(rec([], { businessNumber: '220-81-62517' }), ven('(주)대한정
 ok(f4.value === '' && f4.asks === 1, '빈 칸이어도 다른 회사 것이면 묻는다', f4)
 ok(certHolder('특허증\n특허번호 제 10-1234567 호\n특허권자 주식회사 한솔테크(110111-1234567)', rec([])) === 'own' && certHolder('특허증\n특허권자 (주)대한정밀', rec([])) === 'other' && certHolder('특허증\n특허권자 김한솔(700101-*******)', rec([])) === 'own' && certHolder('CERTIFICATE ISO 9001 Hansol Tech', rec([])) === '', '증서의 임자')
 
+ok(certHolder('벤처기업확인서\n기업명 : (주)한솔테크원\n유효기간 2026.1.1 ~ 2028.12.31', rec([])) === 'other' && certHolder('특허증\n특허권자 대한정밀(주)\n통상실시권자 주식회사 한솔테크', rec([])) === 'other' && certHolder('특허증\n발명의 명칭 (주)한솔테크 포장기\n특허권자 (주)대한정밀', rec([])) === 'other', '이름이 비슷한 다른 회사 · 실시권자 · 발명 이름은 임자가 아니다')
+ok(certHolder('ISO 9001:2015 인증서\n주식회사 한솔테크\nIAF 상호 인정 협정에 따라', rec([])) === 'own', "'상호 인정 협정' 은 상호가 아니다", certHolder('ISO 9001:2015 인증서\n주식회사 한솔테크\nIAF 상호 인정 협정에 따라', rec([])))
+
 let two = rec([])
 for (const [no, on] of [['10-1234567', '2024년 03월 05일'], ['10-7654321', '2025년 06월 07일']]) {
   two = withDocFacts(two, `d${no}` as never, doc(no, on), NOW, id).record
@@ -277,10 +280,13 @@ for (const q of ['한솔테크 공동인증서 갱신 언제야', '한솔테크 
   ok(!/챙길 날/.test(p?.ask?.heard ?? ''), `다른 답으로 — ${q}`, p?.ask?.heard)
 }
 for (const q of ['공동인증서 갱신할 업체 어디야', '중소기업확인서 다시 받아야 하는 업체 어디야', '벤처 이어서 연구소 할 업체 어디야', '벤처 인증 다시 받은 업체 어디야', '특허 출원 이어서 할 업체 어디야', '인증 이어서 제안할 업체 어디야', '특허 업무 끝나가는 업체 어디야', '특허 다시 신청한 업체 어디야']) ok(kindOfSay(q) !== 'list:keep', `다른 목록으로 — ${q}`, kindOfSay(q))
+// 우리 표에 없는 인증 · 확인서, 지난 일 · 계약 · 미팅은 예전 길로
+for (const q of ['HACCP 갱신할 업체 어디야', '소상공인확인서 갱신할 업체 어디야', '벤처 계약 연장할 업체 어디야', '한솔테크 HACCP 인증 언제까지 갱신해야 돼', '한솔테크 벤처 갱신 언제 했어', '한솔테크 벤처 확인서 언제 받기로 했어', '한솔테크 소상공인확인서 갱신 언제야']) ok(!['list:keep', 'client:certs'].includes(kindOfSay(q)), `예전 길로 — ${q}`, kindOfSay(q))
+for (const q of ['인증서 갱신할 업체 어디야', '확인서 갱신할 업체 어디야']) ok(kindOfSay(q) === 'list:keep', `서류함의 다른 인증 · 확인서까지 — ${q}`, kindOfSay(q))
 ok(kindOfSay('인증 특허 챙길 거 뭐 있어') === 'list:keep' && kindOfSay('한솔테크 상표 갱신 언제야') === 'client:certs', '챙길 것 · 상표 갱신', [kindOfSay('인증 특허 챙길 거 뭐 있어'), kindOfSay('한솔테크 상표 갱신 언제야')])
 
 const list = runListAsk({ key: 'keep', heard: '곧 챙길 인증 · 특허' } as never, [both, { ...typed, id: 'c2', companyName: '다움에너지' }, { ...both, id: 'c3', companyName: '문의업체', status: 'waiting' }] as never, '2027-01-25')
-ok(list.title === '여섯 달 안에 챙길 인증 · 특허 3건(1곳)' && /2\/20 전까지/.test(list.rows[0].value) && list.notes.some((x) => /업체 1곳은 못 봤어요/.test(x)), '목록 — 가까운 차례 · 날짜 모르는 곳은 그렇다고 · 계약 전은 뺌', list)
+ok(list.title === '여섯 달 안에 챙길 인증 · 특허 3건(1곳)' && /2\/20 전까지/.test(list.rows[0].value) && list.notes.some((x) => /못 본 업체 1곳/.test(x)), '목록 — 가까운 차례 · 날짜 모르는 곳은 그렇다고 · 계약 전은 뺌', list)
 const one = planCommand('한솔테크 이노비즈 갱신 언제야', ctx) as { ask: never }
 const card = clientInfoResult(one.ask, both, '2027-01-25')
 ok(/3월 26일까지 다시 신청해야 이어져요/.test(JSON.stringify(card)), '업체 한 곳 — 언제까지', card)

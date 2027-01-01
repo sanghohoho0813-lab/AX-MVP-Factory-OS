@@ -22,6 +22,7 @@ import { runDiagnosis } from '../tools/policyFunding/diagnosis'
 import { buildDocumentRequestMessage } from './clientOpsMessages'
 import { latestEmploymentRoster } from './toolResultGroups'
 import { customFactEntries, customFactValue, readFact, researchLabOf, usableFactValue } from './customerFacts'
+import { labFit } from './labFit'
 import { buildInsights, employmentRefund, isOffer, labRefund, pastStartupRefund, policyDocsLine, recommendNextSteps, reliefYears, startupRefund, type Insight, type InsightTone } from './clientInsights'
 import { needsDocs } from './insightLabels'
 import { headcountOf } from '../tools/employment/lib/taxCredit'
@@ -373,7 +374,7 @@ const ANSWERS: Record<string, (ctx: AdvisorContext) => AdvisorAnswer> = {
     }
     const early = f.months !== null && f.months < 36
     const need = early ? 2 : 3
-    a.verdict = { tone: f.employeeCount !== null && f.employeeCount >= need ? 'maybe' : 'need', text: `소기업 기준 연구전담요원 ${need}명(전담부서는 1명)이 필요해요` }
+    a.verdict = { tone: f.employeeCount !== null && f.employeeCount >= need && labFit(ctx.record, ctx.today).ok ? 'maybe' : 'need', text: `소기업 기준 연구전담요원 ${need}명(전담부서는 1명)이 필요해요` }
     a.facts = [`직원 ${f.employeeCount ?? '?'}명 · 업력 ${f.years ?? '?'}년${early ? ' — 창업 3년 안이라 2명 기준' : ''}`, '벤처기업이면 2명 기준 · 중기업은 5명']
     a.steps = ['연구 인력 확인 — 자연계 학사 이상(또는 학사 + 경력) · 연구 일만 하는 사람', '독립된 연구 공간 — 칸막이 · 출입문 · 간판', '한국산업기술진흥협회(KOITA)에 온라인 신고', '인정 뒤 연구 인력 인건비 세액공제 · 병역특례 등 활용']
     a.docs = ['연구원 학위 · 경력 증명', '연구 공간 도면 · 사진', '4대보험 가입 명부', '사업자등록증']

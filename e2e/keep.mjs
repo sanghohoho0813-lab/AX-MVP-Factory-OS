@@ -185,7 +185,10 @@ for (const phone of [true, false]) {
   await page.goto(`${BASE}/?ask=${encodeURIComponent('연차료 낼 업체 어디야')}`, { waitUntil: 'networkidle' })
   const card = page.getByTestId('cmd-result').last()
   await card.waitFor()
-  check('K4e 말로 — 여섯 달 안에 챙길 것', /여섯 달 안에 챙길 인증 · 특허 2건\(1곳\)/.test(flat(await card.innerText())) && /못 봤어요/.test(await card.innerText()), flat(await card.innerText()))
+  check('K4e 말로 — 여섯 달 안에 챙길 것', /여섯 달 안에 챙길 인증 · 특허 1건\(1곳\)/.test(flat(await card.innerText())) && /특허 제10-1234567호/.test(await card.innerText()) && !/이노비즈/.test(await card.innerText()), flat(await card.innerText()))
+  await page.goto(`${BASE}/?ask=${encodeURIComponent('인증 갱신할 업체 어디야')}`, { waitUntil: 'networkidle' })
+  await card.waitFor()
+  check('K4e2 이름 없이 물으면 모두 · 날짜를 모르는 곳은 그렇다고', /2건\(1곳\)/.test(flat(await card.innerText())) && /이노비즈/.test(await card.innerText()) && /날짜를 몰라 못 본 업체 1곳/.test(await card.innerText()), flat(await card.innerText()))
   await shot(page, '390-07-say')
   await page.goto(`${BASE}/?ask=${encodeURIComponent('한솔테크 이노비즈 갱신 언제야')}`, { waitUntil: 'networkidle' })
   await page.getByTestId('cmd-result').last().waitFor()
@@ -233,6 +236,25 @@ for (const phone of [true, false]) {
   await page.goto(`${BASE}/?notices=1`, { waitUntil: 'networkidle' })
   await page.waitForTimeout(400)
   check('K5d 그 뒤 안내에는 특허 연차료만', /특허 연차료 3\/5까지(?! 외)/.test(flat(await page.locator('[data-testid="notice-row"][data-kind="keep"][data-client="c_a"]').innerText())), flat(await page.getByTestId('notice-sheet').innerText()))
+  await page.context().close()
+}
+
+/* ── K7 또렷하지 않은 글 — 사라지지 않고 여쭌다 ── */
+for (const w of [390, 1440]) {
+  const page = await open('2027-01-25', w === 390, [client('c_d', '주식회사 라온정밀', '최라온', '010-7777-8888', { businessType: 'corporation', customFields: [field('벤처기업', '2027년 2월까지 · 재확인 여부 답 주시기로', 'credential'), field('특허', '10-3333333 (2012.3.5 등록) · 연차료는 특허사무소', 'credential'), field('이노비즈', '중소벤처기업부 · 2028-06-30', 'credential')] })])
+  await page.goto(`${BASE}/ops/clients/c_d?keep=1`, { waitUntil: 'networkidle' })
+  const sheet = page.getByTestId('keep-sheet')
+  await sheet.waitFor()
+  const t = flat(await sheet.innerText())
+  check(`K7 적힌 글 그대로 보이고 확인을 부탁한다(${w})`, /적힌 날짜를 확인해 주세요 — '2027년 2월까지 · 재확인 여부 답 주시기로'/.test(t) && /이노비즈/.test(t) && /2028년/.test(t), t)
+  check(`K7b 옆 넘침 0 · 단추 40px(${w})`, (await over(page)) <= 0 && !(await small(sheet)).length, [await over(page), await small(sheet)])
+  await shot(page, `${w}-09-ask`)
+  const row = page.locator('[data-testid=keep-row][data-kind=venture]')
+  await row.getByRole('button').first().click()
+  await row.getByTestId('keep-day').fill('2029-02-10')
+  await row.getByTestId('keep-day-save').click()
+  check(`K7c 적으면 그날로 · 적혀 있던 메모는 남는다(${w})`, await until(async () => (await fields(page, 'c_d')).some((x) => /^벤처기업=.*답 주시기로.*2029-02-10까지/.test(x))), await fields(page, 'c_d'))
+  check(`K7d 줄도 바뀐다(${w})`, await until(async () => /2029년|2028년/.test(flat(await row.innerText())) && !/확인해 주세요/.test(await row.innerText())), flat(await row.innerText()))
   await page.context().close()
 }
 

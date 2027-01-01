@@ -203,7 +203,9 @@ export function buildDiagnosis(record: ClientOpsRecord, insights: readonly Insig
   const picks = topPicks(insights).map((i) => ({ ...lineOf(i), easy: talkCard(i)?.easy ?? '', steps: talkCard(i)?.steps ?? [] }))
   const pickKeys = new Set(picks.map((p) => p.key))
   const others = insights
-    .filter((i) => !pickKeys.has(i.key))
+    // D-1111 꺼낼 근거가 없는 판정(음식점의 연구소)은 고객 종이에 '자료 필요' 로 적지 않는다
+    // '아직 받아 둔 공고가 없어요 · 크레탑을 올리면' 도 우리 화면 이야기다(크레탑은 아래 '저희가 직접 조회할 것' 에)
+    .filter((i) => !pickKeys.has(i.key) && !i.quiet && !(i.tone === 'need' && (i.key === 'cretop' || (i.key === 'grants' && !i.missing.length))))
     .map(lineOf)
     .sort((a, b) => ORDER[a.tone] - ORDER[b.tone])
   const raw = requestItemsFrom(insights, { individual: facts.businessType === 'individual' })

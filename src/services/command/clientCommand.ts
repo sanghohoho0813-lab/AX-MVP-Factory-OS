@@ -36,7 +36,8 @@ import { dropLeadFiller } from '../homeAsk/todoCommand'
 import type { NoticeKind, OutboundNotice } from '../outbound'
 import type { Insight } from '../clientInsights'
 import { INSIGHT_TONE_LABEL as TONE_LABEL } from '../insightLabels'
-import { keepDues, keepUnknown, keepWhen } from '../keepRights'
+import { KEEP_RULES, isKeepDoc, keepDues, keepUnknown, keepWhen, type KeepKind } from '../keepRights'
+import { keepTopic } from './keepWords'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
@@ -129,8 +130,7 @@ const CERT_ASK = /((?:벤처|이노비즈|메인비즈|여성\s*기업)(?:\s*기
 /** 될지 · 만들 수 있는지 묻는 말(모듈 판정) · 서류 이야기는 인증 보유가 아니다 */
 /** D-1110 연차료 · 다시 신청하는 날 — 언제까지인지만. 공동인증서 · 중소기업확인서는 서류 유효기간이 · 미팅 · 돈 · 업무 · 지난 일은 그 길이 답한다 */
 const KEEP_ASK = /(연차료|(?:특허|상표|디자인|실용신안)\s*등록료|(?:벤처|이노비즈|메인비즈|여성\s*기업|직접\s*생산|ISO|상표|인증|확인서)[^?]{0,8}(?:갱신|재확인|다시\s*(?:신청|받)|연장))/i
-const KEEP_NOT = /(공동|금융|범용)\s*인증|중소\s*기업\s*확인|미팅|약속|회의|통화|방문|잔금|계약금|보수|비용|얼마|입금|받을\s*돈|할\s*일|업무|세금|감면|제안|상담|하기로|(?:신청|갱신|연장)\s*(?:했|한\s*(?:날|게|거))|받았|끝났|냈/
-const keepAsk = (t: string): boolean => KEEP_ASK.test(t) && !KEEP_NOT.test(t)
+const keepAsk = (t: string): boolean => KEEP_ASK.test(t) && keepTopic(t, true) !== null
 const CERT_VERDICT = /(돼\s*\??$|되나|될까|되는지|가능|수\s*있|만들|세울|설립|신청|준비|요건|조건|방법|어떻게|확인서|인증서|서류|파일)/
 /** D-875 업무 진행을 묻는 말 */
 // D-945 '○○ 업무 진행 상황 · 업무 상황 · 업무 진행' 도(전에는 '진행 상황' 이 한눈에 한 장 — 대표 · 전화까지 — 으로 갔다)
@@ -409,13 +409,22 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       if (vWork.on && (!asked.length || asked.includes('venture'))) notes.push(`벤처인증 업무는 ${vMd}에 끝냈어요 — 받은 ${vWork.renewal ? '새 ' : ''}확인서를 서류함에 넣거나 회사 정보 '보유 인증' 칸에 적으면 '있음' 으로 봐요`)
       // D-1110 언제까지 다시 신청해야 이어지는지 · 연차료 — 보낼 안내와 같은 날(계약 전 업체에는 챙길 날을 말하지 않는다)
       if (!asked.length || keepAsk(ask.said ?? '')) {
-        const dues = keepDues(record, today).filter((d) => !d.done)
-        if (keepAsk(ask.said ?? '')) {
-          rows.splice(0, rows.length, ...dues.slice(0, 6).map((d, i) => ({ label: d.right.name, value: keepWhen(d, today), strong: i === 0 })))
-          heads.splice(0, heads.length, dues.length ? `${dues[0].right.name} — ${keepWhen(dues[0], today)}` : '챙길 날이 적힌 인증 · 특허가 없어요')
+        const topic = keepAsk(ask.said ?? '') ? keepTopic(ask.said ?? '', true) : null
+        // 이름을 말했으면 그것만 — 벤처를 물었는데 특허 날짜를 답하지 않는다
+        const only = (k: KeepKind): boolean => !topic?.kinds.length || topic.kinds.includes(k)
+        const dues = keepDues(record, today).filter((d) => !d.done && only(d.right.kind))
+        if (topic) {
+          // 이름 없이 '인증 · 확인서' 라고만 했으면 서류함에 유효기간이 있는 다른 인증 · 확인서(HACCP · 중소기업확인서 …)도 날짜 차례로
+          const others = topic.rest ? documentsWithExpiry(record, today).filter((x) => /인증|확인서/.test(x.meta.label) && !/공동|금융|범용/.test(x.meta.label) && !isKeepDoc(x.meta.label)) : []
+          const list = [
+            ...dues.map((d) => ({ on: d.by < today ? d.ends : d.by, label: d.right.name, value: keepWhen(d, today) })),
+            ...others.map((x) => ({ on: x.view.expiresOn, label: x.meta.label, value: `${Number(x.view.expiresOn.slice(5, 7))}월 ${Number(x.view.expiresOn.slice(8, 10))}일까지${x.view.expired ? ' · 지났어요' : ` · ${x.view.daysLeft ?? 0}일 남음`}` })),
+          ].sort((x, y) => x.on.localeCompare(y.on))
+          rows.splice(0, rows.length, ...list.slice(0, 6).map((x, i) => ({ label: x.label, value: x.value, strong: i === 0 })))
+          heads.splice(0, heads.length, list.length ? `${list[0].label} — ${list[0].value}` : `${topic.kinds.length === 1 ? KEEP_RULES[topic.kinds[0]].label : '인증 · 특허'} — 챙길 날이 적혀 있지 않아요`)
         } else for (const d of dues.slice(0, 4)) notes.push(`${d.right.name} — ${keepWhen(d, today)}`)
-        const blank = keepUnknown(record)
-        if (blank.length) notes.push(`${blank.slice(0, 3).map((r) => r.name).join(' · ')} — 언제까지인지 적혀 있지 않아요. 업체 화면 [더보기] › '인증 · 특허 이어 가기' 에 적어 두면 미리 알려 드려요`)
+        const blank = keepUnknown(record, today).filter((r) => only(r.kind))
+        if (blank.length) notes.push(`${blank.slice(0, 3).map((r) => r.name).join(' · ')} — ${blank.some((r) => r.why !== 'day') ? '날짜를 한 번 확인해 주세요' : '언제까지인지 적혀 있지 않아요'}. 업체 화면 [더보기] › '인증 · 특허 이어 가기' 에 적어 두면 미리 알려 드려요`)
       }
       if (!cred.known) notes.push('회사 정보에 보유 인증이 적혀 있지 않아요 — 인증서를 서류함에 올리거나 회사 정보 \'보유 인증\' 칸에 적으면 여기서 보여요')
       else notes.push('회사 정보 · 올린 인증서에 적힌 것 기준이에요(적지 않은 인증은 알 수 없어요)')

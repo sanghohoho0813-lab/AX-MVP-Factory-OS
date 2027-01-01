@@ -9,6 +9,9 @@ import { withPromisedDocs } from '../promisedDocs'
 import { judgedOffersOf, offersFrom } from '../judgedOffers'
 import { HESITATE, TALK_CAUTION, faqSearch, practiceDeck, stepsText, meetingScript, meetingScriptText, scenarioTalk, scenarioTopic, talkCard, talkText, talkTopic } from '../consultTalk'
 import { runScenarios } from '../scenarios'
+import { labFit } from '../labFit'
+import { requestItemsFrom } from '../recoRequest'
+import { buildDiagnosis } from '../clientDiagnosis'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { CONSULT_TERMS, splitTerms } from '../consultTerms'
 
@@ -290,6 +293,37 @@ check(
   const picks = topPicks(ins)
   const from = offersFrom(ins, heardRec)
   check('J4 먼저 제안할 것이 난 모듈은 상품 추천에도(상품이 없는 창업감면만 빼고)', picks.filter((i) => ['policy', 'employment', 'labcare'].includes(i.key)).every((i) => from.some((o) => o.why === i.headline)), { picks: picks.map((i) => `${i.key}:${i.headline}`), from })
+}
+
+// D-1111 회사마다 다른 추천 — 연구소는 만드는 일 · 기술이 있는 회사에만 먼저 권한다
+{
+  const co = (cat: string, item: string, more: Record<string, unknown> = {}) =>
+    normalizeClientOps({ id: 'lf', companyName: '견본상사', representativeName: '김견본', establishedAt: '2020-03-15', businessCategory: cat, businessItem: item, employeeCount: '9', currentRevenue: '900000000', businessAddress: '경기 화성시', ...more } as Partial<ClientOpsRecord> & { id: string })
+  const NO: [string, string][] = [['음식점업', '분식'], ['음식점업', '커피전문점'], ['서비스업', '미용업'], ['교육서비스업', '외국어학원'], ['보건업', '치과의원'], ['소매업', '편의점'], ['소매업', '전자상거래업'], ['도매업', '식자재'], ['운수업', '화물자동차운송'], ['건설업', '실내건축'], ['부동산업', '비주거용건물임대'], ['서비스업', '광고대행'], ['정보통신업', '영상제작'], ['서비스업', '세차'], ['사회복지서비스업', '방문요양'], ['서비스업', '체력단련시설'], ['도소매', '컴퓨터']]
+  const YES: [string, string][] = [['제조업', '금속가공'], ['제조업', '식료품'], ['제조업', '화장품'], ['정보통신업', '소프트웨어 개발'], ['서비스', '웹디자인'], ['전문서비스업', '제품디자인'], ['전문, 과학 및 기술 서비스업', '엔지니어링'], ['서비스업', '연구개발'], ['제조업 · 도소매', '기계부품 · 철물']]
+  const picked = (r: ClientOpsRecord) => topPicks(buildInsights(r, today, []), 9).some((i) => i.key === 'labcare')
+  check('L1 음식점 · 미용실 · 편의점 · 임대업 · 광고대행 … 에는 연구소를 먼저 권하지 않는다', NO.every(([a, b]) => !picked(co(a, b))), NO.filter(([a, b]) => picked(co(a, b))))
+  check('L2 제조 · 소프트웨어 · 설계 · 디자인 · 연구개발 회사에는 권한다', YES.every(([a, b]) => picked(co(a, b))), YES.filter(([a, b]) => !picked(co(a, b))))
+  const cafe = co('음식점업', '커피전문점')
+  const patent = co('음식점업', '커피전문점', { customFields: [{ id: 'p1', label: '특허 10-2345678', value: '커피 추출 장치 · 2024-05-01 등록' }] })
+  const venture = co('도매업', '식자재', { factValues: { certifications: '벤처기업' } })
+  const wants = co('도매업', '식자재', { sales: { stage: 'lead', source: '', referrer: '', interests: ['연구소'], concern: '', expectedFee: null, history: [], movedAt: today } })
+  const patentWork = co('음식점업', '커피전문점', { services: { patent: { status: 'in_progress' } } as never })
+  check('L3 업종과 상관없이 특허 · 벤처 확인 · 맡은 특허 업무 · 적어 둔 관심이 있으면 권한다', [patent, venture, wants, patentWork].every(picked), [patent, venture, wants, patentWork].map(picked))
+  const ci = buildInsights(cafe, today, [])
+  const lab = ci.find((i) => i.key === 'labcare')!
+  const script = meetingScript(cafe, ci)
+  const said = script.sections.flatMap((x) => x.lines).join('\n')
+  check('L4 판정은 그대로 두되(안 된다고 하지 않음) 카페 대표님께 연구원을 여쭙거나 자료를 부탁하지 않는다', lab.tone === 'need' && lab.quiet === true && !/연구/.test(said) && !requestItemsFrom(ci).items.some((x) => /연구/.test(x.label)) && !buildDiagnosis(cafe, ci, today).others.some((x) => x.key === 'labcare'), { tone: lab.tone, said: said.split('\n').filter((x) => /연구/.test(x)) })
+  check('L5 대본은 그 회사에 권하는 까닭부터 — 만드는 곳 · 개발하는 곳 · 특허가 있는 곳이 다르다', talkCard(buildInsights(co('제조업', '금속가공'), today, []).find((i) => i.key === 'labcare')!)!.say[0].startsWith('대표님, 제품을 직접 만드시니 연구소를') && labFit(co('정보통신업', '소프트웨어 개발'), today).because.includes('개발하시니') && labFit(patent, today).because.includes('특허를'), labFit(patent, today))
+  const cert = buildInsights(co('제조업', '금속가공'), today, []).find((i) => i.key === 'cert-os')!
+  const certSay = talkCard(cert)!.say[0]
+  check("L6 기업인증은 '진행 가능: ISO …' 라고 읽지 않고 찾는 곳이 있으신지부터 여쭌다", !/진행 가능|지금 추천/.test(cert.headline + certSay) && (!/ISO/.test(cert.headline) || /찾는 경우가 있으세요/.test(certSay)), { h: cert.headline, certSay })
+  const sheet = buildDiagnosis(cafe, ci, today)
+  check('L8 고객 종이에 우리 화면 이야기 0(받아 둔 공고가 없다 · 크레탑을 올리면) — 크레탑은 우리가 조회할 것으로 · 대본에서도 달라고 하지 않는다', !sheet.others.some((x) => /공고가 없어요|크레탑/.test(x.text + x.label)) && sheet.ours.some((x) => /크레탑/.test(x)) && !/크레탑/.test(said), { others: sheet.others.map((x) => `${x.label} ${x.text}`) })
+  const iso = talkCard(cert)!
+  check('L9 ISO 만 권하면 설명 · 질문도 ISO 이야기로(벤처 설명을 붙이지 않는다)', !/^ISO/.test(cert.headline) || (iso.topic === 'iso' && /인증기관/.test(iso.easy) && !/벤처/.test(iso.easy + iso.faq.map((f) => f.a).join(' '))), iso)
+  check("L7 '신청까지 저희가' 라고 하지 않는다(대신 신청하는 일은 자격이 있는 사람 · 대표님 몫)", !HESITATE.some((f) => /신청까지/.test(f.a)))
 }
 
 console.log(`\nconsultTalk: ${passed} passed, ${failed} failed`)

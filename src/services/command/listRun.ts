@@ -38,7 +38,7 @@ import { journalTouch, recontacts } from '../recontact'
 import { journalReview, reviewPeriod } from '../journalReview'
 import type { JournalEntry } from '../../types/bridge'
 import { josa } from '../../lib/josa'
-import { keepDues, keepUnknown } from '../keepRights'
+import { isKeepDoc, keepDues, keepUnknown, type KeepKind } from '../keepRights'
 import { addDaysLocal } from '../clientOpsNextAction'
 import type { ListAsk, ListSeg, ListSpan, SegOp } from './listCommand'
 import type { CommandResult, CommandRow } from './types'
@@ -630,13 +630,24 @@ function docQueryResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: s
 /** D-1110 곧 다시 신청할 인증 · 내야 할 연차료 — 보낼 안내 · 일정과 같은 날(keepRights). 여섯 달 안의 것을 가까운 차례로 */
 function keepResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
   const ours = live.filter((r) => contractStageOf(r.status) !== 'pre')
-  const rows = ours
-    .flatMap((r) => keepDues(r, today).filter((d) => !d.done && addDaysLocal(today, 183) >= d.by).map((d) => ({ r, d, on: d.ends < today ? d.graceOn || d.ends : today > d.by ? d.ends : d.by })))
-    .sort((a, b) => a.on.localeCompare(b.on))
-  const blank = ours.filter((r) => keepUnknown(r).length).length
+  const only = (k: KeepKind): boolean => !ask.keepKinds?.length || ask.keepKinds.includes(k)
+  const until = addDaysLocal(today, 183)
+  const rows = [
+    ...ours.flatMap((r) => keepDues(r, today).filter((d) => !d.done && only(d.right.kind) && until >= d.by).map((d) => ({ r, d, other: '', on: d.ends < today ? d.graceOn || d.ends : today > d.by ? d.ends : d.by }))),
+    // 이름 없이 '인증 · 확인서' 라고만 했으면 서류함에 유효기간이 있는 다른 것(HACCP · 중소기업확인서 …)도 같은 차례에
+    ...(ask.keepRest
+      ? live.flatMap((r) =>
+          documentsWithExpiry(r, today)
+            .filter((x) => /인증|확인서/.test(x.meta.label) && !/공동|금융|범용/.test(x.meta.label) && !isKeepDoc(x.meta.label) && x.view.expiresOn <= until)
+            .map((x) => ({ r, d: null, other: `${x.meta.label} — ${md(x.view.expiresOn)}${x.view.expired ? '에 끝났어요' : '까지'}`, on: x.view.expiresOn })),
+        )
+      : []),
+  ].sort((a, b) => a.on.localeCompare(b.on))
+  const blank = ours.filter((r) => keepUnknown(r, today).some((x) => only(x.kind))).length
   const places = new Set(rows.map((x) => x.r.id)).size
   const say = (x: (typeof rows)[number]): string => {
     const { d } = x
+    if (!d) return x.other
     if (d.half) return `${d.right.name} 등록료 — 나눠 냈으면 ${md(d.ends)}까지 두 번째 몫`
     if (d.year) return d.ends < today ? `${d.right.name} ${d.year}년차 연차료 — ${md(d.graceOn)}까지 더 내고 낼 수 있어요` : `${d.right.name} ${d.year}년차 연차료 — ${md(d.ends)} 전까지`
     if (d.ends < today) return `${d.right.name} — ${md(d.ends)}에 끝났어요`
@@ -650,7 +661,7 @@ function keepResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: strin
     rows: rows.slice(0, MAX).map((x, i) => ({ label: x.r.companyName, value: say(x), strong: i === 0 })),
     notes: [
       ...(rows.length > MAX ? [`그 밖에 ${rows.length - MAX}건이 더 있어요 — 일정 달력에서 볼 수 있어요`] : []),
-      ...(blank ? [`언제까지인지 적혀 있지 않은 업체 ${blank}곳은 못 봤어요 — 업체 화면 [더보기] › '인증 · 특허 이어 가기' 에 날짜를 적으면 들어와요`] : []),
+      ...(blank ? [`날짜를 몰라 못 본 업체 ${blank}곳이 있어요 — 업체 화면 [더보기] › '인증 · 특허 이어 가기' 에 적으면 들어와요`] : []),
       '계약한 고객의 회사 정보 · 받은 서류에 적힌 날짜 기준이에요',
     ],
     links: [...(places === 1 ? [{ label: `${rows[0].r.companyName} 열기`, path: `/ops/clients/${encodeURIComponent(rows[0].r.id)}?keep=1` }] : []), { label: '일정 열기', path: '/ops/calendar' }],

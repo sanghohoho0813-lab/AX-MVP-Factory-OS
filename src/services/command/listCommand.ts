@@ -16,6 +16,8 @@ import { intentsOf, INTENT_MODULES } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { STAGE_WORDS } from './clientEdit'
 import { namedSpan } from './moneyCompare'
+import { keepTopic } from './keepWords'
+import type { KeepKind } from '../keepRights'
 import { SERVICES } from '../../content/clientOpsCatalog'
 
 export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep'
@@ -55,6 +57,10 @@ export interface ListAsk {
   modules?: string[]
   /** key = module — 중진공 · 소상공인 자금을 말했을 때(올해 공고에 대어 본 내 업체 목록 · again = 지난해 떨어진 곳만) */
   kosme?: 'open' | 'again' | 'semas'
+  /** key = keep — 이름을 말한 인증 · 권리만 */
+  keepKinds?: KeepKind[]
+  /** key = keep — '인증 · 확인서' 라고만 했으면 서류함의 다른 인증 · 확인서도 */
+  keepRest?: boolean
   /** key = stage */
   stage?: SalesStage
   /** D-952 key = stage — 그 단계에 오래(영업 보드 '오래 머묾' 과 같은 날 수) 머문 곳만 */
@@ -361,12 +367,14 @@ const CERT_NOT = /(되는|돼\??$|되나|될까|가능|수\s*있|만들|세울|�
 /** '만료되는 …' 는 서류 만료 목록(D-885)이 그대로 받는다. */
 /** D-1110 곧 다시 신청할 인증 · 특허 연차료 — '연차료 낼 업체 어디야 · 인증 갱신할 고객 누구야 · 벤처 곧 끝나는 업체' */
 const KEEP_LIST = /연차료|등록료|(?:인증|벤처|이노비즈|메인비즈|여성\s*기업|직접\s*생산|ISO|아이에스오|특허|상표|확인서)[^?]{0,10}(?:갱신|재확인|다시\s*(?:신청해야|신청할|받아야|받을)|이어\s*(?:갈|가야)|연장할|연장해야|(?:곧|이제)?\s*끝나|챙길|챙겨야)/i
-/** 다른 목록이 받을 말 — 공동인증서 · 중소기업확인서(서류 유효기간) · 업무 · 출원 · 제안 · 지난 일 */
-const KEEP_LIST_NOT = /(끝난|만료된|지난|이번\s*[달주]|다음\s*[달주]|올해|내년)|(공동|금융|범용)\s*인증|중소\s*기업\s*확인|업무|출원|제안|미팅|잔금|(?:신청|갱신|연장|재확인)한|받은|(?:해|써|적어|넣어|보내)\s*(?:줘|주세요)\s*$/
+/** 때를 말한 물음('이번 달 …')은 서류 만료 목록이 받는다 · 나머지 다른 길은 keepWords 의 OFF */
+const KEEP_LIST_NOT = /(만료된|지난|이번\s*[달주]|다음\s*[달주]|올해|내년)|(?:해|써|적어|넣어|보내)\s*(?:줘|주세요)\s*$/
 export function keepListAsk(text: string): ListAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 5 || t.length > 40 || !KEEP_LIST.test(t) || KEEP_LIST_NOT.test(t)) return null
-  return (MANY.test(t) || /(?:인증|특허)\s*(?:이|가|은|는)?\s*(?:뭐|무엇)|챙(?:길|겨야\s*할)\s*(?:거|것|게|인증|특허)/.test(t)) && WHICH.test(t) ? { key: 'keep', heard: '곧 챙길 인증 · 특허' } : null
+  const topic = keepTopic(t, false)
+  if (!topic) return null
+  return (MANY.test(t) || /(?:인증|특허)\s*(?:이|가|은|는)?\s*(?:뭐|무엇)|챙(?:길|겨야\s*할)\s*(?:거|것|게|인증|특허)/.test(t)) && WHICH.test(t) ? { key: 'keep', heard: '곧 챙길 인증 · 특허', ...(topic.kinds.length ? { keepKinds: topic.kinds } : { keepRest: true }) } : null
 }
 export function certListAsk(text: string): ListAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())

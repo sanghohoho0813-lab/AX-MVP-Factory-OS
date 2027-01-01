@@ -166,7 +166,7 @@ export function otherNameOf(doc: DocLike, record: { businessNumber: string; comp
 }
 
 /** 인증서 · 확인서 · 등록증에 적힌 받은 곳 */
-const CERT_OWNER = /(?:^|[\s(（\[|])(?:기\s*업\s*명|업\s*체\s*명|회\s*사\s*명|상\s*호\s*(?:\(\s*법\s*인\s*명\s*\)|명)?|법\s*인\s*명|사\s*업\s*자\s*명|(?:특\s*허|상\s*표|디\s*자\s*인|실\s*용\s*신\s*안)\s*권\s*자|권\s*리\s*자)[ ]*(?:[:：]|[ \t])[ \t]*([^\n\t]{2,60})/gm
+const CERT_OWNER = /(?:^|[\s(（\[|])(?:기\s*업\s*명|업\s*체\s*명|회\s*사\s*명|상\s*호(?!\s*인\s*정)\s*(?:\(\s*법\s*인\s*명\s*\)|명)?|법\s*인\s*명|사\s*업\s*자\s*명|(?:특\s*허|상\s*표|디\s*자\s*인|실\s*용\s*신\s*안)\s*권\s*자|권\s*리\s*자)[ ]*(?:[:：]|[ \t])[ \t]*([^\n\t]{2,60})/gm
 type CertHolder = { businessNumber: string; companyName: string; representativeName?: string; contactName?: string; docNames?: readonly string[] }
 
 /** D-1110 증서가 이 업체 것이라고 적혀 있나 — 'own' 이름 · 번호가 맞음 · 'other' 다른 이름이나 번호 · '' 모름(영문 증서처럼 이름표가 없는 것) */
@@ -174,13 +174,15 @@ export function certHolder(text: string, record: CertHolder): 'own' | 'other' | 
   const own = digits(record.businessNumber)
   if (own.length === 10 && digits(text).includes(own)) return 'own'
   const names = [record.companyName, record.representativeName, record.contactName, ...(record.docNames ?? [])].map((v) => nameKey(v ?? '')).filter((v) => v.length >= 2)
-  const mine = nameKey(record.companyName)
-  if (mine.length >= 2 && nameKey(text).includes(mine)) return 'own'
   const owners = [...text.slice(0, 6000).matchAll(CERT_OWNER)]
     .map((m) => m[1].split(/\s{2,}|사업자|등록\s*번호|법인|대\s*표|주\s*소|소\s*재\s*지|[(（]\s*\d|\d{3,}/)[0].trim())
     .filter((v) => /[가-힣]{2,}/.test(v) && !NOT_A_NAME.test(v) && nameKey(v).length >= 2)
-  if (owners.some((v) => names.some((n) => nameKey(v).includes(n) || n.includes(nameKey(v))))) return 'own'
+  // 이름표가 붙은 이름이 먼저 — 똑같아야 이 업체 것이다('한솔테크' 는 '한솔테크원' 이 아니고, 발명 이름 · 실시권자 줄에 우리 이름이 있어도 권리자는 아니다)
+  if (owners.some((v) => names.some((n) => nameKey(v) === n || v.split(/[\s,·/()（）]+/).some((x) => nameKey(x) === n)))) return 'own'
   if (owners.length) return 'other'
+  // 이름표가 없는 증서 — 우리 이름이 낱말 그대로 있으면
+  const mine = nameKey(record.companyName)
+  if (mine.length >= 3 && text.split(/[\s,·/:：()（）[\]|「」<>"']+/).some((x) => nameKey(x) === mine)) return 'own'
   return own.length === 10 && /사\s*업\s*자\s*(?:등\s*록\s*)?번\s*호\s*[:：]?\s*\d{3}\s*-\s*\d{2}\s*-\s*\d{5}/.test(text) ? 'other' : ''
 }
 

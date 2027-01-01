@@ -115,7 +115,11 @@ export function parseCertificateDocument(raw: string): ParsedCertificate | null 
   const prefix = RIGHT_PREFIX[kind.name]
   if (prefix) {
     // 아직 출원만 한 것(출원서 · 출원번호통지서 · 출원사실증명원)은 등록된 권리가 아니다
-    if (/출\s*원\s*(?:서|번호\s*통지|사실\s*증명)/.test(text.slice(0, 400))) return null
+    // 등록증에도 '출원서' 라는 말이 나올 수 있다 — 무엇의 증서인지는 먼저 나오는 이름이 말한다
+    const head = text.slice(0, 400)
+    const applied = head.search(/출\s*원\s*(?:서|번호\s*통지|사실\s*증명)/)
+    const granted = head.search(/(?:특\s*허|등\s*록)\s*증(?!\s*수령)|등\s*록\s*원\s*부/)
+    if (applied >= 0 && (granted < 0 || applied < granted)) return null
     const tidy = tidyNumbers(text)
     number = rightNumbers(tidy).find((x) => prefix.test(x.no))?.no ?? ''
     date = keepDateOf(tidy, 'reg')

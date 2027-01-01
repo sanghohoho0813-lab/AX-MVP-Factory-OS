@@ -24,8 +24,8 @@ export function certInsightOf(record: ClientOpsRecord, today: string): CertInsig
   if (grace.length) return { tone: 'good', headline: `${grace.map((a) => a.label).join(' · ')} 연장 신청 — ${grace[0].renewal!.graceUntil}까지`, detail: grace[0].renewal!.note, missing: [] }
   const renew = list.filter((a) => !a.expired && a.renewal && a.renewal.daysLeft >= 0 && a.renewal.daysLeft <= 120)
   if (renew.length) return { tone: 'good', headline: `${renew.map((a) => a.label).join(' · ')} 갱신 준비 — ${renew[0].renewal!.validUntil} 만료`, detail: renew[0].renewal!.note, missing: [] }
-  if (now.length) return { tone: 'good', headline: `지금 추천: ${now.map((a) => a.label).join(' · ')}`, detail: now[0].oneLine, missing: [] }
-  if (possible.length) return { tone: 'maybe', headline: `진행 가능: ${possible.map((a) => a.label).join(' · ')}`, detail: possible[0].oneLine, missing: [] }
+  if (now.length) return { tone: 'good', headline: `${now.map((a) => a.label).join(' · ')} — 지금 준비하기 좋아요`, detail: now[0].oneLine, missing: [] }
+  if (possible.length) return { tone: 'maybe', headline: `${possible.map((a) => a.label).join(' · ')} — 준비해 볼 만해요`, detail: possible[0].oneLine, missing: [] }
   const held = list.filter((a) => a.recommendation === 'held')
   // D-214: ISO 보유는 세지 않고 맞춘다 — ISO 둘을 가진 업체가 연구소 · 벤처만 있어도 '모두 보유' 로 보여 확인할 것이 숨었다
   if (held.length > 0 && held.filter((a) => !a.key.startsWith('iso')).length === list.filter((a) => !a.key.startsWith('iso')).length) return { tone: 'done', headline: `${held.map((a) => a.label).join(' · ')} 보유`, detail: '갱신 · 사후관리만 챙기면 돼요', missing: [] }

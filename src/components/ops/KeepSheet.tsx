@@ -12,7 +12,7 @@ import { nowIso } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { undoEdits } from '../../services/clientMerge'
 import { editClient } from '../../services/clientOpsService'
-import { KEEP_CHECKED_ON, KEEP_RULES, keepDues, keepLetter, keepRights, keepStage, keepWhen, withKeepAdded, withKeepDate, withKeepDone, withKeepUndone, type KeepDue, type KeepKind, type KeepRight } from '../../services/keepRights'
+import { KEEP_CHECKED_ON, KEEP_RULES, keepDues, keepLetter, keepReads, keepRights, keepStage, keepWhen, keepWhy, withKeepAdded, withKeepDate, withKeepDone, withKeepFiled, withKeepUndone, type KeepDue, type KeepKind, type KeepRight } from '../../services/keepRights'
 import { generateId } from '../../storage/localStore'
 import { Button } from '../ui/Button'
 import { DayInput } from '../ui/DayInput'
@@ -27,15 +27,26 @@ const say = (d: string, today: string): string => `${d.slice(0, 4) === today.sli
 
 /** 한 줄 — 다음에 할 일 */
 function stateText(r: KeepRight, d: KeepDue | undefined, today: string): string {
-  if (!d) return isYearly(r.kind) ? (r.regOn ? '챙길 연차료가 없어요' : '등록한 날을 적으면 해마다 챙겨요') : r.until ? `${say(r.until, today)}에 끝났어요` : '끝나는 날을 적어 두세요'
-  return keepWhen(d, today)
+  if (d) return keepWhen(d, today)
+  const why = keepWhy(r, today)
+  if (why === 'text') return `적힌 날짜를 확인해 주세요 — '${(r.ask ?? '').replace(/\s+/g, ' ').slice(0, 60)}'`
+  if (why === 'filed') return '출원한 날을 적으면 언제까지 내는지 알 수 있어요'
+  if (why === 'old') return '예전 기준의 디자인이에요 — 남은 기간을 특허사무소에 확인해 주세요'
+  if (why === 'renewed') return '등록한 지 10년이 넘었어요 — 갱신했으면 끝나는 날을 적어 주세요'
+  if (why === 'day') return isYearly(r.kind) ? '등록한 날을 적으면 해마다 챙겨요' : '끝나는 날을 적어 두세요'
+  return isYearly(r.kind) ? '챙길 연차료가 없어요' : `${say(r.until, today)}에 끝났어요`
 }
+/** 이 권리에서 적을 날 — 등록한 날 · 출원한 날 · 끝나는 날 */
+const dayLabel = (r: KeepRight, today: string): string => (!isYearly(r.kind) ? '끝나는 날' : keepWhy(r, today) === 'filed' ? '출원한 날' : '등록한 날')
+const dayOf = (r: KeepRight, today: string): string => (!isYearly(r.kind) ? r.until : keepWhy(r, today) === 'filed' ? r.filedOn : r.regOn)
+/** 적었는데 그대로 읽히지 않을 때 — '적었어요' 라고 하지 않는다 */
+const NOT_READ = '적었지만 서류함에 적힌 날짜가 더 늦어 그 날로 챙겨요 — 서류함의 유효기간도 고쳐 주세요'
 
 export function KeepSheet({ record, today, workspaceId, onSaved, onLetter, onClose }: { record: ClientOpsRecord; today: string; workspaceId: string | null; onSaved: (record: ClientOpsRecord) => void; /** 지금 보낼 안내가 있을 때 그 판으로 */ onLetter?: () => void; onClose: () => void }) {
   const { showToast } = useToast()
   const uid = useId()
   const [busy, setBusy] = useState(false)
-  const rights = keepRights(record)
+  const rights = keepRights(record, today)
   // 한 권리에 챙길 날이 둘이면(상표 등록료 두 번째 몫 · 갱신) 이른 것
   const dues = new Map([...keepDues(record, today)].reverse().map((d) => [d.right.id, d]))
   // 급한 것 먼저 — 날짜를 모르는 것은 맨 뒤
@@ -49,7 +60,7 @@ export function KeepSheet({ record, today, workspaceId, onSaved, onLetter, onClo
   const letter = keepLetter(record, today)
 
   /** 저장 — 누른 순간의 기록 위에 · 되돌리기 */
-  const save = async (fn: (fresh: ClientOpsRecord) => ClientOpsRecord, done: string): Promise<boolean> => {
+  const save = async (fn: (fresh: ClientOpsRecord) => ClientOpsRecord, done: string | ((saved: ClientOpsRecord) => string)): Promise<boolean> => {
     if (busy) return false
     setBusy(true)
     try {
@@ -61,7 +72,7 @@ export function KeepSheet({ record, today, workspaceId, onSaved, onLetter, onClo
       onSaved(saved)
       const before = was as ClientOpsRecord | null
       showToast(
-        done,
+        typeof done === 'string' ? done : done(saved),
         before
           ? {
               label: '되돌리기',
@@ -87,7 +98,9 @@ export function KeepSheet({ record, today, workspaceId, onSaved, onLetter, onClo
   }
 
   const saveDay = async (r: KeepRight, on: string): Promise<void> => {
-    if (await save((fresh) => withKeepDate(fresh, keepRights(fresh).find((x) => x.id === r.id) ?? r, on, generateId), `${r.name} — ${isYearly(r.kind) ? '등록한 날' : '끝나는 날'}을 적었어요`)) {
+    const label = dayLabel(r, today)
+    const put = label === '출원한 날' ? withKeepFiled : withKeepDate
+    if (await save((fresh) => put(fresh, keepRights(fresh, today).find((x) => x.id === r.id) ?? r, on, generateId), (saved) => (label === '출원한 날' || keepReads(saved, r.kind, on) ? `${r.name} — ${label}을 적었어요` : NOT_READ))) {
       setOpenId('')
       setDay('')
     }
@@ -95,7 +108,7 @@ export function KeepSheet({ record, today, workspaceId, onSaved, onLetter, onClo
   const addDraft = async (): Promise<void> => {
     const no = draft.no.trim()
     const { name } = withKeepAdded(record, draft.kind, no, draft.day, generateId)
-    if (await save((fresh) => withKeepAdded(fresh, draft.kind, no, draft.day, generateId).record, `${name} — 적었어요. 때가 되면 알려 드려요`)) setAdding(false)
+    if (await save((fresh) => withKeepAdded(fresh, draft.kind, no, draft.day, generateId).record, (saved) => (keepReads(saved, draft.kind, draft.day) ? `${name} — 적었어요. 때가 되면 알려 드려요` : NOT_READ))) setAdding(false)
   }
   const many = isYearly(draft.kind) || draft.kind === 'trademark'
   const noBad = many && draft.no.trim() !== '' && !/^\d{2}-\d{7}$/.test(draft.no.trim())
@@ -125,12 +138,12 @@ export function KeepSheet({ record, today, workspaceId, onSaved, onLetter, onClo
             {order.map((r) => {
               const d = dues.get(r.id)
               const on = openId === r.id
-              const blank = isYearly(r.kind) ? !r.regOn : !r.until
+              const blank = keepWhy(r, today) !== null
               const stage = d ? keepStage(d, today) : null
-              const label = isYearly(r.kind) ? '등록한 날' : '끝나는 날'
+              const label = dayLabel(r, today)
               return (
                 <li key={r.id} className="rounded-(--radius-card) border border-slate-200 bg-white" data-testid="keep-row" data-kind={r.kind} data-id={r.id}>
-                  <button type="button" aria-expanded={on} aria-controls={`${uid}-${r.id}`} onClick={() => (setOpenId(on ? '' : r.id), setDay(isYearly(r.kind) ? r.regOn : r.until))} className="tap flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left">
+                  <button type="button" aria-expanded={on} aria-controls={`${uid}-${r.id}`} onClick={() => (setOpenId(on ? '' : r.id), setDay(dayOf(r, today)))} className="tap flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left">
                     <span className="min-w-0 flex-1">
                       <span className="t-body block font-semibold text-slate-900 [overflow-wrap:anywhere]">{r.name}</span>
                       <span className={`t-sub block break-keep ${!d?.done && (stage === 'last' || stage === 'late') ? 'text-danger-700' : 'text-slate-600'}`} data-testid="keep-state">
@@ -146,7 +159,7 @@ export function KeepSheet({ record, today, workspaceId, onSaved, onLetter, onClo
                           <span className="t-sub font-medium text-slate-700">{label}</span>
                           <DayInput value={day} max={isYearly(r.kind) ? today : undefined} onDay={setDay} className={field} aria-label={label} data-testid="keep-day" />
                         </label>
-                        <Button variant={blank ? 'primary' : 'secondary'} disabled={busy || !day || day === (isYearly(r.kind) ? r.regOn : r.until)} onClick={() => void saveDay(r, day)} data-testid="keep-day-save">
+                        <Button variant={blank ? 'primary' : 'secondary'} disabled={busy || !day || (day === dayOf(r, today) && keepWhy(r, today) !== 'renewed')} onClick={() => void saveDay(r, day)} data-testid="keep-day-save">
                           {busy ? '저장 중…' : '저장'}
                         </Button>
                       </div>

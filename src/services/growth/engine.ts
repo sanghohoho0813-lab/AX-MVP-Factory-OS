@@ -14,6 +14,7 @@
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { Insight } from '../clientInsights'
+import { needsDocs } from '../insightLabels'
 import { reliefYears } from '../clientInsights'
 import { matchesFor, type GrantMatch, type GrantNotice } from '../grants/grantMatch'
 import { profileOfRecord } from '../grants/grantProfile'
@@ -342,7 +343,7 @@ function insightCandidates(ctx: EngineContext, out: GrowthCandidate[], asks: Inf
         eligibility: 'precheck', deadline: null, noticeId: null, linkUrl: null, needs: ins.missing, hard: false,
       })
     }
-    if ((ins.key === 'startup-tax' || ins.key === 'labcare' || ins.key === 'policy-funding') && ins.tone === 'need' && ins.missing.length) {
+    if ((ins.key === 'startup-tax' || ins.key === 'labcare' || ins.key === 'policy-funding') && needsDocs(ins) && ins.tone === 'need' && ins.missing.length) {
       const sid = ins.key === 'startup-tax' ? 'TAX02' : ins.key === 'labcare' ? 'RD01' : 'FIN05'
       for (const m of ins.missing.slice(0, 3)) asks.push({ kind: ins.key === 'labcare' ? 'rnd_org' : ins.key === 'startup-tax' ? 'startup_tax' : 'funding_season', serviceId: sid, ask: m, why: `${ins.label} 판정에 필요` })
     }
