@@ -1025,7 +1025,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
 
               {care && (
                 <Suspense fallback={<p role="status" className="t-sub py-3 text-slate-500">여는 중…</p>}>
-                  <MeetingCare key={record.id} record={record} workspaceId={workspaceId} today={today} offers={careOffers} onRounds={() => setRound(2)} talk={!customer} onOffer={customer ? () => offer.open(record) : undefined}>
+                  <MeetingCare key={record.id} record={record} workspaceId={workspaceId} today={today} offers={careOffers} onRounds={() => setRound(2)} onSave={persist} talk={!customer} onOffer={customer ? () => offer.open(record) : undefined}>
                     <MeetingStories record={record} today={today} onSave={persist} />
                   </MeetingCare>
                 </Suspense>

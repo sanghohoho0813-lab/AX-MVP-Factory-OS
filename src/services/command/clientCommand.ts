@@ -30,7 +30,8 @@ import { contractEndText } from '../contractRenewal'
 import { formatWon } from '../customerFacts'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { moneyPlanOf } from '../feeStatus'
-import { daysInStage, salesStageLabelOf } from '../salesPipeline'
+import { daysInStage, freshStop, salesStageLabelOf } from '../salesPipeline'
+import { stopText } from '../stopWhy'
 import { findClients, intentsOf, INTENT_MODULES, normName, type NamedClient } from '../homeAsk/homeAsk'
 import { docRequestText } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
@@ -42,7 +43,10 @@ import { keepTopic } from './keepWords'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
-export type ClientField = 'person' | 'phone' | 'biz' | 'corp' | 'work' | 'finance' | 'biztype' | 'birth' | 'address' | 'next' | 'docs' | 'docexp' | 'certs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email' | 'stage' | 'sales'
+export type ClientField = 'person' | 'phone' | 'biz' | 'corp' | 'work' | 'finance' | 'biztype' | 'birth' | 'address' | 'next' | 'docs' | 'docexp' | 'certs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email' | 'stage' | 'sales' | 'why'
+
+/** 그 업체가 왜 멈췄는지 묻는 말 — 말 끝까지 그 꼴일 때만 */
+const WHY_STOP = /(?:왜\s*(?:이렇게\s*)?(?:계약(?:이|을)?\s*)?(?:안|못)\s*(?:됐|된|했|한|하기로\s*했)(?:어|지|나|을까|대|는지|더라)(?:요)?|왜\s*(?:이탈|보류|멈췄|떠났)(?:했|됐|이)?(?:어|지|나|야|을까)?(?:요)?|계약(?:이|을)?\s*왜\s*(?:안|못)\s*(?:됐|했)(?:어|지|나|을까)(?:요)?|(?:이탈|보류|멈춘|계약\s*안\s*된|안\s*한)\s*(?:한\s*)?(?:까닭|이유)(?:이|가|은|는|를|을)?\s*(?:뭐야|뭐였어|뭐였지|뭐지|알려\s*줘|보여\s*줘)?)\s*[?.!~]*$/
 
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
@@ -184,6 +188,8 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
     (/(언제|얼마|몇\s*시|며칠)/.test(t) && /(?:는대|준대|한대|온대|된대|간대|낸대)(?:요)?\s*\??$/.test(t)) ||
     // D-941 '○○ 언제 계약했더라 · 대표 이름이 뭐였더라' — 기억을 더듬는 물음(들은 말이 아니다)
     (/(언제|얼마|누구|어디|뭐|몇)/.test(t) && /(?:했|였|었|았)더라\s*\??$/.test(t))
+  // D-1118 '○○ 왜 계약이 안 됐지 · 이탈 이유 뭐야 · 보류 까닭 알려 줘' — 까닭을 묻는 조언 꼴보다 먼저
+  if (WHY_STOP.test(t)) return { kind: 'info', clientId, fields: ['why'], heard: `${name} 멈춘 까닭` }
   if (NOT_ASK.test(t) || (HEARSAY.test(t) && !asksWhen)) return null
   // D-860 방법 · 시세를 묻는 조언('미수금 어떻게 받아 · 수수료는 보통 얼마 받아')과 다른 것을 요약해 달라는 말('오늘 회의 내용 요약해 줘')은 업체 한 줄이 아니다 — 대화로
   if (/(어떻게\s*(?:받|해야|하면|하지|할까|풀|정리|대응|답|올려|늘려|말해|말하)|보통\s*(?:얼마|어떻게|몇)|(?:받는|하는|내는)\s*(?:게|것이)\s*(?:좋|적당|맞)|(?:회의|미팅|통화|강의|영상|글|문서|내용|자료|대화)\s*(?:내용\s*)?(?:을|를|좀)?\s*(?:요약|정리))/.test(t)) return null
@@ -353,6 +359,12 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       const label = salesStageLabelOf(record)
       rows.push({ label: '영업 단계', value: label, strong: only })
       heads.push(`영업 단계 ${label}`)
+    } else if (f === 'why') {
+      // D-1118 왜 멈췄는지 — 보류 · 이탈로 옮길 때 적어 둔 까닭 그대로(다시 진행 중이면 '지난번')
+      const note = record.sales?.stopWhy
+      const now = freshStop(record)
+      rows.push({ label: now ? '멈춘 까닭' : '지난번에 멈춘 까닭', value: note ? `${stopText(note)}${note.at ? ` (${md(localDateOf(note.at))})` : ''}` : '적어 둔 까닭이 없어요 — 영업 칸에서 [까닭 적기] 로 남길 수 있어요', strong: only })
+      heads.push(note ? '적어 둔 까닭이 있어요' : '적어 둔 까닭 없음')
     } else if (f === 'next') {
       const next = record.nextAction.trim()
       const due = md(record.nextActionDueDate)

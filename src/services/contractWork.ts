@@ -24,6 +24,8 @@ export interface ContractWork {
   /** new 새 항목 · ready 시작 전 · hold 보류 중 · done 지난번에 끝냄 · running 이미 하는 중 */
   state: 'new' | 'ready' | 'hold' | 'done' | 'running'
   on: boolean
+  /** D-1119 '원하시면' 을 켜서 들어온 일 — 끄면 같이 빠진다 */
+  opt?: string
 }
 
 /** 계약할 일 이름들 → 업무 항목마다 지금 상태. 같은 이름은 한 번만 */
@@ -68,7 +70,18 @@ export function isHalfTerm(terms: string): boolean {
  * 계약할 때 절반 · 마칠 때 절반 — 계약금 한 줄 + 하는 일마다 잔금(그 업무를 끝내면 '받을 때가 됐나요?' 를 묻는다).
  * 합계는 그대로다 · 계약금은 만원 단위로 올림 · 금액이 없는 줄은 그대로 둔다.
  */
-export function halfLines(all: readonly ContractCloseLine[]): ContractCloseLine[] {
+export function halfLines(list: readonly ContractCloseLine[]): ContractCloseLine[] {
+  return eachOption(list, halfOf)
+}
+/**
+ * D-1119 '원하시면' 을 켜서 생긴 줄(opt)은 따로 나누고 합친다 — 그 일의 돈이 다른 일의 계약금에 섞이면, 켠 뒤 줄을 고치고 껐을 때 얼마를 빼야 하는지 알 수 없다
+ * (잔금을 고치면 합계가 틀린 채 남았다).
+ */
+function eachOption(list: readonly ContractCloseLine[], fn: (l: readonly ContractCloseLine[]) => ContractCloseLine[]): ContractCloseLine[] {
+  const names = [...new Set(list.flatMap((l) => (l.opt ? [l.opt] : [])))]
+  return [...fn(list.filter((l) => !l.opt)), ...names.flatMap((n) => fn(list.filter((l) => l.opt === n)).map((l) => ({ ...l, opt: n })))]
+}
+function halfOf(all: readonly ContractCloseLine[]): ContractCloseLine[] {
   // D-1019 매달 받는 돈은 나누지 않는다
   const each = all.filter((l) => l.monthly)
   const lines = all.filter((l) => !l.monthly)
@@ -84,7 +97,10 @@ export function halfLines(all: readonly ContractCloseLine[]): ContractCloseLine[
 }
 
 /** 나눠 둔 뒤 줄을 고쳤으면 고친 그대로 합친다 — 하는 일이 하나면 계약금 + 잔금을 한 줄로, 여럿이면 '마치면' 조건만 떼어 낸다. 합계는 그대로 */
-export function wholeLines(lines: readonly ContractCloseLine[]): ContractCloseLine[] {
+export function wholeLines(list: readonly ContractCloseLine[]): ContractCloseLine[] {
+  return eachOption(list, wholeOf)
+}
+function wholeOf(lines: readonly ContractCloseLine[]): ContractCloseLine[] {
   const rest = lines.filter((l) => l.onDone)
   const work = rest.length === 1 ? (rest[0].work ?? '').trim() : ''
   const first = lines.find((l) => !l.onDone && (l.label.trim() === `${work} 계약금` || l.label.trim() === '계약금'))

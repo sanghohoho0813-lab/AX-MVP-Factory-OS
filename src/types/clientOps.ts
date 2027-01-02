@@ -1012,6 +1012,35 @@ export interface HirePlan {
   updatedAt: string
 }
 
+/** D-1120 자격이 있는 사람의 일을 맡은 분 — 세무사 · 노무사 · 변리사 · 법무사 · 그 밖 */
+export type ExpertRole = 'tax' | 'labor' | 'patent' | 'law' | 'etc'
+/** D-1120 전문가에게 넘긴 일 하나 — 누구에게 · 무엇을 · 언제 · 들은 소식 */
+export interface HandedWork {
+  id: string
+  role: ExpertRole
+  /** 맡은 분 이름('김정훈') — 사무소 이름이어도 된다 */
+  name: string
+  phone?: string
+  /** 무슨 일 */
+  what: string
+  /** 이어진 업무(있을 때만) — 끝나면 그 업무도 완료로 바꿀지 묻는다 */
+  workKey?: ServiceKey
+  /** 넘긴 날(YYYY-MM-DD) */
+  on: string
+  /** 언제까지 답을 받기로 했나 */
+  due?: string
+  /** 회사 정보를 전해도 된다고 대표님이 하신 날 — 없으면 이름을 가리고 물어본 것 */
+  okOn?: string
+  /** 어디까지 됐는지 여쭌 날들(최근 것이 뒤) */
+  asked?: string[]
+  /** 들은 소식(최근 것이 앞) — 내 화면에만 */
+  news?: { id: string; on: string; text: string }[]
+  status: 'open' | 'done' | 'off'
+  doneOn?: string
+  at: string
+  updatedAt: string
+}
+
 export interface ClientOpsRecord {
   id: string
   workspaceId: string | null
@@ -1159,6 +1188,8 @@ export interface ClientOpsRecord {
   reviews?: ClientReview[]
   /** D-1107 채용 · 정규직 전환 · 육아휴직 계획(services/hirePlan) — payload 에 함께 저장(DB 변경 없음) */
   hirePlans?: HirePlan[]
+  /** D-1120 전문가에게 넘긴 일(services/handed) — payload 에 함께 저장(DB 변경 없음) */
+  handed?: HandedWork[]
   /** D-1117 결산을 견줄 업종 — 사람이 골라 둔 것(한국은행 기업경영분석의 업종 묶음 코드 'C25' · 'F41-42'). 없으면 등록증 글로 읽는다 */
   peerCode?: string
   /**

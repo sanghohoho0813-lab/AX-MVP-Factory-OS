@@ -13,7 +13,7 @@ import { WonInput } from '../ui/WonInput'
 import { formatKrw } from '../../lib/format'
 import { forgetDraft, keepDraft, keptDraft } from '../../lib/useSessionDraft'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
-import { yearNote, fundedFrom, isFundedLine, isGrantLine, isSuccessLine, monthlyPlanOf, withOption, type ContractCloseDraft } from '../../services/salesContract'
+import { yearNote, fundedFrom, isFundedLine, isGrantLine, isSuccessLine, monthlyPlanOf, dropLostOptions, withOption, type ContractCloseDraft } from '../../services/salesContract'
 import { dayWord, dueIn, newMonthlyId } from '../../services/monthlyFee'
 import { fundingFactsOf } from '../../services/feeStatus'
 import { todayLocalDate } from '../../lib/appClock'
@@ -37,7 +37,7 @@ const chip = (on: boolean) =>
  */
 interface KeptClose { base: string; d: ContractCloseDraft; rateText: string }
 const keptKey = (id: string) => `axmvp.draft.close.${id}`
-const baseOf = (d: ContractCloseDraft) => JSON.stringify([d.lines.map((l) => [l.label, l.amount, !!l.monthly]), d.services, (d.works ?? []).map((w) => [w.name, w.on, w.state]), d.kind, d.agentName, d.agentRatePct, d.more ?? false, (d.options ?? []).map((o) => [o.name, o.fee]), d.half ?? false])
+const baseOf = (d: ContractCloseDraft) => JSON.stringify([d.lines.map((l) => [l.label, l.amount, !!l.monthly]), d.services, (d.works ?? []).map((w) => [w.name, w.on, w.state]), d.kind, d.agentName, d.agentRatePct, d.more ?? false, (d.options ?? []).map((o) => [o.name, o.fee, !!o.monthly, o.scope]), d.half ?? false])
 /** 견주는 것은 사람이 고칠 수 있는 칸 전부 */
 const formOf = (d: ContractCloseDraft, rateText: string) => JSON.stringify([d, rateText])
 
@@ -170,7 +170,7 @@ export function ContractCloseSheet({
   /** 줄을 고치면 나누기 전 줄은 버린다 — 되돌릴 때 고친 금액 · 더한 줄이 말없이 사라지지 않게 */
   const setLines = (edit: (lines: ContractCloseDraft['lines']) => ContractCloseDraft['lines']) => {
     setErr('')
-    setD((cur) => ({ ...cur, whole: undefined, lines: edit(cur.lines) }))
+    setD((cur) => dropLostOptions({ ...cur, whole: undefined, lines: edit(cur.lines) }))
   }
   const setLine = (i: number, patch: Partial<ContractCloseDraft['lines'][number]>) => setLines((lines) => lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
 

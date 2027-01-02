@@ -5,6 +5,7 @@
  *  - 영업 단계 · 현황 = 영업 보드(groupBySalesStage)
  * 줄에는 회사 이름과 그 화면의 값만(사람 이름 · 전화 없음). 무거운 판정을 부르므로 runner 가 그때 import 한다.
  */
+import { expertCall, handedList, handedState } from '../handed'
 import type { ClientOpsRecord, FundingApplication, HirePlan, SalesStage } from '../../types/clientOps'
 import { openPlans, planEnd, planStart, planTitle } from '../hirePlan'
 import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, contractStageOf, isGrantApp, isGrantBookmark, serviceStateOf } from '../../types/clientOps'
@@ -474,6 +475,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'docq') return docQueryResult(ask, live, today)
   if (ask.key === 'cert') return certResult(ask, live, today)
   if (ask.key === 'keep') return keepResult(ask, live, today)
+  if (ask.key === 'handed') return handedResult(ask, live, today)
   if (ask.key === 'care' && ask.care === 'loose') {
     if (!journal) return { kind: 'client-list', ok: false, title: '업무 일기를 읽지 못해 지금은 알 수 없어요 — 잠시 뒤 다시 물어봐 주세요', heard: [ask.heard], rows: [], links: [], aiText: '' }
     // 지난주 월요일부터 오늘까지 — 화면의 [지난주] · [이번 주] 를 합친 것
@@ -656,6 +658,26 @@ function docQueryResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: s
 }
 
 /** D-1110 곧 다시 신청할 인증 · 내야 할 연차료 — 보낼 안내 · 일정과 같은 날(keepRights). 여섯 달 안의 것을 가까운 차례로 */
+/** D-1120 전문가에게 넘긴 일 — 아직 기다리는 것만 · 오래 소식이 없는 것부터 */
+function handedResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
+  const rows = handedList(live, ask.role ?? null, today)
+  const quiet = rows.filter((x) => x.quiet).length
+  const first = rows[0]
+  return {
+    kind: 'client-list',
+    ok: true,
+    title: rows.length ? `${ask.heard} ${rows.length}건${quiet ? ` — ${quiet}건은 소식이 없어 여쭤볼 때예요` : ''}` : `${ask.heard} — 지금 기다리는 일이 없어요`,
+    heard: [ask.heard],
+    rows: rows.slice(0, MAX).map((x, i) => ({ label: x.record.companyName, value: `${x.work.what} · ${expertCall(x.work)} · ${handedState(x.work, today)}`, strong: i === 0 })),
+    notes: [
+      ...(rows.length > MAX ? [`그 밖에 ${rows.length - MAX}건이 더 있어요`] : []),
+      ...(rows.length ? [] : ["업체 화면 [더보기] › '전문가에게 넘긴 일' 에 적어 두면 여기 모여요"]),
+    ],
+    links: first ? [{ label: `${first.record.companyName} 열기`, path: `/ops/clients/${encodeURIComponent(first.record.id)}?handed=${encodeURIComponent(first.work.id)}` }] : [{ label: '고객 관리 열기', path: '/ops/clients' }],
+    aiText: '',
+  }
+}
+
 function keepResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
   const ours = live.filter((r) => contractStageOf(r.status) !== 'pre')
   const only = (k: KeepKind): boolean => !ask.keepKinds?.length || ask.keepKinds.includes(k)

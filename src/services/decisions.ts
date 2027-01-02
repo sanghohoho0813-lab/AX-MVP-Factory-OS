@@ -13,6 +13,7 @@
  *   shelf    (D-183) 서류함 정리 — 기타 칸 파일을 맞는 칸으로(파일 이름으로 제안 · 모르면 고르기) · 겹친 서류는 최신 것만
  *   apply    (D-1032) 신청한 뒤 챙기기 — 냈나요 · 결과 나왔나요 · 돈이 들어왔나요(grants/applyFollow)
  *   hire     (D-1107) 채용 · 정규직 전환 · 육아휴직 계획 — 참여 신청은 냈는지 · 뽑으셨는지 · 때가 정해졌는지(hirePlan)
+ *   handed   (D-1120) 세무사 · 노무사 · 변리사 · 법무사께 넘긴 일 — 오래 소식이 없으면 여쭤볼 글을 복사(handed)
  *   autofill (D-183) 서류에서 바로 넣은 중요한 값 — 맞으면 끝, 아니면 하나씩 다시 확인(값을 비우고 '맞나요?' 로)
  * 한 번 답한 것은 업체 기록 `decided` 에 남아 다시 묻지 않는다. 판정 글이 바뀌면(새 서류) 다시 묻는다.
  *
@@ -55,6 +56,7 @@ import { isRetryable, rejectReasonText, retryHits } from './grants/grantRetry'
 import { applyAsks, withApplyAnswer, type ApplyAnswer } from './grants/applyFollow'
 import { customerWho } from './customerWho'
 import { keepAsks, keepCoversDoc } from './keepRights'
+import { expertCall, handedAsks, withHandedAsked } from './handed'
 import { planAskId, planAsks, planInfo, planTitle, planWhat, withPlanApplied, withPlanNotYet, withPlanOff, withPlanStill } from './hirePlan'
 import { planWhenText } from './hirePlanShape'
 export { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter }
@@ -67,7 +69,7 @@ export type DecisionEffect =
   /** D-1092 공고가 나오기 전에 준비하던 건을 진짜 공고에 잇는다 */
   | { type: 'grant-join'; noticeId: string; appId: string }
   /** log: 맞아요(복사)를 누르면 활동 기록에 남길 한 줄 */
-  | { type: 'copy'; text: string; log?: string; docs?: { key: string; label: string }[] }
+  | { type: 'copy'; text: string; log?: string; docs?: { key: string; label: string }[]; /** D-1120 전문가께 여쭌 것이면 그 줄의 id */ handedId?: string }
   | { type: 'next'; text: string; date: string }
   | { type: 'due'; serviceKey: ServiceKey; date: string }
   /** D-985 업무를 끝내 받을 때가 된 돈 — 조건 충족(오늘)으로(입금은 아니다) */
@@ -181,7 +183,7 @@ export type DecisionTouch = ReadonlyMap<string, ContactTouch> | null
 export function buildDecisions(record: ClientOpsRecord, today: string, notices: readonly GrantNotice[], usable: (key: string) => boolean = () => true, touch: DecisionTouch = null): Decision[] {
   // D-1107 일을 마친 고객에게도 채용 계획 안내는 나간다 — 그래서 그 물음만은 여기서도 묻는다(떠난 곳은 planAsks 가 뺀다)
   const closed = contractStageOf(record.status) === 'closed'
-  if (record.archivedAt !== null || (closed && !planAsks(record, today).length && !keepAsks(record, today).length)) return []
+  if (record.archivedAt !== null || (closed && !planAsks(record, today).length && !keepAsks(record, today).length && !handedAsks(record, today).length)) return []
   const answered = record.decided ?? {}
   const out: Decision[] = []
   const base = { clientId: record.id, clientName: record.companyName }
@@ -190,7 +192,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     // D-161: 받을 돈 · 서류(D-1032 신청한 일도)는 답한 뒤 14일이 지나도 그대로면 다시 묻는다(나중에 = 영영 아님). 다른 종류는 한 번 답하면 끝
     // D-210: 답한 날은 로컬 날짜로(한국 오전 9시 전에 답하면 UTC 로 하루 전이 되어 하루 일찍 다시 물었다)
     const answeredOn = prev ? localDateOf(prev.at) : ''
-    if (prev && (d.id.startsWith('left:') || !((d.kind === 'money' || d.kind === 'doc' || d.kind === 'apply' || (d.kind === 'hire' && !d.id.startsWith('hire:when:'))) && isYmd(answeredOn) && daysBetween(answeredOn, today) >= 14))) return false
+    if (prev && (d.id.startsWith('left:') || !((d.kind === 'money' || d.kind === 'doc' || d.kind === 'apply' || d.kind === 'handed' || (d.kind === 'hire' && !d.id.startsWith('hire:when:'))) && isYmd(answeredOn) && daysBetween(answeredOn, today) >= 14))) return false
     out.push({ ...base, ...d })
     return true
   }
@@ -671,6 +673,24 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     })
   }
 
+  // 5f) D-1120 전문가에게 넘긴 일 — 받기로 한 날이 지났거나 오래 소식이 없다(복사하면 여쭌 날이 남아 한동안 조용하다)
+  for (const q of handedAsks(record, today)) {
+    push({
+      id: q.id,
+      kind: 'handed',
+      title: q.title,
+      why: q.why,
+      yesLabel: '여쭤볼 글 복사',
+      noLabel: '아직 괜찮아요',
+      effect: { type: 'copy', text: q.text, log: `${q.work.what} · ${expertCall(q.work)} 진행 여쭙는 글 복사`, handedId: q.work.id },
+      openPath: `/ops/clients/${encodeURIComponent(record.id)}?handed=${encodeURIComponent(q.work.id)}`,
+      openLabel: '소식 적기',
+      rank: q.work.due ? 14 : 21,
+      doneText: '복사했어요 — 카톡이나 문자에 붙여 보내세요',
+      noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
+    })
+  }
+
   // 6) 밀린 업무 — 진행 중 · 고객 대기인데 기한이 일주일 넘게 지남 → 2주 뒤로 다시 잡기
   for (const meta of SERVICES) {
     const st = record.services[meta.key]
@@ -867,7 +887,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     }
   }
 
-  return (closed ? out.filter((d) => d.kind === 'hire' || d.effect.type === 'keep') : out).sort((a, b) => a.rank - b.rank)
+  return (closed ? out.filter((d) => d.kind === 'hire' || d.kind === 'handed' || d.effect.type === 'keep') : out).sort((a, b) => a.rank - b.rank)
 }
 
 /** D-303: 주주 관계 고르기(대표 본인 · 가족 · 임원 · 법인) — '관계 없음' 은 [아니에요] */
@@ -1034,7 +1054,8 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
     }
   } else if (d.effect.type === 'copy' && answer === 'yes' && d.effect.log) {
     // 입금 요청은 고객에게 연락한 것(안부와 같은 칸) · 다시 연락은 영업 기록
-    next = withActivity(next, d.effect.log.startsWith('입금') ? 'care' : 'sales', d.effect.log, null, now)
+    next = withActivity(next, d.effect.handedId ? 'service_status' : d.effect.log.startsWith('입금') ? 'care' : 'sales', d.effect.log, null, now)
+    if (d.effect.handedId) next = withHandedAsked(next, d.effect.handedId, localDateOf(now), now)
   }
   const decided = { ...(next.decided ?? {}), [d.id]: { a: answer, at: now } }
   // 오래된 답은 300개까지만(기록이 끝없이 커지지 않게)

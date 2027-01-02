@@ -2,8 +2,8 @@
  * D-1012 제안서 한 장 — 들은 말 · 고를 이름 · 종이 글 · 저장(있던 제안 칸) · 계약 완료 창 · 반응 확인 할 일 · 말로 여는 길 · 구독 계정에만 보이는 안내.
  */
 import { buildOfferDoc, cleanOffer, manText, offerChips, offerFeeOf, offerHeard, offerKakao, offerTotalText, savedOffer, savedOfferLine, toggleTerm, withOfferSheet, OFFER_LINES_MAX } from '../offerSheet'
-import { contractCloseDraft, leftOptions, withContractClose, withOption } from '../salesContract'
-import { halfLines } from '../contractWork'
+import { contractCloseDraft, dropLostOptions, leftOptions, optionNoKey, withContractClose, withOption } from '../salesContract'
+import { halfLines, wholeLines } from '../contractWork'
 import { offerDidOf, offerFollowNames, offerFollowText } from '../pitchState'
 import { withScenarioAnswer } from '../scenarioFit'
 import { newDocRequest, withDocRequest } from '../docRequests'
@@ -170,6 +170,58 @@ const saved = withOfferSheet(heardRec, input, AT)
   check('O14 나눈 뒤 줄을 고쳤어도 — 끄면 그 일의 몫만 빠진다', won(withOption(half, edited, '벤처인증')) === 1_500_000, withOption(half, edited, '벤처인증').lines)
   const late = withOption(half, { ...h0, whole: undefined }, '벤처인증')
   check('O15 줄을 고친 뒤 켜도 절반씩 두 줄 · 끄면 빠진다', won(late) === 3_500_000 && won(withOption(half, late, '벤처인증')) === 1_500_000, late.lines)
+  // 독립 검토가 찾은 것 — 이름이 비슷해도 · 켠 뒤 줄을 어떻게 고쳤어도 끄면 그 일의 돈만 빠진다
+  for (const [main, more] of [['벤처인증', '벤처인증 패키지'], ['SNS 운영', 'sns운영']] as const) {
+    const near = withOfferSheet(base, { heard: [], terms: '', lines: [{ name: main, scope: '', fee: 300 }, { name: more, scope: '', fee: 100, opt: true as const }] }, AT)
+    const n0 = contractCloseDraft(near, { today: TODAY })
+    const n1 = withOption(near, n0, more)
+    const n2 = withOption(near, n1, more)
+    check(`O20 '${main}' · '${more}' — 켜면 더하고 끄면 꼭 할 일은 그대로`, won(n1) === 4_000_000 && won(n2) === 3_000_000 && n2.works?.length === 1 && n2.lines.length === 1, n2)
+    const saved2 = withContractClose(near, n1, AT).sales!.proposal!
+    check(`O21 '${more}' 를 켜고 계약 — 계약한 일이 된다`, saved2.feeManwon === 400 && !saved2.lines!.some((l) => l.opt), saved2)
+  }
+  {
+    type D = typeof h1
+    const fix = (d: D, fn: (l: D['lines'][number]) => D['lines'][number] | null): D => dropLostOptions({ ...d, whole: undefined, lines: d.lines.flatMap((l) => fn({ ...l }) ?? []) })
+    const pair = withOfferSheet(base, { heard: [], terms: '계약할 때 절반 · 마칠 때 절반', lines: [{ name: '벤처인증', scope: '', fee: 300 }, { name: '교육', scope: '', fee: 100, opt: true as const }] }, AT)
+    const p0 = contractCloseDraft(pair, { today: TODAY })
+    const p1 = withOption(pair, p0, '교육')
+    const off = (d: D) => won(withOption(pair, d, '교육'))
+    check('O22 켜면 그 일의 계약금 · 잔금이 따로', won(p1) === 4_000_000 && p1.lines.filter((l) => l.opt === '교육').length === 2, p1.lines)
+    for (const amount of [300_000, 1_000_000, null]) check(`O23 켠 일의 잔금을 ${amount} 으로 고친 뒤 끄면 300만`, off(fix(p1, (l) => (l.opt && l.onDone ? { ...l, amount } : l))) === 3_000_000)
+    check('O24 줄 이름을 고친 뒤 끄면 300만', off(fix(p1, (l) => ({ ...l, label: l.opt ? '직원 교육' : '착수금' }))) === 3_000_000)
+    check('O25 켠 일의 잔금만 뺀 뒤 끄면 300만', off(fix(p1, (l) => (l.opt && l.onDone ? null : l))) === 3_000_000)
+    const gone = fix(p1, (l) => (l.opt ? null : l))
+    check('O26 그 일의 줄을 모두 빼면 칩도 꺼진다 · 업무도 시작하지 않는다', gone.options?.every((o) => !o.on) === true && !gone.works?.some((w) => w.name === '교육'), gone)
+    const kept = withContractClose(pair, gone, AT)
+    check('O27 그렇게 저장하면 그 일은 원하시면으로 남고 합계는 300만', kept.sales!.proposal!.feeManwon === 300 && kept.sales!.proposal!.lines!.some((l) => l.opt && l.name === '교육') && kept.fees.reduce((x, f) => x + (f.amount ?? 0), 0) === 3_000_000, kept.fees)
+    const once = { ...fix(p1, (l) => (!l.opt && l.onDone ? { ...l, amount: 1_400_000 } : l)), half: false }
+    const whole = { ...once, lines: wholeLines(once.lines) }
+    check('O28 잔금을 고치고 [계약하고 한 번에] 로 바꾼 뒤 끄면 290만', won(whole) === 3_900_000 && off(whole) === 2_900_000, whole.lines)
+    const back = { ...whole, half: true, lines: halfLines(whole.lines) }
+    check('O29 다시 절반으로 나눠도 그 일의 줄은 따로', off(back) === 2_900_000 && won(back) === 3_900_000, back.lines)
+  }
+  {
+    const one = withOfferSheet(base, { heard: [], terms: '', lines: [{ name: '벤처인증', scope: '', fee: 300 }, { name: '교육', scope: '', fee: 100, opt: true as const }] }, AT)
+    const d1 = withOption(one, contractCloseDraft(one, { today: TODAY }), '교육')
+    const renamed = { ...d1, lines: d1.lines.map((l) => (l.opt ? { ...l, label: '직원 교육' } : l)) }
+    check('O30 이름을 바꾼 뒤 끄고 다시 켜도 한 번만', won(withOption(one, renamed, '교육')) === 3_000_000 && won(withOption(one, withOption(one, renamed, '교육'), '교육')) === 4_000_000)
+    const empty = withOption(one, { ...d1, options: d1.options?.map((o) => ({ ...o, on: false })), lines: [{ label: '계약금', amount: null }] }, '교육')
+    check('O31 빈 계약금 줄은 같이 저장되지 않는다', empty.lines.length === 1 && empty.lines[0].label === '교육', empty.lines)
+    const signed1 = withContractClose(one, d1, AT)
+    check('O32 예상 수임료도 켠 만큼', signed1.sales!.expectedFee === 4_000_000, signed1.sales!.expectedFee)
+    check('O33 받을 돈에 꼬리표가 새지 않는다', signed1.fees.every((f) => !('opt' in f)))
+    const left = withContractClose(one, contractCloseDraft(one, { today: TODAY }), AT)
+    const on = (day: string, r: ClientOpsRecord = { ...left, status: 'active' } as ClientOpsRecord) => leftOptions(r, day).map((x) => x.name).join()
+    check('O34 안 하신 일은 한 달 뒤부터 반년까지만 여쭌다', on('2027-02-10') === '교육' && on('2027-08-10') === '' , [on('2027-02-10'), on('2027-08-10')])
+    const no = { ...left, status: 'active', decided: { [optionNoKey(left.sales!.proposal!.at, '교육')]: { a: 'no', at: AT } } } as unknown as ClientOpsRecord
+    check("O35 '안 하신대요' 를 누르면 더 여쭙지 않는다", on('2027-02-10', no) === '')
+  }
+  {
+    const rows = [{ key: 'rh:news', on: '매달', text: '매달 진행 상황을 알려 드립니다' }, { key: 'd', on: '2027-03-31', text: '정기 주주총회' }]
+    const lines = (opt: boolean) => [{ name: '벤처인증', scope: '', fee: 300 }, { name: '경영자문', scope: '', fee: 30, monthly: true as const, ...(opt ? { opt: true as const } : {}) }]
+    check('O36 종이에 안 나간 약속은 저장하지 않는다', cleanOffer({ heard: [], terms: '', year: rows, lines: lines(true) }).year?.map((x) => x.key).join() === 'd' && cleanOffer({ heard: [], terms: '', year: rows, lines: lines(false) }).year?.length === 2, cleanOffer({ heard: [], terms: '', year: rows, lines: lines(true) }).year)
+  }
   check('O15b 절반 나누기는 예전 그대로', halfLines([{ label: 'A', amount: 1_000_000 }]).length === 2)
   // 한 달 뒤 만날 때 다시 여쭌다
   const signed = { ...done, status: 'active' } as ClientOpsRecord

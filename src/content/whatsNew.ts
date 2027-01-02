@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'handed',
+    date: '2027-01-02',
+    title: '세무사 · 노무사께 넘긴 일을 놓치지 않아요',
+    how: '업체 화면 [더보기] 의 [전문가에게 넘긴 일] 에서 누구에게 무엇을 부탁했는지 적어 두세요. 처음 여쭤볼 때 보낼 글은 회사 이름을 가려서 나오고, 7일 동안 소식이 없으면 확인할 것에서 알려 드려요.',
+    path: '/ops/clients',
+    cta: '고객 관리 열기',
+  },
+  {
     id: 'offer-opt',
     date: '2027-01-02',
     title: '비용이 부담된다고 하시면 작게 다시 제안해요',
@@ -108,14 +116,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '업체 화면에서 재무제표를 올리면 ‘결산 비교’ 가 떠요. 매출 · 이익 · 부채가 어떻게 달라졌는지, 같은 업종 중소기업의 숫자(한국은행)는 얼마인지가 나란히 나오고, 카톡 글이나 한 장 종이로 드릴 수 있어요.',
     path: '/ops/clients',
     cta: '고객 관리 열기',
-  },
-  {
-    id: 'filing-check',
-    date: '2027-01-01',
-    title: '세금 신고 전에 세무사께 전할 글을 만들어 줘요',
-    how: '신고 45일 전부터 오늘 화면에 ‘세금 신고 전 확인’ 이 떠요. 직원이 늘었거나 창업한 지 얼마 안 된 고객만 모아, 담당 세무사께 그대로 전할 글을 한 분씩 보내요.',
-    path: '/?greet=tax',
-    cta: '세금 신고 전 확인 열기',
   },
 ]
 

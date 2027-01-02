@@ -38,6 +38,7 @@ const KIND_CLASS: Record<DecisionKind, string> = {
   autofill: 'border-cat-client-200 bg-cat-client-50 text-cat-client-700',
   apply: 'border-cat-fund-200 bg-cat-fund-50 text-cat-fund-700',
   hire: 'border-cat-plan-200 bg-cat-plan-50 text-cat-plan-700',
+  handed: 'border-slate-300 bg-slate-50 text-slate-700',
 }
 
 /**

@@ -144,7 +144,7 @@ function mergeObject(base: Obj, mine: Obj, theirs: Obj, path: string, out: Merge
     }
   }
   // D-1107 두 기기에서 같은 답 · 같은 채용 계획을 적었으면 적은 때만 다르다 — 고르게 하지 않고 나중 것으로
-  if (path.startsWith('decided.') || path.startsWith('hirePlans[')) {
+  if (path.startsWith('decided.') || path.startsWith('hirePlans[') || path.startsWith('handed[')) {
     for (const k of ['at', 'updatedAt']) {
       const i = out.findIndex((c) => c.path === `${path}.${k}`)
       if (i < 0) continue
@@ -299,7 +299,7 @@ export function bothAdded(saw: unknown, a: unknown, b: unknown): boolean {
 export const recordGap = (a: ClientOpsRecord, b: ClientOpsRecord): number => apart({ ...a, createdAt: '', updatedAt: '' }, { ...b, createdAt: '', updatedAt: '' })
 
 /** 처음 생긴 칸(요청한 서류 · 답 · 보낸 안내)은 '비어 있던 것' 으로 놓고 견준다 — 없던 칸이라고 두면 그 뒤 더한 줄과 섞여 되돌려지지 않는다 */
-const withBlanks = (r: ClientOpsRecord): ClientOpsRecord => ({ ...r, docRequests: r.docRequests ?? [], reviews: r.reviews ?? [], hirePlans: r.hirePlans ?? [], decided: r.decided ?? {}, notices: r.notices ?? {} })
+const withBlanks = (r: ClientOpsRecord): ClientOpsRecord => ({ ...r, docRequests: r.docRequests ?? [], reviews: r.reviews ?? [], hirePlans: r.hirePlans ?? [], handed: r.handed ?? [], decided: r.decided ?? {}, notices: r.notices ?? {} })
 /** 되돌리기 — before → after 로 바뀐 칸만 그 전 값으로 · 그 뒤(now) 다른 데서 고친 칸은 그대로 */
 export const undoEdits = (before: ClientOpsRecord, after: ClientOpsRecord, now: ClientOpsRecord): ClientOpsRecord => mergeClientEdits(withBlanks(after), withBlanks(before), withBlanks(now)).merged
 /** 오래 걸린 일(파일 읽기)의 결과를 지금 기록 위에 — start 를 보고 만든 made 의 고침만 얹는다(같은 칸이면 그 사이 사람이 고친 것이 먼저) */
@@ -452,6 +452,7 @@ const FIELD_LABEL: Record<string, string> = {
   caseConsent: '사례 공개 허락',
   reviews: '받은 후기',
   hirePlans: '채용 계획',
+  handed: '전문가에게 넘긴 일',
   portalInvite: '고객 화면 가입 안내',
   archivedAt: '보관',
 }
@@ -534,8 +535,13 @@ function rowValue(path: string, v: unknown): string {
     if (plan[1] === 'count') return typeof v === 'number' ? `${v}명` : '몇 명인지 아직'
     if (plan[1] === 'kind' && typeof v === 'string') return PLAN_KIND_TEXT[v] ?? '(여러 칸)'
   }
+  // D-1120 전문가에게 넘긴 일
+  const hand = /^handed\[[^\]]+\]\.(\w+)$/.exec(path)
+  if (hand?.[1] === 'status') return v === 'done' ? '끝났어요' : v === 'off' ? '안 하기로 했어요' : '기다리는 중'
+  if (hand?.[1] === 'role' && typeof v === 'string') return EXPERT_TEXT[v] ?? '전문가'
   return conflictValueText(v)
 }
+const EXPERT_TEXT: Record<string, string> = { tax: '세무사', labor: '노무사', patent: '변리사', law: '법무사', etc: '전문가' }
 const PLAN_KIND_TEXT: Record<string, string> = { youth: '청년 채용', senior: '60세 이상 채용', woman: '경력단절 여성 채용', disabled: '장애인 채용', hire: '직원 채용', convert: '정규직 전환', leave: '육아휴직' }
 
 export function conflictRows(conflicts: readonly MergeConflict[]): ConflictRow[] {

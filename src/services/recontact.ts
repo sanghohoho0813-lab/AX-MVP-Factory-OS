@@ -173,6 +173,8 @@ function stageDays(record: ClientOpsRecord): string[] {
   if (!PARKED.has(s.stage) && (s.history.length > 1 || s.stage !== 'lead')) days.push(dayOf(s.movedAt))
   return days
 }
+/** D-1118 업체 기록에 남은 연락 날들 — 미팅 기록 · 단계를 옮긴 날 · 안부 · 약속 */
+export const talkDays = (record: ClientOpsRecord): string[] => [...stageDays(record), ...record.activity.filter((a) => CONTACT_KINDS.has(a.kind) || CONTACT_TEXT.test(a.text)).map((a) => dayOf(a.at))].filter(Boolean)
 /** 말을 주고받은 마지막 날(문자 · 안내를 보내기만 한 날은 아니다) — 못 닿은 횟수를 여기서부터 센다 */
 export const talkedOn = (record: ClientOpsRecord, touch?: ContactTouch): string => [touch?.talked ?? '', ...stageDays(record)].filter(Boolean).sort().at(-1) ?? ''
 
@@ -239,7 +241,7 @@ function saidOf(record: ClientOpsRecord): { screen: string; plan: string; asked:
 /* ------------------------------------------------------------------ */
 
 /** 신청할 때 고른 때가 있으면 그때로 청한다 */
-const closeAt = (call: string): string => (/^(?:오전|점심때|오후|저녁)$/.test(call) ? CLOSE.replace('편하신 때', `${call}에`) : CLOSE)
+const closeAt = (call: string): string => (/^(?:오전|점심때|오후|저녁)$/.test(call) ? CLOSE.replace('편하신 때', call === '점심때' ? '점심시간에' : `${call}에`) : CLOSE)
 const CLOSE = '편하신 때 10분쯤 통화 괜찮으실까요? 지금이 어려우시면 언제쯤 다시 연락드리면 좋을지만 알려 주세요. 감사합니다.'
 
 /** 신청할 때 '문자 먼저' 를 고른 분께는 통화를 청하지 않는다 */

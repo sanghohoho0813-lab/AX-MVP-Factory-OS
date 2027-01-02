@@ -97,6 +97,7 @@ export const EXTRA_SCREENS: readonly ExtraScreen[] = [
   { parent: 'money', label: '영수증으로 적기', aliases: ['영수증 사진', '영수증 등록', '영수증 스캔', '영수증 찍기'], path: '/money?receipt=1', what: '영수증을 찍으면 금액 · 날짜 · 가게를 읽어 비용으로 적어요.' },
   { parent: 'help', label: '새로 생긴 기능', aliases: ['새로 생긴 것', '새 기능', '새로운 기능', '업데이트'], path: '/guide', what: '최근에 새로 생긴 기능을 한 줄씩 봐요.' },
   { parent: 'calendar', label: '업무 일기', aliases: ['일지', '전체 기록', '기록 보기'], path: '/journal', what: '그날그날 적은 기록을 한곳에서 봐요.' },
+  { parent: 'sales', label: '영업 돌아보기', aliases: ['돌아보기', '계약 돌아보기', '이탈 까닭', '안 된 까닭'], path: '/sales/board?look=1', what: '새로 온 분이 어디까지 갔는지 · 어디서 왔고 왜 멈췄는지 한 장으로 봐요.' },
   { parent: 'sales', label: '명함으로 등록', aliases: ['명함 등록', '명함 사진', '명함 스캔', '명함 찍기'], path: '/sales/board?card=1', what: '받은 명함을 찍으면 이름 · 전화 · 회사를 읽어 잠재고객으로 등록해요.' },
   { parent: 'sales', label: '미팅 준비', path: '/sales/meeting', what: '미팅 전에 챙길 것을 한 화면에서 준비해요.' },
   { parent: 'sales', label: '상품 · 제안', aliases: ['상품 제안', '제안서 만들기'], path: '/sales/proposal', what: '고객에게 제안할 상품을 고르고 제안서를 만들어요.', basicHidden: true },

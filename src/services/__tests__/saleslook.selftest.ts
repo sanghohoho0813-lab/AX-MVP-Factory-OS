@@ -9,6 +9,10 @@ import { recontacts, journalTouch } from '../recontact'
 import { freshStop, salesStageOf, withSalesStage, withStopWhy } from '../salesPipeline'
 import { cameOn, lookFrom, lookTitle, salesLook, sourceLine } from '../salesLook'
 import { cleanStop, stopText } from '../stopWhy'
+import { openCommandTarget } from '../homeAsk/homeOpen'
+import { searchScreens } from '../../content/screenSearch'
+import { canLighten } from '../proposalRecord'
+import { clientInfoResult } from '../command/clientCommand'
 import { listAsk } from '../command/listCommand'
 import { runListAsk } from '../command/listRun'
 import { planCommand, type PlanContext } from '../command/router'
@@ -148,6 +152,54 @@ const signed = (r: ClientOpsRecord, day: string, amount: number): ClientOpsRecor
   check('말 3b 짚은 기간은 화면도 그 기간으로 · 뺀 곳 글은 화면과 같게', dec2.links[0].path === `/sales/board?look=1&from=2026-12-01&to=2026-12-31&span=${encodeURIComponent('12월')}` && !!out.notes?.some((x) => x.includes('처음부터 계약 고객이거나 목록에서 옮겨 온 2곳은 빼고')), [dec2.links, out.notes])
   check('말 4 AI 로 넘기는 글에 업체 이름 0', all.every((r) => !out.aiText.includes(r.companyName)), out.aiText)
   check('말 5 업무 일기를 못 읽었으면 세지 않는다', runListAsk({ key: 'look', look: 'q', heard: '' }, all, TODAY, () => true, null).ok === false)
+}
+
+/* ── 독립 검토가 찾은 것(D-1119) ── */
+{
+  // 구독 고객의 제안서 한 장 — 저장된 상태는 '제안서 작성' 그대로, 드린 것은 반응 확인 할 일로 안다
+  const draft = { status: '제안서 작성', packages: ['벤처인증'], feeManwon: 300, monthly: null, at: '2027-01-08', lines: [{ name: '벤처인증', scope: '', fee: 300 }, { name: '특허', scope: '', fee: 200 }] }
+  const made = (name: string) => withStopWhy(moved(lead(name, '2027-01-02', {}, { proposal: draft }), ['m1done', '2027-01-06'], ['lost', '2027-01-15']), { picks: ['cost'], note: '' }, at('2027-01-15'))
+  const [a, b, c] = [made('가나상사'), made('다라상사'), made('마바상사')]
+  const todo = (id: string) => ({ ...note(id, 'followup', '2027-01-08'), entryType: 'follow_up', serviceKey: 'pitch:offer', completed: true, completedAt: at('2027-01-11') }) as JournalEntry
+  const l = salesLook([a, b, c], [todo(a.id), todo(b.id)], 'q', TODAY)
+  check('검토 1 제안서를 드린 곳은 제안한 곳이다', l.offered === 2 && l.stops.find((s) => s.key === 'offer')?.list.length === 2 && l.stops.find((s) => s.key === 'met')?.list.length === 1, l)
+  check('검토 2 만들기만 한 제안서는 드린 것이 아니다', salesLook([c], [], 'q', TODAY).offered === 0)
+  // 연락한 기록
+  const link = (name: string, sales: Record<string, unknown> = {}, over: Record<string, unknown> = {}) => lead(name, '2027-01-02', over, { source: '상담 링크', ...sales })
+  const none = (r: ClientOpsRecord) => salesLook([r], [], 'q', TODAY).first?.none
+  check('검토 3 아무 기록이 없으면 연락한 기록이 없는 곳', none(link('사아상사')) === 1)
+  check('검토 4 미팅 · 클로징까지 간 곳은 연락한 곳이다', none(moved(link('자차상사'), ['m1done', '2027-01-06'], ['closing', '2027-01-09'])) === 0)
+  check('검토 5 미팅 기록만 남긴 곳도', none(link('카타상사', { meetings: [{ id: 'm', round: 1, at: at('2027-01-05'), memo: '이야기' }] })) === 0)
+  check('검토 6 안부 · 다시 연락을 보낸 곳도', none(link('파하상사', {}, { activity: [{ id: 'x', kind: 'care', text: '안부 전화', serviceKey: null, at: at('2027-01-05') }] })) === 0 && none(link('거너상사', {}, { notices: { 'again:2027-01-09': '2027-01-09' } })) === 0)
+  check('검토 7 보류로 치운 날은 연락한 날이 아니다', none(moved(link('더러상사'), ['hold', '2027-01-06'])) === 1)
+  // 처음부터 계약 고객
+  const act = (...texts: string[]) => texts.map((text, k) => ({ id: `t${k}`, kind: 'service_status', text, serviceKey: null, at: at(`2027-01-0${k + 3}`) })).reverse()
+  const own = (activity: unknown[]) => normalizeClientOps({ id: `own${(n += 1)}`, companyName: '오랜고객', status: 'active', createdAt: at('2027-01-02'), updatedAt: at('2027-01-02'), activity } as never)
+  check('검토 8 처음부터 계약 고객 — 수금 계획을 넣어도 새로 온 곳이 아니다', cameOn(own(act('수금 계획 2개 · 3,000,000원'))) === '')
+  check('검토 9 잘못 눌러 계약 전으로 뒀다 되돌린 곳도', cameOn(own(act('계약 단계 · 계약 중 → 계약 전', '계약 단계 · 계약 전 → 계약 중'))) === '')
+  check('검토 10 계약 전으로 등록했다 계약한 곳은 새로 온 곳', cameOn(own(act('계약 단계 · 계약 전 → 계약 중'))) === '2027-01-02')
+  // 작게 다시 제안하기
+  check('검토 11 비용으로 멈춘 곳에는 작게 다시', canLighten(a) === true)
+  check('검토 12 그 뒤 새로 만든 제안서가 있으면 더 권하지 않는다', canLighten({ ...a, sales: { ...a.sales!, proposal: { ...a.sales!.proposal!, at: '2027-01-18' } } } as ClientOpsRecord) === false)
+  const other = withStopWhy(moved(a, ['m2', '2027-01-16'], ['lost', '2027-01-19']), { picks: ['other'], note: '' }, at('2027-01-19'))
+  check('검토 13 이번에 다른 까닭으로 멈췄으면 권하지 않는다', canLighten(other) === false, other.sales?.stopWhy)
+  // 말 — 업체를 고른 대화
+  const ctx = { clients: [a, b], today: TODAY, aliases: {}, focusClientId: a.id } as unknown as PlanContext
+  for (const q of ['왜 계약이 안 됐지', '이탈 이유 뭐야', '보류 까닭 뭐야', '왜 계약 안 했어']) {
+    const p = planCommand(q, ctx) as { kind: string; ask?: { clientId?: string; fields?: string[] } } | null
+    check(`검토 14 고른 업체 · ${q}`, p?.kind === 'client' && p.ask?.clientId === a.id && p.ask.fields?.[0] === 'why', p)
+  }
+  check('검토 15 업체 이름을 넣은 말도 그 업체 것', (planCommand('가나상사 이탈 이유 뭐야', { ...ctx, focusClientId: null } as PlanContext) as { ask?: { fields?: string[] } } | null)?.ask?.fields?.[0] === 'why')
+  const days = planCommand('계약까지 며칠 걸렸어', ctx) as { kind: string; ask?: { key?: string } } | null
+  check('검토 16 고른 업체에서 물은 날 수를 사무실 전체로 답하지 않는다', days?.ask?.key !== 'look', days)
+  for (const q of ['영업 돌아보기', '우리 왜 계약이 안 됐지', '이탈한 고객들 이유가 뭐야']) check(`검토 17 여럿을 물으면 영업 돌아보기 · ${q}`, (planCommand(q, ctx) as { ask?: { key?: string } } | null)?.ask?.key === 'look', planCommand(q, ctx))
+  const why = clientInfoResult({ kind: 'info', clientId: a.id, fields: ['why'], heard: '가나상사 멈춘 까닭' }, a, TODAY)
+  check('검토 18 답은 적어 둔 까닭 그대로 · AI 에는 안 넘긴다', why.rows.some((x) => x.label === '멈춘 까닭' && x.value.startsWith('비용 부담')) && !why.aiText?.includes('비용 부담'), why)
+  const groups = [{ label: '오늘', rows: [{ key: 'sales', label: '영업 관리', path: '/sales/board' }] }] as never
+  for (const q of ['영업 돌아보기 열어 줘', '돌아보기 열어 줘']) {
+    const hit = openCommandTarget(q, (x) => searchScreens(x, groups, { basic: true }, 3))
+    check(`검토 19 ${q}`, hit?.path === '/sales/board?look=1', hit)
+  }
 }
 
 console.log(`\nsaleslook: ${passed} passed, ${failed} failed`)

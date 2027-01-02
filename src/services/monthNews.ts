@@ -314,6 +314,12 @@ export function buildMonthNews(
     const day = dayOf(st.completedAt)
     if (when(st.completedAt) !== 'no') add(`svc:${key}`, 'did', `${serviceFullName(key)} 마무리 (${md(day)})`, { told: [`done:${day}@${key}`], ...sameDay(st.completedAt) })
   }
+  // D-1120 전문가에게 넘긴 일 — 끝난 것 · 들은 소식. 내 메모가 섞일 수 있어 꺼 둔 채
+  for (const h of record.handed ?? []) {
+    const news = (h.news ?? []).filter((n) => inMonth(n.on))
+    if (h.status === 'done' && inMonth(h.doneOn ?? '')) add(`hand:${h.id}`, 'did', `${h.what} 끝남 (${md(h.doneOn as string)})`, { on: false, why: '전문가에게 넘긴 일이에요 — 고객이 봐도 되면 켜기' })
+    else if (h.status !== 'off' && news.length) add(`hand:${h.id}`, 'did', `${h.what} — ${news[0].text} (${md(news[0].on)})`, { on: false, why: '내가 적은 소식이에요 — 고객이 봐도 되면 켜기' })
+  }
   const paidNames: string[] = []
   for (const a of record.fundingApplications ?? []) {
     if (isGrantBookmark(a)) continue

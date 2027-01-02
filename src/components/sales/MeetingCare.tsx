@@ -1,12 +1,13 @@
 /**
  * D-1112 미팅 준비 › 계약한 고객 — 여쭐 것이 먼저, 나머지(끝낼 일 · 지난 만남 뒤 한 일 · 지난번 이야기 · 돈)는 접힌 한 줄씩.
- * 세는 것은 `services/meetCare` 한 곳. 여기서는 아무것도 저장하지 않는다 — 만난 뒤에는 약속 결과 창이 적는다.
+ * 세는 것은 `services/meetCare` 한 곳. 저장하는 것은 '안 하신대요' 답 하나뿐이다 — 만난 뒤에는 약속 결과 창이 적는다.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Copy } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
+import { nowIso } from '../../lib/appClock'
 import { fromState } from '../../lib/navFrom'
 import { copyText } from '../../lib/copyText'
 import { listJournal } from '../../services/journalService'
@@ -46,6 +47,7 @@ export default function MeetingCare({
   talk,
   onOffer,
   onRounds,
+  onSave,
   children,
 }: {
   record: ClientOpsRecord
@@ -59,6 +61,8 @@ export default function MeetingCare({
   onOffer?: () => void
   /** 추가 계약 이야기 — 1 · 2 · 3차 화면으로 */
   onRounds: () => void
+  /** 답을 적을 때(안 하신대요) — 이것 말고는 저장하지 않는다 */
+  onSave?: (next: ClientOpsRecord, msg: string) => Promise<boolean>
   /** 꺼내기 좋은 이야기 — 단추 줄 앞에 */
   children?: ReactNode
 }) {
@@ -119,6 +123,11 @@ export default function MeetingCare({
               <li key={a.id} data-testid="care-ask" data-kind={a.kind} className="flex flex-col gap-0.5">
                 <span className="t-body break-keep text-slate-900 [overflow-wrap:anywhere]">{a.say}</span>
                 {a.note && <span className="t-meta break-keep text-slate-500 [overflow-wrap:anywhere]">{a.note}</span>}
+                {a.off && onSave && (
+                  <button type="button" onClick={() => void onSave({ ...record, decided: { ...(record.decided ?? {}), ...Object.fromEntries((a.off ?? []).map((k) => [k, { a: 'no' as const, at: nowIso() }])) } }, '더 여쭙지 않을게요')} className={`${LINK} self-start`} data-testid="care-option-no">
+                    안 하신대요 — 더 여쭙지 않기
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -137,9 +146,22 @@ export default function MeetingCare({
         </div>
       </section>
 
-      {care.todos.length > 0 && (
+      {care.todos.length + care.handed.length > 0 && (
         <div data-testid="care-todos">
-          <Disclosure title="만나기 전에 끝낼 일" hint={`${care.todos.length}건`}>
+          <Disclosure title="만나기 전에 끝낼 일" hint={`${care.todos.length + care.handed.length}건`}>
+            {care.handed.length > 0 && (
+              <ul className="mb-1.5 flex flex-col gap-1" data-testid="care-handed">
+                {care.handed.map((h) => (
+                  <li key={h.id} className="t-body break-keep text-slate-900 [overflow-wrap:anywhere]">
+                    · {h.text}
+                    <span className={`t-sub ${h.quiet ? 'font-semibold text-danger-700' : 'text-slate-500'}`}> {h.state}</span>{' '}
+                    <Link to={path(`handed=${encodeURIComponent(h.id)}`)} state={fromState(location)} className={LINK}>
+                      어디까지 됐는지 여쭤보기
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
             <ul className="flex flex-col gap-1.5">
               {care.todos.map((t) => (
                 <li key={t.id} className="t-body break-keep text-slate-900 [overflow-wrap:anywhere]">
@@ -148,9 +170,11 @@ export default function MeetingCare({
                 </li>
               ))}
             </ul>
-            <Link to={path('tab=journal')} state={fromState(location)} className={`${LINK} mt-1`}>
-              업무 일기에서 끝내기
-            </Link>
+            {care.todos.length > 0 && (
+              <Link to={path('tab=journal')} state={fromState(location)} className={`${LINK} mt-1`}>
+                업무 일기에서 끝내기
+              </Link>
+            )}
           </Disclosure>
         </div>
       )}

@@ -18,7 +18,7 @@ import { withProposal } from './proposalRecord'
 import { VOICES_MAX, type Voice } from './clientReviews'
 import { customerWho } from './customerWho'
 import { offerYearDoc, type OfferYearDoc } from './offerYear'
-import { normalizeOfferYear } from './offerYearShape'
+import { isRhythm, normalizeOfferYear } from './offerYearShape'
 import { wonOf } from '../lib/format'
 
 /** 한 장에 담는 항목 수 · 글자 수 */
@@ -170,7 +170,9 @@ export function cleanOffer(input: OfferInput): { heard: string[]; lines: SalesOf
   if (!lines.some((l) => !l.opt)) for (const l of lines) delete l.opt
   const voices = [...new Set(input.voices ?? [])].slice(0, VOICES_MAX)
   const results = [...new Set(input.results ?? [])].slice(0, 5)
-  const year = normalizeOfferYear(input.year)
+  // '매달 · 석 달마다' 같은 약속은 매달 받는 일을 제안할 때만 종이에 나간다 — 종이에 없던 것이 저장돼 있다가 계약 뒤 약속이 되지 않게
+  const steady = lines.some((l) => l.monthly && !l.opt)
+  const year = normalizeOfferYear(input.year)?.filter((r) => steady || !isRhythm(r))
   return {
     heard: [...new Set(input.heard.map((h) => tidy(h, OFFER_SCOPE_MAX)).filter(Boolean))].slice(0, OFFER_HEARD_MAX),
     lines: lines.slice(0, OFFER_LINES_MAX),

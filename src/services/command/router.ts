@@ -9,6 +9,7 @@
  * 무거운 계산(모듈)은 runCommand(runner.ts)가 그때 불러온다 — 이 파일은 첫 화면을 무겁게 하지 않는다.
  * 새 기능을 만들면 여기에 말로 시키는 길을 같이 둔다(CLAUDE.md '최종 목표').
  */
+import { handedAsk, handedSaid } from './handedSay'
 import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dateOfTalk, talkAnswers } from '../homeAsk/homeTalk'
@@ -225,6 +226,7 @@ const newsPath = (id: string): string => `/ops/clients/${id}?news=1`
 /** '한 일' 이라는 말 — '가능한 일정 · 만나기로 한 일정 · 성공한 일' 은 아니다 */
 const DID = '(?:^|[\\s,])한\\s*일(?!정|자|기|본|괄)'
 /** '지난달 · 11월 한 일' — 말한 달을 연다(말하지 않았으면 챙길 달) */
+const EXPERT_SAY: Record<string, string> = { tax: '세무사', labor: '노무사', patent: '변리사', law: '법무사', etc: '전문가' }
 /** D-1107 '○○ 3월에 청년 2명 채용 계획 적어 줘' — 말한 때 · 사람 수를 적는 칸에 채워 연다(저장은 사람이) */
 function hireAt(path: string, text: string, today: string): string {
   if (!/\?hire=1$/.test(path) || !/적어|추가|넣어|더해/.test(text)) return path
@@ -611,6 +613,16 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-1108 '직원 5명 되면 뭐 달라져 · 한솔테크 직원 늘면 뭐 챙겨야 돼' — 직원 수 문턱 표 그대로
   const staff = negated(text) ? null : staffAsk(text, named)
   if (staff) return { kind: 'news', ask: { ids: [], ...staff } }
+  // D-1120 전문가에게 넘긴 일 — '세무사한테 넘긴 일 뭐 있어'(목록 · 업체를 말했으면 그 업체 창) · '○○ 특허 출원 변리사 김정훈한테 맡겼어'(칸을 채운 창 · 저장은 사람이)
+  const gaveTo = named.length === 1 ? named[0] : focus && !named.length ? focus.id : ''
+  const handAsk = named.length <= 1 ? handedAsk(text) : null
+  const handSaid = gaveTo && !handAsk ? handedSaid(text, [ctx.clients.find((c) => c.id === gaveTo)?.companyName ?? '', ...Object.keys(ctx.aliases ?? {}).filter((a) => ctx.aliases?.[a] === gaveTo)], ctx.today) : null
+  if (handAsk && !named.length) return { kind: 'list', ask: { key: 'handed', role: handAsk.role, heard: `${handAsk.role ? EXPERT_SAY[handAsk.role] : '전문가'}에게 넘긴 일` } }
+  if (handAsk || handSaid) {
+    const name = ctx.clients.find((c) => c.id === gaveTo)?.companyName ?? '업체'
+    const q = handSaid ? `new&hr=${handSaid.role}${handSaid.name ? `&hn=${encodeURIComponent(handSaid.name)}` : ''}${handSaid.what ? `&ht=${encodeURIComponent(handSaid.what)}` : ''}${handSaid.on ? `&hd=${handSaid.on}` : ''}` : '1'
+    return { kind: 'open', path: `/ops/clients/${encodeURIComponent(gaveTo)}?handed=${q}`, label: `${name} · 전문가에게 넘긴 일`, heard: `${name} 전문가에게 넘긴 일${handSaid ? ' 적기' : ''}`, toast: handSaid ? `${name} — 들은 대로 채웠어요. 맞으면 [이미 넘겼어요] 를 눌러 주세요` : `${name} — 전문가에게 넘긴 일을 열었어요` }
+  }
   // D-1007 약속 결과 — '○○ 방문 취소됐어 · 취소해 줘' 는 그 업체 약속 결과 창으로(창에서 사람이 저장 — 말로 지우지 않는다) · 적어 둔 약속이 없으면 아래 안내 그대로
   //   ('○○ 방문했어 · 미뤄졌어' 는 할 일 끝내기 · 옮기기 자리에서 맞는 할 일이 먼저)
   const apptAt = (moved?: { date?: string; time?: string }) => apptSaid(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null, ctx.today, moved, ctx.nowMin ?? localNowMin(ctx.today))
@@ -944,7 +956,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 5″ 고객 목록 · 영업 현황(D-784 · D-785) — 여러 업체를 묻는 말('미수금 있는 업체 알려 줘')이 돈 한 장 · 고른 업체 한 줄로 가지 않게 그보다 먼저
   if (!named.length) {
     const list = listAsk(text, ctx.today)
-    if (list) {
+    if (list && list.key === 'look' && focus && !/(고객|업체|손님|분들|돌아보|영업|우리|달|분기|올해|작년)/.test(text)) {
+      // D-1118 업체를 고른 대화에서 '왜 계약이 안 됐지 · 이탈 이유 뭐야' 는 그 업체 이야기다 — 사무실 전체 셈으로 답하지 않는다
+      const one = clientAsk(scoped, ctx.clients, ctx.aliases ?? {})
+      if (one?.kind === 'info' && one.fields[0] === 'why') return { kind: 'client', ask: one }
+    } else if (list) {
       // D-887 고른 업체(그 업체에 묶인 대화)에서 업체를 묻지 않은 서류 · 인증 물음('만료되는 서류 뭐 있어 · 벤처 인증 있어')은 그 업체 것으로 —
       //   '… 업체 어디야 · 고객 몇 곳' 처럼 여러 업체를 물은 말은 예전처럼 목록
       if (focus && !wantsOpen && (list.key === 'docq' || list.key === 'cert') && !/(업체|고객|거래처|회사|어디|누구|몇\s*(?:곳|군데|개\s*사))/.test(text)) {

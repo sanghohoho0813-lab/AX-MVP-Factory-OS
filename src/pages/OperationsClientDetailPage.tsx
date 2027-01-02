@@ -44,7 +44,7 @@ import {
   FileText,
   Sparkles,
 } from 'lucide-react'
-import { FileArchive, FlaskConical, FolderOpen, HardDrive, Link2, ListChecks, ListTree, PenLine, ShieldCheck } from 'lucide-react'
+import { FileArchive, FlaskConical, FolderOpen, Handshake, HardDrive, Link2, ListChecks, ListTree, PenLine, ShieldCheck } from 'lucide-react'
 import { usePilotMarketingScreens } from '../config/pilotMarketing'
 import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard'
@@ -178,6 +178,7 @@ const DocTransferSheet = lazy(() => import('../components/ops/DocTransferSheet')
 const BulkDocUploadSheet = lazy(() => loadBulkSheet().then((m) => ({ default: m.BulkDocUploadSheet })))
 const FinSheet = lazy(() => import('../components/ops/FinSheet').then((m) => ({ default: m.FinSheet })))
 const KeepSheet = lazy(() => import('../components/ops/KeepSheet').then((m) => ({ default: m.KeepSheet })))
+const HandedSheet = lazy(() => import('../components/ops/HandedSheet').then((m) => ({ default: m.HandedSheet })))
 const HirePlanSheet = lazy(() => import('../components/ops/HirePlanSheet').then((m) => ({ default: m.HirePlanSheet })))
 const RenewOfferSheet = lazy(() => import('../components/ops/RenewOfferSheet').then((m) => ({ default: m.RenewOfferSheet })))
 const DocImportModal = lazy(() => loadDocImport().then((m) => ({ default: m.DocImportModal })))
@@ -227,6 +228,9 @@ import { CLIENT_TYPE_LABEL, clientTypeOf, rememberClientTypeView, withClientType
 import { allDocumentMetas, emptyDocumentState } from '../services/clientOpsDocuments'
 import { placeDocument } from '../services/docClassify'
 import { WorkStepList, WorkStepsStart } from '../components/ops/WorkSteps'
+import { HandedLine, type HandedStart } from '../components/ops/HandedLine'
+import { openHanded } from '../services/handed'
+import { EXPERT_ROLES } from '../services/handedShape'
 import { ActivityLog } from '../components/ops/ActivityLog'
 import { SentNotice } from '../components/ops/SentNotice'
 import { keptOf } from '../services/feeRefund'
@@ -719,6 +723,24 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [hireParam, recordName])
+  // D-1120 전문가에게 넘긴 일 — 확인할 것(?handed=<그 일>) · 업무 카드 · 더보기 · 말로(?handed=new&hr=&hn=&ht=&hd=)가 같은 창
+  const [handedOpen, setHandedOpen] = useState<{ focus: string; start?: HandedStart } | null>(null)
+  const handedParam = searchParams.get('handed') ?? ''
+  useEffect(() => {
+    if (!handedParam || !recordName) return
+    const role = EXPERT_ROLES.find((r) => r === searchParams.get('hr'))
+    const start = handedParam === 'new' ? { ...(role ? { role, told: true } : {}), name: (searchParams.get('hn') ?? '').slice(0, 40), what: (searchParams.get('ht') ?? '').slice(0, 60), ...(/^20\d{2}-\d{2}-\d{2}$/.test(searchParams.get('hd') ?? '') ? { on: searchParams.get('hd') as string } : {}) } : undefined
+    setHandedOpen({ focus: handedParam === '1' || handedParam === 'new' ? '' : handedParam, start })
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        for (const k of ['handed', 'hr', 'hn', 'ht', 'hd']) next.delete(k)
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [handedParam, recordName])
   // D-1110 인증 · 특허 이어 가기 — 확인할 것 · 미팅 준비 · 더보기 · 말로(?keep=1)가 같은 창
   const [keepOpen, setKeepOpen] = useState(false)
   const keepParam = searchParams.get('keep') === '1'
@@ -2312,6 +2334,9 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                       </button>
                     )}
 
+                    {/* D-1120 세무사 · 노무사 · 변리사 · 법무사께 넘긴 일 — 누구에게 언제 넘겼는지 · 소식이 왔는지 */}
+                    <HandedLine record={record} serviceKey={meta.key} name={meta.label} today={today} closed={state.status === 'done' || state.status === 'not_applicable'} onOpen={(focus, start) => setHandedOpen({ focus, start })} />
+
                     <label className="text-[0.875rem] font-medium text-slate-600">
                       메모
                       <textarea
@@ -3152,6 +3177,28 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           />
         </Suspense>
       )}
+      {handedOpen && (
+        <Suspense fallback={null}>
+          <HandedSheet
+            record={record}
+            today={today}
+            workspaceId={workspaceId}
+            focus={handedOpen.focus}
+            start={handedOpen.start}
+            onSaved={adoptSaved}
+            onWork={(key) => {
+              setHandedOpen(null)
+              setSearchParams((cur) => {
+                const next = new URLSearchParams(cur)
+                next.set('tab', 'work')
+                next.set('svc', key)
+                return next
+              })
+            }}
+            onClose={() => setHandedOpen(null)}
+          />
+        </Suspense>
+      )}
       {keepOpen && (
         <Suspense fallback={null}>
           <KeepSheet
@@ -3325,6 +3372,20 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                   인증 · 특허 이어 가기
                 </Button>
               )}
+              {/* D-1120 세무사 · 노무사 · 변리사 · 법무사께 넘긴 일 */}
+              <Button
+                variant="ghost"
+                className={MORE_ROW}
+                data-testid="more-handed"
+                data-guide="fn-handed"
+                onClick={() => {
+                  setMoreOpen(false)
+                  setHandedOpen({ focus: '' })
+                }}
+              >
+                <Handshake aria-hidden="true" className="size-4" />
+                전문가에게 넘긴 일{openHanded(record).length ? ` ${openHanded(record).length}` : ''}
+              </Button>
               {/* D-1107 상담에서 들은 채용 · 정규직 전환 · 육아휴직 계획 — 뽑기 전에 챙기게 */}
               {!customer && (
                 <Button

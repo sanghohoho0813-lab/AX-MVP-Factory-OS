@@ -172,6 +172,9 @@ export function gatheredRecord(keep: ClientOpsRecord, from: ClientOpsRecord, now
   const reviews = union(keep.reviews ?? [], from.reviews ?? [], (r) => r.at)
   if (reviews.length) next.reviews = reviews
   Object.assign(next, gatheredPlans(keep, from))
+  // D-1120 전문가에게 넘긴 일도 따라온다
+  const handed = union(keep.handed ?? [], from.handed ?? [], (h) => h.at)
+  if (handed.length) next.handed = handed
   next.sales = gatherSales(keep, from)
   if (!keep.caseConsent && from.caseConsent) next.caseConsent = from.caseConsent
   const note = noteText(keep, from)

@@ -24,13 +24,14 @@ import { readFact } from './customerFacts'
 import { dueMd, openRequests, requestProgress } from './docRequests'
 import { feeSayName } from './feeParts'
 import { doneClaimsOf, feeStateOf, fundingFactsOf, quietMonth } from './feeStatus'
+import { expertTo, handedState, openHanded, quietDays } from './handed'
 import { heardFollow } from './heardNeeds'
 import { lastMetOn, metOf, metThem } from './metDays'
 import { buildMonthNews, NOW_YM } from './monthNews'
 import { wonShortText } from './outbound'
 import { offerFeeText } from './offerSheet'
 import { GRANT_FOLLOW_KEY, OFFER_FOLLOW_KEY, PITCH_FOLLOW_KEY, isReplyTodo } from './pitchState'
-import { leftOptions } from './salesContract'
+import { leftOptions, optionNoKey } from './salesContract'
 import { EMPTY_SUBSIDY, type SubsidyBook } from './subsidyIncome'
 import { waitingUploads } from './uploadWaiting'
 import { yearDocsOf } from './yearDocs'
@@ -69,6 +70,8 @@ export interface CareAsk {
   say: string
   /** 나만 볼 덧붙임 */
   note: string
+  /** kind = option — [안 하신대요] 를 누르면 적을 답의 열쇠 */
+  off?: string[]
 }
 
 export interface CareTodo {
@@ -98,6 +101,8 @@ export interface MeetCare {
   nextInner: string[]
   asks: CareAsk[]
   todos: CareTodo[]
+  /** D-1120 전문가에게 넘기고 기다리는 일 — 만나기 전에 어디까지 됐는지 여쭤본다 */
+  handed: { id: string; text: string; state: string; quiet: boolean }[]
   money: CareMoney[]
   /** 고객이 올려서 아직 안 넣은 서류 수 */
   uploads: number
@@ -185,7 +190,7 @@ function asksOf(record: ClientOpsRecord, journal: readonly JournalEntry[], today
   const more = leftOptions(record, today).slice(0, 2)
   if (more.length) {
     const names = nameList(more.map((x) => x.name))
-    out.push({ id: 'option', kind: 'option', say: `제안서에 '원하시면' 으로 적어 드린 ${josa(names, '은/는')}, 요즘 생각이 어떠세요?`, note: more.map((x) => `${dueMd(x.at)} 계약 때 제안 · ${offerFeeText(x.fee, x.monthly)}`).join(' / ') })
+    out.push({ id: 'option', kind: 'option', say: `제안서에 '원하시면' 으로 적어 드린 ${josa(names, '은/는')}, 요즘 생각이 어떠세요?`, note: more.map((x) => `${dueMd(x.at)} 계약 때 제안 · ${offerFeeText(x.fee, x.monthly)}`).join(' / '), off: more.map((x) => optionNoKey(x.at, x.name)) })
   }
 
   const years = yearDocsOf(record, today)
@@ -252,6 +257,7 @@ export function buildMeetCare(record: ClientOpsRecord, journal: readonly Journal
     nextInner: lines.filter((l) => (l.group === 'next' || l.group === 'doing') && !l.on && l.id !== 'appt').map((l) => l.text),
     asks: asksOf(record, journal, today),
     todos: todosOf(record, journal, today, appt),
+    handed: openHanded(record).map((h) => ({ id: h.id, text: `${expertTo(h)} 넘긴 ${h.what}`, state: handedState(h, today), quiet: !!quietDays(h, today) })),
     money: moneyOf(record, today),
     uploads: waitingUploads(record.id),
   }

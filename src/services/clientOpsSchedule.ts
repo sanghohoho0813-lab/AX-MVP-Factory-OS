@@ -20,6 +20,7 @@ import { rateCut } from './grants/rateCut'
 import { customFactValue, directorYearsOf } from './customerFacts'
 import { settleMonthOf } from './fiscalMonth'
 import { isAuditor, officerEndsWith, officerTermsOf } from './registryTax'
+import { expertCall, openHanded } from './handed'
 import { planDates } from './hirePlan'
 import { keepDays } from './keepRights'
 import { promiseDate, promisedDays, yearText } from './offerYear'
@@ -278,6 +279,23 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
       done: false,
       daysLeft: daysLeftFrom(today, k.on),
       hard: true,
+    })
+  }
+
+  // D-1120 전문가가 답을 주기로 한 날
+  for (const h of openHanded(record)) {
+    if (!h.due) continue
+    out.push({
+      id: `${record.id}:handed:${h.id}`,
+      date: h.due,
+      kind: 'task',
+      clientId: record.id,
+      clientName: name,
+      title: `${h.what} — ${expertCall(h)} 답 받는 날`,
+      detail: '전문가에게 넘긴 일',
+      serviceKey: null,
+      done: false,
+      daysLeft: daysLeftFrom(today, h.due),
     })
   }
 

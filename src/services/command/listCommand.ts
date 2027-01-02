@@ -10,7 +10,7 @@
  *  - '어디부터 연락할까' 처럼 판단을 묻는 말은 받지 않는다(AI · 규칙 정리가 답한다).
  * 규칙 계산이다(AI 아님).
  */
-import type { HirePlanKind, SalesStage } from '../../types/clientOps'
+import type { ExpertRole, HirePlanKind, SalesStage } from '../../types/clientOps'
 import { SALES_STAGE_LABEL } from '../../types/clientOps'
 import { intentsOf, INTENT_MODULES } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
@@ -21,7 +21,7 @@ import type { KeepKind } from '../keepRights'
 import type { LookKey } from '../salesLook'
 import { SERVICES } from '../../content/clientOpsCatalog'
 
-export type ListKey = 'look' | 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep'
+export type ListKey = 'look' | 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep' | 'handed'
 /** D-885 서류로 여러 업체 묻기 — 만료(지난 · 곧 · 이번 달 · 다음 달 · 다시 받아야) · 그 서류를 받은/없는 업체 · 서류를 다 받은 업체 */
 export type DocQuery = 'expired' | 'soon' | 'month' | 'nextMonth' | 'renew' | 'have' | 'lack' | 'allIn' | 'recent'
 /** D-887 받은 날로 서류 묻기의 기간 */
@@ -86,6 +86,8 @@ export interface ListAsk {
   /** key = work — 업무 탭의 칸으로 여러 업체를(D-878) */
   work?: { /** 말한 업무 낱말('정책자금') — 없으면 모든 업무 */ service?: string; status: WorkStatusAsk }
   /** key = apply — 신청 준비 중 · 접수하고 결과를 기다리는 곳(D-1080 — 정책자금 · 지원사업) */
+  /** D-1120 key = handed — 세무사 · 노무사 … 가운데 말한 갈래(null 은 모두) */
+  role?: ExpertRole | null
   /** D-1107 들은 채용 계획 — 누구를 뽑는 계획인지('' 은 모두) */
   hire?: HirePlanKind | ''
   /** D-1107 그때의 계획만('이번 달 채용 예정인 업체') · 계약 전 업체만('… 있는 잠재고객') */
