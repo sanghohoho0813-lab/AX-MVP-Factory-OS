@@ -10,7 +10,7 @@ import { Check, ChevronDown } from 'lucide-react'
 import { CONSULTING_CATEGORIES, CONSULTING_STRATEGIES } from '../../tools/cretop/mini/analysisCore.js'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { withSalesInfo } from '../../services/salesPipeline'
-import { askedCategories, askedTopics, topicsIn } from '../../services/askedTopics'
+import { askedCategories, askedTopics, pickedTopics, topicsIn } from '../../services/askedTopics'
 import { PillList } from './salesParts'
 import { HintTip } from '../ui/fold'
 import { hintFor } from '../../content/sectionHints'
@@ -26,7 +26,7 @@ export function DirectPickPanel({ record, onSave }: { record: ClientOpsRecord; o
   // D-651 26개 칩을 한 번에 펼치지 않는다 — 분야 7개만 보이고, 누른 분야의 항목만 펼친다(한 번에 하나)
   const [openCat, setOpenCat] = useState<string | null>(null)
   // D-1014 남긴 말 · 들은 사정과 맞는 분야를 앞에 — 고르는 것은 사람이(저절로 고르지 않는다)
-  const wrote = askedCategories(topicsIn(record.sales?.concern ?? ''))
+  const wrote = askedCategories([...topicsIn(record.sales?.concern ?? ''), ...pickedTopics(record.sales?.asked)])
   const asked = askedCategories(askedTopics(record))
   const cats = [...CONSULTING_CATEGORIES].sort((a, b) => Number(asked.includes(b)) - Number(asked.includes(a)))
   return (

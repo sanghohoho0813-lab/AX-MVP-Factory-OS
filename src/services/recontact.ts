@@ -15,7 +15,7 @@ import { localDateOf } from '../lib/appClock'
 import { APPT_DONE_KEY } from './apptDue'
 import { contactRead, type ContactRead } from './contactLine'
 import { josa } from '../lib/josa'
-import { topicsIn } from './askedTopics'
+import { pickedTopics, topicsIn } from './askedTopics'
 import { customerWho } from './customerWho'
 import { openRequests } from './docRequests'
 import { greetedOn, isGreetKey, isGreetLog } from './greetMark'
@@ -208,7 +208,7 @@ function saidOf(record: ClientOpsRecord): { screen: string; plan: string; asked:
   const plans = yes(record, PLAIN)
   const left = leftWords(record)
   // 신청한 분이 직접 적은 말일 때만 — 내가 적은 고민을 '물어보신 것' 이라고 하지 않는다
-  const asked = left?.label === '남긴 말' ? topicsIn(left.text).filter((t) => ASKED_OK.has(t)) : []
+  const asked = left?.label === '남긴 말' ? [...topicsIn(left.text), ...pickedTopics(record.sales?.asked)].filter((t) => ASKED_OK.has(t)) : []
   const all = [...plans, ...yes(record, QUIET)]
   return { screen: all.slice(0, 3).join(' · '), plan: plans[0] ?? '', asked: asked[0] ?? '' }
 }

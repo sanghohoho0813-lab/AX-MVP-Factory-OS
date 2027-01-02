@@ -13,6 +13,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import { postFromQuery } from '../../lib/postTag'
 import { byFromQuery } from '../../lib/referTag'
+import { ASK_BIZ, ASK_CALL, ASK_STAFF, ASK_TOPICS, toggleTopic, type AskPicks } from '../../lib/askPicks'
 import {
   EMPTY_INTAKE_FORM,
   INTAKE_SOURCES,
@@ -42,6 +43,32 @@ function Shell({ children }: { children: ReactNode }) {
   )
 }
 
+/** D-1116 눌러서 답하는 칸 — 글자를 안 적어도 준비해서 연락드릴 수 있게. 다시 누르면 빠진다 */
+function Picks({ name, legend, note, options, on, onPick }: { name: string; legend: string; note: string; options: readonly string[]; on: (v: string) => boolean; onPick: (v: string) => void }) {
+  return (
+    <fieldset className="flex flex-col gap-1.5" data-testid={`intake-${name}`}>
+      <legend className="mb-1.5 text-base font-semibold break-keep text-slate-800">
+        {legend} <span className="font-normal text-slate-600">{note}</span>
+      </legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((v) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={on(v)}
+            onClick={() => onPick(v)}
+            className={`tap min-h-12! rounded-full border px-4 text-base font-semibold ${on(v) ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}
+            data-testid={`intake-${name}-pick`}
+            data-pick={v}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
 export default function IntakeFormPage({ slug }: { slug: string }) {
   const [load, setLoad] = useState<PublicFormLoad | null>(null)
   const [form, setForm] = useState<IntakeForm>(() => ({ ...EMPTY_INTAKE_FORM, source: typeof window !== 'undefined' ? sourceFromQuery(window.location.search) : '', ...keptAsk(slug), by: typeof window !== 'undefined' ? byFromQuery(window.location.search) : '', post: typeof window !== 'undefined' ? postFromQuery(window.location.search) : '' }))
@@ -63,6 +90,8 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
   }, [slug, tries])
 
   const set = <K extends keyof IntakeForm>(k: K, v: IntakeForm[K]) => setForm((prev) => ({ ...prev, [k]: v }))
+  const pick = (v: (p: AskPicks) => Partial<AskPicks>) => setForm((prev) => ({ ...prev, picks: { ...prev.picks, ...v(prev.picks) } }))
+  const one = (k: 'biz' | 'staff' | 'call') => ({ on: (v: string) => form.picks[k] === v, onPick: (v: string) => pick((p) => ({ [k]: p[k] === v ? '' : v })) })
   useEffect(() => {
     if (!done) keepAsk(slug, form)
   }, [slug, form, done])
@@ -185,6 +214,7 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
         noValidate
         data-testid="intake-form"
       >
+        <Picks name="topics" legend="무엇이 궁금하세요?" note="(여러 개 골라도 돼요)" options={ASK_TOPICS} on={(v) => form.picks.topics.includes(v)} onPick={(v) => pick((p) => ({ topics: toggleTopic(p.topics, v) }))} />
         <label className="flex flex-col gap-1">
           <span className="text-base font-semibold text-slate-800">이름</span>
           <input value={form.name} onChange={(e) => set('name', e.target.value)} autoComplete="name" maxLength={30} className={inputCls} data-testid="intake-name" />
@@ -195,10 +225,13 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
           </span>
           <input value={form.companyName} onChange={(e) => set('companyName', e.target.value)} autoComplete="organization" maxLength={60} className={inputCls} data-testid="intake-company" />
         </label>
+        <Picks name="biz" legend="어떤 회사인가요?" note="(안 골라도 돼요)" options={ASK_BIZ} {...one('biz')} />
+        {(form.picks.biz === '법인' || form.picks.biz === '개인사업자') && <Picks name="staff" legend="직원은 몇 명쯤인가요?" note="(대표님 빼고)" options={ASK_STAFF} {...one('staff')} />}
         <label className="flex flex-col gap-1">
           <span className="text-base font-semibold text-slate-800">휴대폰</span>
           <input value={form.phone} onChange={(e) => set('phone', e.target.value)} type="tel" inputMode="tel" autoComplete="tel" placeholder="010-0000-0000" maxLength={20} className={inputCls} data-testid="intake-phone" />
         </label>
+        <Picks name="call" legend="언제 연락드리면 좋을까요?" note="(안 골라도 돼요)" options={ASK_CALL} {...one('call')} />
         <label className="flex flex-col gap-1">
           <span className="text-base font-semibold text-slate-800">
             이메일 <span className="font-normal text-slate-600">(전화가 불편하면)</span>
@@ -207,7 +240,7 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-base font-semibold text-slate-800">
-            궁금한 것 · 하고 싶은 말 <span className="font-normal text-slate-600">(안 적어도 돼요)</span>
+            더 하고 싶은 말 <span className="font-normal text-slate-600">(안 적어도 돼요)</span>
           </span>
           <textarea value={form.message} onChange={(e) => set('message', e.target.value)} rows={3} maxLength={messageMax(form)} className={`${inputCls} min-h-24 resize-y`} data-testid="intake-message" />
         </label>
@@ -226,7 +259,7 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
                     type="button"
                     aria-pressed={on}
                     onClick={() => set('source', on ? '' : s)}
-                    className={`tap min-h-12 rounded-full border px-4 text-base font-semibold ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}
+                    className={`tap min-h-12! rounded-full border px-4 text-base font-semibold ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}
                     data-testid="intake-source"
                     data-source={s}
                   >

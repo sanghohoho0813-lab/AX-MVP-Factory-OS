@@ -17,7 +17,10 @@ import { undoAppt } from '../apptResult'
 import { outboundNotices } from '../outbound'
 import { buildDocumentRequestMessage } from '../clientOpsMessages'
 import { uploadRequestText } from '../uploadLink'
-import { INTAKE_NEXT_ACTION } from '../intakeLink'
+import { EMPTY_INTAKE_FORM, INTAKE_NEXT_ACTION, introOf, messageMax, sentKind, type IntakeForm } from '../intakeLink'
+import { ASK_BIZ, ASK_CALL, ASK_STAFF, ASK_TOPICS, cleanPicks, pickLine, pickTag, readPickTag, toggleTopic, type AskPicks } from '../../lib/askPicks'
+import { recontactNow } from '../recontact'
+import { gatherSummary, gatheredRecord } from '../clientGather'
 import { analyzeTranscript, toEngineItem } from '../salesMeeting'
 import { metDay, readMeeting, withMeetingRecord } from '../meetingMemo'
 import { detectTheme } from '../salesEngine'
@@ -290,6 +293,46 @@ const applied = (id: string, extra: Record<string, unknown> = {}): ClientOpsReco
   broken = false
   const ok = await send(['임대차계약서'], 'q4')
   check('R17 업체 기록이 저장 안 되면 할 일도 만들지 않는다 — 다시 누르면 한 줄', fail === false && typeof ok === 'string' && todos.filter((x) => x.includes('임대차')).length === 1 && cur.docRequests?.[0].todoId === `t${todos.length}`, [fail, todos])
+}
+
+/* D-1116 상담 신청에서 눌러서 답한 것 */
+{
+  const all: AskPicks = { topics: ['사업 자금 · 대출', '직원 채용 지원금'], biz: '법인', staff: '직원 5~9명', call: '오후' }
+  const form = (o: Partial<IntakeForm>): IntakeForm => ({ ...EMPTY_INTAKE_FORM, ...o })
+  const sent = (o: Partial<IntakeForm>) => { const f = form(o); return `${introOf(f)}${f.message.trim()}`.trim() }
+  const came = (concern: string, extra: Record<string, unknown> = {}) => applied('p1', { sales: { stage: 'lead', source: '상담 링크', concern, stageHistory: [] }, ...extra })
+  const every: AskPicks[] = ASK_TOPICS.flatMap((t) => ['', ...ASK_BIZ].flatMap((biz) => (biz && biz !== '창업 준비 중' ? ['', ...ASK_STAFF] : ['']).flatMap((staff) => ['', ...ASK_CALL].map((call) => ({ topics: [t], biz, staff, call })))))
+  check(`K1 누른 답 → 한 줄 → 다시 읽기 — 모든 조합 ${every.length}가지가 그대로`, every.every((p) => { const r = readPickTag(`${pickTag(p)}안녕하세요`); return r.text === '안녕하세요' && JSON.stringify(r.picks) === JSON.stringify(p) }))
+  const full = pickTag({ topics: ASK_TOPICS.slice(0, 5), biz: '개인사업자', staff: '직원 10~29명', call: '문자 먼저' })
+  check('K2 가장 길어도 적을 자리가 넉넉하다(서버는 500자에서 자른다) · 안 누르면 예전 그대로 500자', messageMax(form({ picks: { topics: ASK_TOPICS.slice(0, 5), biz: '개인사업자', staff: '직원 10~29명', call: '문자 먼저' } })) >= 380 && messageMax(form({})) === 500 && full.length < 120, full)
+  const r = came(sent({ picks: all, message: SAID }))
+  check('K3 업체 기록 — 남긴 말에는 표시가 없고 누른 답은 따로 · 다시 읽어도 그대로', r.sales?.concern === SAID && JSON.stringify(r.sales?.asked) === JSON.stringify(all) && JSON.stringify(normalizeClientOps(JSON.parse(JSON.stringify(r))).sales?.asked) === JSON.stringify(all), r.sales)
+  const both = came(sent({ picks: all, message: '(소개받았어요) 연락 주세요', by: 'k7qm2pa' }))
+  const again = normalizeClientOps(JSON.parse(JSON.stringify(came(sent({ picks: all, message: '(소개받았어요) 연락 주세요' })))))
+  check("K4 소개 주소와 같이 — 소개는 소개로 · '(소개' 로 시작하게 적은 글은 몇 번을 읽어도 잘리지 않는다", both.sales?.source === '소개' && both.sales.referCode === 'k7qm2pa' && !!both.sales.asked && again.sales?.source === '상담 링크' && again.sales.concern.replace('\u200b', '') === '(소개받았어요) 연락 주세요', [both.sales, again.sales])
+  const own = came('(눌러 주신 답: 우리 회사 이야기) 대출이 궁금해요')
+  check('K5 아는 답이 아닌 것이 섞인 괄호 글은 그분이 적은 말 그대로', own.sales?.concern === '(눌러 주신 답: 우리 회사 이야기) 대출이 궁금해요' && !own.sales.asked)
+  check("K6 '잘 모르겠어요' 는 혼자 · 창업 준비 중이면 직원 수는 없던 것 · 모르는 값은 버림", JSON.stringify(toggleTopic(['세금'], '잘 모르겠어요')) === '["잘 모르겠어요"]' && JSON.stringify(toggleTopic(['잘 모르겠어요'], '세금')) === '["세금"]' && cleanPicks({ topics: ['세금'], biz: '창업 준비 중', staff: '직원 5~9명' })?.staff === '' && cleanPicks({ topics: ['대통령'], biz: 1, call: null }) === null)
+  const said = leftWords(r)
+  check('K7 전화하기 전에 — 누른 것 한 줄 · 남긴 말은 그대로', said?.text === SAID && said.picked === '사업 자금 · 대출, 직원 채용 지원금 / 법인 · 직원 5~9명 / 전화는 오후', said)
+  const only = came(sent({ picks: { ...all, topics: ['세금'] } }))
+  check('K8 글을 안 적었어도 보인다 · 아무것도 없으면 없음', leftWords(only)?.picked === pickLine({ ...all, topics: ['세금'] }) && leftWords(only)?.text === '' && leftWords(came('')) === null)
+  const [n] = outboundNotices([r], TODAY, '김은혜')
+  check("K9 첫 인사 — 고른 이야기를 준비하겠다고 · 편한 때에 드리겠다고 · 줄 제목에 '전화는 오후' · 되는지 · 금액은 없음", /고르신 '사업 자금 · 대출', '직원 채용 지원금' 이야기를 준비해서 연락드리겠습니다/.test(n.text) && /전화는 오후가 편하다고 하셔서 그때 드리겠습니다/.test(n.text) && !/통화 편하신 시간을 알려/.test(n.text) && n.title.endsWith(' · 전화는 오후') && !/만\s?원|받으실 수|가능/.test(n.text), n.text)
+  const text = (p: Partial<AskPicks>) => outboundNotices([came(sent({ picks: { topics: [], biz: '', staff: '', call: '', ...p } }))], TODAY)[0].text
+  check("K10 '문자 먼저' 는 전화하겠다고 하지 않는다 · '잘 모르겠어요' 는 무엇이 맞는지부터 · 점심때 · 저녁", /문자가 편하다고 하셔서/.test(text({ call: '문자 먼저' })) && !/전화/.test(text({ call: '문자 먼저' })) && /무엇이 맞는지부터 함께 살펴보겠습니다/.test(text({ topics: ['잘 모르겠어요'] })) && /점심때가 편하다고/.test(text({ call: '점심때' })) && /저녁이 편하다고/.test(text({ call: '저녁' })))
+  const [plain] = outboundNotices([applied('c1')], TODAY)
+  check('K11 누르지 않은 신청의 첫 인사는 예전 그대로', /통화 편하신 시간을 알려 주시면 그때 연락드리겠습니다/.test(plain.text) && !/고르신/.test(plain.text) && !plain.title.includes('전화는'))
+  check('K12 미팅 준비 — 고른 주제가 앞 질문으로 · 지원사업 · 특허는 이름 그대로(벤처인증이라고 짐작하지 않는다)', ['정책자금', '고용지원금'].every((t) => askedTopics(r).includes(t)) && askedTopics(only).join() === '절세' && askedTopics(came(sent({ picks: { ...all, topics: ['인증 · 특허', '정부 지원사업'] } }))).join() === '정부 지원사업,인증 · 특허' && askedCategories(askedTopics(r)).includes('자금조달') && toEngineItem(r).keywords?.includes('정책자금') === true)
+  check('K13 직원 수 칸 · 회사 형태 칸에 옮겨 적지 않는다(몇 명쯤이라고 고른 것)', !r.employeeCount && !(r as { businessType?: string }).businessType, [r.employeeCount])
+  const quiet = came(sent({ picks: all }), { nextAction: '', nextActionDueDate: '', createdAt: `${day(-40)}T03:00:00.000Z`, activity: [{ id: 'a1', at: `${day(-40)}T03:00:00.000Z`, kind: 'sales', text: '상담 신청 링크로 직접 신청 — 잠재고객 등록 · 상담 링크' }] })
+  const re = recontactNow(quiet, TODAY, '김은혜', undefined, false)
+  check('K14 다시 연락할 때도 그때 고른 것으로', !!re && /정책자금/.test(re.text), re?.text)
+  const old = normalizeClientOps({ id: 'old', companyName: '새봄푸드', contactPhone: '010-9000-1111', status: 'waiting', sales: { stage: 'lead', source: '지인', concern: '', stageHistory: [] } } as never)
+  check('K15 두 기록을 하나로 모아도 남는다 · 옮기는 것에 보임', JSON.stringify(gatheredRecord(old, r, AT).sales?.asked) === JSON.stringify(all) && gatherSummary(old, r, 0).some((x) => x.includes('직원 5~9명')), gatherSummary(old, r, 0))
+  const store = (() => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } })()
+  const f1 = form({ phone: '010-1111-2222', message: '' })
+  check("K16 하루 안에 누른 것만 바꿔 다시 보내면 '새로 적은 것은 전달되지 않았다' 고 말한다 · 그대로 다시 보내면 아님", sentKind('s', f1, 1e12, store as never) === 'sent' && sentKind('s', f1, 1e12 + 1000, store as never) === 'sent' && sentKind('s', { ...f1, picks: all }, 1e12 + 2000, store as never) === 'again')
 }
 
 console.log(`\nfirstCall: ${passed} passed, ${failed} failed`)

@@ -12,7 +12,7 @@
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { particle } from '../../lib/josa'
-import { askedTopics, topicsIn } from '../askedTopics'
+import { askedTopics, pickedTopics, topicsIn } from '../askedTopics'
 import { strategyTopicKey, strategyTopicNames } from '../salesStrategyTopics'
 import { INTEREST_GROUPS } from './interests'
 import { TOPIC_BY_ID } from './radarPlaybook'
@@ -59,7 +59,7 @@ export function askedByClients(records: readonly ClientOpsRecord[]): AskedCount[
       const topic = topicOfInterest(name)
       if (topic && !mine.has(topic)) mine.set(topic, SHORT_OF[topic] ?? name.trim())
     }
-    const heard = new Set(topicsIn(r.sales?.concern ?? '').map(topicOfInterest))
+    const heard = new Set([...topicsIn(r.sales?.concern ?? ''), ...pickedTopics(r.sales?.asked)].map(topicOfInterest))
     for (const [topic, short] of mine) {
       const had = out.get(topic)
       const said = heard.has(topic) ? 1 : 0

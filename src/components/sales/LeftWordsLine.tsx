@@ -14,10 +14,10 @@ export function LeftWordsLine({ record, max = 60, className = '' }: { record: Cl
 export function SaidLine({ said, max = 60, className = '' }: { said: LeftWords | null | undefined; max?: number; className?: string }) {
   const [all, setAll] = useState(false)
   if (!said) return null
-  const { label, text } = said
+  const { label, text, picked } = said
   const { short, cut } = shortWords(text, max)
-  return (
-    <p className={`t-sub min-w-0 [overflow-wrap:anywhere] break-keep text-slate-700 ${className}`} data-testid="left-words">
+  const line = text && (
+    <p className={`t-sub min-w-0 [overflow-wrap:anywhere] break-keep text-slate-700 ${picked ? '' : className}`} data-testid="left-words">
       <span className="font-semibold text-slate-600">{label}</span> “{all ? text : short}”
       {cut && (
         <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className="tap ml-1.5 font-semibold text-brand-700 hover:underline" data-testid="left-words-more">
@@ -25,6 +25,15 @@ export function SaidLine({ said, max = 60, className = '' }: { said: LeftWords |
         </button>
       )}
     </p>
+  )
+  if (!picked) return line
+  return (
+    <div className={`flex min-w-0 flex-col gap-0.5 ${className}`}>
+      <p className="t-sub min-w-0 [overflow-wrap:anywhere] break-keep text-slate-700" data-testid="ask-picked">
+        <span className="font-semibold text-slate-600">신청할 때 고른 것</span> {picked}
+      </p>
+      {line}
+    </div>
   )
 }
 

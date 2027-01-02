@@ -7,6 +7,7 @@
  *   FY4 여는 곳 — 지금 할 것 · 먼저 제안할 것 · 재무제표 칸 · 말 '작년이랑 결산 비교해 줘'
  *   FY5 한 해만 있는 업체 — 무엇을 올리면 되는지 · 가결산은 한 해로 쓰지 않음
  *   FY6 3년 연속 번 돈으로 이자를 못 낸 회사 — 정책자금 카드 · 진단 화면이 중진공 '한계기업' 제한을 안다(예전: 흑자라고만 봤다)
+ *   FY7 같은 업종 중소기업과 나란히(D-1117 · 한국은행 공식 표) — 등록증 업종으로 · 끄면 글 · 종이에서 빠짐 · 두 가지 일이면 먼저 묻고 고르면 남는다 · 개인사업자 · 한 해뿐일 때
  *   390/1440 넘침 0 · 40px · 화면 오류 0
  */
 import { chromium } from 'playwright'
@@ -46,6 +47,14 @@ const CLIENTS = [
       line(2025, '매출 16억원 · 영업이익 2,000만원 · 이자비용 4,000만원 · 순이익 300만원 · 자산 10억원 · 부채 7억 1,000만원 — 재무제표'),
       line(2024, '매출 15억원 · 영업이익 1,000만원 · 이자비용 3,800만원 · 순이익 200만원 · 자산 10억원 · 부채 7억원 — 다음 해 재무제표'),
     ],
+  }),
+  base('c_d', '새롬산업(주)', '정새롬', {
+    businessCategory: '제조업, 도매업', businessItem: '금속가공, 철물',
+    customFields: [line(2025, '매출 20억원 · 영업이익 6,000만원 · 이자비용 3,000만원 · 순이익 2,000만원 · 자산 15억원 · 부채 9억원 — 재무제표'), line(2024, '매출 18억원 · 영업이익 5,000만원 · 이자비용 2,800만원 · 순이익 1,500만원 · 자산 14억원 · 부채 8억 8,000만원 — 재무제표')],
+  }),
+  base('c_e', '온누리식당', '강온유', {
+    businessCategory: '음식점업', businessItem: '한식', businessNumber: '123-05-67890',
+    customFields: [line(2026, '매출 3억원 · 영업이익 3,000만원 · 순이익 2,500만원 · 자산 1억원 · 부채 5,000만원 — 재무제표'), line(2025, '매출 2억 8,000만원 · 영업이익 2,500만원 · 순이익 2,000만원 · 자산 1억원 · 부채 5,500만원 — 재무제표')],
   }),
 ]
 const won = (x) => (x < 0 ? `(${(-x).toLocaleString('en-US')})` : x.toLocaleString('en-US'))
@@ -203,6 +212,40 @@ for (const vp of [{ tag: '390', w: 390, h: 844 }, { tag: '1440', w: 1440, h: 100
   await page.waitForTimeout(2500)
   const b = await stored(page, 'c_b')
   check(`FY5 ${vp.tag} 가결산은 한 해로 쓰지 않는다`, b.customFields.filter((f) => f.label.startsWith('결산 ')).length === 1 && b.factValues.revenue === '900000000', b.customFields)
+
+  /* FY7 같은 업종 중소기업과 나란히 */
+  await page.goto(`${BASE}/ops/clients/c_a?fin=1`, { waitUntil: 'networkidle' })
+  const peer = page.getByTestId('peer-box')
+  await peer.waitFor({ timeout: 10000 }).catch(() => undefined)
+  const row = (k) => flat(peer.locator(`[data-testid="peer-row"][data-key="${k}"]`))
+  check(`FY7 ${vp.tag} 자동차부품 제조 → 그 업종 · 우리 회사 2026년 · 같은 업종 2025년 · 숫자는 공식 표 그대로`, (await peer.getAttribute('data-code')) === 'C30' && (await row('margin')) === '영업이익률 4.8% 3.2%' && (await row('debt')) === '부채비율 238% 138%' && (await row('growth')) === '매출 증가율 11.1% 3.8%' && (await row('cover')) === '영업이익 ÷ 이자 2.6배 2.1배', [await peer.getAttribute('data-code'), await flat(peer.getByTestId('peer-table'))])
+  check(`FY7 ${vp.tag} 어디 숫자인지 · 한 회사의 평균이 아니라고`, /한국은행 2025년 기업경영분석 — 자동차 · 부품 제조업 중소기업 8,289곳을 합쳐 셈한 비율이라 큰 회사 몫이 커요\./.test(await flat(peer)) && !/좋|나쁘|양호|위험|등급|가능성/.test(await flat(peer)), (await flat(peer)).slice(-200))
+  await peer.scrollIntoViewIfNeeded()
+  await shot(page, `9-peer-${vp.tag}`)
+  await page.getByTestId('fin-copy').click()
+  const withPeer = await clip()
+  await page.getByTestId('peer-on').locator('input').uncheck()
+  await page.getByTestId('fin-copy').click()
+  const noPeer = await clip()
+  const paper7 = ((await page.getByTestId('fin-paper').textContent()) ?? '').replace(/\s+/g, ' ')
+  check(`FY7 ${vp.tag} 카톡 글에 나란히 · 끄면 글 · 종이에서 같이 빠진다`, withPeer.includes('- 영업이익률: 우리 회사 4.8% · 같은 업종 3.2%') && withPeer.includes('한국은행 2025년 기업경영분석의 2025년 중소기업 값') && !/같은 업종|한국은행/.test(noPeer + paper7), withPeer)
+  check(`FY7 ${vp.tag} 창 넘침 0 · 단추 40px`, (await over(page)) <= 0 && (await small(page.locator('[role="dialog"]'))).length === 0, await small(page.locator('[role="dialog"]')))
+  await close()
+  await page.goto(`${BASE}/ops/clients/c_d?fin=1`, { waitUntil: 'networkidle' })
+  await peer.waitFor({ timeout: 10000 }).catch(() => undefined)
+  await peer.scrollIntoViewIfNeeded()
+  check(`FY7 ${vp.tag} 제조 · 도매를 같이 하는 회사 — 숫자 대신 먼저 묻는다`, (await page.getByTestId('peer-table').count()) === 0 && (await page.getByTestId('peer-option').allInnerTexts()).join() === '금속가공제품 제조업,도매 · 소매업', await flat(peer))
+  await shot(page, `10-peer-ask-${vp.tag}`)
+  await page.getByTestId('peer-option').last().click()
+  const kept = await until(async () => (await stored(page, 'c_d')).peerCode === 'G45-47')
+  check(`FY7 ${vp.tag} 고르면 그 업종으로 · 업체 기록에 남는다 · 더는 묻지 않는다`, kept && /영업이익률 3\.0% 2\.4%/.test(await flat(page.getByTestId('peer-table'))) && (await page.getByTestId('peer-ask').count()) === 0, await flat(peer))
+  await page.getByTestId('peer-select').selectOption('C25')
+  check(`FY7 ${vp.tag} 견줄 업종은 언제든 바꾼다`, (await until(async () => (await stored(page, 'c_d')).peerCode === 'C25')) && /영업이익률 3\.0% 4\.1%/.test(await flat(page.getByTestId('peer-table'))), await flat(peer))
+  await close()
+  await page.goto(`${BASE}/ops/clients/c_e?fin=1`, { waitUntil: 'networkidle' })
+  await sheet.waitFor()
+  check(`FY7 ${vp.tag} 개인사업자 — 법인만 센 통계라 견주지 않는다`, (await peer.count()) === 0)
+  await close()
 
   /* FY6 한계기업 — 예전에는 결산이 한 해뿐이라 '흑자' 로만 보고 지나갔다 */
   await page.goto(`${BASE}/ops/clients/c_c?tab=smart`, { waitUntil: 'networkidle' })

@@ -504,6 +504,7 @@ const PATH_LABEL: Record<string, string> = {
   'sales.movedAt': '영업 단계 옮긴 때',
   'sales.memo': '영업 메모',
   'sales.concern': '대표의 고민',
+  'sales.asked': '신청할 때 고른 것',
   'sales.expectedFee': '예상 수임료',
   'sales.source': '어떻게 알게 됐나',
   'sales.referrer': '소개한 사람',

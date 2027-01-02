@@ -13,6 +13,7 @@ import { stripRrn } from '../../tools/employment/lib/privacy'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { regionOf } from '../clientOpsProfile'
 import { sortedNotes } from '../clientOpsService'
+import { pickLine } from '../../lib/askPicks'
 import { isContractClient, salesStageLabelOf } from '../salesPipeline'
 import { lastSalesTouch } from '../salesSignals'
 
@@ -168,7 +169,7 @@ export function clientRow(book: RefBook, r: ClientOpsRecord, o: ClientRowOpts): 
     마지막연락: touch ? `${touch.slice(0, 10)}${quiet !== null ? ` (${quiet}일 전)` : ''}` : '기록 없음',
     다음약속: r.nextAction ? `${safeText(r.nextAction, names, 120)}${r.nextActionDueDate ? ` · ${r.nextActionDueDate}` : ''}` : '',
     관심: (r.sales?.interests ?? []).slice(0, 6),
-    고민: safeText(r.sales?.concern, names, 160),
+    고민: [r.sales?.asked ? pickLine(r.sales.asked) : '', safeText(r.sales?.concern, names, 160)].filter(Boolean).join(' — '),
     예상수수료: wonText(r.sales?.expectedFee ?? null),
     메모: [...meetings, ...notes, r.sales?.memo ? safeText(r.sales.memo, names, 200) : '', r.notes ? safeText(r.notes, names, 200) : ''].filter(Boolean).slice(0, 4),
   }

@@ -20,6 +20,7 @@ import { buildFinSheet, finKakao, finNotice, finShift, type FinSheet as Sheet } 
 import { finDocsOf, rereadFinDocs } from '../../services/finReread'
 import { finYearsOf } from '../../services/finYears'
 import { finNoticeKey } from '../../services/finLight'
+import { peerFits, peerNote, peerPick, peerTable, type PeerTable } from '../../services/peers'
 import { markNoticeSent } from '../../services/noticeSend'
 import { nowIso } from '../../lib/appClock'
 import { copyText } from '../../lib/copyText'
@@ -28,6 +29,7 @@ import { useSenderLine } from '../layout/useCurrentUser'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 import { useToast } from '../ui/toastContext'
+import { PeerBox, PeerRows } from './PeerBox'
 import { SmsButton } from './SmsButton'
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
@@ -81,7 +83,7 @@ function FinTable({ s, paper }: { s: Sheet; paper?: boolean }) {
   )
 }
 
-function FinPaper({ s, sender, today }: { s: Sheet; sender: string; today: string }) {
+function FinPaper({ s, peer, sender, today }: { s: Sheet; peer: PeerTable | null; sender: string; today: string }) {
   return (
     <article className="px-8 py-6" data-testid="fin-paper">
       <header className="flex flex-wrap items-end justify-between gap-2 border-b-2 border-brand-700 pb-2">
@@ -93,6 +95,12 @@ function FinPaper({ s, sender, today }: { s: Sheet; sender: string; today: strin
       <div className="mt-4">
         <FinTable s={s} paper />
       </div>
+      {peer && (
+        <section className="avoid-break">
+          <h3 className="mt-5 mb-1 text-[1rem] font-bold text-slate-900">같은 업종 중소기업과 나란히 — {peer.peer.label}</h3>
+          <PeerRows t={peer} paper />
+        </section>
+      )}
       {(
         [
           ['달라진 것', s.lines],
@@ -117,6 +125,7 @@ function FinPaper({ s, sender, today }: { s: Sheet; sender: string; today: strin
         {s.notes.map((n) => (
           <p key={n}>※ {n}</p>
         ))}
+        {peer && <p>※ {peerNote(peer)}</p>}
         {sender && <p className="mt-1 text-[0.875rem] font-semibold text-slate-800">{sender}</p>}
       </footer>
     </article>
@@ -172,7 +181,25 @@ export function FinSheet({
   const docs = useMemo(() => finDocsOf(record), [record])
   const [reread, setReread] = useState<'idle' | 'busy' | string>('idle')
   const shown: Sheet | null = sheet && { ...sheet, lines: sheet.lines.filter((l) => !off.has(l)), asks: sheet.asks.filter((l) => !off.has(l)) }
-  const text = shown ? finKakao(shown, customerWho(record), sender) : ''
+  // D-1117 같은 업종 중소기업의 숫자 — 법인만 센 통계라 개인사업자에게는 그리지 않는다
+  const peerable = useMemo(() => peerFits(record), [record])
+  const pick = useMemo(() => peerPick(record), [record])
+  const peer = useMemo(() => (pick.code ? peerTable(pick.code, years[0], years[1]) : null), [pick.code, years])
+  const [peerOff, setPeerOff] = useState(false)
+  const given = peerable && !peerOff ? peer : null
+  const choosePeer = async (code: string) => {
+    if (busy || code === record.peerCode) return
+    setBusy(true)
+    try {
+      onSaved(await editClient(workspaceId, record.id, (fresh) => ({ ...fresh, peerCode: code })))
+      setTook(false)
+    } catch (cause) {
+      showToast(errorText(cause, '저장하지 못했어요 — 다시 골라 주세요'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const text = shown ? finKakao(shown, customerWho(record), sender, given) : ''
   const year = sheet ? sheet.years[sheet.years.length - 1].year : 0
   const sentOn = year ? (record.notices?.[finNoticeKey(year)] ?? '') : ''
   const toggle = (l: string) =>
@@ -257,6 +284,8 @@ export function FinSheet({
               {reread}
             </p>
           )}
+          {/* 한 해뿐이어도 같은 업종과는 견줄 수 있다 */}
+          {peerable && only && (peer || peerTable('ALL', only)) && <PeerBox pick={pick} table={peer} busy={busy} onPick={(c) => void choosePeer(c)} />}
         </div>
       </Modal>
     )
@@ -316,6 +345,19 @@ export function FinSheet({
               ),
           )}
           <FinTable s={sheet} />
+          {peerable && (peer || peerTable('ALL', years[0], years[1])) && (
+            <PeerBox
+              pick={pick}
+              table={peer}
+              busy={busy}
+              onPick={(c) => void choosePeer(c)}
+              on={!peerOff}
+              onToggle={() => {
+                setPeerOff((v) => !v)
+                setTook(false)
+              }}
+            />
+          )}
           {innerCount > 0 && (
             <div>
               <button type="button" aria-expanded={mine} onClick={() => setMine((v) => !v)} className="tap t-sub flex min-h-10 items-center gap-1 font-semibold text-slate-700 hover:underline" data-testid="fin-mine-toggle">
@@ -344,7 +386,7 @@ export function FinSheet({
       </Modal>
       {createPortal(
         <div className="print-document print-solo hidden bg-white text-slate-900 print:block" aria-hidden="true">
-          <FinPaper s={shown} sender={sender} today={today} />
+          <FinPaper s={shown} peer={given} sender={sender} today={today} />
         </div>,
         document.body,
       )}

@@ -6,6 +6,7 @@
  */
 
 import { isPostCode, readPostTag } from '../lib/postTag'
+import { cleanPicks, readPickTag } from '../lib/askPicks'
 import { INTAKE_DEFAULT_SOURCE, isReferCode, readReferTag } from '../lib/referTag'
 import {
   SALES_FLOW_STAGES,
@@ -142,6 +143,9 @@ export function normalizeSales(v: unknown): SalesInfo | null {
   // D-1047 어느 글을 보고 왔는지 — 같은 길로 실려 온 표시
   const post = readPostTag(refer.text)
   const postCode = isPostCode(s.postCode) ? s.postCode : post.code
+  // D-1116 눌러서 답한 것 — 같은 길로 실려 온 한 줄을 떼어 따로 둔다
+  const pick = readPickTag(post.text)
+  const asked = pick.picks ?? cleanPicks(s.asked)
   const referrer = str(s.referrer).trim() || refer.name
   const referSaid = refer.name || str(s.referSaid).trim()
   const cameIn = s.referIn && typeof s.referIn === 'object' ? (s.referIn as Record<string, unknown>) : null
@@ -154,7 +158,8 @@ export function normalizeSales(v: unknown): SalesInfo | null {
     ...(cameIn && typeof cameIn.at === 'string' && isReferCode(cameIn.lead) ? { referIn: { at: cameIn.at, lead: cameIn.lead } } : {}),
     interests: Array.isArray(s.interests) ? [...new Set(s.interests.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()))] : [],
     ...(postCode ? { postCode } : {}),
-    concern: post.text,
+    ...(asked ? { asked } : {}),
+    concern: pick.text,
     expectedFee: fee,
     history,
     movedAt: str(s.movedAt) || history[history.length - 1]?.at || '',

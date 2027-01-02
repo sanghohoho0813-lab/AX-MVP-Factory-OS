@@ -787,6 +787,8 @@ export interface SalesInfo {
   referIn?: { at: string; lead: string }
   /** D-1047 어느 글의 상담 신청 주소로 왔는지 7자리(lib/postTag) — 글 제목은 볼 때마다 글 보관함에서 찾는다 */
   postCode?: string
+  /** D-1116 상담 신청 화면에서 눌러서 답한 것(무엇이 궁금한지 · 어떤 회사인지 · 언제 전화가 좋은지) — 회사 정보 칸에 옮겨 적지 않는다 */
+  asked?: import('../lib/askPicks').AskPicks
   /** 관심사 (절세 · 가업승계 · 가지급금 …) */
   interests: string[]
   /** 대표의 고민 한 줄 */
@@ -1153,6 +1155,8 @@ export interface ClientOpsRecord {
   reviews?: ClientReview[]
   /** D-1107 채용 · 정규직 전환 · 육아휴직 계획(services/hirePlan) — payload 에 함께 저장(DB 변경 없음) */
   hirePlans?: HirePlan[]
+  /** D-1117 결산을 견줄 업종 — 사람이 골라 둔 것(한국은행 기업경영분석의 업종 묶음 코드 'C25' · 'F41-42'). 없으면 등록증 글로 읽는다 */
+  peerCode?: string
   /**
    * D-681 고객 화면(My MIRAE) 가입 안내를 보낸 날(YYYY-MM-DD) — 연결 전 '가입 안내함' 상태 · 3일 뒤 후속 업무.
    * 연결이 생기면 더 쓰지 않는다(기록은 남김). payload 에 함께 저장(DB 변경 없음).

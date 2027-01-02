@@ -9,6 +9,7 @@ import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { INTAKE_DEFAULT_SOURCE, NOT_TAG, referTag } from '../lib/referTag'
 import { postTag } from '../lib/postTag'
+import { NO_PICKS, cleanPicks, pickTag, type AskPicks } from '../lib/askPicks'
 
 /** 공개 화면 '어디서 보고 오셨어요?' — 서버가 받는 값(그 밖은 '상담 링크'). 영업 관리 유입 경로 목록 · 글 보고 온 곳 세기(D-574)와 같은 말 */
 export const INTAKE_SOURCES = ['스레드', '인스타', '유튜브', '블로그'] as const
@@ -121,14 +122,23 @@ export interface IntakeForm {
   by: string
   /** D-1047 어느 글의 주소로 왔는지 7자리(?p=) — 없으면 '' */
   post: string
+  /** D-1116 눌러서 답한 것 — 무엇이 궁금한지 · 어떤 회사인지 · 언제 전화가 좋은지(모두 안 골라도 된다) */
+  picks: AskPicks
   consent: boolean
   /** 사람 눈에 안 보이는 칸 — 로봇이 채운다 */
   website: string
 }
 
-export const EMPTY_INTAKE_FORM: IntakeForm = { name: '', companyName: '', phone: '', email: '', message: '', source: '', referrer: '', by: '', post: '', consent: false, website: '' }
+export const EMPTY_INTAKE_FORM: IntakeForm = { name: '', companyName: '', phone: '', email: '', message: '', source: '', referrer: '', by: '', post: '', picks: NO_PICKS, consent: false, website: '' }
 
-export const introOf = (f: IntakeForm): string => referTag({ by: f.by, name: f.source === '소개' ? f.referrer : '', on: f.source === '소개' }) || postTag(f.post) || (/^\((?:소개|글 )/.test(f.message.trim()) ? NOT_TAG : '')
+/** 신청 글 맨 앞에 실려 가는 표시 — 소개 · 어느 글 → 눌러서 답한 것 → (적은 글이 표시처럼 시작하면) 보이지 않는 글자 하나 */
+export const introOf = (f: IntakeForm): string => {
+  const from = referTag({ by: f.by, name: f.source === '소개' ? f.referrer : '', on: f.source === '소개' }) || postTag(f.post)
+  const picked = pickTag(f.picks)
+  // 누른 답을 떼고 나면 적은 글이 맨 앞이 된다 — 그때 소개 표시로 읽히지 않게
+  const guard = (!from || picked) && /^\((?:소개|글 )/.test(f.message.trim()) ? NOT_TAG : ''
+  return `${from}${picked}${guard}`
+}
 /** 하고 싶은 말 글자 수 — 서버는 표시까지 더해 500자에서 자른다 */
 export const messageMax = (f: IntakeForm): number => 500 - introOf(f).length
 
@@ -278,11 +288,13 @@ const markOf = (text: string): string => {
   return h.toString(36)
 }
 type SentStore = Pick<Storage, 'getItem' | 'setItem'>
-type SentForm = Pick<IntakeForm, 'phone' | 'email' | 'message'>
+type SentForm = Pick<IntakeForm, 'phone' | 'email' | 'message'> & { picks?: AskPicks }
 /** m 누구(연락처) · w 무슨 글 · at 처음 보낸 때 */
 interface SentMark { m: string; w: string; at: number; /** 보냈는데 답을 못 받았다 — 들어갔는지 모른다 */ u?: 1 }
 const whoOf = (f: SentForm): string => markOf(f.phone.replace(/[^0-9]/g, '') || f.email.trim().toLowerCase())
-const wordsOf = (f: SentForm): string => markOf(f.message.replace(/\s+/g, ' ').trim())
+/** 적은 글 + 누른 답 — 하나도 없으면 '' */
+const saidIn = (f: SentForm): string => `${pickTag(f.picks ?? NO_PICKS)}${f.message}`.replace(/\s+/g, ' ').trim()
+const wordsOf = (f: SentForm): string => markOf(saidIn(f))
 const sentOf = (store: SentStore, slug: string, now: number): SentMark[] => {
   try {
     const list = JSON.parse(store.getItem(SENT_KEY(slug)) ?? '[]') as unknown
@@ -307,7 +319,7 @@ export function noteSent(slug: string, f: SentForm, now = Date.now(), store: Sen
   if (!store) return false
   const list = sentOf(store, slug, now)
   const before = list.find((x) => x.m === whoOf(f))
-  if (before) return f.message.trim() !== '' && before.w !== wordsOf(f)
+  if (before) return saidIn(f) !== '' && before.w !== wordsOf(f)
   try {
     store.setItem(SENT_KEY(slug), JSON.stringify([...list, { m: whoOf(f), w: wordsOf(f), at: now }].slice(-10)))
   } catch {
@@ -333,7 +345,7 @@ export function noteUnsure(slug: string, f: SentForm, now = Date.now(), store: S
 /** 이번에 받은 'ok' 를 뭐라고 말할까 — sent 전달됨 · again 새 글은 버려짐 · maybe 처음 글과 고친 글 가운데 어느 것이 들어갔는지 모름 */
 export function sentKind(slug: string, f: SentForm, now = Date.now(), store: SentStore | null = browserStore()): 'sent' | 'again' | 'maybe' {
   const before = store ? sentOf(store, slug, now).find((x) => x.m === whoOf(f)) : undefined
-  if (before?.u) return f.message.trim() !== '' && before.w !== wordsOf(f) ? 'maybe' : 'sent'
+  if (before?.u) return saidIn(f) !== '' && before.w !== wordsOf(f) ? 'maybe' : 'sent'
   return noteSent(slug, f, now, store) ? 'again' : 'sent'
 }
 /** 서버가 까닭을 말한 거절(적은 것이 틀림 · 몰림)인지, 답을 못 받은 것인지 */
@@ -348,6 +360,8 @@ export function keptAsk(slug: string): Partial<IntakeForm> {
     const out: Partial<IntakeForm> = {}
     for (const k of DRAFT_FIELDS) if (typeof o[k] === 'string') out[k] = o[k] as string
     if (o.source === '소개' || (INTAKE_SOURCES as readonly unknown[]).includes(o.source)) out.source = o.source as IntakeForm['source']
+    const picks = cleanPicks(o.picks)
+    if (picks) out.picks = picks
     return out
   } catch {
     return {}
@@ -355,8 +369,8 @@ export function keptAsk(slug: string): Partial<IntakeForm> {
 }
 export function keepAsk(slug: string, f: IntakeForm | null): void {
   try {
-    if (!f || !DRAFT_FIELDS.some((k) => f[k].trim())) window.sessionStorage.removeItem(DRAFT_KEY(slug))
-    else window.sessionStorage.setItem(DRAFT_KEY(slug), JSON.stringify({ ...Object.fromEntries(DRAFT_FIELDS.map((k) => [k, f[k]])), source: f.source }))
+    if (!f || (!DRAFT_FIELDS.some((k) => f[k].trim()) && !cleanPicks(f.picks))) window.sessionStorage.removeItem(DRAFT_KEY(slug))
+    else window.sessionStorage.setItem(DRAFT_KEY(slug), JSON.stringify({ ...Object.fromEntries(DRAFT_FIELDS.map((k) => [k, f[k]])), source: f.source, picks: f.picks }))
   } catch {
     // 저장 공간을 막아 둔 브라우저 — 적던 글은 이 화면에만
   }

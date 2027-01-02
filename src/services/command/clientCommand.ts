@@ -14,6 +14,7 @@ import { isGrantApp, isGrantBookmark, serviceStateOf } from '../../types/clientO
 import { applyRunText, applyStage } from '../grants/grantApply'
 import { sayName } from '../sayName'
 import { josa } from '../../lib/josa'
+import { pickLine } from '../../lib/askPicks'
 import { SERVICES, SERVICE_STATUS_LABEL, isServiceTouched } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, documentStatus, documentsWithExpiry } from '../clientOpsAlerts'
 import { allDocumentMetas } from '../clientOpsDocuments'
@@ -343,6 +344,7 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       if (sales?.referrer) rows.push({ label: '소개한 사람', value: sales.referrer })
       else if (sales?.referCode) rows.push({ label: '소개한 사람', value: '소개 주소로 신청한 분 — 업체 화면에서 봐요' })
       rows.push({ label: '관심 분야', value: sales?.interests.length ? sales.interests.join(' · ') : '적지 않았어요' })
+      if (sales?.asked) rows.push({ label: '신청할 때 고른 것', value: pickLine(sales.asked) })
       if (sales?.concern) rows.push({ label: '고민 · 망설임', value: sales.concern })
       rows.push({ label: '영업 단계', value: `${salesStageLabelOf(record)}${d !== null ? ` · ${d === 0 ? '오늘 옮김' : `${d}일째`}` : ''}` })
       heads.push(sales?.source ? `유입 경로 ${sales.source}` : '유입 경로 안 적음')

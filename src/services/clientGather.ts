@@ -23,6 +23,7 @@ import { cameByLink, HELLO_NEXT_ACTION } from './leftWords'
 import { phoneDigits as digits } from './clientTwin'
 import { salesStageOf } from './salesPipeline'
 import { referCode } from '../lib/referTag'
+import { pickLine } from '../lib/askPicks'
 
 const nameOf = (r: Pick<ClientOpsRecord, 'companyName'>) => r.companyName.trim() || '(이름 없음)'
 
@@ -93,10 +94,13 @@ export const gatherNoteId = (fromId: string) => `gather_${fromId}`
 /** 연락드리기 할 일의 이름 */
 export const gatherTodoKey = (fromId: string) => `gather:${fromId}`
 
+/** 신청할 때 고른 것(D-1116) + 남긴 말 */
+const saidBy = (r: ClientOpsRecord): string => [r.sales?.asked ? pickLine(r.sales.asked) : '', (r.sales?.concern ?? '').trim()].filter(Boolean).join(' — ')
+
 /** 남긴 말 · 서로 다른 값 — 남기는 쪽 메모 한 장 */
 function noteText(keep: ClientOpsRecord, from: ClientOpsRecord): string {
-  const said = (from.sales?.concern ?? '').trim()
-  const keepSaid = (keep.sales?.concern ?? '').trim()
+  const said = saidBy(from)
+  const keepSaid = saidBy(keep)
   const diff = FILL.flatMap(([k, label]) => {
     const [a, b] = [text(keep, k), text(from, k)]
     return a && b && !same(k, a, b) ? [`${label}: ${b}`] : []
@@ -128,6 +132,7 @@ function gatherSales(keep: ClientOpsRecord, from: ClientOpsRecord): SalesInfo | 
       ? { ...(b.referCode ? { referCode: b.referCode } : {}), ...(b.referSaid ? { referSaid: b.referSaid } : {}), referIn: b.referIn ?? { at: from.createdAt, lead: referCode(from.id) } }
       : {}),
     ...(pre && !a.postCode && b.postCode ? { postCode: b.postCode } : {}),
+    ...(pre && !a.asked && b.asked ? { asked: b.asked } : {}),
     concern: pre ? a.concern.trim() || b.concern : a.concern,
     interests: [...new Set([...a.interests, ...b.interests])],
     expectedFee: a.expectedFee ?? b.expectedFee,
@@ -193,7 +198,7 @@ export function gatherTodo(keep: ClientOpsRecord, from: ClientOpsRecord): { cont
 export function gatherSummary(keep: ClientOpsRecord, from: ClientOpsRecord, journals: number): string[] {
   const after = gatheredRecord(keep, from, '')
   const filled = FILL.filter(([k]) => !text(keep, k) && text(from, k)).map(([, l]) => l)
-  const said = (from.sales?.concern ?? '').trim()
+  const said = saidBy(from)
   const todo = gatherTodo(keep, from)
   const meetings = (after.sales?.meetings?.length ?? 0) - (keep.sales?.meetings?.length ?? 0)
   return [

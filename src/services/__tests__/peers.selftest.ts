@@ -1,0 +1,109 @@
+/**
+ * D-1117 같은 업종 중소기업의 숫자 — 표가 말이 되나 · 업종을 틀리게 읽지 않나 · 견줄 수 없는 것은 비우나 · 묻는 말.
+ * 업종 읽기를 고치면 `npm run test:peers` — 표준산업분류의 제조업 이름 480개를 다른 갈래로 읽으면 빨갛다(넓게 '제조업' 으로 읽는 것은 괜찮다).
+ */
+import type { ClientOpsRecord } from '../../types/clientOps'
+import { finKakao, finSay, buildFinSheet } from '../finCompare'
+import { finYearsOf } from '../finYears'
+import { normalizeClientOps } from '../clientOpsService'
+import { factsAsked } from '../ruleFacts'
+import { RULE_WORDS } from '../aiAssist/ruleWords'
+import { PEER_CODES, PEER_SOURCE, peerFactLine, peerFits, peerNote, peerPick, peerRow, peerTable } from '../peers'
+import { KSIC_MAKE } from './ksicMake'
+
+let passed = 0
+let failed = 0
+function check(name: string, ok: boolean, detail: unknown = ''): void {
+  if (ok) passed += 1
+  else {
+    failed += 1
+    console.log(`FAIL ${name} — ${(typeof detail === 'string' ? detail : JSON.stringify(detail))?.slice(0, 900)}`)
+  }
+}
+const rec = (over: Record<string, unknown> = {}): ClientOpsRecord =>
+  normalizeClientOps({ id: 'p1', companyName: '한빛정밀(주)', representativeName: '김한빛', businessNumber: '123-81-67890', status: 'active', businessCategory: '제조업', businessItem: '자동차부품', ...over } as never)
+const line = (year: number, value: string) => ({ id: `fy${year}`, group: 'identity', label: `결산 ${year}년`, value })
+const TWO = [line(2026, '매출 20억원 · 영업이익 1억원 · 이자비용 2,000만원 · 순이익 5,000만원 · 자산 10억원 · 부채 4억원 — 재무제표'), line(2025, '매출 16억원 · 영업이익 8,000만원 · 이자비용 2,000만원 · 순이익 4,000만원 · 자산 9억원 · 부채 4억원 — 재무제표')]
+
+/* 표 */
+check('표 1 업종 41개 · 이름 · 코드가 겹치지 않는다', PEER_CODES.length === 41 && new Set(PEER_CODES.map(([c]) => c)).size === 41 && new Set(PEER_CODES.map(([, l]) => l)).size === 41)
+check('표 2 원문에서 눈으로 읽은 값 — 전산업 · 제조업 · 금속가공 · 음식점 · 정보통신(2025년)', [['ALL', 2.84, 155.2], ['C10-34', 3.57, 108.31], ['C25', 4.12, 113.78], ['I55-56', 3.84, 293.86], ['J58-63', -1.42, 153.56]].every(([c, m, d]) => peerRow(String(c))?.margin === m && peerRow(String(c))?.debt === d))
+check('표 3 셀 수 없는 칸은 비운다 — 광업 부채비율(자본이 음수) · 업종 합계가 영업손실인 곳의 이자보상', peerRow('B05-08')?.debt === null && peerRow('J58-63')?.cover === null && peerRow('C21')?.cover === null)
+check('표 4 그 해 것 · 없는 해(2026년)면 가장 새것 · 모르는 코드는 없음', peerRow('ALL', 2024)?.margin === 3.03 && peerRow('ALL', 2026)?.year === 2025 && peerRow('C12') === null)
+
+/* 업종 */
+{
+  const wrong: string[] = []
+  let narrow = 0
+  let all = 0
+  for (const [code, names] of Object.entries(KSIC_MAKE))
+    for (const name of names.split(' | '))
+      for (const item of [name, name.replace(/\s*(?:제조|생산|가공)?업\s*$/, '')]) {
+        all += 1
+        const got = peerPick(rec({ businessItem: item })).code
+        if (got === code) narrow += 1
+        else if (got !== 'C10-34' && got) wrong.push(`${code} ${item} → ${got}`)
+      }
+  check(`업종 1 표준산업분류 제조업 이름 ${all}가지 — 다른 갈래로 읽은 것 0(맞게 좁힌 것 ${narrow})`, wrong.length === 0 && narrow >= all * 0.5, wrong.slice(0, 20))
+}
+const ITEMS: readonly (readonly [string, string, string])[] = [
+  ['제조업', '금속가공', 'C25'], ['제조업', '자동차부품', 'C30'], ['제조업', '산업용기계', 'C29'], ['제조업', '플라스틱사출', 'C22'], ['제조업', '사출금형', 'C29'], ['제조업', '화장품', 'C20'], ['제조업', '식품', 'C10'], ['제조업', '식품기계', 'C29'],
+  ['제조업', '전자부품', 'C26'], ['제조업', 'LED조명', 'C28'], ['제조업', '반도체장비', 'C29'], ['제조업', '의료기기', 'C27'], ['제조업', '골판지상자', 'C17'], ['제조업', '인쇄물', 'C18'], ['제조업', '인쇄회로기판', 'C26'], ['제조업', '간판', 'C33'], ['제조업', '가구', 'C32'],
+  // 어느 갈래인지 이름만으로 모르는 것 — 제조업 전체
+  ['제조업', '기계부품', 'C10-34'], ['제조업', '정밀부품', 'C10-34'], ['제조업', '마스크', 'C10-34'], ['제조업', '태양광 모듈', 'C10-34'], ['제조업', '금속가공, 산업용기계', 'C10-34'], ['제조업', '반도체부품', 'C10-34'], ['제조업', '', 'C10-34'],
+  ['건설업', '실내건축', 'F41-42'], ['도매업', '식자재', 'G45-47'], ['도소매업', '의료기기', 'G45-47'], ['음식점업', '한식', 'I55-56'], ['음식점업', '커피전문점', 'I55-56'], ['정보통신업', '소프트웨어 개발', 'J58-63'], ['운수업', '화물운송', 'H49-52'],
+  ['서비스업', '경영컨설팅', 'M71-73'], ['교육서비스업', '보습학원', 'P85'], ['부동산업', '임대', 'L68'],
+  // 표에 없는 업종 — 견주지 않는다(고르게 둔다)
+  ['서비스업', '미용실', ''], ['보건업', '치과의원', ''], ['', '', ''],
+]
+for (const [cat, item, want] of ITEMS) check(`업종 2 ${cat || '(빈칸)'} · ${item || '(빈칸)'} → ${want || '고르기'}`, peerPick(rec({ businessCategory: cat, businessItem: item })).code === want, peerPick(rec({ businessCategory: cat, businessItem: item })))
+{
+  const two = peerPick(rec({ businessCategory: '제조업, 도매업', businessItem: '금속가공, 철물' }))
+  check('업종 3 두 가지 일이면 정하지 않고 후보 둘 · 골라 두면 그것', two.code === '' && two.options.join() === 'C25,G45-47' && peerPick(rec({ businessCategory: '제조업, 도매업', businessItem: '금속가공', peerCode: 'G45-47' })).code === 'G45-47', two)
+  check('업종 4 이상한 값은 저장하지 않는다 · 표에 없는 코드는 고르지 않은 것', rec({ peerCode: '<b>' }).peerCode === undefined && rec({ peerCode: 'C99' }).peerCode === 'C99' && !peerPick(rec({ peerCode: 'C99' })).chosen)
+}
+
+/* 나란히 */
+{
+  const years = finYearsOf(rec({ customFields: TWO }))
+  const t = peerTable('C30', years[0], years[1])
+  check('나란히 1 영업이익률 5.0% · 부채비율 67% · 매출 증가율 25.0% · 이자 5.0배 — 같은 업종은 표 그대로', JSON.stringify(t?.lines.map((l) => [l.mine, l.peer])) === JSON.stringify([['5.0%', '3.2%'], ['67%', '138%'], ['25.0%', '3.8%'], ['5.0배', '2.1배']]), t?.lines)
+  check('나란히 2 우리 회사 2026년 · 같은 업종 2025년 · 2024년 결산이면 2024년 것', t?.year === 2026 && t.peer.year === 2025 && peerTable('C30', { ...years[0], year: 2024 })?.peer.year === 2024)
+  const loss = peerTable('C30', { ...years[0], values: { ...years[0].values, operatingProfit: -10_000_000, totalLiabilities: 1_200_000_000 } }, years[1])
+  check('나란히 3 영업손실 · 자본이 없는 회사 — 셀 수 없는 줄은 뺀다', loss?.lines.map((l) => l.key).join() === 'margin,growth' && loss.lines[0].mine === '-0.5%', loss?.lines)
+  check('나란히 4 매출만 아는 해 · 소득금액증명 · 열두 달이 아닌 해의 증가율은 견주지 않는다', peerTable('C30', { year: 2026, values: { revenue: 1e9 }, source: '부가세 증명' }, years[1]) === null && peerTable('C30', { year: 2026, values: { revenue: 1e9, operatingProfit: 1e8 }, source: '소득금액증명' }) === null && !peerTable('C30', { ...years[0], months: 7 }, years[1])?.lines.some((l) => l.key === 'growth'))
+  check('나란히 5 광업은 부채비율 줄이 없다', peerTable('B05-08', years[0], years[1])?.lines.every((l) => l.key !== 'debt') === true)
+  check('나란히 6 개인사업자와는 견주지 않는다(법인만 센 통계)', peerFits(rec()) && !peerFits(rec({ companyName: '온누리식당', businessNumber: '123-05-67890' })))
+  const r = rec({ customFields: TWO })
+  const s = buildFinSheet(r)!
+  const [on, off] = [finKakao(s, '김한빛 대표님', '', t), finKakao(s, '김한빛 대표님', '')]
+  check('나란히 7 카톡 글 — 넣으면 출처까지 · 안 넣으면 예전 그대로 · 좋다 · 나쁘다는 말 0', on.includes('- 부채비율: 우리 회사 67% · 같은 업종 138%') && on.includes(PEER_SOURCE) && !/같은 업종|한국은행/.test(off) && !/좋|나쁘|양호|우수|위험|등급|가능/.test(on.replace(off, '') + peerNote(t!)), on)
+  const say = finSay(r, '2027-04-10')
+  check('나란히 8 말하기 대본에도 한 줄 — 업종을 모르면 없음', say.some((x) => /자동차 · 부품 제조업 중소기업 전체로 보면 영업이익률은 3\.2%, 부채비율은 138%이고, 대표님 회사는 5\.0%, 67%입니다\(한국은행, 2025년\)/.test(x)) && !finSay(rec({ customFields: TWO, businessCategory: '', businessItem: '' }), '2027-04-10').some((x) => x.includes('한국은행')), say)
+}
+
+/* 묻는 말 → AI 에 같이 보내는 기준 */
+const ASKS: readonly (readonly [string, RegExp | null])[] = [
+  ['제조업 평균 부채비율이 얼마야', /^제조업 중소기업 184,896곳.*부채비율 108%/],
+  ['건설업은 영업이익률이 보통 몇 %야', /^건설업 중소기업.*영업이익률 2\.9%/],
+  ['음식점 업종 이익률 평균 알려 줘', /^숙박 · 음식점업 중소기업.*영업이익률 3\.8%/],
+  ['도매업체들 부채비율 평균이 어느 정도야', /^도매 · 소매업 중소기업.*부채비율 124%/],
+  ['동종업계 평균 이자보상배율', /^중소기업 전체/],
+  ['중소기업 평균 영업이익률이 몇 프로야', /^중소기업 전체.*영업이익률 2\.8%/],
+  ['화장품 제조업 평균 이익률', /^화학제품 제조업 중소기업.*영업이익률 5\.5%/],
+  ['금속가공 공장은 부채비율이 보통 얼마나 돼', /^금속가공제품 제조업 중소기업.*부채비율 114%/],
+  ['우리 회사 부채비율 알려 줘', null],
+  ['부채비율이 뭐야', null],
+  ['평균 급여가 얼마야', null],
+]
+for (const [q, want] of ASKS) {
+  const got = peerFactLine(q)
+  check(`묻기 ${q}`, want ? want.test(got) : got === '', got)
+  if (want) {
+    const f = factsAsked(q, '2027-01-02', { basic: true }).filter((x) => x.source === PEER_SOURCE)
+    check(`묻기 ${q} — AI 에 같이 가는 기준 한 줄 · 구독 고객도`, RULE_WORDS.test(q) && f.length === 1 && f[0].line.includes('한국은행') && f[0].line.length <= 300, f)
+  }
+}
+
+console.log(`\npeers: ${passed} passed, ${failed} failed`)
+if (failed > 0) process.exit(1)

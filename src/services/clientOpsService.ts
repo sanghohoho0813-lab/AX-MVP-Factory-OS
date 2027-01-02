@@ -717,6 +717,7 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
     ...normalizeCaseConsent(value.caseConsent),
     ...normalizeReviews(value.reviews),
     ...normalizeHirePlans(value.hirePlans),
+    ...(typeof value.peerCode === 'string' && /^(?:ALL|[A-Z]\d{0,2}(?:-\d{2})?)$/.test(value.peerCode) ? { peerCode: value.peerCode } : {}),
     ...(value.portalInvite && typeof value.portalInvite === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(String((value.portalInvite as { at?: unknown }).at ?? ''))
       ? { portalInvite: { at: String((value.portalInvite as { at: string }).at) } }
       : {}),

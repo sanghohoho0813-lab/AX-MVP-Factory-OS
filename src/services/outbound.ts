@@ -36,6 +36,7 @@ import { CALL_HINT, longAsked, nudgeRest } from './nudgeRest'
 import { customerWho } from './customerWho'
 import { apptSayName, isOthersMeet, publicName, sayName, sayTerms } from './sayName'
 import { HELLO_NEXT_ACTION, leftWords, type LeftWords } from './leftWords'
+import { ASK_UNSURE, byText, callWord, type AskPicks } from '../lib/askPicks'
 import { metLines, readCardTodo } from './cardMet'
 import { twinOf } from './clientTwin'
 import { referIndex, referredBy, thanksNotices, type ReferIndex } from './referral'
@@ -203,6 +204,20 @@ function greet(record: ClientOpsRecord, sender: string): string {
  * D-658 새 상담 신청 → 첫 인사. 신청이 들어오면 서버가 '상담 신청 — 연락드리기' 를 그날 할 일로 적는다.
  * 그 할 일이 그대로 남아 있고(아직 연락 전) 14일이 안 지났으면 한 번만 — [보냈어요] 뒤에는 다시 안 뜬다(할 일은 사람이 끝낸다).
  */
+/** D-1116 신청할 때 눌러 준 것 → 첫 인사 두 줄. 그분이 고른 것만 말한다(되는지 · 금액은 말하지 않는다) */
+function helloLines(asked: AskPicks | undefined): string[] {
+  const topics = (asked?.topics ?? []).filter((t) => t !== ASK_UNSURE)
+  const call = asked?.call ?? ''
+  return [
+    topics.length ? `고르신 ${topics.map((t) => `'${t}'`).join(', ')} 이야기를 준비해서 연락드리겠습니다.` : asked?.topics.length ? '무엇이 맞는지부터 함께 살펴보겠습니다.' : '',
+    byText(call)
+      ? '문자가 편하다고 하셔서 이렇게 먼저 인사드립니다. 궁금하신 점은 편하게 답장 주세요. 감사합니다.'
+      : call
+        ? `전화는 ${josa(call, '이/가')} 편하다고 하셔서 그때 드리겠습니다. 다른 때가 좋으시면 편하게 알려 주세요. 감사합니다.`
+        : '통화 편하신 시간을 알려 주시면 그때 연락드리겠습니다. 감사합니다.',
+  ].filter(Boolean)
+}
+
 function helloNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
   if ((record.nextAction ?? '').trim() !== HELLO_NEXT_ACTION) return null
   const date = record.nextActionDueDate
@@ -216,11 +231,11 @@ function helloNotice(record: ClientOpsRecord, today: string, sender: string): Ou
     kind: 'hello',
     clientId: record.id,
     companyName: record.companyName || '(이름 없음)',
-    title: waited === 0 ? '새 상담 신청 · 오늘 들어옴' : `새 상담 신청 · ${waited}일째 연락 전`,
+    title: `새 상담 신청 · ${waited === 0 ? '오늘 들어옴' : `${waited}일째 연락 전`}${record.sales?.asked?.call ? ` · ${callWord(record.sales.asked.call)}` : ''}`,
     text: [
       greet(record, sender),
       '상담 신청해 주셔서 감사합니다. 남겨 주신 내용 잘 확인했습니다.',
-      '통화 편하신 시간을 알려 주시면 그때 연락드리겠습니다. 감사합니다.',
+      ...helloLines(record.sales?.asked),
     ].join('\n'),
     said: leftWords(record),
     ...(record.sales?.postCode ? { postCode: record.sales.postCode } : {}),

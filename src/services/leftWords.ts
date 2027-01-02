@@ -7,6 +7,7 @@
  *  - 고객에게 보내는 글에는 넣지 않는다(화면에만)
  * 가벼운 파일 — 오늘 화면 · 안내 문구가 같이 쓴다.
  */
+import { pickLine } from '../lib/askPicks'
 import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
 
 /** 상담 신청 링크로 들어온 업체의 첫 할 일(서버 0027 이 적는 글 그대로) */
@@ -27,16 +28,19 @@ export interface LeftWords {
   /** '남긴 말'(직접 적어 보낸 글) · '대표 고민'(내가 적은 글) */
   label: string
   text: string
+  /** D-1116 신청 화면에서 눌러 준 것 한 줄 — '사업 자금 · 대출 / 법인 · 직원 5~9명 / 전화는 오후' */
+  picked?: string
 }
 
 /** 계약 전 업체의 남긴 말 · 대표 고민 — 없으면 null */
 export function leftWords(record: Pick<ClientOpsRecord, 'status' | 'sales' | 'activity' | 'nextAction'>): LeftWords | null {
   if (contractStageOf(record.status) !== 'pre') return null
   const text = (record.sales?.concern ?? '').replace(/\s+/g, ' ').trim()
-  if (!text) return null
+  const picked = record.sales?.asked ? pickLine(record.sales.asked) : ''
+  if (!text && !picked) return null
   // 그 뒤 내가 고쳐 적었으면 더는 '남긴 말' 이 아니다
   const mine = (record.activity ?? []).some((a) => a.kind === 'sales' && a.text.includes('대표 고민'))
-  return { label: cameByLink(record) && !mine ? '남긴 말' : '대표 고민', text }
+  return { label: cameByLink(record) && !mine ? '남긴 말' : '대표 고민', text, ...(picked ? { picked } : {}) }
 }
 
 /** 한 줄에 보일 만큼 — 낱말 가운데서 끊지 않는다 */

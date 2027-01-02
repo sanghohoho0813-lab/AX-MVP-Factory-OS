@@ -8,6 +8,7 @@
  * 규칙으로 읽는다(AI 아님).
  */
 import type { ClientOpsRecord } from '../types/clientOps'
+import { ASK_UNSURE, type AskPicks } from '../lib/askPicks'
 import { scenarioAnswer, type QuestionKey } from './scenarioAnswers'
 
 const WORDS: readonly [string, RegExp][] = [
@@ -70,10 +71,14 @@ export function topicsIn(text: string): string[] {
   return out.sort((a, b) => a.at - b.at).map((x) => x.name)
 }
 
-/** 이 업체가 물어본 것 — 남긴 말 · 대표 고민 + 들은 사정('있다' 고 답한 것만) */
+/** D-1116 상담 신청에서 눌러 준 것 → 영업 주제. 어느 제도인지 모르는 것(지원사업 · 인증 · 특허)은 누른 이름 그대로 — 벤처인증이라고 짐작하지 않는다 */
+const PICKED: Record<string, string> = { '사업 자금 · 대출': '정책자금', '직원 채용 지원금': '고용지원금', 세금: '절세' }
+export const pickedTopics = (asked: AskPicks | undefined): string[] => (asked?.topics ?? []).filter((t) => t !== ASK_UNSURE).map((t) => PICKED[t] ?? t)
+
+/** 이 업체가 물어본 것 — 남긴 말 · 대표 고민 · 신청할 때 눌러 준 것 + 들은 사정('있다' 고 답한 것만) */
 export function askedTopics(record: Pick<ClientOpsRecord, 'sales' | 'decided'>): string[] {
   const said = (Object.entries(SAID) as [QuestionKey, string][]).filter(([k]) => scenarioAnswer(record, k) === 'yes').map(([, v]) => v)
-  return [...new Set([...topicsIn(record.sales?.concern ?? ''), ...said])]
+  return [...new Set([...topicsIn(record.sales?.concern ?? ''), ...pickedTopics(record.sales?.asked), ...said])]
 }
 
 /** 주제 → 미팅 준비 '오늘 꺼낼 항목' 분야 */
@@ -88,5 +93,8 @@ const CATEGORY: Record<string, string> = {
   정관정비: '자본·세무',
   법인전환: '자본·세무',
   가업승계: '승계·리스크',
+  절세: '자본·세무',
+  '정부 지원사업': '자금조달',
+  '인증 · 특허': '연구소·인증',
 }
 export const askedCategories = (topics: readonly string[]): string[] => [...new Set(topics.map((t) => CATEGORY[t]).filter(Boolean))]

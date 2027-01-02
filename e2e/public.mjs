@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const PORT = 4541
+const PORT = Number(process.env.PUBLIC_PORT ?? 4541)
 const BASE = `http://localhost:${PORT}`
 const OUT = 'dist-qa-public'
 const SHOTS = process.argv[2] || ''
@@ -194,6 +194,43 @@ const fill = async (g, o = {}) => {
   await g.T('intake-submit').click()
   await g.T('intake-done').waitFor()
   check('신청5 보통 신청은 예전 그대로 "보냈어요 — 곧 연락드릴게요"', /잘 전달됐어요/.test(await g.text()) && g.net.asks.length === 2 && g.errors.length === 0, g.errors)
+  await g.ctx.close()
+}
+
+/* ---------- D-1116 눌러서 답하는 칸 ---------- */
+{
+  const g = await guest()
+  await g.page.goto(`${BASE}/ask/${ASK}?by=k7qm2pa`)
+  await g.T('intake-form').waitFor()
+  const chip = (name, v) => g.page.locator(`[data-testid="intake-${name}-pick"][data-pick="${v}"]`)
+  const on = async (name) => g.page.locator(`[data-testid="intake-${name}-pick"][aria-pressed="true"]`).allInnerTexts()
+  await shot(g.page, 'ask-누르기전')
+  check('누르기1 처음 — 무엇이 궁금한지가 맨 위 · 직원 수는 회사 형태를 고르기 전에는 묻지 않음', (await g.T('intake-topics-pick').count()) === 6 && (await g.T('intake-staff').count()) === 0 && (await g.T('intake-topics').boundingBox()).y < (await g.T('intake-name').boundingBox()).y)
+  await chip('topics', '잘 모르겠어요').click()
+  await chip('topics', '직원 채용 지원금').click()
+  await chip('topics', '사업 자금 · 대출').click()
+  check("누르기2 '잘 모르겠어요' 는 다른 것을 고르면 저절로 빠짐 · 여러 개", JSON.stringify(await on('topics')) === JSON.stringify(['사업 자금 · 대출', '직원 채용 지원금']), await on('topics'))
+  await chip('biz', '법인').click()
+  await chip('staff', '직원 5~9명').click()
+  await chip('call', '오전').click()
+  await chip('call', '저녁').click()
+  check('누르기3 한 개만 고르는 칸은 바꿔 누르면 바뀜', JSON.stringify([await on('biz'), await on('staff'), await on('call')]) === JSON.stringify([['법인'], ['직원 5~9명'], ['저녁']]))
+  const small = await g.page.locator('form button').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 48).map((e) => e.textContent))
+  const wide = await g.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  check('누르기4 단추 48px 이상 · 옆으로 넘침 0', small.length === 0 && wide <= 0, { small, wide })
+  await g.page.reload()
+  await g.T('intake-form').waitFor()
+  check('누르기5 다시 열려도 누른 답이 남음', (await on('topics')).length === 2 && (await on('staff'))[0] === '직원 5~9명' && (await on('call'))[0] === '저녁')
+  await shot(g.page, 'ask-누른뒤')
+  await g.T('intake-name').fill('도하늘')
+  await g.T('intake-phone').fill('010-7777-0009')
+  await g.T('intake-consent').check()
+  await g.T('intake-submit').click()
+  await g.T('intake-done').waitFor({ timeout: 8000 })
+  check('누르기6 글을 한 자도 안 적어도 — 소개 표시 뒤에 누른 답 한 줄이 실려 감', g.net.asks.at(-1)?.message === '(소개 k7qm2pa) (눌러 주신 답: 사업 자금 · 대출, 직원 채용 지원금 / 법인 / 직원 5~9명 / 전화는 저녁)', g.net.asks.at(-1))
+  await g.page.reload()
+  await g.T('intake-form').waitFor()
+  check('누르기7 보낸 뒤에는 누른 답도 비어 있음 · JS 오류 0', (await on('topics')).length === 0 && g.errors.length === 0, g.errors)
   await g.ctx.close()
 }
 
