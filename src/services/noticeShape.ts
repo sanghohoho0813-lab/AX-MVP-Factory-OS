@@ -38,12 +38,12 @@ export function normalizeSentTrace(value: unknown): { sent?: SentTrace } {
   }
 }
 
-/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' · 'start:' · 'greet:' · 'apply:' · 'fin:' · 'renew:' · 'hire:' · 'staff:' · 'officer:' · 'keep:' 열쇠 · 날짜만 */
+/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' · 'start:' · 'greet:' · 'apply:' · 'fin:' · 'renew:' · 'hire:' · 'staff:' · 'officer:' · 'keep:' · 'facts:' 열쇠 · 날짜만 */
 export function normalizeNotices(value: unknown): { notices?: Record<string, string> } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff|officer|keep):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff|officer|keep|facts):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}

@@ -136,8 +136,8 @@ export function prefillPolicyInput(base0: DiagnosisInput, facts0: ClientFacts, o
         filled.push(label)
       }
     }
-    put('taxArrears', '세금 체납 없음(납세증명서)')
-    put('insuranceArrears', '4대보험 체납 없음(완납증명서)')
+    put('taxArrears', ev.input.taxArrears === '있음' ? '밀린 세금 있음(대표님 말씀)' : '세금 체납 없음(납세증명서)')
+    put('insuranceArrears', ev.input.insuranceArrears === '있음' ? '밀린 4대보험료 있음(대표님 말씀)' : '4대보험 체납 없음(완납증명서)')
     put('debtRatioStatus', '부채비율 높음(자본잠식)')
     // D-310 4대보험 명부 — 직원이 늘었으면 강점 '고용 증가'(고른 강점은 그대로 두고 더한다) · 청년 직원이 있으면 청년 고용 '있음'
     if (ev.input.strengths?.length && isUntouched('strengths') && ev.input.strengths.some((x) => !next.strengths.includes(x))) {

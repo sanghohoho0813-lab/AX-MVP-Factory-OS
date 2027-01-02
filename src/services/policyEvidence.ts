@@ -22,6 +22,8 @@ import type { BonusItem, DiagnosisInput } from '../tools/policyFunding/types'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { documentStatus } from './clientOpsAlerts'
 import { CUSTOM_FACT_PREFIX, customFactEntries, customFactValue, usableFactValue } from './customerFacts'
+import { josa } from '../lib/josa'
+import { ARREARS_LABEL, saidArrears } from './saidArrears'
 import { yearOverYear } from './withholdingReport'
 import { vatYearOverYear, vatYoyText } from './vatReturnDoc'
 import { trendShort, vatTrendOf } from './vatDoc'
@@ -97,6 +99,17 @@ export function policyEvidence(record: ClientOpsRecord, facts: Pick<ClientFacts,
     if (f.insurance) notes.push(`4대보험 완납증명서가 ${FRESH_DAYS}일보다 오래됐어요`)
     want.push('4대보험 완납증명서')
   }
+  // D-1123 대표님께 여쭤 들은 것 — 있다고 하신 말씀은 판정에(서류로 '없음' 이 확인됐으면 서류가 먼저) · 없다는 말씀은 적어만 두고 서류로 확인한다
+  const said = saidArrears(customFactValue(record, ARREARS_LABEL))?.kind
+  const owes = [
+    (said === 'tax' || said === 'both') && input.taxArrears !== '없음' ? '세금' : '',
+    (said === 'insurance' || said === 'both') && input.insuranceArrears !== '없음' ? '4대보험료' : '',
+  ].filter(Boolean)
+  if (owes.includes('세금')) input.taxArrears = '있음'
+  if (owes.includes('4대보험료')) input.insuranceArrears = '있음'
+  if (owes.length) notes.unshift(`밀린 ${josa(owes.join(' · '), '이/가')} 있다고 하셨어요 — 얼마인지 · 나눠 내고 계신지부터`)
+  else if (said === 'unknown') notes.unshift('밀린 것이 있다고 하셨어요 — 세금인지 보험료인지부터')
+  else if (said === 'none' && want.length) notes.push('밀린 세금 · 보험료는 없다고 하셨어요 — 서류로 확인 전')
   // 자본잠식 — 자산 ≤ 부채. 적어 둔 값 · 확인된 값만(예상값은 쓰지 않는다)
   const a = facts.totalAssets && !facts.totalAssets.estimated ? facts.totalAssets.won : null
   const l = facts.totalLiabilities && !facts.totalLiabilities.estimated ? facts.totalLiabilities.won : null

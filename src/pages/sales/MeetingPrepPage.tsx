@@ -46,6 +46,8 @@ import { apptDue, apptPath, minutesNow } from '../../services/apptDue'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useOfferSheet } from '../../components/sales/useOfferSheet'
+import { useAskFacts } from '../../components/ops/useAskFacts'
+import { blankFactCount } from '../../services/blankFacts'
 import { offerHeard, savedOfferLine } from '../../services/offerSheet'
 import { isMeetingAppt } from '../../services/apptKind'
 import { apptMd } from '../../services/apptResult'
@@ -805,6 +807,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
   const prepMode = customer ? 'direct' : savedPrepMode
   // D-1012 구독 계정에는 상품·제안 화면이 없다 — 제안서 한 장을 여기서 만든다
   const canResult = useViewingPilot() === null
+  const askFacts = useAskFacts({ workspaceId, userId, today, onSaved: (saved) => setRecords((list) => list.map((r) => (r.id === saved.id ? saved : r))), onPicks: (id) => navigate(`/ops/clients/${id}?tab=smart`) })
   const offer = useOfferSheet({ workspaceId, userId, onSaved: (saved) => setRecords((list) => list.map((r) => (r.id === saved.id ? saved : r))) })
   const setPrepMode = (m: 'cretop' | 'direct') => {
     setPrepModeState(m)
@@ -988,6 +991,15 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                 {record.sales && <FromLine from={referredBy(record, referIndex(records))?.label} />}
                 <FromPostLine code={record.sales?.postCode} workspaceId={workspaceId} />
                 <LeftWordsLine record={record} />
+                {/* D-1123 아직 모르는 회사 정보 — 만나기 전에 한 통으로 */}
+                {!care && askFacts.enabled && blankFactCount(record) > 0 && (
+                  <p className="t-sub flex flex-wrap items-center gap-x-2 break-keep text-slate-700" data-testid="meeting-blank">
+                    아직 모르는 회사 정보 {blankFactCount(record)}가지
+                    <button type="button" onClick={() => askFacts.open(record)} className="tap inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline" data-testid="meeting-ask" data-guide="fn-ask-facts">
+                      만나기 전에 여쭤보기
+                    </button>
+                  </p>
+                )}
                 {/* D-1118 지난번에 왜 멈췄는지 — 같은 이야기로 다시 멈추지 않게 */}
                 {!care && <StopWhyLine record={record} onOffer={customer ? () => offer.open(record) : undefined} />}
                 {/* D-508 이 업체 맞춤 추천 판정 그대로 만든 말하기 대본(미팅 순서 · 제안마다 '고객에게 이렇게 말하세요') */}
@@ -1202,6 +1214,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
         </>
       )}
       {offer.sheet}
+      {askFacts.sheet}
     </div>
   )
 }

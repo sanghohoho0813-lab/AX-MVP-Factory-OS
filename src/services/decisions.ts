@@ -56,6 +56,7 @@ import { isRetryable, rejectReasonText, retryHits } from './grants/grantRetry'
 import { applyAsks, withApplyAnswer, type ApplyAnswer } from './grants/applyFollow'
 import { customerWho } from './customerWho'
 import { keepAsks, keepCoversDoc } from './keepRights'
+import { askFactsText, factsWaiting } from './askFacts'
 import { expertCall, handedAsks, withHandedAsked } from './handed'
 import { planAskId, planAsks, planInfo, planTitle, planWhat, withPlanApplied, withPlanNotYet, withPlanOff, withPlanStill } from './hirePlan'
 import { planWhenText } from './hirePlanShape'
@@ -693,6 +694,28 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
       noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
     })
     if (asked) handedN += 1
+  }
+
+  // 5g) D-1123 회사 정보를 여쭌 지 사흘 — 답장을 넣을 곳으로(남은 것만 처음 번호 그대로 다시 여쭐 글도)
+  const facts = factsWaiting(record, today)
+  if (facts) {
+    push({
+      id: `ask:${facts.asked.id.split('@')[0]}`,
+      kind: 'doc',
+      title: `회사 정보 ${facts.left.length}가지 — 답장이 왔나요?`,
+      why: `${Number(facts.asked.last.slice(5, 7))}/${Number(facts.asked.last.slice(8, 10))}에 여쭸어요 · 아직 빈 칸 ${facts.left
+        .slice(0, 3)
+        .map((x) => x.label)
+        .join(' · ')}${facts.left.length > 3 ? ` 외 ${facts.left.length - 3}가지` : ''}`,
+      yesLabel: '다시 여쭤볼 글 복사',
+      noLabel: '아직 괜찮아요',
+      effect: { type: 'copy', text: askFactsText(record, facts.left, { today, again: true }), log: '회사 정보 다시 여쭙는 글 복사' },
+      openPath: `/ops/clients/${encodeURIComponent(record.id)}?facts=1`,
+      openLabel: '답장 넣기',
+      rank: 23,
+      doneText: '복사했어요 — 카톡이나 문자에 붙여 보내세요',
+      noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
+    })
   }
 
   // 6) 밀린 업무 — 진행 중 · 고객 대기인데 기한이 일주일 넘게 지남 → 2주 뒤로 다시 잡기

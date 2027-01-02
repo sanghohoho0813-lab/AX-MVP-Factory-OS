@@ -44,7 +44,7 @@ import {
   FileText,
   Sparkles,
 } from 'lucide-react'
-import { FileArchive, FlaskConical, FolderOpen, Handshake, HardDrive, Link2, ListChecks, ListTree, PenLine, ShieldCheck } from 'lucide-react'
+import { FileArchive, FlaskConical, FolderOpen, Handshake, HardDrive, Link2, ListChecks, ListTree, MessageCircleQuestion, PenLine, ShieldCheck } from 'lucide-react'
 import { usePilotMarketingScreens } from '../config/pilotMarketing'
 import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard'
@@ -238,6 +238,8 @@ import { formatKrw } from '../lib/format'
 // D-713 펼칠 때만 불러온다(AI 비서 기록 읽기 부품)
 const ClientAiWork = lazy(() => import('../components/assistant/ClientAiWork').then((m) => ({ default: m.ClientAiWork })))
 import { ClientSalesCard } from '../components/sales/ClientSalesCard'
+import { useAskFacts } from '../components/ops/useAskFacts'
+import { blankFactCount } from '../services/blankFacts'
 import { useOfferSheet } from '../components/sales/useOfferSheet'
 import { useMonthNews, useMonthNewsDue, useProgressDue } from '../components/ops/useMonthNews'
 import { NOW_YM, hasProgress, isNowNews } from '../services/monthNews'
@@ -743,6 +745,23 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   }, [handedParam, recordName])
   // D-1110 인증 · 특허 이어 가기 — 확인할 것 · 미팅 준비 · 더보기 · 말로(?keep=1)가 같은 창
   const [keepOpen, setKeepOpen] = useState(false)
+  // D-1123 모르는 회사 정보 여쭙기 — 더보기 · 회사 기본 정보 · 먼저 제안할 것 · 오늘 · 확인할 것 · 말로(?facts=1)가 같은 창
+  const askFacts = useAskFacts({ workspaceId, userId, today, onSaved: adoptSaved, onPicks: () => setTab('smart') })
+  const factsParam = searchParams.get('facts') === '1'
+  useEffect(() => {
+    if (!factsParam || !recordName) return
+    const now = latestRef.current ?? record
+    if (now && askFacts.enabled) askFacts.open(now)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('facts')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [factsParam, recordName])
   const keepParam = searchParams.get('keep') === '1'
   useEffect(() => {
     if (!keepParam || !recordName) return
@@ -794,6 +813,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     else if (what === 'fin') setFinOpen(true)
     else setTab('docs')
   }
+  const blankFacts = useMemo(() => (record ? blankFactCount(record) : 0), [record])
   const contractAge = contractAgeShort(record?.contract.signedAt ?? '', today)
 
   /**
@@ -1785,6 +1805,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         <ClientTopPicks
           compact
           onFin={() => setFinOpen(true)}
+          onAsk={askFacts.enabled && blankFacts > 0 ? () => askFacts.open(latestRef.current ?? record) : undefined}
           record={record}
           today={today}
           workspaceId={workspaceId}
@@ -1837,6 +1858,14 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             bare
             hideTitle
           />
+          {askFacts.enabled && blankFacts > 0 && (
+            <p className="t-sub mt-2 flex flex-wrap items-center gap-x-2 break-keep text-slate-700" data-testid="company-blank">
+              아직 모르는 것 {blankFacts}가지
+              <button type="button" onClick={() => askFacts.open(latestRef.current ?? record)} className="tap inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline" data-testid="company-ask" data-guide="fn-ask-facts">
+                고객께 한 번에 여쭙기
+              </button>
+            </p>
+          )}
         </Fold>
       </div>
 
@@ -3162,6 +3191,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       {goOut.sheet}
       {kakao.sheet}
       {offerSheet.sheet}
+      {askFacts.sheet}
       {finOpen && (
         <Suspense fallback={null}>
           <FinSheet
@@ -3370,6 +3400,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 >
                   <ShieldCheck aria-hidden="true" className="size-4" />
                   인증 · 특허 이어 가기
+                </Button>
+              )}
+              {/* D-1123 아직 모르는 회사 정보를 번호로 한 번에 여쭙고, 답장을 붙여 넣으면 칸이 채워진다 */}
+              {askFacts.enabled && (
+                <Button
+                  variant="ghost"
+                  className={MORE_ROW}
+                  data-testid="more-facts"
+                  data-guide="fn-ask-facts"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    askFacts.open(latestRef.current ?? record)
+                  }}
+                >
+                  <MessageCircleQuestion aria-hidden="true" className="size-4" />
+                  회사 정보 여쭙기
                 </Button>
               )}
               {/* D-1120 세무사 · 노무사 · 변리사 · 법무사께 넘긴 일 */}

@@ -116,11 +116,14 @@ export function TodayPicks({
   const shown = useMemo(() => picks.slice(0, phone ? 2 : 3), [picks, phone])
   // 확인할 것 — 보이는 줄만 맞춤 추천과 같은 엔진으로(판정에 더 필요한 서류 · 정보). 엔진은 추천 칩을 만들 때 이미 받아 둔 것
   const [needs, setNeeds] = useState<ReadonlyMap<string, string[]>>(new Map())
+  // D-1123 여쭤보면 되는 회사 정보가 둘 넘게 비어 있는 곳 — [여쭤볼 글]
+  const [blanks, setBlanks] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => {
     if (!shown.length || !today) return
     let alive = true
-    void import('../../services/clientInsights').then((m) => {
+    void Promise.all([import('../../services/clientInsights'), import('../../services/blankFacts')]).then(([m, b]) => {
       if (!alive) return
+      setBlanks(new Set(shown.filter(({ c }) => b.blankFactCount(c) >= 2).map(({ c }) => c.id)))
       const out = new Map<string, string[]>()
       for (const { c } of shown) {
         try {
@@ -229,6 +232,11 @@ export function TodayPicks({
                 <span className="min-w-0 [overflow-wrap:anywhere]" data-testid="today-pick-need">
                   확인할 것: {needs.get(c.id)!.join(' · ')}
                 </span>
+              )}
+              {!blind && blanks.has(c.id) && (
+                <Link to={`/ops/clients/${c.id}?facts=1`} className="tap inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline sm:min-h-0" data-testid="today-pick-ask">
+                  여쭤볼 글
+                </Link>
               )}
             </span>
           </li>

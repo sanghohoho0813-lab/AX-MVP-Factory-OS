@@ -9,7 +9,7 @@
  */
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, CalendarRange, ChevronDown, FileText, FileUp, History, MessageCircle, Scale, Send, Sparkles } from 'lucide-react'
+import { ArrowRight, CalendarRange, ChevronDown, FileText, FileUp, History, MessageCircle, MessageCircleQuestion, Scale, Send, Sparkles } from 'lucide-react'
 import { ClientDiagnosisSheet } from './ClientDiagnosisSheet'
 import { usePitchFollow, type PitchReplyControl, type PitchYesControl } from './usePitchFollow'
 import { PitchReplySheet } from './PitchReplySheet'
@@ -50,6 +50,7 @@ export function TopPicksCard({
   onTalk,
   onYearPlan,
   onFin,
+  onAsk,
   pitch,
   pitchReply,
   pitchNote,
@@ -67,6 +68,8 @@ export function TopPicksCard({
   onYearPlan?: () => void
   /** D-1104 지난해와 결산 비교 — 견줄 수 있을 때만 단추를 그린다 */
   onFin?: () => void
+  /** D-1123 모르는 회사 정보를 고객께 여쭙는 창(모르는 것이 있을 때만) */
+  onAsk?: () => void
   /** D-508 상담 자리에서 읽을 말하기 대본(미팅 순서 · 제안마다 말하기) — 없으면 단추를 그리지 않는다 */
   onTalk?: () => void
   /** D-352 대표님께 드릴 맞춤 진단서 한 장(없으면 단추를 그리지 않는다) */
@@ -292,6 +295,12 @@ export function TopPicksCard({
               <Send aria-hidden="true" className="size-4" /> 요청 문구
             </Button>
           )}
+          {/* D-1123 서류가 아니라 여쭤보면 되는 것 — 번호로 한 번에 */}
+          {onAsk && (
+            <Button size="sm" variant="secondary" onClick={onAsk} data-testid="top-picks-ask" data-guide="fn-ask-facts">
+              <MessageCircleQuestion aria-hidden="true" className="size-4" /> 모르는 것 여쭙기
+            </Button>
+          )}
           {/* 서류 올리기 단추는 제안할 것이 아직 없을 때만 — 있으면 머리줄 [서류 올리기] 와 겹친다 */}
           {need.length > 0 && picks.length === 0 && showUpload && (
             <Button size="sm" variant="primary" onClick={onUpload} className="sm:ml-auto" data-testid="top-picks-upload">
@@ -316,7 +325,10 @@ export default function ClientTopPicks({
   userId = null,
   compact = false,
   onFin,
+  onAsk,
 }: {
+  /** D-1123 모르는 회사 정보를 고객께 여쭙는 창(모르는 것이 있을 때만) */
+  onAsk?: () => void
   /** D-1104 결산 비교 창 열기 */
   onFin?: () => void
   /** D-627 글자 수 한도 — 처음엔 한 줄(먼저 제안할 모듈 이름만). 누르면 카드 전체(기억 · [모두 펼치기] 따름) */
@@ -385,6 +397,7 @@ export default function ClientTopPicks({
         pitchNote={pitch.lastReplyExtra}
         pitchYes={pitch.yesNext}
         onRequest={onRequestText && text ? () => onRequestText(text) : undefined}
+        onAsk={onAsk}
         onPickRequest={onRequestText ? (p) => p.request && onRequestText(p.request.text, { title: p.request.title, description: p.request.description }) : undefined}
         pendingKeys={pendingKeys}
       />

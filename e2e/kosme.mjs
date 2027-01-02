@@ -128,6 +128,8 @@ const text = async (loc) => ((await loc.count()) ? (await loc.first().innerText(
   await page.getByTestId('notice-of-semas').click()
   await page.getByTestId('kosme-clients').waitFor()
   await page.getByTestId('kosme-clients').getByRole('group').waitFor()
+  // 중진공 숫자가 잠깐 남아 있는 사이에 읽지 않게 — 소상공인 숫자로 바뀔 때까지
+  for (let i = 0; i < 20 && !/신청할 곳 1/.test(await text(page.getByTestId('kosme-clients').getByRole('group'))); i++) await page.waitForTimeout(100)
   check('K10 소상공인 수 — 신청할 곳 1 · 확인할 곳 1 · 안 되는 곳 1(직원 9명 임대업은 소상공인이 아니라 빠짐)', (await text(page.getByTestId('kosme-clients').getByRole('group'))) === '신청할 곳 1 확인할 곳 1 안 되는 곳 1', await text(page.getByTestId('kosme-clients').getByRole('group')))
   const sm = await rows(page)
   check('K10 먼저 열리는 자금의 접수 날 · 주소에 남음', /두리분식.*신용취약소상공인자금.*1\/11부터/.test(sm[0] ?? '') && page.url().includes('of=semas'), sm)
