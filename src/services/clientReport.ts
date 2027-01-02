@@ -19,6 +19,7 @@ import { allDocumentMetas } from './clientOpsDocuments'
 import { daysLeftFrom, documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { localDateOf } from '../lib/appClock'
 import { EMPTY_SUBSIDY, sameSubsidy, subsidyLines, subsidyNote, type SubsidyBook, type SubsidyShort } from './subsidyIncome'
+import { goalsDoneIn } from './yearGoals'
 import { customerWho } from './customerWho'
 import { isUsualStep } from './workStepsUsual'
 import { depositsOf } from './grants/deposits'
@@ -93,6 +94,8 @@ export interface ClientReport {
   /** 신청 건에는 더 큰 금액이 '선정 · 입금 전' 으로 적혀 있던 고용지원금(화면에만 알린다 — 종이에는 받은 금액만) */
   subsidyShort: SubsidyShort[]
   done: { label: string; date: string }[]
+  /** D-1128 그 기간에 이룬 목표 */
+  goals: { text: string; date: string; /** 해만 안다 */ yearOnly?: boolean }[]
   /** own = 내가 적은 다음 할 일(D-1057 화면에서 켜야 종이에 들어간다) — 보통 순서 글 그대로면 없음 */
   inProgress: { key?: string; label: string; status: string; nextStep: string; dueDate: string; own?: true }[]
   tools: { title: string; verdict: string; summary: string; date: string }[]
@@ -255,6 +258,7 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
     subsidyOverlap: sub.overlap,
     subsidyShort,
     done,
+    goals: goalsDoneIn(record, from, to).map((g) => ({ text: g.text, date: g.on, ...(g.yearOnly ? { yearOnly: true } : {}) })),
     inProgress,
     tools,
     next: next.slice(0, 8),
@@ -272,6 +276,7 @@ export function reportKakao(r: ClientReport): string {
   if (r.headline.securedBasis !== 'none') lines.push(`· ${r.headline.securedBasis === 'executed' ? '확보한 자금(입금)' : r.headline.selectedMoneyWord}: ${wonShort(r.headline.securedTotal)}`)
   if (r.headline.pendingTotal) lines.push(`· ${r.headline.selectedMoneyWord}(입금 전): ${wonShort(r.headline.pendingTotal)}`)
   if (r.headline.selectedCount) lines.push(`· ${r.headline.selectedWord}: ${r.headline.selectedCount}건`)
+  if (r.goals.length) lines.push(`· 함께 정한 목표를 이룬 것: ${r.goals.map((g) => g.text).join(' · ')}`)
   if (r.done.length) lines.push(`· 끝낸 업무: ${r.done.map((d) => d.label).join(' · ')}`)
   if (r.inProgress.length) lines.push(`· 진행 중: ${r.inProgress.map((d) => d.label).join(' · ')}`)
   if (r.headline.documentsReady) lines.push(`· 바로 쓸 수 있게 정리된 서류: ${r.headline.documentsReady}가지`)

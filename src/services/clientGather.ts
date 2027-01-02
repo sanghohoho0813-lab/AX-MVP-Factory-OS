@@ -175,6 +175,9 @@ export function gatheredRecord(keep: ClientOpsRecord, from: ClientOpsRecord, now
   // D-1120 전문가에게 넘긴 일도 따라온다
   const handed = union(keep.handed ?? [], from.handed ?? [], (h) => h.at)
   if (handed.length) next.handed = handed
+  // D-1128 함께 정한 목표 — 같은 해에 두 벌이면 남는 쪽 것만
+  const goals = [...(keep.yearGoals ?? []), ...(from.yearGoals ?? []).filter((g) => !(keep.yearGoals ?? []).some((k) => k.year === g.year))]
+  if (goals.length) next.yearGoals = goals
   next.sales = gatherSales(keep, from)
   if (!keep.caseConsent && from.caseConsent) next.caseConsent = from.caseConsent
   const note = noteText(keep, from)

@@ -179,6 +179,7 @@ const BulkDocUploadSheet = lazy(() => loadBulkSheet().then((m) => ({ default: m.
 const BillSheet = lazy(() => import('../components/ops/BillSheet').then((m) => ({ default: m.BillSheet })))
 const FinSheet = lazy(() => import('../components/ops/FinSheet').then((m) => ({ default: m.FinSheet })))
 const KeepSheet = lazy(() => import('../components/ops/KeepSheet').then((m) => ({ default: m.KeepSheet })))
+const YearGoalSheet = lazy(() => import('../components/ops/YearGoalSheet').then((m) => ({ default: m.YearGoalSheet })))
 const HandedSheet = lazy(() => import('../components/ops/HandedSheet').then((m) => ({ default: m.HandedSheet })))
 const HirePlanSheet = lazy(() => import('../components/ops/HirePlanSheet').then((m) => ({ default: m.HirePlanSheet })))
 const RenewOfferSheet = lazy(() => import('../components/ops/RenewOfferSheet').then((m) => ({ default: m.RenewOfferSheet })))
@@ -232,6 +233,7 @@ import { WorkStepList, WorkStepsStart } from '../components/ops/WorkSteps'
 import { WorkSpanLine } from '../components/ops/WorkSpanLine'
 import { HandedLine, type HandedStart } from '../components/ops/HandedLine'
 import { openHanded } from '../services/handed'
+import { goalLine } from '../services/yearGoals'
 import { EXPERT_ROLES } from '../services/handedShape'
 import { ActivityLog } from '../components/ops/ActivityLog'
 import { SentNotice } from '../components/ops/SentNotice'
@@ -745,6 +747,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [hireParam, recordName])
+  // D-1128 올해 함께 이룰 것 — 더보기 · 개요 · 미팅 준비 · 말로(?goals=1)가 같은 창
+  const [goalsOpen, setGoalsOpen] = useState(false)
+  const goalsParam = searchParams.get('goals') === '1'
+  useEffect(() => {
+    if (!goalsParam || !recordName) return
+    setGoalsOpen(true)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('goals')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [goalsParam, recordName])
   // D-1120 전문가에게 넘긴 일 — 확인할 것(?handed=<그 일>) · 업무 카드 · 더보기 · 말로(?handed=new&hr=&hn=&ht=&hd=)가 같은 창
   const [handedOpen, setHandedOpen] = useState<{ focus: string; start?: HandedStart } | null>(null)
   const handedParam = searchParams.get('handed') ?? ''
@@ -1969,6 +1987,14 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           </div>
         )}
       </Surface>
+
+      {/* D-1128 함께 정한 목표가 있을 때만 한 줄 */}
+      {goalLine(record, today) !== '' && (
+        <button type="button" onClick={() => setGoalsOpen(true)} className="tap t-sub flex min-h-11 items-center gap-2 rounded-(--radius-panel) border border-slate-200 bg-white px-4 py-2 text-left font-semibold break-keep text-slate-800 [overflow-wrap:anywhere] hover:bg-slate-50" data-testid="overview-goals">
+          <span className="min-w-0 flex-1">{goalLine(record, today)}</span>
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
+        </button>
+      )}
 
       {/*
         통화 중에 적는 자리.
@@ -3251,6 +3277,25 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           />
         </Suspense>
       )}
+      {goalsOpen && (
+        <Suspense fallback={null}>
+          <YearGoalSheet
+            record={record}
+            today={today}
+            workspaceId={workspaceId}
+            onSaved={adoptSaved}
+            onYearPlan={
+              customer
+                ? undefined
+                : () => {
+                    setGoalsOpen(false)
+                    navigate(`/ops/clients/${encodeURIComponent(record.id)}?tab=smart&year=1`)
+                  }
+            }
+            onClose={() => setGoalsOpen(false)}
+          />
+        </Suspense>
+      )}
       {handedOpen && (
         <Suspense fallback={null}>
           <HandedSheet
@@ -3449,7 +3494,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             { key: 'handed', tab: 'care', label: '전문가에게 넘긴 일', note: openHanded(record).length ? String(openHanded(record).length) : '', icon: <Handshake aria-hidden="true" className="size-4" />, guide: 'fn-handed', onSelect: () => setHandedOpen({ focus: '' }) },
             // D-1107 상담에서 들은 채용 · 정규직 전환 · 육아휴직 계획 — 뽑기 전에 챙기게
             !customer && { key: 'hire', tab: 'care', label: '채용 계획 적기', note: openPlanCount(record) ? String(openPlanCount(record)) : '', icon: <BriefcaseBusiness aria-hidden="true" className="size-4" />, guide: 'fn-hire-plan', onSelect: () => setHireOpen({ focus: '' }) },
-            !customer && { key: 'year', tab: 'care', label: '1년 일정표', icon: <CalendarRange aria-hidden="true" className="size-4" />, onSelect: () => navigate(`/ops/clients/${encodeURIComponent(record.id)}?tab=smart&year=1`) },
+            // D-1128 올해 함께 이룰 것 — 1년 일정표는 그 창 안에서(한 묶음 일곱 줄 · 구독 고객에게는 일정표가 닫혀 있다)
+            { key: 'goals', tab: 'care', label: customer ? '올해 함께 이룰 것' : '올해 목표 · 1년 일정표', icon: <CalendarRange aria-hidden="true" className="size-4" />, guide: 'fn-year-goals', onSelect: () => setGoalsOpen(true) },
 
             /* ── 자료 ── */
             // D-157 업체 홈 더보기에서도 서류 한꺼번에 올리기(대표 요청)

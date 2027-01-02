@@ -119,6 +119,8 @@ export function renewDone(record: ClientOpsRecord, today: string, subsidy?: Subs
     const tail = last.note ? ` · ${last.note}` : rows.length > 1 ? ` · ${rows.length}번` : ''
     add(`money:${key}`, last.kind === 'executed' ? `${last.name} ${priceText(sum)} 입금 (${ymKo(last.date)}${tail})` : `${last.name} 선정 — ${priceText(sum)} (${ymKo(last.date)})`, sayable(last.name))
   }
+  // D-1128 함께 정한 목표를 이룬 것
+  for (const g of r.goals) add(`goal:${g.text}`, `함께 정한 목표를 이룸 — ${g.text} (${g.yearOnly ? `${g.date.slice(0, 4)}년` : ymKo(g.date)})`, sayable(g.text))
   for (const d of r.done) add(`done:${d.label}`, `${sayName(d.label)} 마무리${d.date ? ` (${ymKo(d.date)})` : ''}`, sayable(d.label))
   if (r.headline.documentsReady >= 3) add('docs', `회사 서류 ${r.headline.documentsReady}가지를 바로 쓸 수 있게 정리`, true)
   return withSaved(out, savedRenew(record)?.done)

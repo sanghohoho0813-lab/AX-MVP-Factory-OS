@@ -1047,6 +1047,33 @@ export interface HandedWork {
   updatedAt: string
 }
 
+/** D-1128 고객과 함께 정한 그해 목표 하나 — 매출 · 직원 수 · 인증 · 자금 · 그 밖 */
+export type YearGoalKind = 'sales' | 'staff' | 'cert' | 'fund' | 'etc'
+export interface YearGoal {
+  id: string
+  /** 어느 해 목표인가(2027) */
+  year: number
+  kind: YearGoalKind
+  /** kind = etc 일 때의 글 · 나머지는 비어 있다(target 에서 만든다) */
+  text: string
+  /** 매출 · 자금 = 원 · 직원 = 명 */
+  target?: number
+  /** 정할 때의 숫자(매출 · 직원) */
+  base?: number
+  /** 그 숫자가 언제 것인가 — '2026년 결산' · '1월 5일' */
+  baseOf?: string
+  /** kind = cert — 어느 인증(grantMatch 의 열쇠) */
+  cert?: string
+  /** 그러려면 무엇을 할까 — 고객 종이에 그대로 실린다 */
+  how?: string
+  /** 들은 이야기(최근 것이 앞) — 내 화면에만 */
+  checks?: { id: string; on: string; text: string }[]
+  status: 'open' | 'done' | 'off'
+  doneOn?: string
+  at: string
+  updatedAt: string
+}
+
 export interface ClientOpsRecord {
   id: string
   workspaceId: string | null
@@ -1194,6 +1221,8 @@ export interface ClientOpsRecord {
   reviews?: ClientReview[]
   /** D-1107 채용 · 정규직 전환 · 육아휴직 계획(services/hirePlan) — payload 에 함께 저장(DB 변경 없음) */
   hirePlans?: HirePlan[]
+  /** D-1128 함께 정한 그해 목표(services/yearGoals) — payload 에 함께 저장(DB 변경 없음) */
+  yearGoals?: YearGoal[]
   /** D-1120 전문가에게 넘긴 일(services/handed) — payload 에 함께 저장(DB 변경 없음) */
   handed?: HandedWork[]
   /** D-1117 결산을 견줄 업종 — 사람이 골라 둔 것(한국은행 기업경영분석의 업종 묶음 코드 'C25' · 'F41-42'). 없으면 등록증 글로 읽는다 */

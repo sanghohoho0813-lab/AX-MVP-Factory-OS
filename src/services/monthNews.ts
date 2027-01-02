@@ -39,6 +39,7 @@ import { isUsualStep } from './workStepsUsual'
 import { CLOSED_DOC, openDoc } from './openDoc'
 import type { ContactTouch } from './recontact'
 import { depositsOf } from './grants/deposits'
+import { goalsDoneIn } from './yearGoals'
 
 export type NewsGroup = 'did' | 'doing' | 'next' | 'ask' | 'fee'
 export const NEWS_GROUPS: readonly NewsGroup[] = ['did', 'doing', 'next', 'ask', 'fee']
@@ -328,6 +329,8 @@ export function buildMonthNews(
     if (h.status === 'done' && inMonth(h.doneOn ?? '')) add(`hand:${h.id}`, 'did', `${h.what} 끝남 (${md(h.doneOn as string)})`, { on: false, why: '전문가에게 넘긴 일이에요 — 고객이 봐도 되면 켜기' })
     else if (h.status !== 'off' && news.length) add(`hand:${h.id}`, 'did', `${h.what} — ${news[0].text} (${md(news[0].on)})`, { on: false, why: '내가 적은 소식이에요 — 고객이 봐도 되면 켜기' })
   }
+  // D-1128 함께 정한 목표를 이룬 것
+  for (const g of goalsDoneIn(record, since, to)) if (!g.yearOnly) add(`goal:${g.id}`, 'did', `함께 정한 목표를 이룸 — ${g.text} (${md(g.on)})`)
   const paidNames: string[] = []
   for (const a of record.fundingApplications ?? []) {
     if (isGrantBookmark(a)) continue

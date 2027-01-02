@@ -75,6 +75,7 @@ import { normalizeApptGo } from './apptGo'
 import { normalizeReviews } from './reviewShape'
 import { normalizeHirePlans } from './hirePlanShape'
 import { normalizeHanded } from './handedShape'
+import { normalizeYearGoals } from './yearGoalShape'
 import { normalizeCaseConsent } from './marketing/clientCase'
 import { applyMine, bothAdded, conflictRows, editsOnto, mergeClientEdits, type MergeConflict, rebaseOnOwn, recordGap } from './clientMerge'
 import { sentMemory } from './sentMark'
@@ -720,6 +721,7 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
     ...normalizeReviews(value.reviews),
     ...normalizeHirePlans(value.hirePlans),
     ...normalizeHanded(value.handed),
+    ...normalizeYearGoals(value.yearGoals),
     ...(typeof value.peerCode === 'string' && /^(?:ALL|[A-Z]\d{0,2}(?:-\d{2})?)$/.test(value.peerCode) ? { peerCode: value.peerCode } : {}),
     ...(value.portalInvite && typeof value.portalInvite === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(String((value.portalInvite as { at?: unknown }).at ?? ''))
       ? { portalInvite: { at: String((value.portalInvite as { at: string }).at) } }

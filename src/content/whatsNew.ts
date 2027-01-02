@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'year-goals',
+    date: '2027-01-02',
+    title: '고객과 올해 목표를 함께 정해요',
+    how: '업체 화면 [더보기] 의 [챙기기] 에서 올해 목표를 세 가지까지 정해 보세요. 고객께 드릴 한 장이 바로 나오고, 다음에 만날 때 어디까지 오셨는지 여쭐 말이 준비돼요. 이룬 목표는 성과 보고서에 들어가요.',
+    path: '/ops/clients',
+    cta: '고객 관리 열기',
+  },
+  {
     id: 'my-answers',
     date: '2027-01-02',
     title: '늘 받는 물음에 내가 하던 답을 꺼내 써요',
@@ -98,15 +106,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '영업 보드에서 보류나 이탈로 옮기면 까닭을 한 번 누르는 창이 떠요(건너뛰어도 돼요). [돌아보기] 를 누르면 새로 온 분 가운데 몇 곳이 계약했는지, 어디서 온 분이 계약했는지, 어디서 왜 멈췄는지가 한 장으로 보여요.',
     path: '/sales/board?look=1',
     cta: '영업 돌아보기 열기',
-  },
-  {
-    id: 'ask-picks',
-    date: '2027-01-02',
-    title: '상담 신청이 준비할 것과 같이 와요',
-    how: '내 상담 신청 화면에서 손님이 몇 번 누르기만 하면 무엇이 궁금한지 · 어떤 회사인지 · 언제 연락드리면 좋은지가 같이 와요. 오늘 ‘첫 인사’ 문구와 미팅 준비에 그대로 이어져요. 따로 켤 것은 없어요.',
-    path: '/marketing/basics',
-    cta: '내 상담 신청 링크 보기',
-    marketing: true,
   },
   {
     id: 'offer-year',

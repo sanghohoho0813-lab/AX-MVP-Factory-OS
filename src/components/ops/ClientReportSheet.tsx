@@ -73,6 +73,17 @@ function ReportDocument({ r, printing, sender, verdicts }: { r: ClientReport; pr
         </table>
       )}
 
+      {r.goals.length > 0 && (
+        <>
+          <H>함께 정한 목표를 이룬 것</H>
+          <ul className="flex flex-col gap-1 text-[0.9375rem]">
+            {r.goals.map((g, i) => (
+              <li key={i} className="avoid-break [overflow-wrap:anywhere]"><span className="inline-block w-16 text-slate-600">{g.yearOnly ? `${g.date.slice(0, 4)}년` : md(g.date)}</span>{g.text}</li>
+            ))}
+          </ul>
+        </>
+      )}
+
       <H>끝낸 업무</H>
       {r.done.length === 0 ? <Empty>이 기간에 끝낸 업무는 아직 없습니다.</Empty> : (
         <ul className="flex flex-col gap-1 text-[0.9375rem]">

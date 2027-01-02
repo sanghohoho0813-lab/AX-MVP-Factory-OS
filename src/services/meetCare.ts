@@ -35,6 +35,7 @@ import { leftOptions, optionNoKey } from './salesContract'
 import { EMPTY_SUBSIDY, type SubsidyBook } from './subsidyIncome'
 import { waitingUploads } from './uploadWaiting'
 import { yearDocsOf } from './yearDocs'
+import { goalAsk, goalAskKey, goalYear } from './yearGoals'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const dayOf = (v: string | null | undefined): string => (!v ? '' : DAY.test(v) ? v : localDateOf(v))
@@ -62,7 +63,7 @@ export interface CareTalk {
   met: boolean
 }
 
-export type CareAskKind = 'doc' | 'reply' | 'pitch' | 'plan' | 'option' | 'number' | 'year'
+export type CareAskKind = 'doc' | 'reply' | 'pitch' | 'plan' | 'option' | 'number' | 'year' | 'goal'
 export interface CareAsk {
   id: string
   kind: CareAskKind
@@ -70,8 +71,10 @@ export interface CareAsk {
   say: string
   /** 나만 볼 덧붙임 */
   note: string
-  /** kind = option — [안 하신대요] 를 누르면 적을 답의 열쇠 */
+  /** kind = option · goal — [더 여쭙지 않기] 를 누르면 적을 답의 열쇠 */
   off?: string[]
+  /** 들은 것을 적을 창(업체 화면 주소 값) */
+  open?: string
 }
 
 export interface CareTodo {
@@ -192,6 +195,10 @@ function asksOf(record: ClientOpsRecord, journal: readonly JournalEntry[], today
     const names = nameList(more.map((x) => x.name))
     out.push({ id: 'option', kind: 'option', say: `제안서에 '원하시면' 으로 적어 드린 ${josa(names, '은/는')}, 요즘 생각이 어떠세요?`, note: more.map((x) => `${dueMd(x.at)} 계약 때 제안 · ${offerFeeText(x.fee, x)}`).join(' / '), off: more.map((x) => optionNoKey(x.at, x.name)) })
   }
+
+  // D-1128 함께 정한 그해 목표 — 지금 어디까지 왔는지. 아직 없으면 새해 석 달 동안만 무엇을 이루고 싶으신지
+  const goal = goalAsk(record, today)
+  if (goal) out.push({ id: goal.id, kind: 'goal', say: goal.say, note: goal.note, open: 'goals=1', ...(record.yearGoals?.length ? {} : { off: [goalAskKey(goalYear(today))] }) })
 
   const years = yearDocsOf(record, today)
   if (years.length) out.push({ id: 'year', kind: 'year', say: `지난해 서류(${nameList(years.map((d) => d.label), 2)})를 새로 받을 수 있을까요?`, note: years.map((d) => `${d.label} — ${d.of}`).join(' · ') })

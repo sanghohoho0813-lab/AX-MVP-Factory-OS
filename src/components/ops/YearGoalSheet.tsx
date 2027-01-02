@@ -1,0 +1,401 @@
+/**
+ * D-1128 올해 함께 이룰 것 — 고객과 한 해 목표를 셋까지 정해 한 장으로 드리고, 만날 때마다 지금 어디인지 본다.
+ *
+ *  - 처음 보이는 것은 그해 목표뿐(없으면 무엇을 정할지 다섯 가지). 숫자는 기록에 있는 지금 숫자에서 시작한다.
+ *  - 지금 어디인지는 기록(결산 · 직원 수 · 인증 · 입금)이 말하고, 이뤘는지는 사람이 누른다.
+ *  - 들은 이야기는 내 화면에만. 고객 종이 · 글에는 목표와 할 일만 — 보내는 것은 사람이다.
+ */
+import { useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ChevronRight, Copy, Printer } from 'lucide-react'
+import type { ClientOpsRecord, YearGoal, YearGoalKind } from '../../types/clientOps'
+import { copyText } from '../../lib/copyText'
+import { errorText } from '../../lib/errorText'
+import { undoEdits } from '../../services/clientMerge'
+import { editClient } from '../../services/clientOpsService'
+import { withActivity } from '../../services/clientOpsActivity'
+import { formatWon } from '../../services/customerFacts'
+import { CERT_LABEL } from '../../services/grants/grantMatch'
+import { GOALS_PER_YEAR, GOAL_CERTS, GOAL_KIND_LABEL, GOAL_NOTE, goalBase, goalNow, goalPaper, goalText, goalTitle, goalYear, goalYearEnd, goalsOf, newGoalId, pastGoals, withGoal, withGoalCarried, withGoalCheck, withGoalDone, withGoalOff, withGoalOpen, type GoalPaper } from '../../services/yearGoals'
+import { GOAL_KINDS } from '../../services/yearGoalShape'
+import { generateId } from '../../storage/localStore'
+import { useSenderLine } from '../layout/useCurrentUser'
+import { Button } from '../ui/Button'
+import { Modal } from '../ui/Modal'
+import { useToast } from '../ui/toastContext'
+import { WonInput } from '../ui/WonInput'
+import { SmsButton } from './SmsButton'
+
+const field = 't-body h-12 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 focus:border-brand-500 focus:outline-none'
+const chip = (on: boolean) => `tap t-sub min-h-10 rounded-full border px-3.5 font-semibold break-keep ${on ? 'border-slate-700 bg-slate-100 text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`
+const link = 'tap t-sub min-h-10 px-1 font-semibold text-slate-700 hover:underline disabled:opacity-50'
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+
+interface Form {
+  id: string
+  kind: YearGoalKind
+  text: string
+  target: number | null
+  cert: string
+  how: string
+  base?: number
+  baseOf?: string
+  /** 고치는 중(새로 정하는 것이 아니다) */
+  old?: true
+}
+type View = { on: 'list' } | { on: 'form'; f: Form } | { on: 'paper'; text: string } | { on: 'check'; g: YearGoal; text: string }
+
+function GoalPaperView({ p, sender, today }: { p: GoalPaper; sender: string; today: string }) {
+  return (
+    <article className="px-8 py-6" data-testid="goal-paper">
+      <header className="flex flex-wrap items-end justify-between gap-2 border-b-2 border-brand-700 pb-2">
+        <h2 className="min-w-0 text-[1.5rem] font-bold break-keep text-slate-900 [overflow-wrap:anywhere]">{p.year}년, 함께 이룰 것</h2>
+        <p className="text-[0.875rem] text-slate-600">{`${today.slice(0, 4)}. ${Number(today.slice(5, 7))}. ${Number(today.slice(8, 10))}.`}</p>
+      </header>
+      <p className="mt-3 text-[1.0625rem] font-semibold break-keep text-slate-800 [overflow-wrap:anywhere]">{p.companyName}</p>
+      <ol className="mt-4 flex flex-col gap-3">
+        {p.rows.map((r, i) => (
+          <li key={r.id} className="avoid-break flex gap-4 rounded-(--radius-panel) border border-slate-300 px-5 py-4">
+            <span className="text-[1.5rem] leading-tight font-bold text-slate-500 tabular-nums">{i + 1}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[1.25rem] font-bold break-keep text-slate-900 [overflow-wrap:anywhere]">{r.title}</span>
+              {r.how && <span className="mt-1 block text-[1rem] break-keep text-slate-700 [overflow-wrap:anywhere]">{r.how}</span>}
+              {r.done && <span className="mt-1 block text-[0.9375rem] font-semibold text-slate-800">{r.done}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <footer className="mt-6 flex flex-col gap-0.5 border-t border-slate-200 pt-2 text-[0.8125rem] text-slate-500">
+        <p>만나 뵐 때마다 어디까지 왔는지 같이 보겠습니다.</p>
+        <p>※ {GOAL_NOTE}</p>
+        {sender && <p className="mt-1 text-[0.875rem] font-semibold text-slate-800">{sender}</p>}
+      </footer>
+    </article>
+  )
+}
+
+export function YearGoalSheet({ record, today, workspaceId, onSaved, onYearPlan, onClose }: { record: ClientOpsRecord; today: string; workspaceId: string | null; onSaved: (record: ClientOpsRecord) => void; /** 1년 일정표로(구독 고객에게는 없다) */ onYearPlan?: () => void; onClose: () => void }) {
+  const { showToast } = useToast()
+  const sender = useSenderLine()
+  const now = Number(today.slice(0, 4))
+  const years = [...new Set([...(record.yearGoals ?? []).filter((g) => g.status !== 'off').map((g) => g.year), now, goalYear(today)])].sort((a, b) => a - b).slice(-3)
+  const [year, setYear] = useState(() => (goalsOf(record, now).length ? now : goalYear(today)))
+  const [view, setView] = useState<View>({ on: 'list' })
+  const [busy, setBusy] = useState(false)
+  const list = goalsOf(record, year)
+  const past = year >= now ? pastGoals(record, today) : []
+
+  /** 저장 하나 — 그 순간 저장된 기록에 얹는다. undo 를 주면 그 고침만 거꾸로 */
+  const put = async (edit: (fresh: ClientOpsRecord) => ClientOpsRecord | null, said: string, undo = false): Promise<boolean> => {
+    if (busy) return false
+    setBusy(true)
+    let was: ClientOpsRecord | null = null
+    let next: ClientOpsRecord | null = null
+    try {
+      const saved = await editClient(workspaceId, record.id, (fresh) => {
+        was = fresh
+        next = edit(fresh)
+        return next
+      })
+      if (!next) {
+        onSaved(saved)
+        showToast(`한 해에 ${GOALS_PER_YEAR}가지까지예요 — 하나를 접고 다시 정해 주세요`)
+        return false
+      }
+      onSaved(saved)
+      const before = was as ClientOpsRecord | null
+      // 적은 것이 바로 줄로 보이는 저장은 알림을 띄우지 않는다(휴대폰에서 창 제목을 가린다)
+      if (said) showToast(
+        said,
+        undo && before
+          ? {
+              label: '되돌리기',
+              onClick: () => {
+                void editClient(workspaceId, record.id, (fresh) => undoEdits(before, saved, fresh)).then(
+                  (r) => {
+                    onSaved(r)
+                    showToast('되돌렸어요')
+                  },
+                  (cause) => showToast(errorText(cause, '되돌리지 못했어요 — 다시 눌러 주세요')),
+                )
+              },
+            }
+          : undefined,
+      )
+      return true
+    } catch (cause) {
+      showToast(errorText(cause, '저장하지 못했어요 — 적은 글은 그대로예요. 다시 눌러 주세요'))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  const startForm = (kind: YearGoalKind) => setView({ on: 'form', f: { id: newGoalId(), kind, text: '', target: null, cert: '', how: '', ...goalBase(record, kind) } })
+  const editForm = (g: YearGoal) => setView({ on: 'form', f: { id: g.id, kind: g.kind, text: g.text, target: g.target ?? null, cert: g.cert ?? '', how: g.how ?? '', base: g.base, baseOf: g.baseOf, old: true } })
+  const ok = (f: Form): boolean => (f.kind === 'etc' ? !!f.text.trim() : f.kind === 'cert' ? !!f.cert : !!f.target)
+  const saveForm = async (f: Form) => {
+    const done = await put((fresh) => withGoal(fresh, { id: f.id, year, kind: f.kind, text: f.text.trim(), target: f.target ?? undefined, base: f.base, baseOf: f.baseOf, cert: f.cert || undefined, how: f.how.trim() || undefined }), '')
+    if (done) setView({ on: 'list' })
+  }
+  const finish = (g: YearGoal) =>
+    put((fresh) => withActivity(withGoalDone(fresh, g.id, g.year < now ? goalYearEnd(g.year) : today), 'profile', `목표 이룸 — ${goalTitle(g)}`), '이룬 것으로 적었어요 — 성과 보고서에 같이 들어가요', true)
+
+  const back = (
+    <Button variant="ghost" onClick={() => setView({ on: 'list' })} disabled={busy} data-testid="goal-back">
+      뒤로
+    </Button>
+  )
+  const paper = goalPaper(record, year)
+
+  if (view.on === 'form') {
+    const { f } = view
+    const set = (p: Partial<Form>) => setView({ on: 'form', f: { ...f, ...p } })
+    const held = f.kind === 'cert' ? GOAL_CERTS.filter((c) => goalNow(record, { ...({} as YearGoal), kind: 'cert', cert: c, year }, today).reached) : []
+    return (
+      <Modal
+        open
+        size="md"
+        title={f.old ? '목표 고치기' : `${year}년 목표 — ${GOAL_KIND_LABEL[f.kind]}`}
+        onClose={() => !busy && onClose()}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            {back}
+            <Button variant="primary" disabled={busy || !ok(f)} onClick={() => void saveForm(f)} data-testid="goal-save">
+              {busy ? '저장하는 중…' : '저장'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-4" data-testid="goal-sheet" data-view="form">
+          {(f.kind === 'sales' || f.kind === 'staff') && (
+            <p className="t-body break-keep text-slate-800" data-testid="goal-base">
+              {f.base !== undefined ? `지금은 ${f.kind === 'sales' ? formatWon(f.base) : `${f.base}명`}이에요${f.baseOf ? ` (${f.baseOf})` : ''}.` : f.kind === 'sales' ? '지난 결산 매출을 아직 몰라요 — 목표만 적어도 돼요.' : '지금 직원 수를 아직 몰라요 — 목표만 적어도 돼요.'}
+            </p>
+          )}
+          {(f.kind === 'sales' || f.kind === 'fund') && (
+            <label className="t-sub flex flex-col gap-1.5 font-semibold text-slate-700">
+              {f.kind === 'sales' ? '목표 매출' : '마련할 금액'}
+              <WonInput value={f.target} onValue={(n) => set({ target: n })} showRead className={field} placeholder="예: 15억" data-testid="goal-won" />
+            </label>
+          )}
+          {f.kind === 'staff' && (
+            <label className="t-sub flex flex-col gap-1.5 font-semibold text-slate-700">
+              몇 명까지
+              <input inputMode="numeric" value={f.target ?? ''} onChange={(e) => set({ target: Number(e.target.value.replace(/\D/g, '').slice(0, 4)) || null })} className={field} placeholder="예: 10" data-testid="goal-count" />
+            </label>
+          )}
+          {f.kind === 'cert' && (
+            <div role="group" aria-label="어떤 인증" className="flex flex-wrap gap-2">
+              {GOAL_CERTS.map((c) => (
+                <button key={c} type="button" aria-pressed={f.cert === c} disabled={held.includes(c)} onClick={() => set({ cert: c })} className={`${chip(f.cert === c)} disabled:opacity-50`} data-testid="goal-cert">
+                  {CERT_LABEL[c]}
+                  {held.includes(c) ? ' · 있음' : ''}
+                </button>
+              ))}
+            </div>
+          )}
+          {f.kind === 'etc' && (
+            <label className="t-sub flex flex-col gap-1.5 font-semibold text-slate-700">
+              무엇을 이룰까요
+              <input value={f.text} onChange={(e) => set({ text: e.target.value })} maxLength={60} className={field} placeholder="예: 새 공장으로 옮기기" data-testid="goal-text" />
+            </label>
+          )}
+          <label className="t-sub flex flex-col gap-1.5 font-semibold text-slate-700">
+            그러려면 (안 적어도 돼요)
+            <input value={f.how} onChange={(e) => set({ how: e.target.value })} maxLength={120} className={field} placeholder="예: 상반기에 한 명, 하반기에 한 명" data-testid="goal-how" />
+          </label>
+          <p className="t-sub break-keep text-slate-600">적은 글은 고객께 드리는 종이에 그대로 들어가요.</p>
+        </div>
+      </Modal>
+    )
+  }
+  if (view.on === 'check') {
+    const { g } = view
+    return (
+      <Modal
+        open
+        size="md"
+        title="지금 어디까지 왔나요"
+        onClose={() => !busy && onClose()}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            {back}
+            <Button
+              variant="primary"
+              disabled={busy || !view.text.trim()}
+              onClick={() => void put((fresh) => withGoalCheck(fresh, g.id, { id: generateId(), on: today, text: view.text.trim() }), '').then((done) => done && setView({ on: 'list' }))}
+              data-testid="goal-check-save"
+            >
+              저장
+            </Button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-3" data-testid="goal-sheet" data-view="check">
+          <p className="t-body font-semibold break-keep text-slate-900 [overflow-wrap:anywhere]">{goalTitle(g)}</p>
+          <label className="t-sub flex flex-col gap-1.5 font-semibold text-slate-700">
+            들은 이야기 — 나만 봐요
+            <textarea value={view.text} onChange={(e) => setView({ on: 'check', g, text: e.target.value })} rows={3} maxLength={300} className={`${field} h-auto py-2.5`} placeholder="예: 한 명은 뽑았고 한 명은 9월에" data-testid="goal-check-text" />
+          </label>
+          {(g.checks ?? []).slice(0, 5).map((c) => (
+            <p key={c.id} className="t-sub break-keep text-slate-600 [overflow-wrap:anywhere]">
+              {md(c.on)} {c.text}
+            </p>
+          ))}
+        </div>
+      </Modal>
+    )
+  }
+  if (view.on === 'paper') {
+    return (
+      <>
+        <Modal
+          open
+          size="md"
+          title={`${year}년, 함께 이룰 것`}
+          onClose={onClose}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              {back}
+              <Button variant="secondary" onClick={() => window.print()} data-testid="goal-print">
+                <Printer aria-hidden="true" className="size-4" /> 인쇄
+              </Button>
+              <SmsButton phone={record.contactPhone} text={view.text} name={record.companyName} testId="goal-sms" />
+              <Button variant="primary" onClick={async () => showToast((await copyText(view.text)) ? '글을 복사했어요 — 카톡이나 문자에 붙여 보내세요' : '복사하지 못했어요 — 글을 길게 눌러 복사해 주세요')} data-testid="goal-copy">
+                <Copy aria-hidden="true" className="size-4" /> 글 복사
+              </Button>
+            </div>
+          }
+        >
+          <div data-testid="goal-sheet" data-view="paper">
+            <label className="t-sub flex flex-col gap-1.5 font-semibold text-slate-700">
+              카톡으로 보낼 글 — 고쳐도 돼요
+              <textarea value={view.text} onChange={(e) => setView({ on: 'paper', text: e.target.value })} rows={12} className={`${field} h-auto py-2.5 font-normal`} data-testid="goal-letter" />
+            </label>
+          </div>
+        </Modal>
+        {createPortal(
+          <div className="print-document print-solo hidden bg-white text-slate-900 print:block" aria-hidden="true">
+            <GoalPaperView p={paper} sender={sender} today={today} />
+          </div>,
+          document.body,
+        )}
+      </>
+    )
+  }
+
+  const kinds = (
+    <div role="group" aria-label="무엇을 정할까요" className="flex flex-wrap gap-2" data-testid="goal-kinds">
+      {GOAL_KINDS.map((k) => (
+        <button key={k} type="button" disabled={busy} onClick={() => startForm(k)} className={chip(false)} data-testid="goal-kind" data-kind={k}>
+          {GOAL_KIND_LABEL[k]}
+        </button>
+      ))}
+    </div>
+  )
+  return (
+    <Modal
+      open
+      size="md"
+      title="올해 함께 이룰 것"
+      onClose={() => !busy && onClose()}
+      footer={
+        list.length > 0 ? (
+          <div className="flex justify-end">
+            <Button variant="primary" disabled={busy} onClick={() => setView({ on: 'paper', text: goalText(record, paper, sender) })} data-testid="goal-open-paper">
+              고객께 드릴 한 장
+            </Button>
+          </div>
+        ) : undefined
+      }
+    >
+      <div className="flex flex-col gap-4" data-testid="goal-sheet" data-view="list" data-year={year}>
+        {years.length > 1 && (
+          <div role="group" aria-label="어느 해" className="flex gap-1 self-start rounded-(--radius-control) bg-slate-100 p-1">
+            {years.map((y) => (
+              <button key={y} type="button" aria-pressed={y === year} onClick={() => setYear(y)} className={`tap t-sub min-h-10 rounded-(--radius-control) px-3.5 font-semibold ${y === year ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`} data-testid="goal-year">
+                {y}년
+              </button>
+            ))}
+          </div>
+        )}
+        {past.length > 0 && (
+          <section className="flex flex-col gap-2" data-testid="goal-past">
+            <h3 className="t-card font-semibold text-slate-900">지난 목표, 어떻게 됐나요</h3>
+            {past.map((g) => (
+              <div key={g.id} className="rounded-(--radius-panel) border border-slate-200 bg-white px-3.5 pt-3 pb-1" data-testid="goal-past-row">
+                <p className="t-body font-semibold break-keep text-slate-900 [overflow-wrap:anywhere]">
+                  {goalTitle(g)} <span className="t-sub font-normal text-slate-600">{g.year}년</span>
+                </p>
+                <p className="t-sub break-keep text-slate-600">{goalNow(record, g, today).text}</p>
+                <div className="flex flex-wrap gap-x-3">
+                  <button type="button" disabled={busy} onClick={() => void finish(g)} className={link} data-testid="goal-past-done">
+                    이뤘어요
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void put((fresh) => withGoalCarried(fresh, g.id, goalYear(today), newGoalId()), `${goalYear(today)}년 목표로 이어 적었어요`, true)} className={link} data-testid="goal-carry">
+                    {goalYear(today)}년에도 이어서
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void put((fresh) => withGoalOff(fresh, g.id), '접어 뒀어요', true)} className={link} data-testid="goal-past-off">
+                    접기
+                  </button>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+        {list.length === 0 && <p className="t-body break-keep text-slate-800">대표님이 {year}년에 꼭 이루고 싶으신 것 — 세 가지까지 정해요.</p>}
+        {list.map((g) => {
+          const at = goalNow(record, g, today)
+          const done = g.status === 'done'
+          return (
+            <div key={g.id} className="rounded-(--radius-panel) border border-slate-200 bg-white px-3.5 pt-3 pb-1" data-testid="goal-row" data-status={g.status}>
+              <p className="t-body font-semibold break-keep text-slate-900 [overflow-wrap:anywhere]">{goalTitle(g)}</p>
+              {g.how && <p className="t-sub break-keep text-slate-700 [overflow-wrap:anywhere]">{g.how}</p>}
+              <p className={`t-sub break-keep ${done ? 'font-semibold text-slate-800' : 'text-slate-600'}`} data-testid="goal-now">
+                {done ? `이뤘어요${g.doneOn ? ` · ${md(g.doneOn)}` : ''}` : at.reached ? `${at.text} — 이루신 것 같아요` : at.text}
+              </p>
+              {!!g.checks?.length && (
+                <p className="t-sub break-keep text-slate-600 [overflow-wrap:anywhere]" data-testid="goal-last">
+                  {md(g.checks[0].on)} {g.checks[0].text}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-x-3">
+                {done ? (
+                  <button type="button" disabled={busy} onClick={() => void put((fresh) => withGoalOpen(fresh, g.id), '다시 하는 중으로 바꿨어요', true)} className={link} data-testid="goal-reopen">
+                    아직이에요
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" disabled={busy} onClick={() => void finish(g)} className={link} data-testid="goal-done">
+                      이뤘어요
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => setView({ on: 'check', g, text: '' })} className={link} data-testid="goal-check">
+                      들은 이야기
+                    </button>
+                  </>
+                )}
+                <button type="button" disabled={busy} onClick={() => editForm(g)} className={link} data-testid="goal-edit">
+                  고치기
+                </button>
+                <button type="button" disabled={busy} onClick={() => void put((fresh) => withGoalOff(fresh, g.id), '접어 뒀어요', true)} className={link} data-testid="goal-off">
+                  접기
+                </button>
+              </div>
+            </div>
+          )
+        })}
+        {list.length < GOALS_PER_YEAR && (
+          <div className="flex flex-col gap-2">
+            {list.length > 0 && <p className="t-sub font-semibold text-slate-700">하나 더 정하기</p>}
+            {kinds}
+          </div>
+        )}
+        {onYearPlan && (
+          <button type="button" onClick={onYearPlan} className="tap t-sub inline-flex min-h-10 items-center gap-1 self-start font-semibold text-brand-700 hover:underline" data-testid="goal-yearplan">
+            1년 일정표 보기 <ChevronRight aria-hidden="true" className="size-4" />
+          </button>
+        )}
+      </div>
+    </Modal>
+  )
+}

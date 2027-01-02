@@ -103,7 +103,7 @@ for (const phone of [true, false]) {
     ['care', 'keep', dialogHas(/인증|특허/)],
     ['care', 'handed', dialogHas(/전문가|넘긴/)],
     ['care', 'hire', dialogHas(/채용/)],
-    ['care', 'year', dialogHas(/1년/)],
+    ['care', 'goals', dialogHas(/올해 함께 이룰 것/)],
     ['data', 'upload', dialogHas(/서류/)],
     ['data', 'import', dialogHas(/불러오기/)],
     ['data', 'funding', tabIs('자금')],
