@@ -15,7 +15,8 @@ import { errorText } from '../../lib/errorText'
 import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import { writeDraft } from '../../services/meetingDraft'
 import { splitNextTime } from '../../services/clientOpsNextAction'
-import { lastMissId } from '../../services/missed'
+import { lastMissId, missKindOf } from '../../services/missed'
+import { dropCall } from '../../lib/callBack'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { ApptInput, ApptOutcome, ApptRef } from '../../services/apptResult'
 import type { OutboundNotice } from '../../services/outbound'
@@ -65,7 +66,14 @@ const drafts = {
   },
 }
 const seenOf = (r: ClientOpsRecord): ApptRef => ({ text: r.nextAction, date: r.nextActionDueDate, missId: lastMissId(r) })
-const draftOf = (id: string, a: ApptRef) => `${id}|${a.date}|${a.text}`
+const draftOf = (id: string, a: ApptRef) => `${id}|${a.date}|${a.text}${a.call ? `|${a.call}` : ''}`
+/** D-1136 약속 없이 건 전화의 이름(services/apptResult CALL_NAME 과 같은 말 — 저장 조각을 미리 받지 않게 여기에도) */
+const CALL_NAME = '통화'
+/** 지금 건 전화가 잡아 둔 통화 약속인가 — 지났거나 이레 안의 통화만(방문 전에 거는 전화는 방문을 한 것이 아니다) */
+const callApptDue = (r: ClientOpsRecord, today: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(r.nextActionDueDate) || missKindOf(r.nextAction) !== 'call') return false
+  return Date.parse(r.nextActionDueDate) - Date.parse(today) <= 7 * 86_400_000
+}
 
 export function useApptResult(o: {
   workspaceId: string | null
@@ -78,7 +86,7 @@ export function useApptResult(o: {
   onJournal?: () => void
 }): {
   enabled: boolean
-  open: (clientId: string, opts?: { outcome?: ApptOutcome; to?: { date?: string; time?: string } }) => void
+  open: (clientId: string, opts?: { outcome?: ApptOutcome; to?: { date?: string; time?: string }; /** D-1136 약속에 없던 통화 — 전화 단추를 누른 때(ISO) */ call?: string }) => void
   sheet: ReactNode
 } {
   const { workspaceId, userId, clients, today, onClientSaved, onJournal } = o
@@ -92,12 +100,12 @@ export function useApptResult(o: {
   const [letter, setLetter] = useState<{ record: ClientOpsRecord; notice: OutboundNotice } | null>(null)
   // 글을 만드는 사이에 [되돌리기] 를 누르면 띄우지 않는다
   const turn = useRef(0)
-  const offerLetter = async (record: ClientOpsRecord) => {
-    if (metLaterQuiet()) return
+  const offerLetter = async (record: ClientOpsRecord, asked: boolean) => {
+    if (metLaterQuiet() && !asked) return
     const mine = ++turn.current
     try {
       const { metNotice } = await import('../../services/outbound')
-      const notice = metNotice(record, today, sender)
+      const notice = metNotice(record, today, sender, asked)
       if (notice && mine === turn.current) setLetter({ record, notice })
     } catch {
       // 글을 못 만들어도 결과는 저장됐다 — '보낼 안내' 에서 볼 수 있다
@@ -105,20 +113,25 @@ export function useApptResult(o: {
   }
 
   const open = useCallback(
-    (clientId: string, opts?: { outcome?: ApptOutcome; to?: { date?: string; time?: string } }) => {
+    (clientId: string, opts?: { outcome?: ApptOutcome; to?: { date?: string; time?: string }; call?: string }) => {
       if (!enabled) {
         showToast('팀장 화면을 보는 동안에는 약속 결과를 적지 않아요 — 담당자 화면에서 남겨요')
         return
       }
       const record = clients.find((c) => c.id === clientId)
       if (!record) return
+      // 잡아 둔 통화 약속이 곧이면 그 약속을 한 것 — 아니면 약속에 없던 통화로(앞날 약속은 그대로)
+      if (opts?.call && !callApptDue(record, today)) {
+        setTarget({ record, seen: { text: CALL_NAME, date: today, missId: lastMissId(record), call: opts.call }, outcome: opts.outcome ?? null })
+        return
+      }
       if (!record.nextAction.trim() && !record.nextActionDueDate) {
         showToast(`${record.companyName}에 적어 둔 약속이 없어요 — 업체 화면 '다음 약속' 에서 정할 수 있어요`)
         return
       }
       setTarget({ record, seen: seenOf(record), outcome: opts?.outcome ?? null, to: opts?.to })
     },
-    [enabled, clients, showToast],
+    [enabled, clients, showToast, today],
   )
 
   const save = async (t: NonNullable<typeof target>, input: ApptInput): Promise<boolean> => {
@@ -141,6 +154,7 @@ export function useApptResult(o: {
         return false
       }
       drafts.delete(draftOf(t.record.id, t.seen))
+      dropCall(t.record.id)
       if (res.kind === 'already') {
         showToast(res.done)
         return true
@@ -168,7 +182,7 @@ export function useApptResult(o: {
           )
         },
       })
-      if (input.outcome === 'done') void offerLetter(res.record)
+      if (input.outcome === 'done') void offerLetter(res.record, !!input.letter)
       return true
     } catch (cause) {
       showToast(errorText(cause, '결과를 저장하지 못했어요 — 적은 말은 그대로예요. 다시 눌러 주세요'))

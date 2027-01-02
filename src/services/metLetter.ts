@@ -27,8 +27,9 @@ export const MET_DAYS = 3
 const PROMISED = /보내 주시기로 한 서류$/
 /** 한 글에 이름으로 적는 서류 — 넘으면 '외 n가지' */
 const SHOWN = 8
-/** 서류 이름 — 메모를 떼고도 남는 것이 없으면 괄호 안만 뺀다 */
-export const docSay = (label: string): string => (sayName(label) || label).replace(/\s*\([^)]*(?:싫|모르|몰래|숨|안\s*주|확인용|하심|하셨|음)\)/g, '').trim() || label
+/** 서류 이름 — 괄호 안은 서류를 가리키는 말만 남긴다('통장 사본(법인)' · '재무제표(최근 3년)'). '(잔액 부족) · (경리한테 받기)' 같은 내 메모는 뺀다 */
+const DOC_PAREN = /^[\s\d년월분기개부~.,·-]*$|^(?:최근\s*\d+\s*(?:년|개년|개월)(?:분|치)?|법인|개인|대표자?|국문|영문|사본|원본|전체|앞뒤|양면|확정|표준|부속명세서?\s*(?:포함)?|말소\s*사항\s*포함|제출용|발급용|국세|지방세|고용|산재|건강|연금|4대\s*보험|[A-Za-z\s]{1,12})$/
+export const docSay = (label: string): string => (sayName(label) || label).replace(/\s*\(([^)]*)\)/g, (all, inside: string) => (DOC_PAREN.test(inside.trim()) ? all : '')).replace(/\s+/g, ' ').trim() || label
 
 /**
  * 대표님과의 약속이라고 볼 수 있는 이름인가 — 아는 말을 모두 떼고 남는 것이 없을 때만.
@@ -36,49 +37,52 @@ export const docSay = (label: string): string => (sayName(label) || label).repla
  * (상대를 하나씩 막는 낱말 목록으로는 새는 것이 끝이 없었다 — 놓치는 것이 엉뚱한 분께 내는 것보다 낫다).
  */
 const TIME = /(?:오전|오후|아침|저녁|낮|밤)\s*\d{1,2}\s*시(?:\s*(?:반|\d{1,2}\s*분))?|\d{1,2}\s*[:시]\s*(?:\d{1,2}\s*분?|반)?|시간\s*(?:확인\s*중|미정|조율\s*중)|(?:오전|오후|저녁|아침)(?:에)?/g
-const KNOWN =
-  /\d+\s*차|첫|두\s*번째|세\s*번째|마지막|본사|공장|사무실|현장|매장|회사|온라인|화상|대면|내방|대표(?:님|자님)?|사장님|중간|점검|정기|착수|시작|킥오프|결과|진행|상황|보고|설명|제안서?|견적서?|재계약|계약|서류|자료|결산|재무제표|현황|진단|추가|클로징|후속|사후\s*관리|안부|인사|정책\s*자금|고용\s*지원금|지원금|지원\s*사업|벤처(?:\s*(?:기업\s*)?(?:인증|확인))?|인증|(?:기업\s*부설\s*)?연구소|특허|이노비즈|메인비즈|정관|주주\s*명부|법인\s*전환|창업\s*감면|세액\s*공제|절세|컨설팅|미팅|방문|상담|면담|만남|회의|찾아\s*뵙기|뵙기|예정|약속|일정|하기|관련|논의|및|겸|(?:에|의|과|와|으?로)(?=\s|$)/g
-const rest = (name: string, drop: RegExp): string => name.replace(/\([^)]*\)/g, ' ').replace(TIME, ' ').replace(drop, ' ').replace(KNOWN, ' ').replace(/[\s·,/()~\-–—]+/g, '')
-/** 회사 · 대표님 이름은 적혀 있어도 그 고객이다 */
-const own = (record: Pick<ClientOpsRecord, 'companyName' | 'representativeName'>): RegExp => {
-  const words = [record.companyName?.replace(/주식\s*회사|유한\s*회사|\((?:주|유)\)|㈜/g, '').trim(), record.representativeName?.trim()].filter((x): x is string => !!x && x.length >= 2)
-  return words.length ? new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g') : /$^/g
+/** 만나는 꼴 · 자리 — 고객 글의 '다음에 뵐 날' 에 그대로 적어도 되는 말 */
+const PLAIN =
+  /\d+\s*차|1\s*:\s*1|일대일|첫|최초|초도|초기|신규|두\s*번째|세\s*번째|마지막|최종|(?:\d{1,2}월|\d분기|월간|월례|분기|반기|상반기|하반기|연간|연말|연초|신년|새해|명절|정기)|본사|제?\s*\d?\s*공장|신축|사무실|사업장|현장|매장|회사|온라인|화상|비대면|줌|zoom|구글\s*미트|영상|대면|내방|재방문|대표(?:이사)?(?:님|자님)?|사장님|조찬|오찬|점심|차담|커피|카페|스타벅스|식사|티타임|잠깐|중간|점검|착수|시작|킥오프|결과|완료|진행|상황|보고(?:서|회)?|설명|견적서?|재계약|계약서?|체결|서명|날인|협의|서류|자료|전달|수령|검토|확인|보완|공유|신청|진단|협약|발표|미팅|방문|상담|면담|만남|찾아\s*뵙기|뵙기|예정|약속|일정|하기|관련|논의|및|겸|(?:에서|에|의|과|와|으?로)(?=\s|$)/gi
+/** 우리 일의 이름 — 고객과의 자리인 것은 알지만, 글에는 '미팅 · 방문' 까지만 적는다(승계 · 가지급금 · 대출 같은 말이 남의 눈에 띄지 않게) */
+const WORKS =
+  /제안서?|PT|프레젠테이션|추가|클로징|후속|사후\s*관리|안부|감사\s*인사|인사(?!과)차?|성과|계획|목표|갱신|도입|변경|정비|기업|경영|업무|실무|무료|유료|결산|가결산|재무제표|현황|(?:정책|운전|시설)?\s*자금(?:\s*조달)?|고용\s*지원금|지원금|청년\s*도약|육아\s*휴직|지원\s*사업|사업\s*계획서|사업|공고|과제|R\s*&\s*D|세무|노무|재무|세금|법인세|부가세|종소세|종합\s*소득세|경정\s*청구|대출|직원\s*채용|채용|급여|퇴직금|배당|주식\s*이동|가업\s*승계|승계|가지급금|보험|4대\s*보험|취업\s*규칙|근로\s*계약서?|절세|벤처(?:\s*(?:기업\s*)?(?:인증|확인))?|인증|ISO|(?:기업\s*부설\s*)?연구소|설립|특허|출원|직무\s*발명|이노비즈|메인비즈|정관|주주\s*(?:명부|총회)|법인\s*(?:전환|설립)|창업\s*감면|세액\s*공제|컨설팅|스마트\s*공장|홈페이지|마케팅|브랜딩|AX|AI/gi
+/** 통화로 쓰는 말 — '견적서 통화 · 서류 전화 · 계약 전화' 는 내 할 일일 수 있어 뺀다 */
+const KNOWN_CALL = /\d+\s*차|첫|대표(?:이사)?(?:님|자님)?|사장님|상담|면담|미팅|정기|월간|점검|안부|인사(?!과)|예정|약속|하기|(?:정책\s*자금|고용\s*지원금|지원금|벤처\s*인증|연구소|특허|세무|노무)(?=\s*(?:전화|통화)?\s*상담)|(?:으?로)(?=\s|$)/g
+const rest = (name: string, drop: RegExp, known: readonly RegExp[] = [WORKS, PLAIN]): string => known.reduce((t, re) => t.replace(re, ' '), name.replace(/\([^)]*\)/g, ' ').replace(TIME, ' ').replace(drop, ' ')).replace(/[\s·,/()~\-–—]+/g, '')
+type Who = Pick<ClientOpsRecord, 'companyName' | 'representativeName'> & Partial<Pick<ClientOpsRecord, 'businessAddress'>>
+/** 회사 · 대표님 이름('박 대표님' 도) · 그 회사 주소의 지명은 적혀 있어도 그 고객이다 */
+const own = (record: Who): RegExp => {
+  const company = (record.companyName ?? '').replace(/주식\s*회사|유한\s*회사|\((?:주|유)\)|㈜/g, '').trim()
+  const rep = (record.representativeName ?? '').trim()
+  // '(주)한빛정밀' 을 '한빛' 이라고만 적는다 — 앞 두 글자까지
+  const names = [company, ...(company.length > 3 && /^[가-힣]+$/.test(company) ? [company.slice(0, 3), company.slice(0, 2)] : []), rep].filter((x) => x.length >= 2)
+  const places = (record.businessAddress ?? '').split(/[\s,()]+/).flatMap((w) => [w, w.replace(/(?:특별시|광역시|특별자치[시도]|시|군|구|도|읍|면|동)$/, '')]).filter((w) => /^[가-힣]{2,}$/.test(w))
+  const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const words = [...[...new Set([...names, ...places])].sort((a, b) => b.length - a.length).map(esc), ...(rep.length >= 2 && /^[가-힣]/.test(rep) ? [`${rep[0]}\\s*(?=대표)`] : [])]
+  return words.length ? new RegExp(words.join('|'), 'g') : /$^/g
 }
-type Who = Pick<ClientOpsRecord, 'companyName' | 'representativeName'>
-const plainMeet = (name: string, r: Who): boolean => isMeetingAppt(name) && !isCallAppt(name) && metThem(name) && (rest(name, own(r)) === '' || /대표(?:님|자님)(?:과|와|이랑|을|를|\s*모시고)/.test(name))
+/** 대표님과 같이 간 자리('대표님 모시고 신보 방문') — 우리 대표님인지 모르는 말('다른 대표님 · 소개받은 대표님')이 앞에 있으면 아니다 */
+const AGENCY = /신보|기보|신용\s*보증\s*(?:기금|재단)|기술\s*보증\s*기금|보증\s*재단|중진공|소진공|공단|진흥원|은행|세무서|구청|시청|군청|도청|노동부|고용\s*센터|기관/g
+const withRep = (name: string, r: Who): boolean => {
+  const m = /^(?:우리\s*)?(.{0,12}?)대표(?:님|자님)(?:(?:과|와|이랑|을|를)|\s*모시고)?\s*(?:함께|같이|모시고)?\s+(.+)$/.exec(name.trim())
+  return !!m && rest(m[1], own(r)) === '' && rest(m[2].replace(AGENCY, ' '), own(r)) === ''
+}
+/** '회의' 는 우리끼리 하는 회의일 수 있다 — 화상 · 차수 · 대표님 · 회사 이름이 있을 때만 */
+const outsideTalk = (name: string, r: Who): boolean => !/회의/.test(name) || /화상|온라인|비대면|줌|영상|\d\s*차|대표/.test(name) || own(r).test(name)
+const plainMeet = (name: string, r: Who): boolean => isMeetingAppt(name) && !isCallAppt(name) && (withRep(name, r) || (metThem(name) && outsideTalk(name, r) && rest(name.replace(/회의/g, ' '), own(r)) === ''))
 /** 통화로 하는 상담인가 — '미수금 전화 · 다시 전화 · 경리 통화' 는 내 할 일이다 */
-const plainCall = (name: string, r: Who): boolean => isCallAppt(name) && metThem(name) && rest(name.replace(/통화|전화/g, ' '), own(r)) === ''
+const plainCall = (name: string, r: Who): boolean => isCallAppt(name) && metThem(name) && rest(name.replace(/통화|전화/g, (w, at: number, all: string) => (/^\s*상담/.test(all.slice(at + w.length)) ? w : ' ')).replace(/(?:통화|전화)(?=\s*상담)/g, ' '), own(r), [KNOWN_CALL]) === ''
+/** 이 약속 이름이면 만난 뒤 글을 저절로 내나 — 아니면 결과 창이 '그래도 보기' 를 묻는다 */
+export const metSure = (name: string, r: Who): boolean => plainMeet(name, r) || plainCall(name, r)
 
-/** 고객께 말하는 약속 이름 — 아는 말로만 된 것만 그대로, 아니면 '미팅 · 방문' 까지만 */
-const visitSay = (name: string, r: Who): string => (rest(name, own(r)) === '' ? apptSayName(name.replace(/\s*·?\s*시간\s*(?:확인\s*중|미정|조율\s*중)/g, '')) : /방문|찾아/.test(name) ? '방문' : '미팅')
-
-export interface LastMet {
-  on: string
-  /** 통화로 한 것인가 */
-  call: boolean
-  /** 적은 때 — 그 전에 보낸 글은 이 만남을 말한 것이 아니다 */
-  at: string
-}
-
-/** '했어요' 로 닫은 마지막 약속(만남 · 통화) — 다른 분과의 약속 · 혼자 한 일은 아니다 */
-export function lastMet(record: Pick<ClientOpsRecord, 'sales' | 'activity' | 'companyName' | 'representativeName'>, today: string): LastMet | null {
-  const all: LastMet[] = []
-  for (const a of (record.activity ?? []).slice(0, 60)) {
-    const m = a.kind === 'appt' ? /^약속 · (\d{1,2})\/(\d{1,2}) (.+) — 했어요$/.exec(a.text) : null
-    const at = m ? dayOf(a.at) : ''
-    if (!m || !at) continue
-    const call = plainCall(m[3], record) || /^첫 통화$/.test(m[3])
-    if (!call && !plainMeet(m[3], record)) continue
-    const day = `${at.slice(0, 4)}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`
-    all.push({ on: day > at ? `${Number(at.slice(0, 4)) - 1}${day.slice(4)}` : day, call, at: a.at })
-  }
-  // 미팅 준비 화면에 적은 미팅 — 같은 만남을 결과 창에서 먼저 닫고 다음 날 메모만 적은 것이면 새 만남이 아니다
-  for (const m of (record.sales?.meetings ?? []).slice(0, 3)) {
-    const on = dayOf(m.at)
-    if (DAY.test(on) && !all.some((x) => x.on <= on && gap(x.on, on) <= 2)) all.push({ on, call: false, at: m.at })
-  }
-  // 같은 날 통화하고 만났으면 만남으로
-  return all.filter((x) => DAY.test(x.on) && x.on <= today).sort((a, b) => b.on.localeCompare(a.on) || Number(a.call) - Number(b.call))[0] ?? null
+/** 고객께 말하는 약속 이름 — 이름 · 괄호 메모 · 우리끼리 부르는 말은 떼고, 꼴과 자리를 이르는 말로만 된 것이 아니면 '미팅 · 방문' 까지만 */
+const visitSay = (name: string, r: Who): string => {
+  const short = /방문|찾아/.test(name) ? '방문' : '미팅'
+  const s = name
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s*·?\s*시간\s*(?:확인\s*중|미정|조율\s*중)/g, '')
+    .replace(own(r), ' ')
+    .replace(/대표(?:이사)?(?:님|자님)?|사장님|클로징|(?:제안|추가|안부|후속|사후\s*관리)(?!서)(?:\s*겸)?/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return rest(s, /$^/, [PLAIN]) === '' ? apptSayName(s) || short : short
 }
 
 export interface MetLetter {
@@ -90,9 +94,57 @@ export interface MetLetter {
   told: string[]
 }
 
+export interface LastMet {
+  on: string
+  /** 통화로 한 것인가 */
+  call: boolean
+  /** 적은 때 — 그 전에 보낸 글은 이 만남을 말한 것이 아니다 */
+  at: string
+}
+
+/** '했어요' 로 닫은 약속(만남 · 통화) — 최근 것부터. 다른 분과의 약속 · 혼자 한 일은 아니다. any: 사람이 '그래도 이 고객께' 라고 한 바로 그 저장 */
+export function metList(record: Pick<ClientOpsRecord, 'sales' | 'activity' | 'companyName' | 'representativeName' | 'businessAddress'>, today: string, any = false): LastMet[] {
+  const all: LastMet[] = []
+  const callOf = (name: string): boolean | null => (/^첫 통화$/.test(name) || plainCall(name, record) ? true : plainMeet(name, record) ? false : any ? isCallAppt(name) : null)
+  for (const a of (record.activity ?? []).slice(0, 60)) {
+    const m = a.kind === 'appt' ? /^약속 · (\d{1,2})\/(\d{1,2}) (.+) — 했어요$/.exec(a.text) : null
+    const at = m ? dayOf(a.at) : ''
+    const call = m && at ? callOf(m[3]) : null
+    if (!m || call === null) continue
+    const day = `${at.slice(0, 4)}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`
+    all.push({ on: day > at ? `${Number(at.slice(0, 4)) - 1}${day.slice(4)}` : day, call, at: a.at })
+  }
+  for (const m of (record.sales?.meetings ?? []).slice(0, 3)) {
+    const on = dayOf(m.at)
+    if (!DAY.test(on)) continue
+    if (m.name) {
+      // 결과 창에서 닫은 약속 — 이름으로 누구와의 만남인지 본다
+      const call = callOf(m.name)
+      if (call !== null) all.push({ on, call, at: m.at })
+      continue
+    }
+    // 미팅 준비 화면에 적은 미팅 — 같은 만남을 결과 창에서 먼저 닫고 그날 · 다음 날 메모만 적은 것이면 새 만남이 아니다
+    if (!all.some((x) => (x.call ? x.on === on : x.on <= on && gap(x.on, on) <= 1))) all.push({ on, call: false, at: m.at })
+  }
+  // 같은 날 통화하고 만났으면 만남이 먼저
+  return all.filter((x) => DAY.test(x.on) && x.on <= today).sort((a, b) => b.on.localeCompare(a.on) || Number(a.call) - Number(b.call))
+}
+export const lastMet = (record: Parameters<typeof metList>[0], today: string): LastMet | null => metList(record, today)[0] ?? null
+
+/** 지금 글을 드릴 만남 — 아직 안 드린 만남이 있으면 그 뒤의 통화보다 먼저(통화 한 번에 만남의 감사 인사 · 약속한 서류가 사라지지 않게) */
+export function metToTell(record: ClientOpsRecord, today: string, any = false): LastMet | null {
+  const near = metList(record, today, any).filter((x) => gap(x.on, today) <= MET_DAYS)
+  const told = Object.entries(record.notices ?? {}).flatMap(([k, v]) => (k.startsWith('met:') ? [{ on: k.slice(4), sent: dayOf(v) }] : []))
+  const left = near.filter((x) => !told.some((t) => t.on === x.on))
+  const meet = left.find((x) => !x.call)
+  // 그 만남보다 뒤의 만남 글을 이미 드렸으면 지난 것은 꺼내지 않는다
+  const pick = meet ?? left[0]
+  return pick && !told.some((t) => t.on > pick.on) ? pick : null
+}
+
 /** 그 만남에서 보내 주시기로 한 서류 요청 — 이 글이 처음 말하는 서류라, 이 글이 나가기 전에는 재촉하지 않는다. 전에 부탁한 서류의 날을 그 자리에서 말씀하신 것도 */
 export const promisedAt = (record: ClientOpsRecord, on: string): DocRequest[] =>
-  openRequests(record).filter((r) => !r.resentAt && ((PROMISED.test(r.title) && r.sentAt === on) || (!!r.dueOn && !!r.dueSaidOn && r.dueSaidOn >= on)))
+  openRequests(record).filter((r) => !r.resentAt && ((PROMISED.test(r.title) && r.sentAt >= on) || (!!r.dueOn && !!r.dueSaidOn && r.dueSaidOn >= on)))
 
 /** 장소에 덧붙인 메모('스타벅스(사모님 모르게)')는 빼고 — 층 · 호 · 지점은 둔다 */
 const placeSay = (v: string): string => v.replace(/\s*[([]([^()[\]]*)[)\]]/g, (all, inside: string) => (/^[\s0-9A-Za-z가-힣-]{0,12}(?:층|호|동|관|점|역|출구|입구|본사|지점|로|길)\s*$/.test(inside) ? all : '')).trim()
@@ -105,14 +157,15 @@ export interface MetWith {
   uploaded?: boolean
   /** '보내 주신 서류 잘 받았습니다 …' 글의 몸 — 받은 것 · 남은 것이 다 들어 있다 */
   got?: readonly string[]
+  /** 약속 이름만으로는 누구와의 만남인지 모르지만 사람이 이 고객께 드리겠다고 했다(결과 창에서 켠 그때만) */
+  any?: boolean
 }
 
 /** 만난 뒤 드릴 글 — 낼 것이 없으면 null */
 export function metLetter(record: ClientOpsRecord, today: string, o: MetWith = {}): MetLetter | null {
-  const met = lastMet(record, today)
-  if (!met || gap(met.on, today) > MET_DAYS) return null
+  const met = metToTell(record, today, o.any)
+  if (!met) return null
   const id = `met:${met.on}`
-  if (record.notices?.[id]) return null
   // 그날 만난 뒤에 서류 요청 글을 보냈으면(말하기 대본의 정리 문자 · 요청 문구) 또 내지 않는다 — 만나기 전 아침에 보낸 요청은 상관없다
   const sameDay = dayOf(met.at) === met.on
   if ((record.activity ?? []).slice(0, 60).some((a) => a.kind === 'notice' && /^서류 요청 보냄/.test(a.text) && dayOf(a.at) === met.on && !(sameDay && a.at < met.at))) return null
@@ -129,7 +182,7 @@ export function metLetter(record: ClientOpsRecord, today: string, o: MetWith = {
   const visit = ahead && plainMeet(name, record)
   const call = ahead && !visit && plainCall(name, record)
   const next = visit || call ? { ...splitNextTime(record.nextAction), date: at } : null
-  if (met.call && !docs.length && !waiting.length && !got.length && !next) return null
+  if (met.call && !docs.length && !waiting.length && !got.length && (!next || Object.entries(record.notices ?? {}).some(([k, v]) => k.startsWith('met:') && gap(dayOf(v), today) <= MET_DAYS))) return null
 
   const ago = gap(met.on, today)
   const when = ago === 0 ? '오늘' : ago === 1 ? '어제' : `${friendlyDate(met.on)}에`

@@ -1,7 +1,9 @@
 /** 그림 글(SVG) → PNG 파일 — 글꼴 조각을 그림 안에 담아(notoSvg) 어느 기기에서나 같은 글자로 */
 import { notoSvg } from './notoFont'
 
-export const svgSrc = (svg: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+/** 잘린 그림 문자(이모지)의 반쪽 — 주소로 바꾸다 오류가 나 창이 통째로 넘어지지 않게 뺀다 */
+const wellFormed = (s: string): string => s.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, (c) => (c.length === 2 ? c : ''))
+export const svgSrc = (svg: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(wellFormed(svg))}`
 
 export async function svgToPng(svg: string, width: number, height: number, name: string, scale = 2): Promise<File> {
   const img = new Image()

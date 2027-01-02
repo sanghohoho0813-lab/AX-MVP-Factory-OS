@@ -908,6 +908,8 @@ export interface SalesMeetingNote {
   round: 1 | 2 | 3
   /** D-171: 클로징 미팅이 실제로 몇 차였는지(4 · 5차) — round 3 일 때만, 없으면 3차 */
   roundNo?: number
+  /** D-1134 약속 결과 창에서 닫은 약속이면 그 이름 — 누구와의 만남인지 보고 드릴 글을 낸다(미팅 준비 화면에서 적은 것에는 없다) */
+  name?: string
   text: string
   /** 반응 추정 · 언급된 주제 · 망설임 · 다음 자료 */
   reaction: string

@@ -25,6 +25,7 @@ import { suggestsFirstMeeting } from '../../services/apptKind'
 import { contractReachable, withSalesStage } from '../../services/salesPipeline'
 import { contractClosePath, contractSaid, contractSaidText } from '../../services/contractSaid'
 import { particle } from '../../lib/josa'
+import { metSure } from '../../services/metLetter'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { isFirstCall } from '../../services/leftWords'
 import { LeftWordsLine } from '../sales/LeftWordsLine'
@@ -73,11 +74,15 @@ export function ApptResultSheet({
   onClose: () => void
 }) {
   const name = apptName(seen.text)
+  // D-1136 약속에 없던 통화 — 적어 둔 앞날 약속은 그대로 두고, 사람이 바꾸겠다고 할 때만 바꾼다
+  const loose = !!seen.call
+  const kept = loose && !!(record.nextAction.trim() || record.nextActionDueDate)
+  const keptWord = kept ? [record.nextActionDueDate ? friendlyDate(record.nextActionDueDate) : '', splitNextTime(record.nextAction).time, splitNextTime(record.nextAction).base].filter(Boolean).join(' ') : ''
   const seenTime = splitNextTime(seen.text).time
   const late = seen.date !== '' && seen.date < today
   // 말로 고른 채 연 창이라도 이 약속에 없는 고르기면(혼자 하는 일의 '못 만났어요') 고르지 않은 채로
   // D-1063 적다 만 말이 있으면 '했어요' 를 고른 그 자리로 — 아무것도 안 고른 창이 열리면 적던 것이 사라진 줄 안다
-  const [outcome, setOutcome] = useState<ApptOutcome | null>(initial && apptOutcomes(seen.text).includes(initial) ? initial : draft.trim() ? 'done' : null)
+  const [outcome, setOutcome] = useState<ApptOutcome | null>(initial && apptOutcomes(seen.text, loose).includes(initial) ? initial : draft.trim() ? 'done' : null)
   const [memo, setMemoState] = useState(draft)
   const setMemo = (v: string) => {
     setMemoState(v)
@@ -94,6 +99,9 @@ export function ApptResultSheet({
   const [stage] = useState(() => apptStageOf(record, seen.text))
   const [move, setMove] = useState(() => stage?.sure ?? false)
   const [busy, setBusy] = useState(false)
+  // D-1134 이름만으로는 이 고객과 만난 것인지 모르는 약속('농협 방문 · 부장님 미팅') — 드릴 글은 켰을 때만
+  const [letter, setLetter] = useState(false)
+  const unsure = !!missKindOf(name) && !metSure(name, record)
 
   // 다음 약속 — 들은 말에 날짜가 있으면 저절로 펼쳐 채운다. 사람이 한 번 만지면 그대로 둔다
   const [nextSet, setNextSet] = useState<{ on: boolean; text: string; time: string; date: string } | null>(null)
@@ -101,7 +109,7 @@ export function ApptResultSheet({
   const [toM1, setToM1] = useState(true)
 
   // D-1027 못 닿았을 때 — 앞서 몇 번 못 닿았는지 · 다시 걸 날(많이 못 닿았을수록 띄워 둔다)
-  const outcomes = apptOutcomes(seen.text)
+  const outcomes = apptOutcomes(seen.text, loose)
   const missKind = missKindOf(name) ?? 'call'
   // 업무 일기에 적은 통화가 있으면 횟수는 그 뒤부터 — 읽는 동안에는 업체 기록만으로
   const [touch, setTouch] = useState<ContactTouch | undefined>(undefined)
@@ -160,7 +168,7 @@ export function ApptResultSheet({
   const docsOn = docsPick ?? docsSure
   const setDocsOn = (on: boolean) => setDocsSet({ of: docsOf, on })
   const read = heard.next ? { on: true, ...(({ base, time }) => ({ text: base, time }))(splitNextTime(heard.next.text)), date: heard.next.date } : null
-  const next = nextSet ?? read ?? { on: false, text: '', time: '', date: '' }
+  const next = nextSet ?? (kept ? null : read) ?? { on: false, text: '', time: '', date: '' }
   const patchNext = (p: Partial<typeof next>) => setNextSet({ ...next, ...p })
   /** 옮긴 뒤 단계에 맞는 '자주 쓰는 말'(1차를 마쳤으면 '자료 받기 · 2차 미팅') */
   const suggestFor = useMemo(() => (outcome === 'done' && stage?.canMove && move ? withSalesStage(record, stage.to) : record), [outcome, stage, move, record])
@@ -170,7 +178,7 @@ export function ApptResultSheet({
   const past = (d: string) => d !== '' && d < today
   const movedText = joinNextTime(moved.text.trim() || name, moved.time)
   const sameMove = moved.date === seen.date && movedText === seen.text
-  const blocked = !outcome || busy || (outcome === 'moved' ? !moved.date || past(moved.date) || sameMove : outcome === 'missed' ? !retry.date || past(retry.date) : past(next.on ? next.date : ''))
+  const blocked = !outcome || busy || (outcome === 'moved' ? !moved.date || past(moved.date) || sameMove : outcome === 'missed' ? !kept && (!retry.date || past(retry.date)) : past(next.on ? next.date : ''))
   const noted = !!stage && (stage.sure || (stage.canMove && move))
   // D-1063 들은 말에 '계약하기로' 가 있으면 저장하고 바로 계약 완료 창으로(앞날의 계약이면 꺼 둔 채)
   const deal = useMemo(() => (outcome === 'done' && onContract && contractReachable(record) ? contractSaid(said) : null), [outcome, said, record, onContract])
@@ -180,19 +188,20 @@ export function ApptResultSheet({
   const save = async (text: string) => {
     if (!outcome || blocked) return
     // 듣던 마지막 말이 방금 굳었으면 그 말에서 다시 읽는다(사람이 고친 다음 약속은 그대로)
-    const last = outcome === 'done' && !nextSet ? apptHeard(text, record, today, met).next : null
+    const last = outcome === 'done' && !nextSet && !kept ? apptHeard(text, record, today, met).next : null
     setBusy(true)
     try {
       const ok = await onSave({
         outcome,
         memo: outcome === 'done' ? text : why,
         doneOn,
-        next: outcome === 'moved' ? { text: movedText, date: moved.date } : outcome === 'missed' ? { text: joinNextTime(missNextText(name, missKind), retry.time), date: retry.date } : nextFilled ? { text: joinNextTime(next.text.trim() || name, next.time), date: next.date } : last,
+        next: outcome === 'moved' ? { text: movedText, date: moved.date } : outcome === 'missed' ? (kept ? null : { text: joinNextTime(loose ? '다시 전화' : missNextText(name, missKind), retry.time), date: retry.date }) : nextFilled ? { text: joinNextTime(next.text.trim() || name, next.time), date: next.date } : last,
         heard: heardOn,
         replace: replaceOn,
         docs: docsPick ?? readDocs(text).every((d) => d.sure),
         move: !!stage?.canMove && move,
         toM1: firstMeeting && toM1,
+        letter: unsure && letter,
       })
       if (ok) {
         const agreed = dealOn ? (contractSaid(text) ?? deal) : null
@@ -228,7 +237,7 @@ export function ApptResultSheet({
     <Modal
       open
       size="md"
-      title={`${record.companyName} — 약속 결과`}
+      title={`${record.companyName} — ${loose ? '통화 결과' : '약속 결과'}`}
       // 저장하는 동안에는 닫지 않는다 — 닫힌 뒤 저장이 실패하면 적은 말이 사라진다
       onClose={() => {
         if (busy) return
@@ -268,7 +277,7 @@ export function ApptResultSheet({
           )}
         </p>
         {isFirstCall(seen.text) && <LeftWordsLine record={record} max={90} />}
-        <div ref={group} role="radiogroup" aria-label="약속 결과" onKeyDown={onArrow} className={`grid gap-1 rounded-(--radius-control) bg-slate-100 p-1 ${outcomes.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
+        <div ref={group} role="radiogroup" aria-label={loose ? '통화 결과' : '약속 결과'} onKeyDown={onArrow} className={`grid gap-1 rounded-(--radius-control) bg-slate-100 p-1 ${outcomes.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : outcomes.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
           {outcomes.map((o, i) => (
             <button
               key={o}
@@ -281,7 +290,7 @@ export function ApptResultSheet({
               data-outcome={o}
               className={`tap t-body min-h-11 rounded-(--radius-control) px-1.5 py-2 leading-snug font-semibold break-keep ${outcome === o ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-300' : 'text-slate-600 hover:bg-white/60'}`}
             >
-              {apptOutcomeLabel(o, seen.text)}
+              {loose && o === 'done' ? '통화했어요' : apptOutcomeLabel(o, seen.text)}
             </button>
           ))}
         </div>
@@ -340,6 +349,11 @@ export function ApptResultSheet({
                 {missWord(missed.n, missKind)} · 마지막 {apptMd(missed.day)}
               </p>
             )}
+            {kept ? (
+              <p className="t-sub break-keep text-slate-700" data-testid="appt-kept">
+                다음 약속({keptWord})은 그대로 둬요
+              </p>
+            ) : (
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="다시 걸 날">
               <span className="t-sub mr-1 font-semibold text-slate-700">다시 걸 날</span>
               {[today, ...retryDays(today)].map((d) => (
@@ -392,7 +406,8 @@ export function ApptResultSheet({
                 ))}
               </select>
             </div>
-            {past(retry.date) && <p className="t-sub text-danger-700">지난 날이에요 — 다시 걸 날을 골라 주세요</p>}
+            )}
+            {!kept && past(retry.date) && <p className="t-sub text-danger-700">지난 날이에요 — 다시 걸 날을 골라 주세요</p>}
             <div className="flex flex-col gap-1">
               <div className="flex min-h-10 items-center justify-between gap-2">
                 <span className="t-sub font-semibold text-slate-700">남길 문자(선택)</span>
@@ -454,6 +469,7 @@ export function ApptResultSheet({
         {outcome === 'done' && docs.length > 0 && check(docsOn, setDocsOn, 'appt-docs', <>받을 서류로 적기 — <strong className="font-semibold">{docs.slice(0, 3).map((d) => `${d.name}${d.due ? `(${apptMd(d.due)}까지)` : ''}`).join(' · ')}</strong>{docs.length > 3 ? ` 외 ${docs.length - 3}` : ''}{docsSure ? '' : ' · 맞으면 켜 주세요'}</>)}
         {outcome === 'done' && stage?.canMove && check(move, setMove, 'appt-move', <>영업 단계를 <strong className="font-semibold">{stage.label}</strong>{particle(stage.label, '으로/로')} 옮기기</>)}
 
+        {outcome === 'done' && unsure && check(letter, setLetter, 'appt-letter', <>저장하고 이 고객께 드릴 <strong className="font-semibold">감사 글</strong> 보기</>)}
         {deal && check(dealOn, setDealPick, 'appt-contract', <>저장하고 <strong className="font-semibold">계약 완료 창</strong> 열기{contractSaidText(deal) ? ` — ${contractSaidText(deal)}` : ''}{deal.later ? ' · 계약했으면 켜 주세요' : ''}</>)}
 
         {(outcome === 'done' || outcome === 'canceled') && (
@@ -461,12 +477,17 @@ export function ApptResultSheet({
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="다음 약속">
               <span className="t-sub mr-1 font-semibold text-slate-700">다음 약속</span>
               <button type="button" aria-pressed={!next.on} onClick={() => patchNext({ on: false })} data-testid="appt-next-off" className={chip(!next.on)}>
-                안 정함
+                {kept ? '지금 약속 그대로' : '안 정함'}
               </button>
-              <button type="button" aria-pressed={next.on} onClick={() => patchNext({ on: true, text: next.text || (outcome === 'canceled' ? name : ''), time: next.time || (outcome === 'canceled' ? seenTime : '') })} data-testid="appt-next-on" className={chip(next.on)}>
-                정하기
+              <button type="button" aria-pressed={next.on} onClick={() => kept && read && !nextSet ? setNextSet({ ...read }) : patchNext({ on: true, text: next.text || (outcome === 'canceled' ? name : ''), time: next.time || (outcome === 'canceled' ? seenTime : '') })} data-testid="appt-next-on" className={chip(next.on)}>
+                {kept ? '바꾸기' : '정하기'}
               </button>
             </div>
+            {kept && !next.on && (
+              <p className="t-sub break-keep text-slate-700" data-testid="appt-kept">
+                {keptWord}
+              </p>
+            )}
             {/* 들은 말에서 읽은 날짜는 한 줄로 — 맞으면 그대로 저장 · 다르면 [고치기] */}
             {read && !nextSet && (
               <div className="flex flex-wrap items-center gap-x-2 rounded-(--radius-control) border border-slate-200 px-3 py-1" data-testid="appt-next-read">
@@ -478,7 +499,7 @@ export function ApptResultSheet({
                   {read.text || name} <span className="text-slate-500">— 들은 말에서 읽었어요</span>
                 </span>
                 <button type="button" onClick={() => setNextSet({ ...read })} data-testid="appt-next-fix" className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline">
-                  고치기
+                  {kept ? '이 날로 바꾸기' : '고치기'}
                 </button>
               </div>
             )}

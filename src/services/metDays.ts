@@ -62,7 +62,7 @@ export function metOf(e: Pick<JournalEntry, 'content' | 'serviceKey' | 'entryTyp
 
 /** 마지막으로 만난 날(오늘까지) — 미팅 기록 · '했어요' 로 닫은 만나는 약속 · 업무 일기. meets 는 업무 일기에서 읽은 만난 날들 */
 export function lastMetOn(record: Pick<ClientOpsRecord, 'sales' | 'activity'>, today: string, meets: readonly { on: string; name: string }[] = []): string {
-  const days = (record.sales?.meetings ?? []).map((m) => dayOf(m.at))
+  const days = (record.sales?.meetings ?? []).filter((m) => !m.name || (isVisit(m.name) && metThem(m.name))).map((m) => dayOf(m.at))
   for (const a of record.activity) {
     const m = a.kind === 'appt' ? /^약속 · (\d{1,2})\/(\d{1,2}) (.+) — 했어요$/.exec(a.text) : null
     const at = m ? dayOf(a.at) : ''

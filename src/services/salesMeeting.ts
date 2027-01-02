@@ -202,6 +202,8 @@ export interface MeetingRecordOptions {
   round: 1 | 2 | 3
   /** D-171: 클로징 미팅의 실제 차수(4 · 5차) — round 3 일 때만 */
   roundNo?: number
+  /** D-1134 닫은 약속의 이름 */
+  name?: string
   text: string
   analysis: TranscriptAnalysis
   /** 다음 할 일 · 날짜 — 비우면 그대로 둔다 */
@@ -219,6 +221,7 @@ export function withMeetingNote(record: ClientOpsRecord, opts: MeetingRecordOpti
     at,
     round: opts.round,
     ...(opts.round === 3 && opts.roundNo && opts.roundNo > 3 ? { roundNo: opts.roundNo } : {}),
+    ...(opts.name?.trim() ? { name: opts.name.trim().slice(0, 80) } : {}),
     text: opts.text.trim(),
     reaction: opts.analysis.reaction,
     issues: opts.analysis.issues,

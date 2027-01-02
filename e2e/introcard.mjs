@@ -112,6 +112,12 @@ const clip = (p) => p.evaluate(() => navigator.clipboard.readText())
   await t('intro-line').fill('승인율 98% 정책자금')
   await settle(100)
   check('A10 결과를 약속하는 말은 보내기 전에 알린다', (await t('intro-doubt').innerText()).includes('승인율 98%'))
+  // 적다가 잘못 닫아도
+  await page.keyboard.press('Escape')
+  await settle()
+  await go('/me?intro=1')
+  await t('intro-line').waitFor()
+  check('A10b 닫았다 다시 열어도 고치던 글 그대로', (await t('intro-sheet').getAttribute('data-step')) === 'edit' && (await t('intro-line').inputValue()) === '승인율 98% 정책자금', await t('intro-line').inputValue())
   // 저장이 실패하면
   await page.evaluate(() => {
     const real = Storage.prototype.setItem

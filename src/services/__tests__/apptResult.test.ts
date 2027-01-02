@@ -487,5 +487,37 @@ check('AV-11c 다녀왔지만 못 만났다 → "못 만났어요" 를 고른 �
     [open('새봄푸드 전화했는데 통화 못 했어'), open('새봄푸드 안 받으셔서 통화를 못 했어'), todo('한솔테크 전화했는데 통화 못 했어'), todo('한솔테크 전화했는데 통화 못 했어 내일 다시 걸게')])
 }
 
+// ------------- D-1136 약속에 없던 통화 -------------
+{
+  const CALL = '2026-09-05T02:10:00.000Z'
+  const ahead = mk('k1', '한빛정밀', { status: 'active', nextAction: '중간 점검 방문 · 오후 2시', nextActionDueDate: '2026-09-09', employeeCount: '10' })
+  const seen = { text: '통화', date: T, missId: '', call: CALL }
+  check('CB1 약속에 없던 통화에는 두 가지만', apptOutcomes('통화', true).join() === 'done,missed')
+  const p1 = withApptResult(ahead, input({ memo: '직원이 12명으로 늘었대요' }), { today: T, at: CALL, call: CALL })
+  check('CB2 통화했어요 — 적어 둔 방문 약속은 그대로 · 들은 숫자는 적힌다', p1.next.nextAction === ahead.nextAction && p1.next.nextActionDueDate === '2026-09-09' && /12/.test(p1.next.employeeCount) && p1.journal?.entryType === 'call' && /^통화 — 했어요/.test(p1.journal.content), p1)
+  check('CB3 활동 기록은 통화로 · 전화 단추를 누른 때', p1.next.activity?.some((a) => a.kind === 'appt' && a.text === '약속 · 9/5 통화 — 했어요' && a.at === CALL) === true, p1.next.activity)
+  const p2 = withApptResult(ahead, input({ memo: '', next: { text: '방문 · 오전 10시', date: '2026-09-15' } }), { today: T, at: CALL, call: CALL })
+  check('CB4 바꾸겠다고 고르면 그 날로', p2.next.nextActionDueDate === '2026-09-15' && p2.next.nextAction === '방문 · 오전 10시', p2.next.nextAction)
+  const p3 = withApptResult(ahead, input({ outcome: 'missed' }), { today: T, at: CALL, call: CALL })
+  check('CB5 안 받으셨어요 — 약속은 그대로 · 못 닿은 것만', p3.next.nextAction === ahead.nextAction && p3.next.nextActionDueDate === '2026-09-09' && p3.journal === null && missesOf(p3.next).n === 1 && /다음 약속은 그대로/.test(p3.done), p3)
+  const bare = mk('k2', '새벽공방', { status: 'waiting', nextAction: '', nextActionDueDate: '' })
+  const p4 = withApptResult(bare, input({ outcome: 'missed' }), { today: T, at: CALL, call: CALL })
+  check('CB6 약속이 없던 업체면 다시 걸 날이 생긴다', p4.next.nextAction === '다시 전화' && p4.next.nextActionDueDate > T, [p4.next.nextAction, p4.next.nextActionDueDate])
+
+  writeJson(STORAGE_KEYS.operationsClients, [ahead])
+  writeJson(STORAGE_KEYS.opsJournalEntries, [])
+  const go = (i: Partial<ApptInput>) => saveApptResult({ workspaceId: null, userId: null, clientId: 'k1', seen, input: input(i), today: T, at: '2026-09-05T02:30:00.000Z' })
+  const [a, b] = await Promise.all([go({ memo: '대표님이 청년 2명 뽑으신대요' }), go({ memo: '대표님이 청년 2명 뽑으신대요' })])
+  const now = (await listClients(null))[0]
+  const notes = await listJournal(null)
+  check('CB7 두 번 눌러도 한 번 — 둘째는 이미 적은 통화', a.kind === 'saved' && b.kind === 'already' && (now.activity ?? []).filter((x) => /통화 — 했어요/.test(x.text)).length === 1 && notes.length === 1, { a: a.kind, b: b.kind, n: notes.length, act: now.activity })
+  if (a.kind === 'saved') await a.undo()
+  const back = (await listClients(null))[0]
+  check('CB8 되돌리면 그 통화만 — 약속은 그대로', !(back.activity ?? []).some((x) => /통화 — 했어요/.test(x.text)) && back.nextAction === ahead.nextAction && (await listJournal(null)).length === 0, back.activity)
+  const miss = await go({ outcome: 'missed' })
+  const again = await go({ outcome: 'missed' })
+  check('CB9 안 받으신 것도 한 번만', miss.kind === 'saved' && again.kind === 'already' && missesOf((await listClients(null))[0]).n === 1, [miss.kind, again.kind])
+}
+
 console.log(`\napptResult: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

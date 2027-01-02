@@ -1681,7 +1681,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               )}
             </div>
             <p className="t-sub mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-500">
-              <PhoneLink phone={record.contactPhone} />
+              <PhoneLink phone={record.contactPhone} clientId={record.id} />
               {record.contactName && <span>{record.contactName}</span>}
               {/* D-627 글자 수 한도 — 계약 기간 · 고객 플랫폼 연결은 머리에서 뺐다(개요 '업체 기록' 의 계약 · 고객 플랫폼 탭에 그대로) */}
             </p>

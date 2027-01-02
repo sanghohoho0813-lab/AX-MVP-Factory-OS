@@ -48,7 +48,7 @@ export interface CommandResult {
   /** D-768 이렇게 말해 보세요 — 누르면 질문칸에 들어가는 말 */
   says?: string[]
   /** D-767 전화 걸기 단추(업체 한 줄 — 숫자만) */
-  call?: { label: string; tel: string }
+  call?: { label: string; tel: string; /** D-1136 걸고 돌아오면 결과를 물을 업체 */ clientId?: string }
   /** D-771 한 번 더 누를 것 */
   actions?: CommandAction[]
   /** AI 에게 그대로 넘길 규칙 계산 결과(설명용) — 숫자를 바꾸지 말라는 말과 함께 보낸다 */
@@ -105,7 +105,7 @@ export function commandOf(v: unknown): CommandResult | null {
       .slice(0, 4)
       .map((x) => ({ label: s(x.label, 40), path: s(x.path, 600) })),
     ...(Array.isArray(r.says) ? { says: arr(r.says).map((x) => s(x, 80)).filter(Boolean).slice(0, 36) } : {}),
-    ...(r.call && typeof r.call === 'object' && /^\+?\d{7,15}$/.test(String((r.call as Record<string, unknown>).tel ?? '')) ? { call: { label: s((r.call as Record<string, unknown>).label, 20) || '전화 걸기', tel: String((r.call as Record<string, unknown>).tel) } } : {}),
+    ...(r.call && typeof r.call === 'object' && /^\+?\d{7,15}$/.test(String((r.call as Record<string, unknown>).tel ?? '')) ? { call: { label: s((r.call as Record<string, unknown>).label, 20) || '전화 걸기', tel: String((r.call as Record<string, unknown>).tel), ...(typeof (r.call as Record<string, unknown>).clientId === 'string' ? { clientId: s((r.call as Record<string, unknown>).clientId, 80) } : {}) } } : {}),
     aiText: s(r.aiText, 8000),
   }
 }

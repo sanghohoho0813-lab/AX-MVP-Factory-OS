@@ -325,7 +325,7 @@ export function ClientBoardCard({
             )}
             {/* D-159: 진행률(%)은 뺐다 — 대표: 몇 % 진행됐는지는 의미가 없다 */}
             {/* D-524 고객 관리 카드에서도 바로 전화(D-125 — 업체가 나오는 줄마다) — 휴대폰: 고객 → 전화 두 번. 번호가 없으면 단추 없음 */}
-            <CallButton phone={record.contactPhone.trim() || record.companyPhone.trim()} name={record.companyName} />
+            <CallButton phone={record.contactPhone.trim() || record.companyPhone.trim()} name={record.companyName} clientId={record.id} />
             {/* D-627 펼치기 — 글자 없이 화살표 하나(읽는 기계에는 '펼쳐보기') */}
             <button
               type="button"

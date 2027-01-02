@@ -112,7 +112,7 @@ function normalizeMeetings(list: unknown[]): SalesMeetingNote[] {
     const round = m.round === 2 || m.round === 3 ? m.round : 1
     // D-171: 클로징 미팅의 실제 차수(4 · 5차) — 있을 때만
     const roundNo = round === 3 && typeof m.roundNo === 'number' && m.roundNo >= 4 && m.roundNo <= 5 ? Math.floor(m.roundNo) : undefined
-    out.push({ id: m.id, at: m.at, round, ...(roundNo ? { roundNo } : {}), text: str(m.text), reaction: str(m.reaction), issues: strList(m.issues), hesitant: strList(m.hesitant), nextDocs: strList(m.nextDocs) })
+    out.push({ id: m.id, at: m.at, round, ...(roundNo ? { roundNo } : {}), ...(typeof m.name === 'string' && m.name.trim() ? { name: m.name.trim().slice(0, 80) } : {}), text: str(m.text), reaction: str(m.reaction), issues: strList(m.issues), hesitant: strList(m.hesitant), nextDocs: strList(m.nextDocs) })
   }
   return out.slice(0, MEETING_LIMIT)
 }

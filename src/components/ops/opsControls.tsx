@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { WonInput } from '../ui/WonInput'
 import { wonOf } from '../../lib/format'
 import { useBackToClose } from '../../lib/backToClose'
+import { noteCall } from '../../lib/callBack'
 
 /** 저장 상태 표시 — 자동 저장이 실제로 됐는지 눈으로 확인시켜 준다 */
 export function SavedBadge({ savedAt }: { savedAt: number | null }) {
@@ -270,11 +271,12 @@ export function MessageModal({
 }
 
 /** 전화번호 — 누르면 걸기, 길게 보이지 않게 */
-export function PhoneLink({ phone }: { phone: string }) {
+export function PhoneLink({ phone, clientId }: { phone: string; /** D-1136 걸고 돌아오면 결과를 물을 업체 */ clientId?: string }) {
   if (!phone.trim()) return <span className="text-slate-400">—</span>
   return (
     <a
       href={`tel:${phone.replace(/[^0-9+]/g, '')}`}
+      onClick={() => noteCall(clientId)}
       className="tap inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
     >
       <Phone aria-hidden="true" className="size-3.5" />
@@ -291,12 +293,13 @@ export function PhoneLink({ phone }: { phone: string }) {
  * 전화 단추 (D-125) — 업체가 나오는 줄마다 누르면 바로 전화. 번호가 없으면 아무것도 그리지 않는다.
  * 44px 둥근 단추(휴대폰 손가락 크기).
  */
-export function CallButton({ phone, name }: { phone: string; name: string }) {
+export function CallButton({ phone, name, clientId }: { phone: string; name: string; /** D-1136 걸고 돌아오면 결과를 물을 업체 */ clientId?: string }) {
   const digits = phone.replace(/[^0-9+]/g, '')
   if (digits.length < 7) return null
   return (
     <a
       href={`tel:${digits}`}
+      onClick={() => noteCall(clientId)}
       aria-label={`${name} 전화 ${phone}`}
       title={`전화 ${phone}`}
       data-testid="call-button"

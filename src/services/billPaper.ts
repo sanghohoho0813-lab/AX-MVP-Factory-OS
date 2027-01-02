@@ -416,7 +416,7 @@ export function wrapText(s: string, size: number, width: number, max: number): s
   flush()
   if (out.length <= max) return out
   const kept = out.slice(0, max)
-  while (textWidth(`${kept[max - 1]}…`, size) > width) kept[max - 1] = kept[max - 1].slice(0, -1)
+  while (textWidth(`${kept[max - 1]}…`, size) > width) kept[max - 1] = [...kept[max - 1]].slice(0, -1).join('')
   kept[max - 1] += '…'
   return kept
 }

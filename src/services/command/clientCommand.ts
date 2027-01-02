@@ -10,6 +10,7 @@
  * 전문 모듈 판정은 고객 계정(기본 OS)에 닫는다(길잡이가 막는다 — D-563).
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { MET_DAYS, metList } from '../metLetter'
 import { isGrantApp, isGrantBookmark, serviceStateOf } from '../../types/clientOps'
 import { applyRunText, applyStage } from '../grants/grantApply'
 import { sayName } from '../sayName'
@@ -510,7 +511,7 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
     heard: [ask.heard],
     rows: rows.slice(0, 20),
     ...(notes.length ? { notes } : {}),
-    ...(call ? { call: { label: '전화 걸기', tel: call } } : {}),
+    ...(call ? { call: { label: '전화 걸기', tel: call, clientId: record.id } } : {}),
     links: [{ label: tab === 'docs' ? '서류함 열기' : tab === 'fees' ? '돈 탭 열기' : tab === 'work' ? '업무 탭 열기' : '업체 화면 열기', path: `/ops/clients/${encodeURIComponent(record.id)}${tab ? `?tab=${tab}` : ''}` }],
     aiText: '',
   }
@@ -587,12 +588,14 @@ export function clientTextResult(ask: Extract<ClientAsk, { kind: 'text' }>, reco
     if (body) texts.push({ title: `서류 ${Math.min(labels.length, 10)}가지 부탁`, body, tag: '서류 요청' })
   }
   const met = ask.kinds.includes('met')
+  // 결과는 남겼는데 약속 이름만으로는 이 고객과 만난 것인지 몰라 글을 만들지 않았다
+  const unsure = met && metList(record, today, true).some((x) => Date.parse(today) - Date.parse(x.on) <= MET_DAYS * 86_400_000) && !metList(record, today).some((x) => Date.parse(today) - Date.parse(x.on) <= MET_DAYS * 86_400_000)
   const client = { label: '업체 화면 열기', path: `/ops/clients/${encodeURIComponent(record.id)}` }
   if (!texts.length) {
     return {
       kind: 'client-text',
       ok: false,
-      title: met ? `${name}에 지금 드릴 만난 뒤 글이 없어요 — 약속 결과를 [했어요] 로 남기면 사흘 동안 나와요` : ask.kinds.includes('docs') ? `${josa(name, '은/는')} 지금 부탁할 서류가 없어요` : `${name}에 지금 보낼 안내가 없어요 — 약속 전날 · 서류를 부탁한 지 3일 · 받을 날 즈음에 저절로 생겨요`,
+      title: unsure ? `${name} — 약속 이름만으로는 이 고객과 만나신 것인지 몰라 글을 만들지 않았어요. 결과를 남길 때 [감사 글 보기] 를 켜면 나와요` : met ? `${name}에 지금 드릴 만난 뒤 글이 없어요 — 약속 결과를 [했어요] 로 남기면 사흘 동안 나와요` : ask.kinds.includes('docs') ? `${josa(name, '은/는')} 지금 부탁할 서류가 없어요` : `${name}에 지금 보낼 안내가 없어요 — 약속 전날 · 서류를 부탁한 지 3일 · 받을 날 즈음에 저절로 생겨요`,
       heard: [ask.heard],
       rows: [],
       links: [client],

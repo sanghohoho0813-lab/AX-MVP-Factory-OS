@@ -223,6 +223,7 @@
     "qa:fix": "node e2e/fix.mjs",
     "qa:steps": "node e2e/steps.mjs",
     "qa:gate": "node e2e/gate.mjs",
+    "qa:callback": "node e2e/callback.mjs",
     "qa:introcard": "node e2e/introcard.mjs",
     "qa:metletter": "node e2e/metletter.mjs",
     "qa:caresay": "node e2e/caresay.mjs",

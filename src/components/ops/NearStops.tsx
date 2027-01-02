@@ -133,7 +133,7 @@ export function NearStops({ workspaceId, place, clientId, day, today, readOnly =
               {text}
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <CallButton phone={r.contactPhone} name={r.companyName} />
+              <CallButton phone={r.contactPhone} name={r.companyName} clientId={r.id} />
               <SmsButton phone={r.contactPhone} text={text} name={r.companyName} testId="near-sms" />
               <Button variant="secondary" data-testid="near-copy" onClick={() => void copyText(text).then((ok) => showToast(ok ? '복사했어요 — 카톡이나 문자에 붙여 보내세요' : '복사하지 못했어요 — 글을 길게 눌러 복사해 주세요'))}>
                 <Copy aria-hidden="true" className="size-4" /> 복사

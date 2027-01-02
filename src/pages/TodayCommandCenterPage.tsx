@@ -1320,7 +1320,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                               </Link>
                             )}
                             {/* D-125: 약속 줄에서 바로 전화 */}
-                            <CallButton phone={phoneOf(e.clientId)} name={e.clientName} />
+                            <CallButton phone={phoneOf(e.clientId)} name={e.clientName} clientId={e.clientId} />
                           </span>
                           <FromLine from={fromOf.get(e.clientId)} className="basis-full" />
                           <SaidLine said={saidOf.get(e.clientId)} max={90} className="basis-full pb-1" />

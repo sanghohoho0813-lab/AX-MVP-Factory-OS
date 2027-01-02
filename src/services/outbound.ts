@@ -58,7 +58,7 @@ import { officerLetter } from './officerLetter'
 import { keepLetter } from './keepRights'
 import { staffLetter, staffWaited } from './staffSteps'
 import { lateLetter } from './workPromise'
-import { MET_DAYS, docSay, lastMet, metLetter, promisedAt } from './metLetter'
+import { docSay, lastMet, metLetter, metToTell, promisedAt } from './metLetter'
 import { josa } from '../lib/josa'
 import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS } from './noticeShape'
 
@@ -1229,12 +1229,13 @@ const metSentWithin = (record: ClientOpsRecord, today: string, days: number): bo
   Object.entries(record.notices ?? {}).some(([k, sent]) => k.startsWith('met:') && DAY.test(sent) && daysBetween(sent, today) >= 0 && daysBetween(sent, today) < days)
 
 /** D-1134 만난 뒤 한 통(services/metLetter) — 보류 · 이탈로 옮긴 곳에는 내지 않는다 */
-export function metNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
+export function metNotice(record: ClientOpsRecord, today: string, sender: string, /** 약속 이름으로는 모르지만 사람이 이 고객께 드리겠다고 켰다 */ any = false): OutboundNotice | null {
   if (record.archivedAt || leftAs(record) || (contractStageOf(record.status) === 'pre' && (record.sales?.stage === 'hold' || record.sales?.stage === 'lost'))) return null
-  const met = lastMet(record, today)
-  if (!met || daysBetween(met.on, today) > MET_DAYS) return null
-  // D-1028 계약 첫 안내를 드릴 때면 그 글에 맡긴다(계약한 날 두 통이 가지 않게)
+  const met = metToTell(record, today, any)
+  if (!met) return null
+  // D-1028 계약 첫 안내를 드릴 때면 그 글에 맡긴다 · 그 만남 뒤에 첫 안내를 드렸으면 그걸로 됐다(계약한 날 두 통이 가지 않게)
   if (startNotice(record, today, sender, '', false)) return null
+  if (Object.entries(record.notices ?? {}).some(([k, v]) => k.startsWith('start:') && v >= met.on)) return null
   const uploaded = waitingUploads(record.id) > 0
   // 오늘 '잘 받았습니다' 를 드릴 것이 있으면 이 글에 같이 — 남은 서류를 두 글에서 따로 부탁하지 않는다
   const got = uploaded ? undefined : gotNotices(record, today, sender)[0]
@@ -1245,7 +1246,7 @@ export function metNotice(record: ClientOpsRecord, today: string, sender: string
   const older = openRequests(record)
     .filter((r) => again.includes(r.id))
     .flatMap((r) => requestProgress(record, r, today).pending.map((x) => docSay(x.item.label)))
-  const l = metLetter(record, today, { older: [...new Set(older)], uploaded, got: got?.piece?.lines })
+  const l = metLetter(record, today, { older: [...new Set(older)], uploaded, got: got?.piece?.lines, any })
   if (!l) return null
   const ids = [...l.told, ...(gotMark ? [gotMark.id, ...(gotMark.more?.ids ?? [])] : [])]
   const resend = gotMark ? [gotMark.resendReqId, ...(gotMark.more?.resend ?? [])].filter((x): x is string => !!x) : again

@@ -17,6 +17,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 const { emptyBrand } = await import('../brandProfile')
 const { INTRO_W, buildIntro, introDoubts, introFrom, introReady, introSvg, introText, loadIntro, normalizeIntro, saveIntro, splitItems } = await import('../introCard')
 const { qrMatrix, qrPath } = await import('../../lib/qr')
+const { svgSrc } = await import('../../lib/svgPng')
 const { normalizeClientOps } = await import('../clientOpsService')
 const { pickTrack, trackItems } = await import('../trackRecord')
 const { pickVoices, voiceKey } = await import('../clientReviews')
@@ -77,6 +78,28 @@ check('IC11 처음에는 없다', (await loadIntro(null)) === null)
 await saveIntro(null, picked)
 check('IC12 다시 읽으면 그대로', JSON.stringify(await loadIntro(null)) === JSON.stringify(normalizeIntro(picked)), await loadIntro(null))
 check('IC13 이상한 값은 다듬는다', JSON.stringify(normalizeIntro({ line: 3, does: ['가', '가', ' 나  다 ', 5], phone: false })) === JSON.stringify({ line: '', does: ['가', '나 다'], who: '', career: [], track: [], voices: [], phone: false, link: true }), normalizeIntro({ line: 3, does: ['가', '가', ' 나  다 ', 5], phone: false }))
+
+/* 독립 검토에서 나온 것 */
+{
+  const d = (line: string) => ({ line, does: [], who: '', career: [], track: [], voices: [], phone: true, link: true })
+  for (const x of ['승인율 95%', '고용지원금 대행', '고용지원금 신청해 드립니다', '정책자금 받게 해 드립니다', '사업계획서 작성 대행', '사업계획서 대신 씁니다', '사업계획서 써 드립니다', '특허 출원 대행', '승인 확정', '전액 환급', '안 되면 환불', '거절된 회사도 가능', '대출 중개', '업계 최고', '반드시 됩니다', '100% 승인', '세금 신고 대행'])
+    check(`IR1 약속 · 대행으로 읽히는 말을 알린다(${x})`, introDoubts(d(x)).length === 1)
+  for (const x of ['보장성 보험 정리', '퇴직금 보장 설계', '산재 보장 상담', '무조건 친절하게', '만족도 100%', '결과를 보장하지 않습니다', '신청 대행은 하지 않습니다', '정책자금 신청 준비를 돕습니다', '직원 뽑을 때 받는 지원금 확인', '서류부터 사후관리까지 한 사람이 챙깁니다', '벤처기업 확인 준비'])
+    check(`IR2 괜찮은 말은 알리지 않는다(${x})`, introDoubts(d(x)).length === 0)
+  const long = '정말 큰 도움이 됐어요 😊 '.repeat(30)
+  const doc = buildIntro({ ...d(long.slice(0, 200)), does: ['😊'.repeat(60)] }, { name: '김하늘', company: '', phone: '', link: '' }, { track: [], voices: [{ text: long, who: '충북 식품 제조 회사 대표님' }] })
+  let bad = ''
+  for (let n = 100; n < 260; n += 1) {
+    try {
+      svgSrc(introSvg({ ...doc, voices: [{ text: long.slice(0, n), who: '대표님' }] }).svg)
+    } catch (e) {
+      bad = `${n} ${String(e)}`
+    }
+  }
+  check('IR3 그림 문자가 줄임 자리에 걸려도 그림이 나온다', bad === '', bad)
+  const from = introFrom({ ...emptyBrand(), intro: '안녕하세요. 제조업 대표님을 돕습니다', specialties: '정책자금', industry: '', audience: '', facts: '은행 기업대출 15년\n상담 120곳(대외비)\n수수료 5%는 말하지 말 것' } as Parameters<typeof introFrom>[0])
+  check('IR4 나만 볼 것 · 인사말은 옮기지 않는다', from.career.join() === '은행 기업대출 15년' && from.line === '제조업 대표님을 돕습니다', from)
+}
 
 console.log(`test:introcard — ${pass} pass · ${fail} fail`)
 if (fail) process.exit(1)

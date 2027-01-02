@@ -28,6 +28,8 @@ import { JobDock } from './JobDock'
 import { subscribeWeekRunLoaded, weekRunLoaded } from '../../services/marketing/weekRunFlag'
 
 // D-479 1주일치를 실제로 돌렸을 때만 진행 표시 부품을 받아 온다(첫 접속에 1주일치 · AI 지시문 · 판정 엔진을 함께 받지 않게)
+// D-1136 전화하고 돌아왔을 때만 받는다
+const CallBackHost = lazy(() => import('../ops/CallBackHost').then((m) => ({ default: m.CallBackHost })))
 const WeekRunDock = lazy(() => import('./WeekRunDock').then((m) => ({ default: m.WeekRunDock })))
 import { BackToCloseGuard } from '../../lib/backToClose'
 import { useScrollMemory } from '../../lib/scrollMemory'
@@ -57,6 +59,7 @@ import { useAiAssistAccess } from '../../auth/ownerAiAccess'
 import { setAllowedProviders, setCheapOnly } from '../../services/aiAssist/store'
 import { setFailReportOn } from '../../services/aiAssist/failReport'
 import { useNotifier } from './useNotifier'
+import { useCallBack } from './useCallBack'
 
 function PilotRouteGuard({ pathname, children }: { pathname: string; children: React.ReactNode }) {
   const pilot = useIsPilot()
@@ -165,6 +168,8 @@ export function AppShell() {
   }, [brandWorkspace])
   // D-906 먼저 알려 주기 — 설정을 켠 기기에서만 알림 조각을 받아 돌린다(대표가 팀장 화면으로 볼 때 · 고객 화면 보기 동안은 돌지 않는다 — 내 일이 아니다)
   useNotifier(brandWorkspace, !viewingPilot && !customerView)
+  // D-1136 [전화] 를 누르고 돌아왔는지 — 대표가 팀장 화면을 볼 때 · 고객 화면 보기 동안은 묻지 않는다
+  const callBack = useCallBack(!viewingPilot && !customerView)
 
   return (
     <EntitlementsProvider>
@@ -252,6 +257,11 @@ export function AppShell() {
         </div>
         {!customerView && <MobileNav onOpenMore={() => setMoreOpen(true)} />}
         <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
+        {callBack && (
+          <Suspense fallback={null}>
+            <CallBackHost call={callBack} workspaceId={brandWorkspace} userId={auth?.session?.user.id ?? null} />
+          </Suspense>
+        )}
         <ScrollTopButton />
         {/* D-762 작업판 — 시킨 일(여러 개 동시) 진행 · 끝남이 어느 화면에서나 · 1주일치 진행도 같은 자리에 쌓는다 */}
         {!customerView && (

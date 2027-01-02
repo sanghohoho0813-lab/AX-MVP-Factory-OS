@@ -651,6 +651,7 @@ function Ke(e) {
 			at: e.at,
 			round: r,
 			...i ? { roundNo: i } : {},
+			...typeof e.name == "string" && e.name.trim() ? { name: e.name.trim().slice(0, 80) } : {},
 			text: N(e.text),
 			reaction: N(e.reaction),
 			issues: He(e.issues),

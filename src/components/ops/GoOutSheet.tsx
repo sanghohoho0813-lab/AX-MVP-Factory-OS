@@ -82,7 +82,7 @@ export function GoOutSheet({
             </span>
             <span className="t-sub text-slate-600">{relativeDay(record.nextActionDueDate, today)}</span>
           </p>
-          <CallButton phone={record.contactPhone} name={record.companyName} />
+          <CallButton phone={record.contactPhone} name={record.companyName} clientId={record.id} />
         </div>
 
         {(kind === 'visit' || place.text) && (

@@ -985,7 +985,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                     <ChevronRight aria-hidden="true" className="size-4 text-slate-400" />
                   </Link>
                   <StageBadge stage={stage} label={salesStageLabelOf(record)} />
-                  <span className="ml-auto"><CallButton phone={record.contactPhone.trim() || record.companyPhone.trim()} name={record.companyName} /></span>
+                  <span className="ml-auto"><CallButton phone={record.contactPhone.trim() || record.companyPhone.trim()} name={record.companyName} clientId={record.id} /></span>
                   {/* D-123: 점수(64점) 대신 중요도 5단계 색 — 빨강 · 주황 · 노랑 · 초록 · 파랑 */}
                   {!care && <LeadLevel tier={tier.key} score={score} withHint booked={record.nextActionDueDate >= today && isMeetingAppt(record.nextAction)} />}
                   {theme && !care && <span className="t-sub text-slate-500">미팅 테마 · {theme.label}</span>}

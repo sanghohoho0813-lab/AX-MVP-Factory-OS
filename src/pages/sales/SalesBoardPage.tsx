@@ -167,7 +167,7 @@ function SalesCard({ record, today, from = '', grants, consultant = false, onOpe
           </p>
         </div>
         {/* D-125: 카드에서 바로 전화 */}
-        <CallButton phone={record.contactPhone.trim() || record.companyPhone.trim()} name={record.companyName} />
+        <CallButton phone={record.contactPhone.trim() || record.companyPhone.trim()} name={record.companyName} clientId={record.id} />
       </div>
       {/* D-143: 연락할 이유 — 이 회사 지역 · 업력 · 업종에 맞는 지원사업 */}
       {grants && grants.fit > 0 && (
@@ -856,7 +856,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
                       <span className="t-sub text-warning-700">{r.reason}</span>
                       <span className="ml-auto flex items-center gap-1.5">
                         <Link to={salesActionPath(r.action, r.record.id)} state={salesActionPath(r.action, r.record.id).startsWith('/ops/clients/') ? fromState(location) : undefined} className="tap t-sub inline-flex items-center font-semibold text-brand-700 hover:underline">{r.action} →</Link>
-                        <CallButton phone={r.record.contactPhone.trim() || r.record.companyPhone.trim()} name={r.record.companyName} />
+                        <CallButton phone={r.record.contactPhone.trim() || r.record.companyPhone.trim()} name={r.record.companyName} clientId={r.record.id} />
                       </span>
                     </li>
                   ))}

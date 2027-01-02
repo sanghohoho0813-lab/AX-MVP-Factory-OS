@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'call-back',
+    date: '2027-01-02',
+    title: '전화하고 돌아오면 바로 적을 수 있어요',
+    how: '고객 화면의 [전화] 로 통화하고 돌아오면 아래에 「통화하셨어요?」 한 줄이 떠요. 들은 말을 적으면 직원 수나 보내 주시기로 한 서류를 알아서 골라 줘요. 안 받으셨으면 몇 번째인지와 남길 문자가 나와요.',
+    path: '/ops/clients',
+    cta: '고객 관리 열기',
+  },
+  {
     id: 'intro-card',
     date: '2027-01-02',
     title: '내 소개를 그림 한 장으로 보내요',
@@ -96,14 +104,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     date: '2027-01-02',
     title: '견적서 · 청구서를 바로 한 장으로 만들어요',
     how: '업체 화면의 [더보기] 에서 [견적서 · 청구서] 를 누르면 제안서에 적은 일이나 아직 안 받은 돈이 그대로 들어가요. 부가세만 골라 주시면 공급가액 · 부가세 · 합계가 나뉜 종이가 나와요. 휴대폰에서는 그림으로 바로 보낼 수 있어요.',
-    path: '/ops/clients',
-    cta: '업체 열기',
-  },
-  {
-    id: 'ask-facts',
-    date: '2027-01-02',
-    title: '모르는 회사 정보를 한 통으로 여쭤봐요',
-    how: '업체 화면의 [더보기] 에서 [회사 정보 여쭙기] 를 누르면 아직 모르는 것만 번호를 붙여 카톡 글로 만들어 드려요. 받은 답장을 그대로 붙여 넣으면 직원 수 · 매출 · 개업일 같은 칸이 한 번에 채워져요.',
     path: '/ops/clients',
     cta: '업체 열기',
   },

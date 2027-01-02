@@ -12,7 +12,7 @@ import { NOTO_SANS } from '../lib/notoFont'
 import { textWidth, wrapText } from './billPaper'
 import type { BrandProfile } from './brandProfile'
 import { VOICES_MAX, type Voice } from './clientReviews'
-import { listRows, saveRow } from './moduleData'
+import { listRows, saveRowChecked } from './moduleData'
 import { RESULTS_MAX } from './trackRecord'
 
 export const INTRO_LINE_MAX = 60
@@ -37,7 +37,8 @@ export interface IntroDraft {
   link: boolean
 }
 
-const clip = (s: unknown, max: number): string => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, max).trim() : '')
+/** 그림 문자(이모지)를 반으로 자르지 않게 글자 단위로 */
+const clip = (s: unknown, max: number): string => (typeof s === 'string' ? [...s.replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim() : '')
 const list = (v: unknown, count: number, max: number): string[] => (Array.isArray(v) ? [...new Set(v.map((x) => clip(x, max)).filter(Boolean))].slice(0, count) : [])
 
 export function normalizeIntro(raw: unknown): IntroDraft | null {
@@ -74,7 +75,8 @@ export function splitItems(s: string): string[] {
 
 /** 처음 여는 분께 — 내 정보에 적힌 것만 옮겨 온다 */
 export function introFrom(b: BrandProfile): IntroDraft {
-  const intro = b.intro.split(/[.!?]\s|\n/)[0] ?? ''
+  // 인사말('안녕하세요')이 한 줄 소개가 되지 않게
+  const intro = b.intro.split(/[.!?]\s|\n/).find((x) => x.trim() && !/^\s*안녕/.test(x)) ?? ''
   const does = splitItems(b.specialties)
   return {
     line: clip(intro.replace(/[.\s]+$/, ''), INTRO_LINE_MAX) === clip(intro.replace(/[.\s]+$/, ''), 400) ? clip(intro.replace(/[.\s]+$/, ''), INTRO_LINE_MAX) : '',
@@ -86,7 +88,9 @@ export function introFrom(b: BrandProfile): IntroDraft {
         .split(/\n/)
         .filter((l) => !/^\d{4}년 \d{1,2}월까지 기록 기준 — /.test(l.trim()))
         .flatMap((l) => l.split(/\s[·•]\s/))
-        .map((l) => l.replace(/^[-·•\s]+/, '')),
+        .map((l) => l.replace(/^[-·•\s]+/, ''))
+        // '확인된 사실' 칸에 적어 둔 나만 볼 것은 옮기지 않는다
+        .filter((l) => !/대외비|비밀|비공개|내부|말하지|말하면|적지\s*(?:말|않)|쓰지\s*(?:말|않)|수수료|마진|원가|계약금/.test(l)),
       INTRO_CAREER_MAX,
       INTRO_WHO_MAX,
     ),
@@ -98,9 +102,17 @@ export function introFrom(b: BrandProfile): IntroDraft {
 }
 
 /** 고객에게 보이기 전에 한 번 더 볼 말 — 심사하는 일의 결과를 약속하거나 대신 해 준다고 읽히는 말 */
-const PROMISE = /(?:승인|성공|선정|합격|통과)\s*(?:률|율|보장|확률)|(?:100|99)\s*(?:%|퍼센트|프로)|보장|무조건|반드시\s*(?:받|되)|최저가|업계\s*1위|국내\s*(?:최고|유일)|대출\s*알선|대필|대신\s*(?:써|작성|신청)|신청\s*대행/
+const PROMISE: readonly RegExp[] = [
+  // 결과를 약속하는 말
+  /(?:승인|성공|선정|합격|통과|환급)\s*(?:률|율|보장|확률|확정)|(?:승인|선정|합격|통과|성공|환급|결과)\S{0,2}\s*(?:100|99|보장|책임)|(?:100|99)\s*(?:%|퍼센트|프로)\s*(?:승인|성공|선정|합격|통과|환급|보장|가능)|무조건\s*(?:받|되|나오|승인|선정|통과|가능)|(?:반드시|꼭|확실히)\s*(?:받|되|됩|나오|나옵|승인|선정|통과)|(?:받게|되게|나오게)\s*해\s*(?:드|줘|준)|전액\s*(?:환급|환불)|안\s*되면\s*(?:환불|전액|무료|0원|비용)|거절된\s*(?:회사|곳|분)도\s*(?:가능|됩|받)|최저가|(?:업계|국내|전국)\s*(?:1위|최고|유일|최대)/,
+  // 자격이 있는 사람 · 대표님이 직접 하셔야 하는 일을 대신한다고 읽히는 말
+  /대필|대출\s*(?:알선|중개)|대신\s*(?:써|쓰|씁|작성|신청|신고|출원|등기)|(?:신청|신고|출원|등기|작성|접수)\s*(?:을|를)?\s*대행|(?:고용\s*)?지원금\s*대행|(?:신청|신고|출원|등기|접수)\s*(?:을|를)?\s*해\s*(?:드|줘|준)|(?:사업\s*계획서|신청서)\S{0,2}\s*(?:작성\s*대행|써\s*드|작성해\s*드)/,
+]
+/** '신청 대행은 하지 않습니다 · 결과를 보장하지 않습니다' — 안 한다는 말은 괜찮다 */
+const DENIED = /(?:하지|드리지|되지|보장하지)\s*(?:않|못)|안\s*합니다|없습니다/
+const promises = (s: string): boolean => !DENIED.test(s) && PROMISE.some((re) => re.test(s))
 export function introDoubts(d: IntroDraft): string[] {
-  return [d.line, ...d.does, d.who, ...d.career].filter((s) => PROMISE.test(s))
+  return [d.line, ...d.does, d.who, ...d.career].filter(promises)
 }
 
 export interface IntroDoc {
@@ -261,8 +273,9 @@ export async function loadIntro(workspaceId: string | null): Promise<IntroDraft 
   return normalizeIntro((rows.find((r) => r.id === rowId(workspaceId)) ?? rows[0])?.data)
 }
 
-export async function saveIntro(workspaceId: string | null, d: IntroDraft): Promise<IntroDraft> {
+/** before — 창이 읽은 판. 그 사이 다른 기기에서 고친 칸은 덮지 않고 합친다(D-1022) */
+export async function saveIntro(workspaceId: string | null, d: IntroDraft, before: IntroDraft | null = null): Promise<IntroDraft> {
   const next = normalizeIntro(d) as IntroDraft
-  await saveRow(workspaceId, MODULE, BUCKET, { id: rowId(workspaceId), data: { ...next } })
-  return next
+  const row = await saveRowChecked(workspaceId, MODULE, BUCKET, { id: rowId(workspaceId), data: { ...next }, ...(before ? { before: { ...before } } : {}) })
+  return normalizeIntro(row.data) ?? next
 }

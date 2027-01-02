@@ -10,6 +10,7 @@ import { BotRow } from '../chat/bubbles'
 import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
 import type { CommandResult } from '../../services/command/types'
+import { noteCall } from '../../lib/callBack'
 
 const SAYS_FIRST = 5
 
@@ -145,7 +146,7 @@ export function CommandResultCard({
               </button>
             ))}
           {result.call && (
-            <a href={`tel:${result.call.tel}`} className="tap t-sub inline-flex min-h-10 items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 font-semibold text-slate-800 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9" data-testid="cmd-call">
+            <a href={`tel:${result.call.tel}`} onClick={() => noteCall(result.call?.clientId)} className="tap t-sub inline-flex min-h-10 items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 font-semibold text-slate-800 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9" data-testid="cmd-call">
               <Phone aria-hidden="true" className="size-4 text-slate-500" />
               {result.call.label}
             </a>

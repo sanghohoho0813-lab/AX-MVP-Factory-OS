@@ -188,7 +188,7 @@ export function ReferSheet({
             </Button>
           </div>
         )}
-        {!reading && (
+        {!reading && status !== 'off' && (
           <button type="button" onClick={() => setIntro(true)} className="tap t-sub flex min-h-10 items-center self-start font-semibold break-keep text-brand-700 hover:underline" data-testid="refer-intro" data-guide="fn-intro-card">
             전달하기 좋게 내 소개 그림도 같이 보내기 ›
           </button>
@@ -217,7 +217,7 @@ export function ReferSheet({
     </Modal>
     {intro && (
       <Suspense fallback={null}>
-        <IntroSheet workspaceId={workspaceId} link={link} onClose={() => setIntro(false)} />
+        <IntroSheet workspaceId={workspaceId} link={link} referFrom={record.id} onClose={() => setIntro(false)} />
       </Suspense>
     )}
     </>

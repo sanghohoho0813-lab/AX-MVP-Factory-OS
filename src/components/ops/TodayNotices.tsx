@@ -326,7 +326,7 @@ function NoticeSheet({
                   </span>
                 </div>
                 {/* D-671 글 대신 전화로 — 첫 인사 · 약속 확인은 통화가 빠를 때가 많다(번호가 없으면 안 그림). 통화한 뒤에도 [보냈어요] 로 적는다 */}
-                <CallButton phone={n.phone} name={n.companyName} />
+                <CallButton phone={n.phone} name={n.companyName} clientId={n.clientId} />
               </div>
               {/* D-1070 같은 분께 오늘 갈 안내가 여럿이면 한 통으로 — 칸을 눌러 뺄 수 있다 */}
               {group && !parts && (
