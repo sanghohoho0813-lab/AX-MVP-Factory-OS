@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'paid-letter',
+    date: '2027-01-02',
+    title: '입금하신 분께 드릴 답도 준비돼요',
+    how: "수금 탭에서 [입금 확인] 을 누르면 「지금 할 것」 과 오늘 '보낼 안내' 에 '계약금 입금 확인했습니다' 한 통이 떠요. 복사해 보내고 [보냈어요] 를 누르면 돼요.",
+    path: '/',
+    cta: '오늘 열기',
+  },
+  {
     id: 'ask-slots',
     date: '2027-01-02',
     title: '만날 날을 한 통으로 여쭤요',
@@ -98,14 +106,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '업체 화면 [더보기] 의 [챙기기] 에서 올해 목표를 세 가지까지 정해 보세요. 고객께 드릴 한 장이 바로 나오고, 다음에 만날 때 어디까지 오셨는지 여쭐 말이 준비돼요. 이룬 목표는 성과 보고서에 들어가요.',
     path: '/ops/clients',
     cta: '고객 관리 열기',
-  },
-  {
-    id: 'my-answers',
-    date: '2027-01-02',
-    title: '늘 받는 물음에 내가 하던 답을 꺼내 써요',
-    how: '업체 화면의 [더보기] 에서 [물으시면 하던 답] 을 누르세요. 비용 · 기간처럼 자주 물으시는 것의 답을 한 번 적어 두면, 다음 고객에게는 이름만 바뀐 글이 바로 나와요.',
-    path: '/?answers=1',
-    cta: '하던 답 열기',
   },
 ]
 

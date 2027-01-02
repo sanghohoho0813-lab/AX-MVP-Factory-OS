@@ -570,7 +570,10 @@ export function keepLetter(record: ClientOpsRecord, today: string): KeepLetter |
   const names = now.length + fresh.length
   const lines: string[] = []
   if (now.length) {
-    lines.push(`가지고 계신 ${certs.length ? (rights.length ? `인증과 ${rightWord}` : '인증') : rightWord} 가운데 챙기실 때가 된 것이 있어 알려 드립니다.`, '', ...now.map((x) => `· ${keepLine(x.d, x.stage, today)}`))
+    // D-1139 모두 앞서 알려 드린 것이면 같은 글을 되풀이하지 않는다 — 왜 또 연락드리는지를 먼저
+    const again = now.every((x) => sentStages(record, x.d.id).size > 0)
+    const first = `가지고 계신 ${certs.length ? (rights.length ? `인증과 ${rightWord}` : '인증') : rightWord} 가운데 챙기실 때가 된 것이 있어 알려 드립니다.`
+    lines.push(!again ? first : now.some((x) => x.stage === 'late') ? '지난번에 알려 드린 것 가운데 날짜가 지난 것이 있어 확인차 다시 연락드립니다.' : '지난번에 알려 드린 것의 마지막 날이 가까워져 한 번 더 알려 드립니다.', '', ...now.map((x) => `· ${keepLine(x.d, x.stage, today)}`))
     if (certs.some((x) => x.d.right.kind === 'venture' && x.stage !== 'late')) lines.push('', '벤처기업 확인으로 세금을 감면받고 계시면, 확인이 끊긴 채로 그 해가 끝나지 않게 하셔야 계속 받으실 수 있습니다.')
     if (certs.some((x) => x.stage !== 'late')) lines.push('', `${rights.length ? '인증을 ' : ''}이어 가실 생각이시면 답장 주세요. 준비하실 서류를 정리해서 보내 드리겠습니다.`)
     if (marks.length) lines.push('', '상표 갱신은 맡기신 특허사무소에 먼저 확인해 보시기 바랍니다.')

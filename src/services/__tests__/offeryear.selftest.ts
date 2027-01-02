@@ -223,7 +223,7 @@ const ONE = [{ name: '벤처인증', scope: '', fee: 300 }]
   // ⑧⑨ 누구를 만났나 · 업무 일기로 만난 것도
   let n = 0
   const e = (entryDate: string, entryType: string, content: string, over: Partial<JournalEntry> = {}): JournalEntry => ({ id: `e${(n += 1)}`, clientId: 'c1', entryDate, entryType, content, dueDate: '', completed: false, completedAt: '', serviceKey: '', pinned: false, createdAt: `${entryDate}T03:00:00.000Z`, updatedAt: '', ...over }) as unknown as JournalEntry
-  for (const t of ['세무사 미팅', '신보 방문', '내부 회의', '직원 회의', '은행 방문 상담', '주무관 면담', '팀 회의']) ok(!metThem(t), `이 고객이 아니다 — ${t}`)
+  for (const t of ['세무사 미팅', '신보 방문', '내부 회의', '직원 회의', '은행 방문 상담', '주무관 면담', '팀 회의', '노무법인 미팅', '법률사무소 상담', '특허법인 방문']) ok(!metThem(t), `이 고객이 아니다 — ${t}`)
   for (const t of ['대표님 미팅', '정기 방문', '경과 확인 미팅', '2분기 점검 미팅', '대표님 방문 — 은행 이야기', '보험 상담', '설비 상담 미팅', '직원 교육 방문']) ok(metThem(t), `이 고객을 만난 것 — ${t}`)
   const when = (list: JournalEntry[], day = '2027-03-29') => careItemFor(quiet, day, journalTouch(list, day).get('c1'))
   ok(/석 달마다/.test(when([e('2027-02-20', 'note', '세무사 미팅 진행함')])?.text ?? ''), '세무사를 만난 것은 세지 않는다')

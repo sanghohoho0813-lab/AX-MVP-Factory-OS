@@ -76,9 +76,15 @@ export const isOthersMeet = (raw: string): boolean => {
   return !TOGETHER.test(s) && OTHERS_MEET.test(s)
 }
 
+/** 약속 이름 뒤 괄호에 남겨도 되는 것 — 어디서 · 어떻게 만나는지 · 몇 차인지. 나머지 괄호는 모두 메모로 본다('미팅 (사모님 반대)') */
+const APPT_KEEP = /^(?:\d+\s*차|본사|공장|사무실|사업장|현장|매장|지점|온라인|화상|대면|비대면|줌|zoom|카페|회의실)$/i
+/** 마지막 만남 말까지만 — 그 뒤에 이어 적은 것은 내 할 일이나 메모다('미팅, 계약 꼭 받기 · 방문 계약서 들고') */
+const TO_MEET = new RegExp(`^(.*(?:${MEET})(?:\\s*\\d+\\s*차)?(?:\\s*[([][^()[\\]]*[)\\]])?)`)
+
 /** 고객에게 말하는 약속 이름 — 메모 · 곤란한 일 · 길게 적은 글이면 '2차 미팅' 처럼 만남 이름만 */
 export function apptSayName(raw: string): string {
-  const s = sayName(raw)
+  const bare = sayName(raw).replace(/\s*[([]([^()[\]]*)(?:[)\]]|$)/g, (all, inside: string) => (APPT_KEEP.test(inside.trim()) ? all : ''))
+  const s = (TO_MEET.exec(bare)?.[1] ?? bare)
     // 우리끼리 부르는 약속 이름('클로징 미팅 · 제안 방문')
     .replace(/(^|[\s·])(?:클로징|제안|계약|추가|영업|세일즈|설득)\s*(?=미팅|방문|상담|면담|회의)/g, '$1')
     .trim()

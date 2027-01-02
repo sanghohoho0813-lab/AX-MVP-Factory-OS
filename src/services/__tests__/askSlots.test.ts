@@ -8,6 +8,8 @@ import { buildDecisions } from '../decisions'
 import { journalReview, reviewPeriod } from '../journalReview'
 import { withNoticeSent } from '../outbound'
 import { planCommand } from '../command/router'
+import { spansIn } from '../freeTime'
+import { todoClock } from '../notify/notifyPlan'
 
 let pass = 0
 let fail = 0
@@ -213,6 +215,13 @@ const world = (o: Partial<SlotWorld> = {}): SlotWorld => ({ entries: [], clients
   const moved = withNoticeSent(had, slotsNotice(had, 'v', s, 'x', T), T, at(T)).record
   check('AS12d 적어 둔 약속을 옮기려고 여쭌 것은 기다린다', slotsWaiting(moved, '2027-01-07') !== null, slotsWaiting(moved, '2027-01-07'))
   check('AS12e 그 뒤 새 날로 적으면 끝', slotsWaiting(withNextAction(moved, '방문 · 오전 10시', '2027-01-11', { at: at('2027-01-06') }), '2027-01-07') === null)
+  // 어느 길로 적힌 약속이든(옮겼어요 · 안 받으심 · 1차 미팅 날짜만) — 여쭐 때 이미 있던 것이면 기다린다
+  const other = { ...mk(), nextAction: '첫 통화', nextActionDueDate: '2027-01-07', activity: [{ id: 'x0', kind: 'profile' as const, text: '연락 안 됨 · 첫 통화 — 안 받으심 · 다시 1/7', serviceKey: null, at: at('2027-01-05') }] } as ClientOpsRecord
+  const asked = withNoticeSent(other, slotsNotice(other, 'c', s, 'x', T), T, at(T)).record
+  check('AS12i 전부터 있던 약속은 어느 길로 적혔든 기다린다', slotsWaiting(asked, '2027-01-06') !== null && /~270107$/.test(lastSlotsAsked(asked, '2027-01-06')?.id ?? ''), lastSlotsAsked(asked, '2027-01-06'))
+  const missed = { ...sent, nextAction: '정기 통화', nextActionDueDate: '2027-01-08', activity: [{ id: 'x1', kind: 'profile' as const, text: '연락 안 됨 · 정기 통화 — 안 받으심', serviceKey: null, at: at('2027-01-06') }, ...sent.activity] }
+  check('AS12j 그 뒤 전화를 안 받으셔서 적은 다시 걸 날은 정해진 날이 아니다', slotsWaiting(missed, '2027-01-07') !== null)
+  check('AS12k 저장했다 읽어도 열쇠가 남는다', normalizeClientOps(JSON.parse(JSON.stringify(asked))).notices?.[lastSlotsAsked(asked, '2027-01-06')?.id ?? ''] === T)
   const call = { ...sent, activity: [{ id: 'm2', kind: 'appt' as const, text: '약속 · 1/6 통화 — 했어요', serviceKey: null, at: at('2027-01-06') }, ...sent.activity] }
   check('AS12f 통화하고 온 뒤에도', slotsWaiting(call, '2027-01-07') === null)
   const task = { ...sent, activity: [{ id: 'm3', kind: 'appt' as const, text: '약속 · 1/6 견적서 보내기 — 했어요', serviceKey: null, at: at('2027-01-06') }, ...sent.activity] }
@@ -237,6 +246,95 @@ const world = (o: Partial<SlotWorld> = {}): SlotWorld => ({ entries: [], clients
   check('AS10c 만날 날을 여쭙는 법은 안내로', how('고객한테 만날 날 여쭤보는 법 알려 줘'))
   for (const t of yes) check(`AS10 '${t}'`, go(t))
   for (const t of no) check(`AS10 아니다 '${t}'`, !go(t))
+}
+
+/* AS13 — 여섯 번째 독립 검토에서 나온 글(시각 · 출장 · 휴가) */
+{
+  const T: [string, string][] = [
+    ['오전 10시 한빛 미팅, 오후 2시~4시 노무 교육', '10:00-11:00 14:00-16:00'],
+    ['10시 한빛 미팅, 2~4시 교육', '10:00-11:00 14:00-16:00'],
+    ['10시~11시 한빛, 2시~4시 가람', '10:00-11:00 14:00-16:00'],
+    ['미팅 오전 10시, 공장 견학 오후 2시~5시', '10:00-11:00 14:00-17:00'],
+    ['7:30 조찬 포럼', '07:30-08:30'],
+    ['6:50 KTX 대전', '06:50-07:50'],
+    ['7:00 조찬 간담회', '07:00-08:00'],
+    ['5:30 공항 출발', '05:30-06:30'],
+    ['7시 반 조찬 모임', '07:30-08:30'],
+    ['2:30 미팅', '14:30-15:30'],
+    ['6:30 저녁 식사', '18:30-19:30'],
+    ['7시 회식', '19:00-20:00'],
+    ['오후 2시 줌 강의 1시간 30분', '14:00-15:30'],
+    ['오후 2시 교육 2시간 30분', '14:00-16:30'],
+    ['10:30 줌 90분', '10:30-12:00'],
+    ['오후 1시 컨설팅 1.5시간', '13:00-14:30'],
+    ['오후 2시 한빛 미팅 오후 3시 가람 미팅', '14:00-15:00 15:00-16:00'],
+    ['오후 3시 한빛 방문 / 오전 10시 가람 통화', '15:00-16:00 10:00-11:00'],
+    ['한빛 10시, 가람 오후 2시', '10:00-11:00 14:00-15:00'],
+    ['오후 2시 한빛, 오후 2시 반 가람', '14:00-15:00 14:30-15:30'],
+    ['2시30 가람정밀 미팅', '14:30-15:30'],
+    ['오후 2시~4 정부과제 평가', '14:00-16:00'],
+    ['14:00~16 온라인 강의', '14:00-16:00'],
+    ['오후 2시 시작 5시 종료 세미나', '14:00-17:00'],
+    ['한빛 10시 가람 2시', '10:00-11:00 14:00-15:00'],
+    ['오전 9시~오전 11시 한빛 · 오후 1시~3시 가람', '09:00-11:00 13:00-15:00'],
+    ['오후 1시 한빛 2시간 가람 1시간', '13:00-16:00'],
+    ['오후 2시 → 3시로 변경 한빛 미팅', '15:00-16:00'],
+    ['6시 기상 후 출발', '06:00-07:00'],
+    ['2시안 디자인 확정', ''],
+    ['5시까지 견적서 보내기', ''],
+    ['3시 전에 한빛 전화', ''],
+    ['미팅 2시에서 4시로 변경', '16:00-17:00'],
+    ['두 시 가람정밀 미팅', '14:00-15:00'],
+    ['열한 시에 은행', '11:00-12:00'],
+    ['13일 11시 가람 방문', '11:00-12:00'],
+    ['오후 세시 미팅', '15:00-16:00'],
+    ['3~5시 노무 교육', '15:00-17:00'],
+    ['9~6시 교육', '09:00-18:00'],
+    ['오후 2–4시 강의', '14:00-16:00'],
+    ['PM 3:00 화상회의', '15:00-16:00'],
+    // 두 번째로 지은 것
+    ['11시 반 다온산업 점심', '11:30-12:30'],
+    ['오전 9시 반부터 12시까지 현장 점검', '09:30-12:00'],
+    ['다온산업 통화 4시 30분', '16:30-17:30'],
+    ['1시 점심 후 3시 은행', '13:00-14:00 15:00-16:00'],
+    ['오후 4시 상담 30분 전 도착', '16:00-17:00'],
+    ['10시 줌(40분)', '10:00-10:40'],
+    ['세무서 들렀다가 2시 다온', '14:00-15:00'],
+    ['8시 30분 출근 전 전화', '08:30-09:30'],
+    ['오후 1시 30분~3시 30분 설명회', '13:30-15:30'],
+    ['13:30-15:00 컨설팅', '13:30-15:00'],
+    ['저녁 7시 송년회', '19:00-20:00'],
+    ['오후 다섯 시 마감 회의', '17:00-18:00'],
+    ['한 시 반 커피', '13:30-14:30'],
+    ['10시 이후 아무 때나 전화', ''],
+    ['제안서 3안 검토', ''],
+    ['24시간 모니터링 계약 검토', ''],
+    ['4시 다온 / 6시 저녁', '16:00-17:00 18:00-19:00'],
+    ['오전 11시 미팅 (1시간 이내)', '11:00-12:00'],
+    ['12시~1시 점심 약속', '12:00-13:00'],
+    ['오후 3시 계약서 사인, 이어서 5시 공장', '15:00-16:00 17:00-18:00'],
+    ['7시 퇴근 후 모임', '19:00-20:00'],
+    ['오전 7시 수영', '07:00-08:00'],
+    ['2026년 결산 3시 미팅', '15:00-16:00'],
+    ['두시간 교육 오후 2시', '14:00-16:00'],
+    ['한 시간 통화 11시', '11:00-12:00'],
+    ['2시 방문(3시 이후는 안 됨)', '14:00-15:00'],
+    ['10:00 IR 발표 → 12:00 점심', '10:00-11:00 12:00-13:00']]
+  const hm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
+  const off = T.map(([x, want]) => [x, spansIn(x).map((s) => `${hm(s.at)}-${hm(s.end)}`).join(' '), want]).filter(([, got, want]) => got !== want)
+  check(`AS13a 한 줄에 적힌 시각 ${T.length}가지`, off.length === 0, off)
+  const two = spansIn('오전 10시 한빛 미팅, 오후 2시 가람 방문').map((s) => s.text)
+  check('AS13b 일정마다 제 이름으로', two.join('|') === '한빛 미팅|가람 방문' && spansIn('한빛 10시, 가람 2시').map((s) => s.text).join('|') === '한빛|가람', two)
+  const ALARM: [string, number | null][] = [['7:30 조찬 포럼', 450], ['3~5시 노무 교육', 900], ['9~6시 교육', 540], ['오후 2–4시 강의', 840], ['PM 3:00 화상회의', 900], ['두 시 가람', 840], ['오후 세시 은행', 900], ['2시안 디자인 확정', null], ['2시30 가람', 870]]
+  check('AS13c 알림도 같은 시각으로', ALARM.every(([x, want]) => todoClock(x) === want), ALARM.map(([x]) => [x, todoClock(x)]))
+  const wk = '2027-01-14'
+  const why = (content: string, due = wk) =>
+    clashOf({ date: wk, at: 600 }, 'c', { entries: [{ id: 'e', clientId: null, entryType: 'follow_up', content, dueDate: due, completed: false, entryDate: '2027-01-10' } as never], clients: [{ id: 'z', companyName: '한빛여행', nextAction: '', nextActionDueDate: '' } as never], today: '2027-01-12', nowMin: 540 }, 'x')
+  const shut = ['휴가 (급한 연락은 문자로)', '부산 출장 (한빛 계약서 확인)', '제주 출장 — 급한 일은 연락 주세요', '대전 출장, 결과 보고', '연차 — 병원 예약', '부산 출장 (현장 확인)', '1박 2일 워크숍 (제안서 작성)', '여름 휴가', '제주 여행', '전시회 참관', '부산 출장 일정', '오후 반차'].filter((x) => !why(x))
+  const longer = ([['1/12부터 사흘 출장', '2027-01-12'], ['휴가 이틀', '2027-01-13'], ['부산 출장 3일', '2027-01-12']] as const).filter(([x, d]) => !why(x, d))
+  const open = ['연차수당 계산', '출장비 정산', '휴가비 지급', 'KTX 표 예매', '골프웨어 업체 통화 오후 5시', '여행사 대표 미팅 오후 3시', '한빛여행 계약서 검토', '직원 연차 규정 검토', '워크숍 장소 알아보기', '샘플 2박스 전달', '출장 보고서 쓰기', '박람회 참가 신청'].filter((x) => why(x))
+  check('AS13d 자리를 비우는 날은 그날 · 며칠이면 며칠', shut.length === 0 && longer.length === 0 && !why('출장 12일', '2027-01-12'), { shut, longer })
+  check("AS13e '연차수당 계산 · KTX 표 예매' 같은 사무 일은 하루를 막지 않는다", open.length === 0 && !why('샘플 2박스 전달', '2027-01-13'), open)
 }
 
 console.log(`\n만날 날 여쭙기 ${pass} passed · ${fail} failed`)

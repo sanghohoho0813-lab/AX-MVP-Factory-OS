@@ -71,10 +71,36 @@ export const EVENING_URL = `/?ask=${encodeURIComponent('오늘 마무리해 줘'
 export const GOALS_URL = `/?ask=${encodeURIComponent('맡긴 일 어떻게 돼 가')}`
 
 const WORD = '(오전|오후|아침|저녁|낮|밤|새벽)'
-const KR_CLOCK = new RegExp(`^(?:${WORD}\\s*)?(\\d{1,2})\\s*시(?!간)(?:\\s*(반|(\\d{1,2})\\s*분))?`)
+const HOUR_WORDS = ['한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열', '열한', '열두']
+const KR_HOUR = new RegExp(`(^|[\\s·,/(~∼–-]|오전|오후|아침|저녁|낮|밤|새벽)(열한|열두|열|한|두|세|네|다섯|여섯|일곱|여덟|아홉)\\s*시(?=\\s|$|[,.·/)~∼–-]|반|에|부터|까지|쯤|경)`, 'g')
+const ANY_CLOCK = `(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\\s*)?(?:\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?|\\d{1,2}:\\d{2})`
+const MOVED = new RegExp(`${ANY_CLOCK}\\s*(?:에서|→|->|=>)\\s*(${ANY_CLOCK})\\s*(?:으로|로)\\s*(?:변경|바뀜|바꿈|바뀌\\S*|옮김|연기|조정|미룸)?`, 'g')
+const OPEN_CLOSE = new RegExp(`(${ANY_CLOCK})\\s*시작\\s*[,·]?\\s*(${ANY_CLOCK})\\s*(?:종료|끝|마침)`, 'g')
+/**
+ * 사람이 적은 시각 글을 한 꼴로 — '오후 세시 · 2시30 · 2~4시 · 오후 2시~4 · 14:00~16 · PM 3:00 · 2시 시작 5시 종료 · 2시에서 4시로 변경'.
+ * 시각을 읽는 곳(알림 · 약속 · 빈 시간)이 모두 이것을 거쳐 같은 값을 본다. 시각 말고는 바꾸지 않는다.
+ */
+export function tidyClock(text: string): string {
+  const raw = String(text ?? '')
+  if (!/\d|시/.test(raw)) return raw
+  return raw
+    .replace(KR_HOUR, (_all, lead: string, w: string) => `${lead}${HOUR_WORDS.indexOf(w) + 1}시`)
+    .replace(/(^|[^A-Za-z])(PM|AM)\s*(?=\d{1,2}(?::\d{2}|\s*시))/gi, (_all, lead: string, w: string) => `${lead}${/p/i.test(w) ? '오후' : '오전'} `)
+    .replace(/(\d\s*시)([0-5]\d)(?!\s*분|\d)/g, '$1 $2분')
+    .replace(/(^|[^\d/.:])(\d{1,2})\s*[~∼–-]\s*(\d{1,2}\s*시)(?!간)/g, '$1$2시~$3')
+    .replace(/(\d\s*시(?:\s*반)?)\s*[~∼–-]\s*(\d{1,2})(?!\s*(?:시|분|월|일|차|명|층|개|[:/.\d]))/g, '$1~$2시')
+    .replace(/(\d{1,2}:\d{2})\s*[~∼–-]\s*(\d{1,2})(?!\s*(?:시|[:/.\d]))/g, '$1~$2:00')
+    .replace(OPEN_CLOSE, '$1~$2')
+    .replace(MOVED, '$1 ')
+}
+/** 때 말 없이 적은 이른 시각이 아침인가 — '7:30 조찬 · 6시 기상 후 출발 · 7시 아침 운동' */
+const MORNING = /조찬|기상|아침|새벽|첫차|조깅|출근|해돋이|일출/
+const SETTING_OFF = /공항|비행기|항공|출발|KTX|SRT|기차/i
+const EVENING = /저녁|회식|만찬|술자리|퇴근|야간|디너|밤|송년|동창/
+const KR_CLOCK = new RegExp(`^(?:${WORD}\\s*)?(\\d{1,2})\\s*시(?!간|안(?!에))(?:\\s*(반|(\\d{1,2})\\s*분))?`)
 const HH_MM = new RegExp(`^(?:${WORD}\\s*)?(\\d{1,2}):(\\d{2})(?!\\d)`)
 /** 할 일 글 맨 앞 시각(동안 '3시~5시' 포함) — 떼고 남은 글이 알림 글 */
-const HEAD_CLOCK = new RegExp(`^(?:${WORD}\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?(?:\\s*[~∼-]\\s*(?:${WORD}\\s*)?\\d{1,2}\\s*시(?:\\s*(?:반|\\d{1,2}\\s*분))?)?\\s*|^(?:${WORD}\\s*)?\\d{1,2}:\\d{2}(?:\\s*[~∼-]\\s*(?:${WORD}\\s*)?\\d{1,2}:\\d{2})?\\s*`)
+const HEAD_CLOCK = new RegExp(`^(?:${WORD}\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?(?:\\s*[~∼–-]\\s*(?:${WORD}\\s*)?\\d{1,2}\\s*시(?:\\s*(?:반|\\d{1,2}\\s*분))?)?\\s*|^(?:${WORD}\\s*)?\\d{1,2}:\\d{2}(?:\\s*[~∼–-]\\s*(?:${WORD}\\s*)?\\d{1,2}:\\d{2})?\\s*`)
 /** 업체 약속 글 끝 시각('2차 미팅 · 오후 2시' — 다음 할 일 칸이 쓰는 꼴) */
 const TAIL_CLOCK = new RegExp(`\\s*·\\s*((?:${WORD}\\s*)?\\d{1,2}\\s*시(?:\\s*(?:반|\\d{1,2}\\s*분))?)\\s*$`)
 
@@ -98,26 +124,31 @@ export function clockOf(word: string | undefined, h: number, m: number): number 
   return hh * 60 + m
 }
 
-function readClock(text: string): number | null {
-  const t = String(text ?? '').trim()
+/** 시각 하나 → 하루 안의 분. 때 말이 없으면 글(`near`)에서 아침 · 저녁을 본다 */
+export function clockAt(token: string, near = token): number | null {
+  const t = tidyClock(token).trim()
   const hm = HH_MM.exec(t)
   if (hm) {
     const h = Number(hm[2])
     const m = Number(hm[3])
     // '오후 2:30' · 때 말 없는 '2:30 미팅' 은 '2시 반' 과 같이 오후다('02:30' 처럼 두 자리로 적은 것은 적힌 그대로)
-    if (hm[1] || (hm[2].length === 1 && h >= 1 && h <= 7)) return clockOf(hm[1], h, m)
+    if (hm[1]) return clockOf(hm[1], h, m)
+    // '7:30 · 6:50' 은 아침이 많다 — 저녁 자리라고 적혀 있을 때만 오후 · 1 ~ 5시는 오후(나서는 시각 · 아침 일이면 그대로)
+    if (hm[2].length === 1 && h >= 1 && h <= 7 && !MORNING.test(near) && (h >= 6 ? EVENING.test(near) : !SETTING_OFF.test(near))) return clockOf(undefined, h, m)
     return h <= 23 && m <= 59 ? h * 60 + m : null
   }
   const k = KR_CLOCK.exec(t)
   if (!k) return null
-  return clockOf(k[1], Number(k[2]), k[3] === '반' ? 30 : k[4] ? Number(k[4]) : 0)
+  const h = Number(k[2])
+  return clockOf(k[1] ?? (h >= 4 && h <= 7 && MORNING.test(near) ? '오전' : undefined), h, k[3] === '반' ? 30 : k[4] ? Number(k[4]) : 0)
 }
+const readClock = (text: string): number | null => clockAt(text)
 
 /** 할 일 글 맨 앞 시각('오후 3시 한솔테크 미팅' → 900) — 없으면 null */
 export const todoClock = (content: string): number | null => readClock(content)
 
 /** 할 일 글에서 맨 앞 시각을 뗀 글 */
-export const withoutClock = (content: string): string => String(content ?? '').replace(HEAD_CLOCK, '').trim()
+export const withoutClock = (content: string): string => tidyClock(content).replace(HEAD_CLOCK, '').trim()
 
 const CLOCK_IN = `(?:${WORD}\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?|(?:${WORD}\\s*)?(?<![\\d:/.-])\\d{1,2}:\\d{2}(?![\\d:])`
 /** 때 말이 붙었거나(오후 2시) 14:30 꼴 — 글 속 어디에 있어도 시각이다 */
@@ -131,10 +162,10 @@ const NOT_AT = /^\s*(?:까지|전(?:에|까지)?(?![가-힣])|이전|안(?:에|�
  * 못 읽으면 달력에 종일 일정으로 들어가고, 만나기도 전에 '결과 남기기' 를 물었다. 시각이 둘이면(3시~5시) 앞의 것, 헷갈리면 null.
  */
 export function meetClock(nextAction: string): { clock: number; base: string } | null {
-  const text = String(nextAction ?? '')
+  const text = tidyClock(nextAction)
   const m = TAIL_CLOCK.exec(text)
   if (m) {
-    const clock = readClock(m[1])
+    const clock = clockAt(m[1], text)
     return clock === null ? null : { clock, base: text.slice(0, m.index).trim() }
   }
   const all = [...text.matchAll(new RegExp(CLOCK_IN, 'g'))].filter((x) => !NOT_AT.test(text.slice(x.index + x[0].length)))
@@ -142,7 +173,7 @@ export function meetClock(nextAction: string): { clock: number; base: string } |
   const sure = all.filter((x) => SURE_CLOCK.test(x[0]))
   const hit = sure[0] ?? all.find((x) => text.slice(0, x.index).trim() === '' || text.slice(x.index + x[0].length).trim() === '')
   if (!hit) return null
-  const clock = readClock(hit[0])
+  const clock = clockAt(hit[0], text)
   if (clock === null) return null
   const base = `${text.slice(0, hit.index)} ${text.slice(hit.index + hit[0].length).replace(/^\s*(?:[~∼-]\s*\S*시(?:\s*(?:반|\d{1,2}분))?|부터|에(?=\s|$))/, '')}`
   return { clock, base: base.replace(/\s+/g, ' ').replace(/^[\s·,-]+|[\s·,-]+$/g, '') }

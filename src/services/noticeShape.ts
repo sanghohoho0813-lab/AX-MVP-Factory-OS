@@ -43,8 +43,19 @@ export function normalizeNotices(value: unknown): { notices?: Record<string, str
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff|officer|keep|facts|late|met|slots):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff|officer|keep|facts|late|met|slots|paid):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}
+}
+
+/**
+ * 말한 종류의 안내인가('○○ 입금 확인 문자 줘 · 입금 안내 보냈어').
+ * D-1139 '입금 확인' 은 따로 나오는 글일 때도 · 다른 입금 부탁이나 계약 첫 안내에 얹혀 나갈 때도 있다 — 받았다는 말이 없는 독촉 글을 내주지 않는다.
+ */
+export function noticeSays(n: { kind: string; mark: { type: string; id?: string; more?: unknown } }, kinds: readonly string[]): boolean {
+  if (kinds.includes(n.kind)) return true
+  if (!kinds.includes('paid') || n.mark.type !== 'notice') return false
+  const more = (n.mark.more as { ids?: readonly string[] } | undefined)?.ids ?? []
+  return [n.mark.id ?? '', ...more].some((id) => id.startsWith('paid:'))
 }

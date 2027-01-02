@@ -11,6 +11,7 @@ import { allDocumentMetas } from '../clientOpsDocuments'
 import { BUILTIN_NAME_HINTS } from '../docNameHints'
 import { askedWhen, openRequests, requestProgress, withItemDone } from '../docRequests'
 import { NOTICE_KIND_WORD, type OutboundNotice } from '../outbound'
+import { noticeSays } from '../noticeShape'
 import type { DocDate, DocTick, SentTick } from './tickCommand'
 import type { CommandAction, CommandResult, CommandRow } from './types'
 
@@ -24,7 +25,7 @@ const NOTICES_LINK = { label: '보낼 안내 판 열기', path: '/?notices=1' }
 /** 그 업체의 보낼 안내 가운데 말한 종류(종류를 말하지 않았으면 전부) */
 export function sentChoices(cmd: Pick<SentTick, 'kinds'>, notices: readonly OutboundNotice[]): OutboundNotice[] {
   if (!cmd.kinds.length) return [...notices]
-  const said = notices.filter((n) => cmd.kinds.includes(n.kind))
+  const said = notices.filter((n) => noticeSays(n, cmd.kinds))
   if (said.length) return said
   // D-1028 계약 첫 안내가 입금 · 서류를 같이 말했으면 '입금 안내 보냈어' 는 그 글이다
   return notices.filter((n) => n.kind === 'start' && ((cmd.kinds.includes('fee') && n.text.includes('■ 비용')) || (cmd.kinds.includes('docs') && n.text.includes('■ 보내 주실 서류'))))

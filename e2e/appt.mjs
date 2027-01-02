@@ -257,6 +257,7 @@ async function pcThree() {
   // G 말로
   await go('/')
   await say('우일산업 방문 다녀왔어')
+  await sheet.waitFor({ timeout: 8000 }).catch(() => {}) // 처음 여는 창은 그때 받는다 — 기계가 바쁘면 1초를 넘는다
   check("G1 '우일산업 방문 다녀왔어' → 그 업체 결과 창 · 했어요", (await sheet.isVisible().catch(() => false)) && (await outcome()) === 'done' && page.url().includes('cli_wooil'), page.url())
   await page.getByTestId('appt-memo').fill('다음 달에 다시 보자고 하셨어요')
   await save.click()

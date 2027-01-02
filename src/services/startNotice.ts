@@ -46,6 +46,8 @@ export interface StartParts {
   owes: boolean
   /** 이 글이 날짜까지 말한 받을 돈 — 같은 날 입금 안내를 따로 보내지 않게(이미 지난 돈은 따로 알린다) */
   told: string[]
+  /** D-1139 이 글이 '입금 확인했습니다' 라고 말한 돈 — 따로 또 알리지 않게 */
+  paid: string[]
   /** 아직 기다리는 서류(오늘 부탁한 것은 빼고) */
   docs: { label: string; due: string }[]
   /** 이 글로 다시 부탁한 셈인 서류 요청(주시기로 한 날이 없는 것) */
@@ -151,6 +153,7 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
     vat: offered.length ? (/부가(?:가치)?세\s*(별도|포함)/.exec(proposal?.terms ?? '')?.[1] ?? '') : '',
     total: paid.length > 1 && paid.length === once.length ? paid.reduce((n, f) => n + (f.amount ?? 0), 0) : 0,
     owes: once.some((f) => !f.receivedAt) || series.some((s) => s.got < s.fees.length),
+    paid: once.filter((f) => f.receivedAt && keptOf(f) !== 0).map((f) => f.id),
     told: once.filter((f) => !f.receivedAt && DAY.test(f.dueDate) && f.dueDate >= today).map((f) => f.id),
     docs,
     resend: waiting.filter((x) => !x.p.due).map((x) => x.req.id),

@@ -1254,7 +1254,7 @@ async function run() {
         fee('auto', { conditionKind: 'funding_executed' }),
         fee('plain', { conditionKind: '' }),
       ]
-      check('K53 D-986 띄우지 않는 돈 — 조건 대기 · 입금 · 조건을 채운 지 90일 넘음 · 사람이 적지 않은 정책자금 조건 · 조건도 날짜도 없는 예전 돈', outboundNotices([claimRec(none, {})], today).length === 0, outboundNotices([claimRec(none, {})], today).map((n) => n.title))
+      check('K53 D-986 띄우지 않는 돈 — 조건 대기 · 입금 · 조건을 채운 지 90일 넘음 · 사람이 적지 않은 정책자금 조건 · 조건도 날짜도 없는 예전 돈', outboundNotices([claimRec(none, {})], today).filter((n) => n.kind === 'fee').length === 0, outboundNotices([claimRec(none, {})], today).map((n) => n.title))
       const dated = fee('dt', { conditionKind: 'project_done', conditionMetAt: '2026-11-22', dueDate: '2026-11-20' })
       check('K53 D-986 날짜가 있으면 예전 입금 안내 그대로(청구 안내로 두 번 나오지 않음)', outboundNotices([claimRec([dated])], today).map((n) => n.title).join() === '착수금 330만원 · 예정일 4일 지남')
       // D-991 정책자금이 실제로 입금돼 저절로 조건이 채워진 성공보수 — 입금일(기준을 넘긴 건)부터 센 청구 안내 · 입금일을 모르면 띄우지 않는다

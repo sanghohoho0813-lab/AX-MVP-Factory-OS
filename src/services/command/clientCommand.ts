@@ -37,6 +37,7 @@ import { findClients, intentsOf, INTENT_MODULES, normName, type NamedClient } fr
 import { docRequestText } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import type { NoticeKind, OutboundNotice } from '../outbound'
+import { noticeSays } from '../noticeShape'
 import type { Insight } from '../clientInsights'
 import { INSIGHT_TONE_LABEL as TONE_LABEL } from '../insightLabels'
 import { KEEP_RULES, isKeepDoc, keepDues, keepUnknown, keepWhen, type KeepKind } from '../keepRights'
@@ -78,6 +79,8 @@ const TEXT_DO = /(줘|주세요|보여|알려|뭐|복사|만들어|써|작성|�
 const TEXT_FREE = /(감사|축하|사과|거절|견적|제안서|소개|홍보|후기|명절|새해|추석|설날|답장|위로|안부)/
 /** D-1134 '만난 뒤 글 · 미팅 후 문자' */
 const MET_LETTER = /(?:만난|미팅|방문|상담|통화)\s*(?:한\s*)?(?:뒤|후|다음)에?\s*(?:보낼\s*)?(?:글|문자|문구|인사|카톡)/
+/** D-1139 받았다는 답 — '입금 확인 문자 · 입금 확인 안내 · 돈 받았다고 문자'('입금 확인해 달라는 문자' 는 부탁이다) */
+const PAID_LETTER = /(?:입금|송금|돈|대금|계약금|중도금|잔금|자문료|기장료|성공\s*보수|비용)\s*(?:을|를|이|은|는)?\s*(?:잘\s*)?(?:확인(?!\s*(?:해|부탁|요청|바라))|받았다|들어왔다|들어온)\S*\s*(?:안내\s*)?(?:보낼\s*)?(?:글|문자|문구|인사|카톡|메시지|답장|안내)/
 /** 말한 낱말 → 안내 종류(보낼 문구 D-773 · 말로 [보냈어요] D-797 이 같이 쓴다) */
 export const TEXT_KINDS: readonly [NoticeKind[], RegExp, string][] = [
   [['apply'], /신청\s*(?:하는\s*)?(?:날|일)\s*(?:안내|알림|문자|문구|카톡)|접수일?\s*(?:안내|문자|문구|카톡)/, '신청하는 날 안내'],
@@ -85,6 +88,8 @@ export const TEXT_KINDS: readonly [NoticeKind[], RegExp, string][] = [
   [['met'], MET_LETTER, '만난 뒤 인사'],
   [['meet'], /약속|미팅|방문|상담\s*(?:일정|안내)|일정\s*안내/, '약속 안내'],
   [['docs', 'got'], /서류/, '서류'],
+  // D-1139 '○○ 입금 확인 문자 줘' — 받았다는 답(다른 글에 얹혀 나갈 때도 있다 · `noticeSays`)
+  [['paid'], PAID_LETTER, '입금 확인'],
   [['fee'], /입금|잔금|계약금|성공\s*보수|수금|미수|청구|돈/, '입금 안내'],
   [['thanks'], /감사\s*(?:인사|문자|문구|카톡|안내|메시지)/, '감사 인사'],
   [['review'], /후기\s*(?:를\s*)?(?:부탁|요청)/, '후기 부탁'],
@@ -98,7 +103,8 @@ export const TEXT_KINDS: readonly [NoticeKind[], RegExp, string][] = [
 /** 그 말이 가리키는 안내 — '미팅 후 문자' 는 만난 뒤 글이지 약속 안내가 아니다 */
 export const textKindsIn = (t: string): (typeof TEXT_KINDS)[number][] => {
   const hit = TEXT_KINDS.filter(([, re]) => re.test(t))
-  return hit.some(([k]) => k.includes('met')) ? hit.filter(([k]) => !k.includes('meet')) : hit
+  const no: NoticeKind[] = [...(hit.some(([k]) => k.includes('met')) ? (['meet'] as const) : []), ...(hit.some(([k]) => k.includes('paid')) ? (['fee'] as const) : [])]
+  return hit.filter(([k]) => !no.includes(k[0]))
 }
 
 /** 쓰는 말 · 다른 길잡이의 말 — 여기서는 받지 않는다 */
@@ -197,7 +203,7 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   // D-943 '○○ 뭐 받아야 돼 · ○○ 받을 거 뭐야 · 받을 거 있어' — 그 업체에서 받을 것(덜 받은 서류 · 받을 돈) 두 줄 · 서류 · 돈 · 모듈을 말한 것은 아래 그 칸이 · 조언('뭐 받으면 좋을까')은 대화로
   if (/(?:(?:뭐|뭘)\s*(?:더\s*)?받아야|받을\s*(?:거|것|게)\s*(?:이|가|은|는)?\s*(?:뭐|있|남))/.test(t) && !/좋/.test(t) && !TALKY.test(t) && !/(메모|기록해|일정에|할\s*일|서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|돈|잔금|계약금)/.test(t) && !intentsOf(t).length) return { kind: 'info', clientId, fields: ['docs', 'money'], heard: `${name} 받을 것` }
   // D-773 보낼 문구 — 정해진 안내(약속 · 서류 · 입금 · 첫 인사)나 '보낼 문구' 를 달라는 말만(새로 써야 하는 글은 AI 가)
-  if ((TEXT_WORD.test(t) || MET_LETTER.test(t)) && TEXT_DO.test(t) && !TEXT_FREE.test(t) && !/메모|기록해|일정에|할\s*일/.test(t)) {
+  if ((TEXT_WORD.test(t) || MET_LETTER.test(t) || PAID_LETTER.test(t)) && TEXT_DO.test(t) && !TEXT_FREE.test(t) && !/메모|기록해|일정에|할\s*일/.test(t)) {
     const hit = textKindsIn(t)
     if (hit.length || /보낼|보내|안내/.test(t)) return { kind: 'text', clientId, kinds: [...new Set(hit.flatMap(([k]) => k))], heard: `${name} ${hit.length ? hit.map(([, , w]) => w).join(' · ') : '보낼'} 문구` }
   }
@@ -578,7 +584,7 @@ export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>
 export function clientTextResult(ask: Extract<ClientAsk, { kind: 'text' }>, record: ClientOpsRecord, notices: readonly OutboundNotice[], kindWord: Readonly<Record<string, string>>, today: string): CommandResult {
   const name = record.companyName
   const own = notices.filter((n) => n.clientId === record.id)
-  const hit = own.filter((n) => ask.kinds.length === 0 || ask.kinds.includes(n.kind))
+  const hit = own.filter((n) => ask.kinds.length === 0 || noticeSays(n, ask.kinds))
   // D-1028 계약금 안내를 달라고 했는데 그 돈이 계약 첫 안내에 들어 있으면 그 글을 준다
   const mine = hit.length || !ask.kinds.includes('fee') ? hit : own.filter((n) => n.kind === 'start')
   const texts = mine.slice(0, 4).map((n) => ({ title: n.title, body: n.text, tag: n.kindWord ?? kindWord[n.kind] ?? '안내' }))
@@ -595,7 +601,7 @@ export function clientTextResult(ask: Extract<ClientAsk, { kind: 'text' }>, reco
     return {
       kind: 'client-text',
       ok: false,
-      title: unsure ? `${name} — 약속 이름만으로는 이 고객과 만나신 것인지 몰라 글을 만들지 않았어요. 결과를 남길 때 [감사 글 보기] 를 켜면 나와요` : met ? `${name}에 지금 드릴 만난 뒤 글이 없어요 — 약속 결과를 [했어요] 로 남기면 사흘 동안 나와요` : ask.kinds.includes('docs') ? `${josa(name, '은/는')} 지금 부탁할 서류가 없어요` : `${name}에 지금 보낼 안내가 없어요 — 약속 전날 · 서류를 부탁한 지 3일 · 받을 날 즈음에 저절로 생겨요`,
+      title: unsure ? `${name} — 약속 이름만으로는 이 고객과 만나신 것인지 몰라 글을 만들지 않았어요. 결과를 남길 때 [감사 글 보기] 를 켜면 나와요` : met ? `${name}에 지금 드릴 만난 뒤 글이 없어요 — 약속 결과를 [했어요] 로 남기면 사흘 동안 나와요` : ask.kinds.includes('paid') ? `${name}에 지금 드릴 입금 확인 글이 없어요 — 수금 탭에서 [입금 확인] 을 누르면 사흘 동안 나와요` : ask.kinds.includes('docs') ? `${josa(name, '은/는')} 지금 부탁할 서류가 없어요` : `${name}에 지금 보낼 안내가 없어요 — 약속 전날 · 서류를 부탁한 지 3일 · 받을 날 즈음에 저절로 생겨요`,
       heard: [ask.heard],
       rows: [],
       links: [client],

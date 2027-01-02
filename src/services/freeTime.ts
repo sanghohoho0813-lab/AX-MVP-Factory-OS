@@ -5,7 +5,7 @@
 import type { JournalEntry } from '../types/bridge'
 import { dailyDoneOn, isDailyTodo } from './journalKind'
 import { KR_PUBLIC_HOLIDAYS } from './krHolidays'
-import { clockLabel, meetClock, todoClock, withoutClock } from './notify/notifyPlan'
+import { clockAt, clockLabel, meetClock, tidyClock, withoutClock } from './notify/notifyPlan'
 
 export interface ScheduleClient {
   id: string
@@ -20,30 +20,51 @@ export const WORK_FROM = 540
 export const WORK_TO = 1080
 /** 끝 시각을 안 적은 약속은 한 시간으로 본다 */
 export const SLOT_MIN = 60
-const CLOCK = '(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?|(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\\s*)?\\d{1,2}:\\d{2}'
-const FROM_TO = new RegExp(`(${CLOCK})\\s*(?:부터|에서|[~∼–-])\\s*(${CLOCK})`)
-/** '2시간 · 1시간 반' — '1시간 전에 · 2시간 뒤' 는 걸리는 시간이 아니다 */
-const LASTS = /(\d{1,2}|한|두|세|네|다섯)\s*시간(\s*반)?(?!\s*(?:\d{1,2}\s*분\s*)?(?:전|뒤|후|마다|이내|안))/
+const WORD = '(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\\s*)?'
+const CLOCK = `${WORD}\\d{1,2}\\s*시(?!간|안(?!에))(?:\\s*(?:반|\\d{1,2}\\s*분))?|${WORD}\\d{1,2}:\\d{2}`
+/** 시각 하나 또는 '어디부터 어디까지' */
+const SPAN = new RegExp(`(${CLOCK})(?:\\s*(?:부터|에서|[~∼–-])\\s*(${CLOCK}))?`, 'g')
+/** 그 시각에 하는 일이 아닌 말 — '5시까지 견적서 보내기 · 3시 전에 전화 · 4시 이후' */
+const DUE = /^\s*(?:까지|전(?:에|까지)?(?![가-힣])|이전|이후|안(?:에|으로)|이내|경까지|지나)/
+/** '1시간 전에 · 30분 뒤 · 20분 거리' 는 걸리는 시간이 아니다 */
+const NOT_LONG = '(?!\\s*(?:\\d{1,2}\\s*분\\s*)?(?:전|뒤|후|마다|이내|안|거리|일찍|늦))'
+const HOURS = new RegExp(`(\\d{1,2}(?:\\.\\d)?|한|두|세|네|다섯)\\s*시간(\\s*반)?(?:\\s*(\\d{1,2})\\s*분)?${NOT_LONG}`, 'g')
+const MINUTES = new RegExp(`(\\d{2,3})\\s*분${NOT_LONG}`, 'g')
 
-/** '오후 2~4시' → '오후 2시~4시' — 앞의 시각에도 '시' 를 붙여 같은 읽기로 */
-const withSi = (text: string): string => text.replace(/(^|[^\d/.:])(\d{1,2})\s*[~∼–-]\s*(\d{1,2}\s*시)(?!간)/, '$1$2시~$3')
+/** 글에 적힌 걸리는 시간(분) — '1시간 30분 · 1.5시간 · 90분 · 반나절' · 안 적었으면 0 */
+function lasts(text: string): number {
+  let sum = 0
+  const left = text.replace(HOURS, (_all, h: string, half: string | undefined, m: string | undefined) => {
+    sum += (Number(h) || ['한', '두', '세', '네', '다섯'].indexOf(h) + 1) * 60 + (half ? 30 : 0) + Number(m ?? 0)
+    return ' '
+  })
+  for (const m of left.matchAll(MINUTES)) sum += Number(m[1])
+  if (!sum && /반나절/.test(text)) sum = 240
+  return sum >= 15 && sum <= 720 ? Math.round(sum) : 0
+}
 
 /**
- * 그 시각에 시작해 언제 끝나나 — '오후 2시~4시 · 2~4시 · 14:00-16:00 · 오전 10시부터 오후 5시까지 · 오후 2시 교육 3시간 · 반나절'.
- * 안 적었으면 한 시간. 빈 시간을 내가 아닌 분께 말하는 곳이 쓰므로 끝을 놓치면 안 비어 있는 때를 비었다고 하게 된다.
+ * 한 줄에 적힌 일정의 시작과 끝 — '오전 10시 한빛 미팅, 오후 2시~4시 교육' 이면 둘. 끝을 안 적었으면 한 시간.
+ * 빈 시간을 내가 아닌 분께 말하는 곳이 쓰므로, 하나라도 놓치면 안 비어 있는 때를 비었다고 하게 된다.
  */
-export function endOfSlot(content: string, at: number): number {
-  const t = withSi(content)
-  const m = FROM_TO.exec(t)
-  if (m && todoClock(m[1]) === at) {
-    let end = todoClock(m[2])
+export function spansIn(content: string): FreeSlot[] {
+  const t = tidyClock(content)
+  const hits = [...t.matchAll(SPAN)]
+    .map((m) => ({ m, from: m.index, to: m.index + m[0].length, at: clockAt(m[1], t) }))
+    .filter((x): x is typeof x & { at: number } => x.at !== null && (!!x.m[2] || !DUE.test(t.slice(x.to))))
+  /** 시각이 글 앞에 오나('10시 한빛, 2시 가람') 뒤에 오나('한빛 10시, 가람 2시') */
+  const lead = hits.length > 0 && t.slice(0, hits[0].from).trim() === ''
+  const tidy = (x: string) => x.replace(/^(?:에|부터|까지)(?=\s|$)/, '').replace(/^[\s,·/~∼–-]+|[\s,·/~∼–-]+$/g, '').trim()
+  return hits.map((x, i) => {
+    const after = t.slice(x.to, hits[i + 1]?.from ?? t.length)
+    let end = x.m[2] ? clockAt(x.m[2], t) : null
     // '오후 2시~9시' 의 9시는 밤 9시다
-    if (end !== null && end <= at) end += 720
-    if (end !== null && end > at && end <= 1440) return end
-  }
-  const l = LASTS.exec(t)
-  const min = l ? (Number(l[1]) || ['한', '두', '세', '네', '다섯'].indexOf(l[1]) + 1) * 60 + (l[2] ? 30 : 0) : /반나절/.test(t) ? 240 : 0
-  return min > 0 && min <= 720 ? Math.min(1440, at + min) : at + SLOT_MIN
+    if (end !== null && end <= x.at) end += 720
+    if (end === null || end <= x.at) end = x.at + (lasts(hits.length === 1 ? `${t.slice(0, x.from)} ${after}` : after) || SLOT_MIN)
+    const own = lead ? after : t.slice(hits[i - 1]?.to ?? 0, x.from)
+    const text = hits.length > 1 ? tidy(own) : lead ? withoutClock(t) : (meetClock(t)?.base ?? tidy(`${t.slice(0, x.from)} ${after}`))
+    return { at: x.at, end: Math.min(1440, end), text: text || content }
+  })
 }
 
 export interface FreeSlot {
@@ -53,51 +74,31 @@ export interface FreeSlot {
 }
 
 /** 그날 시각을 정한 일(할 일 글의 시각 · 업체 약속의 시각 · 시각 있는 매일 할 일) + 시각 없는 일(수 · 글) */
-export function slotsOn(d: string, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string, name: Map<string, string>, withDaily = true): { timed: FreeSlot[]; untimed: number; loose: { text: string; clientId: string }[]; more: FreeSlot[] } {
+export function slotsOn(d: string, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string, name: Map<string, string>, withDaily = true): { timed: FreeSlot[]; untimed: number; loose: { text: string; clientId: string }[] } {
   const timed: FreeSlot[] = []
   const loose: { text: string; clientId: string }[] = []
-  /** 한 줄에 시각이 둘 — '2시 한솔 방문 3시 다움 방문' 의 뒤엣것 */
-  const more: FreeSlot[] = []
-  const extra2 = (raw: string, from: FreeSlot) => {
-    for (const x of withSi(raw).replace(FROM_TO, ' ').matchAll(new RegExp(CLOCK, 'g'))) {
-      const at = todoClock(x[0])
-      if (at !== null && at >= from.end) more.push({ at, end: at + SLOT_MIN, text: from.text })
-    }
-  }
   const who = (e: JournalEntry) => (e.clientId && name.get(e.clientId) && !e.content.includes(name.get(e.clientId) ?? '') ? ` · ${name.get(e.clientId)}` : '')
-  const push = (raw: string, extra: string): boolean => {
-    const content = withSi(raw)
-    // 시각은 글 맨 앞이 보통이지만 '회의 오후 2시 · 미팅 14:00' 처럼 뒤에 적기도 한다
-    const head = todoClock(content)
-    const late = head === null ? meetClock(content) : null
-    const at = head ?? late?.clock ?? null
-    if (at === null) return false
-    const slot = { at, end: endOfSlot(content, at), text: `${(late ? late.base : withoutClock(content)) || content}${extra}` }
-    timed.push(slot)
-    extra2(content, slot)
-    return true
+  const push = (content: string, write: (text: string) => string): boolean => {
+    const spans = spansIn(content)
+    for (const s of spans) timed.push({ ...s, text: write(s.text) })
+    return spans.length > 0
   }
   for (const e of entries) {
     if (e.entryType !== 'follow_up') continue
     if (isDailyTodo(e)) {
       // 매일 하는 일은 시각을 적어 둔 것만(오늘 이미 한 것은 뺌)
-      if (withDaily && !(d === today && dailyDoneOn(e, today))) push(e.content, ' · 매일')
+      if (withDaily && !(d === today && dailyDoneOn(e, today))) push(e.content, (x) => `${x} · 매일`)
       continue
     }
     if (e.completed || e.dueDate !== d) continue
-    if (!push(e.content, who(e))) loose.push({ text: e.content, clientId: '' })
+    if (!push(e.content, (x) => `${x}${who(e)}`)) loose.push({ text: e.content, clientId: '' })
   }
   for (const c of clients) {
     if (c.archivedAt || !c.nextAction || c.nextActionDueDate !== d) continue
-    const m = meetClock(withSi(c.nextAction))
-    if (m) {
-      const slot = { at: m.clock, end: endOfSlot(c.nextAction, m.clock), text: `${c.companyName} · ${m.base}` }
-      timed.push(slot)
-      extra2(c.nextAction, slot)
-    } else loose.push({ text: c.nextAction, clientId: c.id })
+    if (!push(c.nextAction, (x) => `${c.companyName} · ${x}`)) loose.push({ text: c.nextAction, clientId: c.id })
   }
   timed.sort((a, b) => a.at - b.at)
-  return { timed, untimed: loose.length, loose, more }
+  return { timed, untimed: loose.length, loose }
 }
 
 /** 일하는 때 안의 빈 때(한 시간 넘게 빈 곳) — [시작, 끝] */

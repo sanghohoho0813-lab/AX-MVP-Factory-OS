@@ -147,6 +147,7 @@ export function GoOutSheet({
                     className="mt-1 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 text-[1rem] font-normal text-slate-900 focus:border-brand-500 focus:outline-none"
                   />
                 </label>
+                <p className="t-meta break-keep text-slate-600">고객께 보내는 일정 확인 글에도 이 장소가 나가요 — 내 메모는 적지 마세요.</p>
                 {last && !text && (
                   <button type="button" onClick={() => setText(last)} data-testid="go-last" className="tap t-sub min-h-10 self-start rounded-full border border-slate-300 px-3 font-medium text-slate-700 hover:border-brand-400">
                     지난번 — {last}
