@@ -610,6 +610,7 @@ function We(e) {
 			monthly: e.monthly === !0,
 			every: Number(e.every)
 		})),
+		...N(e.span).trim() && e.monthly !== !0 ? { span: N(e.span).trim().slice(0, 20) } : {},
 		...e.opt === !0 ? { opt: !0 } : {}
 	})).slice(0, 12) : [];
 }
@@ -972,7 +973,7 @@ function Zt(e) {
 function Qt(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) return {};
 	let t = {};
-	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff|officer|keep|facts):[^\s]{1,120}$/.test(n) || typeof r != "string" || !Yt.test(r) || (t[n] = r);
+	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff|officer|keep|facts|late):[^\s]{1,120}$/.test(n) || typeof r != "string" || !Yt.test(r) || (t[n] = r);
 	return Object.keys(t).length ? { notices: t } : {};
 }
 //#endregion

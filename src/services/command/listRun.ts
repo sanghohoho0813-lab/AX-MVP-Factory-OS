@@ -5,6 +5,8 @@
  *  - 영업 단계 · 현황 = 영업 보드(groupBySalesStage)
  * 줄에는 회사 이름과 그 화면의 값만(사람 이름 · 전화 없음). 무거운 판정을 부르므로 runner 가 그때 import 한다.
  */
+import { offerFeeText } from '../offerSheet'
+import { pastDays, pastDaysText, pastFees, pastFeesText } from '../workPast'
 import { placeOf } from '../goOut'
 import { goKindOf } from '../apptKind'
 import { areaLabel, areaOf, nearForDay, nearLevel, nearStops, visitArea, type Area, type NearList } from '../nearby'
@@ -479,6 +481,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'cert') return certResult(ask, live, today)
   if (ask.key === 'keep') return keepResult(ask, live, today)
   if (ask.key === 'handed') return handedResult(ask, live, today)
+  if (ask.key === 'span') return tookResult(ask, records)
   if (ask.key === 'near') return nearResult(ask, live, today, journal ?? null)
   if (ask.key === 'care' && ask.care === 'loose') {
     if (!journal) return { kind: 'client-list', ok: false, title: '업무 일기를 읽지 못해 지금은 알 수 없어요 — 잠시 뒤 다시 물어봐 주세요', heard: [ask.heard], rows: [], links: [], aiText: '' }
@@ -759,6 +762,27 @@ function handedResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: str
       ...(rows.length ? [] : ["업체 화면 [더보기] › '전문가에게 넘긴 일' 에 적어 두면 여기 모여요"]),
     ],
     links: first ? [{ label: `${first.record.companyName} 열기`, path: `/ops/clients/${encodeURIComponent(first.record.id)}?handed=${encodeURIComponent(first.work.id)}` }] : [{ label: '고객 관리 열기', path: '/ops/clients' }],
+    aiText: '',
+  }
+}
+
+/** D-1126 앞서 끝낸 같은 업무에서 — 며칠 걸렸나 · 얼마에 계약했나(종료한 고객의 기록도 센다) */
+function tookResult(ask: ListAsk, records: readonly ClientOpsRecord[]): CommandResult {
+  const { of, name } = ask.spanAsk!
+  const past = of === 'days' ? pastDays(records, name) : pastFees(records, name)
+  const say = (n: number) => (of === 'days' ? `${n}일` : offerFeeText(n))
+  const text = past ? (of === 'days' ? `${pastDaysText(past)} 걸렸어요` : `${pastFeesText(past, (n) => offerFeeText(n))}이에요`) : ''
+  return {
+    kind: 'client-list',
+    ok: true,
+    title: past ? `${name} — ${text}` : of === 'days' ? `${name} — 걸린 날을 셀 수 있는 기록이 아직 없어요` : `${name} — 제안서에 금액을 적고 계약한 기록이 아직 없어요`,
+    heard: [name],
+    rows: (past?.rows ?? []).slice(0, MAX).map((x, i) => ({ label: x.company, value: `${say(x.value)}${x.on ? ` · ${Number(x.on.slice(0, 4))}년 ${Number(x.on.slice(5, 7))}월 ${of === 'days' ? '완료' : '계약'}` : ''}`, strong: i === 0 })),
+    notes: [
+      ...(past && past.rows.length > MAX ? [`그 밖에 ${past.rows.length - MAX}곳이 더 있어요`] : []),
+      of === 'days' ? "업무를 '진행 중' 으로 바꾼 날부터 '완료' 로 바꾼 날까지 세었어요" : '계약 완료한 제안서에 적은 한 번 받는 금액만 보았어요',
+    ],
+    links: [{ label: '고객 관리 열기', path: '/ops/clients' }],
     aiText: '',
   }
 }

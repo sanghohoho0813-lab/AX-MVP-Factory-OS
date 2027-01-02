@@ -229,6 +229,7 @@ import { CLIENT_TYPE_LABEL, clientTypeOf, rememberClientTypeView, withClientType
 import { allDocumentMetas, emptyDocumentState } from '../services/clientOpsDocuments'
 import { placeDocument } from '../services/docClassify'
 import { WorkStepList, WorkStepsStart } from '../components/ops/WorkSteps'
+import { WorkSpanLine } from '../components/ops/WorkSpanLine'
 import { HandedLine, type HandedStart } from '../components/ops/HandedLine'
 import { openHanded } from '../services/handed'
 import { EXPERT_ROLES } from '../services/handedShape'
@@ -2346,6 +2347,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                         </Button>
                       </div>
                     )}
+
+                    <WorkSpanLine record={record} serviceKey={meta.key} name={meta.label} state={state} today={today} onDue={(v) => void commit(withService(record, meta.key, { dueDate: v }))} />
 
                     <div className="grid gap-3 sm:grid-cols-2">
                       <DueDateField

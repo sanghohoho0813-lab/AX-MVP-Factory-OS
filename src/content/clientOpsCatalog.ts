@@ -174,6 +174,27 @@ export function registerCustomServices(custom: ServiceMeta[], archived: ServiceM
   rebuildServices()
 }
 
+/**
+ * D-1126 지금 읽는 중인 업무 항목 — 업체 목록은 이것이 끝난 뒤에 넘긴다(clientOpsService.listClients).
+ * 업체가 먼저 오면 직접 만든 업무의 이름을 몰라, 그때 만든 고객 글(계약 첫 안내의 '맡겨 주신 일' · 완료 안내)에서 그 일이 통째로 빠졌다.
+ */
+let itemsReading: { workspaceId: string | null; done: Promise<unknown> } | null = null
+/** 못 읽거나 오래 걸려도 업체 목록까지 막지는 않는다 */
+const ITEMS_WAIT_MS = 4000
+export function noteItemsReading(workspaceId: string | null, done: Promise<unknown>): void {
+  const mine = { workspaceId, done: done.catch(() => undefined).then(() => { if (itemsReading === mine) itemsReading = null }) }
+  itemsReading = mine
+}
+export async function itemsRead(workspaceId: string | null): Promise<void> {
+  if (!itemsReading || itemsReading.workspaceId !== workspaceId) return
+  const mine = itemsReading
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // 한 번 기다려도 안 오면 더는 기다리지 않는다 — 목록을 부를 때마다 4초씩 늦어지지 않게
+  const late = new Promise<void>((r) => (timer = setTimeout(() => { if (itemsReading === mine) itemsReading = null; r() }, ITEMS_WAIT_MS)))
+  await Promise.race([mine.done, late])
+  clearTimeout(timer)
+}
+
 /** D-188: 팀장 화면이면 기본 6종을 화면 목록에서 뺀다(바뀔 때만 다시 만든다) */
 export function setBuiltinServicesHidden(hidden: boolean): void {
   if (builtinsHidden === hidden) return

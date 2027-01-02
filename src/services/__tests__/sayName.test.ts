@@ -99,6 +99,9 @@ check('고객 없이 하는 만남', ['세무사 미팅', '팀 회의', '내부 
   check('메모를 뗀 이름으로', /맡겨 주신 경영 컨설팅 일을 마무리했습니다/.test(mix?.text ?? ''), mix?.text)
   const reply = outboundNotices([rec({ services: { custom_b: svc({ status: 'waiting_client', waitingSince: '2026-12-15T03:00:00Z' }) } })], T, '이민수').find((n) => n.kind === 'reply')
   check('회신 부탁', !!reply && !LEAK.test(reply.text) && /벤처 재도전 진행을 위해/.test(reply.text), reply?.text)
+  // D-1126 늦어진다고 알리는 글 · 계약 첫 안내의 마무리 예정일
+  const late = (key: string) => outboundNotices([rec({ services: { [key]: svc({ startedAt: '2026-11-01T03:00:00Z', told: '2027-01-04', dueDate: '2027-01-20' }) } })], T, '이민수').find((n) => n.kind === 'late')
+  check('늦어질 때 — 곤란한 일은 이름 없이 · 메모는 떼고', /맡겨 주신 일을 1월 4일\(월\)쯤 마무리할 예정이었는데/.test(late('custom_a')?.text ?? '') && /맡겨 주신 경영 컨설팅 일을/.test(late('custom_c')?.text ?? '') && !/가지급금|세무사/.test((late('custom_a')?.text ?? '') + (late('custom_c')?.text ?? '')), [late('custom_a')?.text, late('custom_c')?.text])
   const care = careMessage(rec({ services: { custom_a: svc(done), custom_c: svc(done) }, fundingApplications: [{ id: 'a', programName: '수출바우처(자격 애매)', institution: '', status: 'preparing', applyDueDate: '2027-01-10', resultDueDate: '', note: '', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' }] }), { reason: 'quiet' } as never, T, '이민수')
   check('안부 — 자연스러운 말 · 곤란한 일 · 메모 0', /함께한 일은 경영 컨설팅입니다/.test(care) && /1월 10일\(일\) 수출바우처 신청 마감을 챙기고/.test(care) && !LEAK.test(care), care)
 }

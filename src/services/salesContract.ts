@@ -17,9 +17,9 @@
 
 import { bareFeeLabel, familyAmount, feeFamily } from './feeParts'
 import { withoutPayer } from './payerNote'
-import type { ClientOpsRecord, ContractKind, ContractStart, FeeItem, InsurancePolicy, SalesOfferLine, SalesPath, SalesProposal, ServiceKey } from '../types/clientOps'
+import type { ClientOpsRecord, ContractKind, ContractStart, FeeItem, InsurancePolicy, SalesOfferLine, SalesPath, SalesProposal, ServiceKey, ServiceState } from '../types/clientOps'
 import { contractStageOf, isCustomServiceKey } from '../types/clientOps'
-import { SERVICES, builtinServicesHidden } from '../content/clientOpsCatalog'
+import { SERVICES, builtinServicesHidden, serviceCallName } from '../content/clientOpsCatalog'
 import { localDateOf } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
 import { withContract, withService } from './clientOpsService'
@@ -30,6 +30,7 @@ import { addDaysLocal } from './clientOpsNextAction'
 import { endAfterYears } from './contractRenewal'
 import { contractWorks, halfLines, isHalfTerm, workNameKey, type ContractWork } from './contractWork'
 import { PITCH_START_NEXT } from './pitchState'
+import { promiseDates, type WorkPromise } from './workPromise'
 import { withOrders, type WorkOrder } from './workSteps'
 import { withYearPromise } from './offerYear'
 import { EVERY_WORD, everyMark, everyOf, termGuess, everyOfLine } from './feeEvery'
@@ -114,6 +115,8 @@ export interface ContractCloseDraft {
   /** D-1013 계약할 때 절반 · 마칠 때 절반으로 나눠 둔 상태인가 · 나누기 전 줄(그 뒤 줄을 고쳤으면 없음) */
   half?: boolean
   whole?: ContractCloseLine[]
+  /** D-1126 업무마다 언제쯤 끝날지(적은 그대로 — '약 6주') · 열쇠는 workNameKey. 없으면 제안서에 적은 것 */
+  spans?: Record<string, string>
   /** D-1056 시작할 업무에 같이 넣을 '하는 순서'(지난번 다른 고객에게 하던 것) — 적어 둔 것이 있는 업무는 그대로 */
   orders?: WorkOrder[]
 }
@@ -509,9 +512,17 @@ export function withContractClose(record: ClientOpsRecord, draft: ContractCloseD
   })
 
   // 업무 시작
+  // D-1126 제안서에 적은 걸리는 기간 → 그 업무의 목표일(사람이 먼저 적어 둔 목표일은 그대로) · 고객에게 말한 날
+  const promises = contractPromises(record, d, localDateOf(at))
+  const goal = (name: string, cur: ServiceState | undefined): Partial<ServiceState> => {
+    const p = promises.find((x) => workNameKey(x.name) === workNameKey(name))
+    // 시작 전으로 되돌렸던 일이면 지난 계약에서 잡은 날 · 시작한 날을 이어 쓰지 않는다
+    const old: Partial<ServiceState> = (cur?.status ?? 'not_started') === 'not_started' && cur ? { ...(cur.startedAt ? { startedAt: null } : {}), ...(cur.told ? { told: undefined, dueDate: '' } : {}) } : {}
+    return p?.on ? { ...old, dueDate: p.on, told: p.on } : old
+  }
   for (const key of d.services) {
     if ((next.services[key]?.status ?? 'not_started') !== 'not_started') continue
-    next = withService(next, key, { status: 'in_progress' })
+    next = withService(next, key, { status: 'in_progress', ...goal(serviceCallName(key), next.services[key]) })
   }
   // D-1013 제안한 일 — 켠 것만 · 비어 있는 다음 단계 · 메모에만 적는다(적어 둔 것은 덮지 않는다)
   for (const w of d.works ?? []) {
@@ -522,7 +533,7 @@ export function withContractClose(record: ClientOpsRecord, draft: ContractCloseD
     const note = [cur?.note?.trim() ?? '', was ? `지난번 끝낸 날 ${was}` : '', w.scope && !(cur?.note ?? '').includes(w.scope) ? `계약한 일 — ${w.scope}` : ''].filter(Boolean).join('\n')
     // D-1057 다시 맡은 일이면 지난번에 하던 순서를 첫 걸음부터 — 지난번 다음 할 일은 이어 쓰지 않는다
     const step = cur?.steps?.length ? {} : was || !cur?.nextStep?.trim() ? { nextStep: PITCH_START_NEXT } : {}
-    next = withService(next, w.key, { status: 'in_progress', note, ...step }, true)
+    next = withService(next, w.key, { status: 'in_progress', note, ...step, ...goal(w.name, cur) }, true)
   }
 
   next = withOrders(next, d.orders)
@@ -539,6 +550,33 @@ export function withContractClose(record: ClientOpsRecord, draft: ContractCloseD
   next = withYearPromise(next, { from: d.more ? localDateOf(at) : signedAt, on: d.lines.flatMap((l) => (l.monthly ? [l.monthly.id] : [])), fresh, current: fresh || record.sales?.proposal?.status !== '계약 완료', was: record.sales?.proposal?.status === '계약 완료' ? record.sales.proposal : undefined })
   const start = contractStartOf(record, next, added.map((f) => f.id), monthlyPlans.map((p) => p.id), localDateOf(at))
   return start ? { ...next, contract: { ...next.contract, start } } : next
+}
+
+export interface ContractPromise extends WorkPromise {
+  /** 계약 전에 사람이 적어 둔 목표일을 그대로 쓴다(이 창에서 기간을 적으면 그 날로 바뀐다) */
+  kept: boolean
+}
+/**
+ * D-1126 이번 계약에서 시작할 일마다 언제쯤 끝날지 — 창에서 적은 것, 없으면 제안서에 적은 것. 창에 보이는 날 = 저장되는 날.
+ * 계약한 날부터 센다 — 이미 계약한 고객의 추가 계약이면 오늘부터(같은 창의 '오늘부터 7일 뒤' 와 같은 기준).
+ */
+export function contractPromises(record: ClientOpsRecord, d: Pick<ContractCloseDraft, 'services' | 'works' | 'dueFrom' | 'signedAt' | 'spans' | 'more'>, today: string): ContractPromise[] {
+  const works = (d.works ?? []).filter((w) => w.on && w.state !== 'running')
+  const names = [...d.services.map(serviceCallName), ...works.map((w) => w.name)]
+  const held = new Map<string, ServiceState>()
+  for (const [name, k] of [...works.map((w) => [w.name, w.key] as const), ...d.services.map((k) => [serviceCallName(k), k] as const)]) {
+    const cur = k ? record.services[k] : undefined
+    if (cur) held.set(workNameKey(name), cur)
+  }
+  return promiseDates(record, names, d.dueFrom || fundedFrom(d, record.contract.signedAt, today) || today, today, d.spans).map((p) => {
+    const key = workNameKey(p.name)
+    const cur = held.get(key)
+    const typed = d.spans?.[key] !== undefined
+    // 끝낸 일을 다시 맡았거나 지난 계약에서 저절로 잡힌 날은 적어 둔 것이 아니다
+    const mine = cur && cur.status !== 'done' && !cur.told ? cur.dueDate : ''
+    const kept = !!p.on && !typed && mine >= today && mine !== ''
+    return { ...p, kept, on: kept ? mine : p.on }
+  })
 }
 
 /**

@@ -56,10 +56,11 @@ import { planLetter } from './hirePlan'
 import { officerLetter } from './officerLetter'
 import { keepLetter } from './keepRights'
 import { staffLetter, staffWaited } from './staffSteps'
+import { lateLetter } from './workPromise'
 import { josa } from '../lib/josa'
 import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS } from './noticeShape'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply' | 'fin' | 'renew' | 'hire' | 'staff' | 'officer' | 'keep' | 'facts'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply' | 'fin' | 'renew' | 'hire' | 'staff' | 'officer' | 'keep' | 'facts' | 'late'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -85,6 +86,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   officer: '임원 임기',
   keep: '인증 · 특허 이어 가기',
   facts: '회사 정보 여쭙기',
+  late: '일정이 늦어질 때',
 }
 
 export interface OutboundNotice {
@@ -916,7 +918,7 @@ function startNotice(record: ClientOpsRecord, today: string, sender: string, ban
       title: `${p.more ? '추가 계약' : '새 계약'} · ${p.waited === 0 ? '오늘' : `${p.waited}일 전`}`,
       text: [greet(record, sender), ...startBody(p, accountText(bank), wonShortText, p.docs.length ? uploadHintLines(record, today) : [])].join('\n'),
       phone: record.contactPhone ?? '',
-      mark: { type: 'notice', id, ...(first ? { resendReqId: first } : {}), ...(rest.length ? { more: { ids: [], resend: rest, close: [] } } : {}) },
+      mark: { type: 'notice', id, ...(first ? { resendReqId: first } : {}), ...(rest.length || p.goals.length ? { more: { ids: p.goals, resend: rest, close: [] } } : {}) },
       // 새 문의 · 오늘 약속 다음 — 계약한 날 바로 보내는 글
       rank: 0.5,
     },
@@ -992,6 +994,9 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다
     const reply = got.length || docs.length || start || unplaced ? null : replyNotice(c, today, sender)
     if (reply) out.push(reply)
+    // D-1126 계약할 때 잡은 날보다 늦어지면 — 고객이 묻기 전에. 첫 안내를 보내는 날 · 떠난 곳에는 띄우지 않는다
+    const late = start || leftAs(c) ? null : lateNotice(c, today, sender)
+    if (late) out.push(late)
     // D-1109 임원 임기 — 등기 기한(2주)이 있어 다른 안내가 있어도 뜬다
     const officer = leftAs(c) ? null : officerNotice(c, today, sender)
     if (officer) out.push(officer)
@@ -1017,7 +1022,7 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
 export function pruneNotices(notices: Record<string, string> | undefined, today: string): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(notices ?? {})) {
-    if (DAY.test(v) && daysBetween(v, today) <= (/^(?:hire|staff|keep):/.test(k) ? 550 : NOTICE_KEEP_DAYS)) out[k] = v
+    if (DAY.test(v) && daysBetween(v, today) <= (/^(?:hire|staff|keep|late):/.test(k) ? 550 : NOTICE_KEEP_DAYS)) out[k] = v
   }
   return out
 }
@@ -1151,6 +1156,25 @@ function keepNotice(record: ClientOpsRecord, today: string, sender: string): { n
       mark: { type: 'notice', id: l.ids[0], ...(l.ids.length > 1 ? { more: { ids: l.ids.slice(1), resend: [], close: [] } } : {}) },
       rank: l.urgent ? 4.4 : 4.7,
     },
+  }
+}
+
+/** D-1126 계약할 때 잡은 마무리 날보다 늦어질 때(services/workPromise) — 까닭은 지어내지 않고 사람이 보태게 */
+function lateNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
+  if (contractStageOf(record.status) !== 'signed') return null
+  const l = lateLetter(record, today)
+  if (!l) return null
+  return {
+    key: `${record.id}|${l.id}`,
+    kind: 'late',
+    clientId: record.id,
+    companyName: record.companyName || '(이름 없음)',
+    title: l.title,
+    text: [greet(record, sender), l.line, '늦어져 죄송합니다. 그 사이 달라지는 것이 있으면 바로 말씀드리겠습니다.', '', '감사합니다.'].join('\n'),
+    piece: { head: '진행 일정', lines: [l.line] },
+    phone: record.contactPhone ?? '',
+    mark: { type: 'notice', id: l.id },
+    rank: 3.4,
   }
 }
 

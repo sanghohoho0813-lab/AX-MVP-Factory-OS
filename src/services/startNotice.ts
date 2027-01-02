@@ -20,6 +20,7 @@ import { EVERY_WORD, termOf } from './feeEvery'
 import { dayWord, monthlySeries, termMonths } from './monthlyFee'
 import { START_KEEP_DAYS, dayGap as days } from './contractStart'
 import { autoMetOn } from './feeStatus'
+import { saidInStart } from './workPromise'
 
 /** 계약일이 이보다 앞이면 예전 계약을 이제 적은 것으로 본다 */
 const OLD_CONTRACT_DAYS = 14
@@ -33,6 +34,8 @@ export interface StartParts {
   more: boolean
   /** '벤처인증 — 서류 준비부터 신청까지' */
   works: string[]
+  /** 이 글이 말한 마무리 날이 계약할 때 잡은 날과 다르면 — 보낸 표시와 같이 남길 열쇠(services/workPromise saidInStart) */
+  goals: string[]
   /** 비용 줄 */
   costs: string[]
   /** '부가세 별도' · '부가세 포함' · '' */
@@ -86,13 +89,19 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
 
   const proposal = record.sales?.proposal
   const offered = start.offer && proposal?.status === '계약 완료' ? (proposal.lines ?? []) : []
+  const goals: string[] = []
   const works = start.works.flatMap((key) => {
     const name = serviceCallName(key)
     const st = record.services[key]?.status
     if (!name || !st || st === 'not_started' || st === 'not_applicable') return []
-    const scope = offered.find((l) => workNameKey(l.name) === workNameKey(name))?.scope ?? ''
-    const say = sayTerms(scope)
-    return [say ? `${name} — ${say}` : name]
+    const line = offered.find((l) => workNameKey(l.name) === workNameKey(name))
+    const say = sayTerms(line?.scope ?? '')
+    // D-1126 언제쯤 끝나는지 — 계약할 때 잡은 날(가장 많이 물으신다). 그 뒤 목표일을 옮겼으면 옮긴 날로
+    const told = record.services[key]?.told ?? ''
+    const due = record.services[key]?.dueDate ?? ''
+    const by = told && DAY.test(due) && due > today ? `${friendlyDate(due)}쯤 마무리 예정` : ''
+    if (by) goals.push(...saidInStart(key, told, due))
+    return [[say ? `${name} — ${say}` : name, by].filter(Boolean).join(' · ')]
   })
 
   // D-1039 일부만 먼저 받아 나눈 나머지도 이 계약의 돈이다 — 빠지면 고객에게 합계를 적게 말한다
@@ -137,6 +146,7 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
     waited,
     more: !!start.more,
     works,
+    goals,
     costs,
     vat: offered.length ? (/부가(?:가치)?세\s*(별도|포함)/.exec(proposal?.terms ?? '')?.[1] ?? '') : '',
     total: paid.length > 1 && paid.length === once.length ? paid.reduce((n, f) => n + (f.amount ?? 0), 0) : 0,
@@ -156,7 +166,7 @@ export function startBody(p: StartParts, account: string, money: (won: number) =
   const due = (d: string) => (d ? ` (${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일까지)` : '')
   return [
     p.more ? '이번에도 맡겨 주셔서 감사합니다. 새로 맡겨 주신 내용을 정리해 드립니다.' : '함께하게 되어 감사합니다. 말씀 나눈 내용을 정리해 드립니다.',
-    ...(p.works.length ? ['', '■ 맡겨 주신 일', ...p.works.map((w) => `- ${w}`)] : []),
+    ...(p.works.length ? ['', '■ 맡겨 주신 일', ...p.works.map((w) => `- ${w}`), ...(p.works.some((w) => w.endsWith('쯤 마무리 예정')) ? ['(필요한 자료가 제때 모였을 때의 날짜입니다. 심사가 있는 일은 기관 사정에 따라 달라질 수 있습니다.)'] : [])] : []),
     ...(p.costs.length ? ['', `■ 비용${p.vat ? ` (부가세 ${p.vat})` : ''}`, ...p.costs.map((c) => `- ${c}`), ...(p.total ? [`합계 ${money(p.total)}`] : [])] : []),
     ...(p.owes && account ? ['', '■ 입금 계좌', account] : []),
     ...(p.docs.length ? ['', '■ 보내 주실 서류', ...p.docs.map((d) => `- ${d.label}${due(d.due)}`), ...upload] : []),

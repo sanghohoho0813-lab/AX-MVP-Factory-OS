@@ -10,6 +10,7 @@
  *  - '어디부터 연락할까' 처럼 판단을 묻는 말은 받지 않는다(AI · 규칙 정리가 답한다).
  * 규칙 계산이다(AI 아님).
  */
+import { spanOfWorkAsk, type SpanAsk } from './spanSay'
 import type { ExpertRole, HirePlanKind, SalesStage } from '../../types/clientOps'
 import { SALES_STAGE_LABEL } from '../../types/clientOps'
 import { intentsOf, INTENT_MODULES } from '../homeAsk/homeAsk'
@@ -22,7 +23,7 @@ import type { Area } from '../regions'
 import type { LookKey } from '../salesLook'
 import { SERVICES } from '../../content/clientOpsCatalog'
 
-export type ListKey = 'near' | 'look' | 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep' | 'handed'
+export type ListKey = 'near' | 'look' | 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep' | 'handed' | 'span'
 /** D-885 서류로 여러 업체 묻기 — 만료(지난 · 곧 · 이번 달 · 다음 달 · 다시 받아야) · 그 서류를 받은/없는 업체 · 서류를 다 받은 업체 */
 export type DocQuery = 'expired' | 'soon' | 'month' | 'nextMonth' | 'renew' | 'have' | 'lack' | 'allIn' | 'recent'
 /** D-887 받은 날로 서류 묻기의 기간 */
@@ -55,6 +56,8 @@ export type ListSpan = 'week' | 'lastWeek' | 'month' | 'lastMonth' | 'year' | 'l
 
 export interface ListAsk {
   key: ListKey
+  /** key = span — D-1126 앞서 끝낸 같은 업무가 며칠 걸렸나 · 얼마에 계약했나 */
+  spanAsk?: SpanAsk
   /** key = module — 모듈 키(맞춤 추천 판정 key 와 같다) */
   modules?: string[]
   /** key = module — 중진공 · 소상공인 자금을 말했을 때(올해 공고에 대어 본 내 업체 목록 · again = 지난해 떨어진 곳만) */
@@ -616,6 +619,8 @@ export function listAsk(text: string, today = ''): ListAsk | null {
   if (t.length < 5 || t.length > 50) return null
   const look = lookAsk(t, today)
   if (look) return look
+  const took = spanOfWorkAsk(t)
+  if (took) return { key: 'span', spanAsk: took, heard: took.name }
   // D-951 '글 보고 온 고객 몇 명이야 · 이번 달 문의 몇 건이야' — 업체를 등록한 날 · 유입 경로로(마케팅 화면 '글을 보고 온 곳' 과 같은 값 · 아래 SPAN_NOT 이 '글 · 문의' 를 막기 전에)
   const inq = inquiryAsk(t, today)
   if (inq) return inq

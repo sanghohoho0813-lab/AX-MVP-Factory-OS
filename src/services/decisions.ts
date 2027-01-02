@@ -20,6 +20,7 @@
  * 규칙 계산이다 — 외부 호출 · LLM 0. 저장은 업체 기록 payload 하나(DB 변경 없음).
  */
 
+import { overPromised, toldWord } from './workPromise'
 import type { ClientOpsRecord, ShareholderRelation } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
 import { contractStageOf } from '../types/clientOps'
@@ -44,7 +45,7 @@ import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './c
 import { apptPath } from './apptDue'
 import { salesStageOf } from './salesPipeline'
 import { feeFamily, feeSayName, feeToldOn } from './feeParts'
-import { leftFeesText, leftWorkOf, withLeftDropped, withoutLeft } from './leftClient'
+import { leftAs, leftFeesText, leftWorkOf, withLeftDropped, withoutLeft } from './leftClient'
 import { againBoardOnly, recontactOf, type ContactTouch } from './recontact'
 import { SERVICES, allServiceMetas } from '../content/clientOpsCatalog'
 import type { ServiceKey } from '../types/clientOps'
@@ -723,19 +724,21 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     const st = record.services[meta.key]
     if (!st || !(st.status === 'in_progress' || st.status === 'waiting_client') || !isYmd(st.dueDate)) continue
     const over = daysBetween(st.dueDate, today)
-    if (over < 7) continue
+    // D-1126 계약할 때 잡은 날이 지났으면 일주일을 기다리지 않고 바로 — 새 날짜를 잡아야 먼저 알릴 수 있다
+    const told = contractStageOf(record.status) === 'signed' && !leftAs(record) && overPromised(record, meta.key, today)
+    if (over < (told ? 1 : 7)) continue
     const date = weekdayOnOrAfter(addDaysLocal(today, 14))
     push({
       id: `stale:${meta.key}@${st.dueDate}`,
       kind: 'stale',
       title: `${meta.shortLabel} 기한을 ${friendlyDate(date)}로 다시 잡을까요?`,
-      why: `기한(${md(st.dueDate)})이 ${over}일 지났는데 아직 ${st.status === 'waiting_client' ? '고객 대기' : '진행 중'}입니다`,
+      why: `기한(${md(st.dueDate)})이 ${over}일 지났는데 아직 ${st.status === 'waiting_client' ? '고객 대기' : '진행 중'}입니다${told ? ` · ${toldWord(record, meta.key, md)}` : ''}`,
       yesLabel: '2주 뒤로 다시 잡기',
       noLabel: '그대로',
       effect: { type: 'due', serviceKey: meta.key, date },
       openPath: `/ops/clients/${record.id}?tab=work&svc=${meta.key}`,
       rank: 25,
-      doneText: `기한을 ${md(date)}로 다시 잡았습니다`,
+      doneText: `기한을 ${md(date)}로 다시 잡았습니다${told && st.status === 'in_progress' ? " — 고객에게 알릴 글이 '보낼 안내' 에 떠요" : ''}`,
     })
   }
 

@@ -38,10 +38,19 @@ function remember(key: string, y: number): void {
   }
 }
 
+/**
+ * 기억하는 칸 이름. 주소로 바로 연 첫 칸(알림 · 즐겨찾기 · 새로 고침)은 이름이 모두 같다('default' · backBase 가 붙이는 'first') —
+ * 그대로 쓰면 업체 화면에서 내려 본 자리가 그다음에 연 오늘 화면에 옮겨 가, 방금 물은 답이 화면 밖에 있었다(D-1126).
+ */
+function slotOf(l: { key: string; pathname: string; search: string }): string {
+  return l.key === 'default' || l.key === 'first' ? `${l.key}:${l.pathname}${l.search}` : l.key
+}
+
 export function useScrollMemory(onRouteChange?: () => void): void {
   const location = useLocation()
   const navType = useNavigationType()
-  const keyRef = useRef(location.key)
+  const slot = slotOf(location)
+  const keyRef = useRef(slot)
   const pathRef = useRef(location.pathname)
   const changeRef = useRef(onRouteChange)
   useEffect(() => {
@@ -72,17 +81,17 @@ export function useScrollMemory(onRouteChange?: () => void): void {
 
   useLayoutEffect(() => {
     const samePath = pathRef.current === location.pathname
-    keyRef.current = location.key
+    keyRef.current = slot
     pathRef.current = location.pathname
     if (!samePath) changeRef.current?.()
 
     if (navType !== 'POP') {
       if (!samePath) window.scrollTo(0, 0)
       // 같은 화면에서 탭 · 검색어 · 업체만 바꾼 것은 새 칸 이름으로 지금 자리를 적어 둔다(안 움직여도 돌아올 자리가 있게)
-      else remember(location.key, window.scrollY)
+      else remember(slot, window.scrollY)
       return
     }
-    const y = readAll()[location.key]
+    const y = readAll()[slot]
     if (y === undefined) {
       if (!samePath) window.scrollTo(0, 0)
       return
@@ -111,5 +120,5 @@ export function useScrollMemory(onRouteChange?: () => void): void {
       if (raf) cancelAnimationFrame(raf)
       for (const e of events) window.removeEventListener(e, cancel)
     }
-  }, [location.key, location.pathname, navType])
+  }, [slot, location.pathname, navType])
 }

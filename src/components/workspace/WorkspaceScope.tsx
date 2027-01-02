@@ -17,6 +17,8 @@ export interface WorkspaceContextValue {
  */
 export function WorkspaceScope({ children }: { children: (ctx: WorkspaceContextValue) => ReactNode }) {
   if (getDataModeConfig().mode === 'supabase') return <CloudScope>{children}</CloudScope>
+  // D-1126 연습 모드도 같게 — 직접 만든 업무의 이름을 모르면 고객 글에서 그 일이 빠진다
+  ensureCustomServiceCatalog(null)
   return <>{children({ workspaceId: null, userId: null })}</>
 }
 

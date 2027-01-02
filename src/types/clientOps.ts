@@ -76,6 +76,8 @@ export interface ServiceState {
   waitingSince: string | null
   /** D-1052 하는 순서 — 적어 두면 '다음에 할 일' 은 늘 아직 안 끝낸 첫 걸음(services/workSteps 한 곳). 없으면 예전처럼 한 줄 */
   steps?: WorkStep[]
+  /** D-1126 계약할 때 잡은 마무리 날(제안서 · 계약 창에 적은 기간으로) — 목표일(dueDate)이 이보다 늦어지면 먼저 알린다. 없으면 말한 적 없음 */
+  told?: string
 }
 
 export interface WorkStep {
@@ -892,6 +894,8 @@ export interface SalesOfferLine {
   monthly?: true
   /** D-1122 매달이 아니라 석 달 · 반년 · 한 해에 한 번 받으면 그 간격(달) — monthly 와 같이 적힌다 · fee 는 한 번에 받는 금액 */
   every?: 3 | 6 | 12
+  /** D-1126 걸리는 기간(적은 그대로 — '약 6주') — 계약하면 그 업무의 목표일이 된다. 없으면 말하지 않는다 */
+  span?: string
   /** D-1119 '원하시면 더 해 드릴 일' — 합계 · 제안 이름에 넣지 않는다. 고객이 하겠다고 하면 계약 완료 창에서 켠다 */
   opt?: true
 }

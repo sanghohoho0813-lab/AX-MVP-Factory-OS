@@ -35,6 +35,8 @@ import {
   type OfferDoc,
   type OfferInput,
 } from '../../services/offerSheet'
+import { pastDays, pastDaysText, pastFees, pastFeesText, type Past } from '../../services/workPast'
+import { SPAN_MAX, spanOf, spanSay, spanWord } from '../../services/workSpan'
 import { everyMark, everyOfLine } from '../../services/feeEvery'
 import { EverySelect } from '../ops/MonthlyFees'
 import { pickVoices } from '../../services/clientReviews'
@@ -56,6 +58,8 @@ interface DraftLine {
   /** D-1019 매달 받는 비용 */
   monthly?: true
   every?: 3 | 6 | 12
+  /** D-1126 걸리는 기간(적은 그대로) */
+  span?: string
   /** D-1119 원하시면 더 해 드릴 일 — 합계에 넣지 않는다 */
   opt?: true
   /** 앞서 내가 쓴 글 · 금액을 이어 채운 줄 — 맞는지 보라고 알린다 */
@@ -102,9 +106,41 @@ function writeDraft(id: string, d: Draft | null) {
   }
 }
 
-const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, voices: d.voices, results: d.results, year: d.year, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...everyMark(everyOfLine(l)), ...(l.opt ? { opt: true as const } : {}) })) })
+const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, voices: d.voices, results: d.results, year: d.year, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...everyMark(everyOfLine(l)), ...(l.span ? { span: l.span } : {}), ...(l.opt ? { opt: true as const } : {}) })) })
 
 const inputClass = 't-body min-h-10 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:border-brand-500 focus:outline-none'
+
+/** D-1126 걸리는 기간 — 고객이 가장 많이 묻는 것. 앞서 끝낸 같은 일의 날 수를 보고 적는다(저절로 넣지 않는다) */
+function SpanField({ name, value, past, onChange }: { name: string; value: string; past?: { days: Past | null; fees: Past | null }; onChange: (v: string) => void }) {
+  const days = past?.days ?? null
+  const fees = past?.fees && past.fees.rows.length > 1 ? past.fees : null
+  const word = days ? spanWord(days.mid) : ''
+  return (
+    <span className="flex flex-col gap-1">
+      <span className="flex flex-wrap items-center gap-2">
+        <label className="t-sub inline-flex items-center gap-2 whitespace-nowrap text-slate-600">
+          걸리는 기간
+          <input value={value} maxLength={SPAN_MAX} aria-label={`${name} 걸리는 기간`} placeholder="6주(선택)" onChange={(e) => onChange(e.target.value)} className={`${inputClass} !w-32`} data-testid="offer-span" />
+        </label>
+        {word && word !== value.trim() && (
+          <Chip on={false} testId="offer-span-past" onClick={() => onChange(word)}>
+            {word} 넣기
+          </Chip>
+        )}
+      </span>
+      {(days || fees) && (
+        <span className="t-meta break-keep text-slate-500" data-testid="offer-past">
+          {[days ? `${pastDaysText(days)} 걸렸어요` : '', fees ? `${pastFeesText(fees, (n) => offerFeeText(n))}이에요` : ''].filter(Boolean).join(' · ')} — 나만 보여요
+        </span>
+      )}
+      {value.trim() !== '' && !spanOf(value) && (
+        <span className="t-meta break-keep text-slate-500" data-testid="offer-span-note">
+          종이에는 적은 그대로 들어가요. '6주 · 두 달' 처럼 적으면 계약할 때 목표일도 잡혀요.
+        </span>
+      )}
+    </span>
+  )
+}
 
 function Chip({ on, onClick, children, testId }: { on: boolean; onClick: () => void; children: ReactNode; testId: string }) {
   return (
@@ -184,6 +220,7 @@ function OfferDocument({ d, printing }: { d: OfferDoc; printing?: boolean }) {
               <b className="min-w-0 text-[1rem] break-keep text-slate-900 [overflow-wrap:anywhere]">{l.name}</b>
               <span className="text-[1rem] font-bold whitespace-nowrap text-slate-900 tabular-nums">{offerFeeText(l.fee, l)}</span>
               {l.scope && <span className="w-full text-[0.9375rem] break-keep text-slate-700 [overflow-wrap:anywhere]">{l.scope}</span>}
+              {l.span && <span className="w-full text-[0.9375rem] break-keep text-slate-600 [overflow-wrap:anywhere]" data-testid="offer-doc-span">{spanSay(l.span)}</span>}
             </span>
           </li>
         ))}
@@ -209,6 +246,7 @@ function OfferDocument({ d, printing }: { d: OfferDoc; printing?: boolean }) {
                 <b className="min-w-0 text-[0.9375rem] break-keep text-slate-900 [overflow-wrap:anywhere]">{l.name}</b>
                 <span className="text-[0.9375rem] font-semibold whitespace-nowrap text-slate-900 tabular-nums">{offerFeeText(l.fee, l)}</span>
                 {l.scope && <span className="w-full text-[0.9375rem] break-keep text-slate-700 [overflow-wrap:anywhere]">{l.scope}</span>}
+                {l.span && <span className="w-full text-[0.9375rem] break-keep text-slate-600 [overflow-wrap:anywhere]">{spanSay(l.span)}</span>}
               </li>
             ))}
           </ul>
@@ -325,7 +363,7 @@ export function OfferSheet({
     const kept = readDraft(record.id)
     const fits = !!kept && (kept.base ?? '') === savedJson
     const fresh: Draft = saved
-      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', voices: saved.voices ?? [], results: saved.results ?? [], year: saved.year ?? [], lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...everyMark(everyOfLine(l)), ...(l.opt ? { opt: true as const } : {}) })) }
+      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', voices: saved.voices ?? [], results: saved.results ?? [], year: saved.year ?? [], lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...everyMark(everyOfLine(l)), ...(l.span ? { span: l.span } : {}), ...(l.opt ? { opt: true as const } : {}) })) }
       : { heard: heardBase.said, terms: '', lines: [] }
     return { draft: fits ? kept : fresh, stale: fits ? (kept.older ?? null) : kept }
   })
@@ -375,11 +413,14 @@ export function OfferSheet({
   }, [isSaved, typed, stale, record.id])
 
   const chips = useMemo(() => offerChips(record, records, SERVICES.map((s) => (isCustomServiceKey(s.key) ? s.label : s.shortLabel))), [record, records])
+  // D-1126 내가 앞서 한 같은 일이 며칠 걸렸고 얼마였나 — 기록이 없으면 아무 말도 하지 않는다
+  const lineNames = d.lines.map((l) => l.name).join('|')
+  const pasts = useMemo(() => new Map(lineNames.split('|').map((n) => [n, { days: pastDays(records, n, record.id), fees: pastFees(records, n, 0, record.id) }])), [lineNames, records, record.id])
   const nameKey = (n: string) => n.replace(/\s+/g, '')
   const has = (name: string) => d.lines.some((l) => nameKey(l.name) === nameKey(name))
   const newLine = (name: string): DraftLine => {
     const was = chips.find((c) => nameKey(c.name) === nameKey(name))
-    return { name, scope: was?.scope ?? '', fee: was?.fee ? String(was.fee) : '', ...everyMark(everyOfLine(was ?? {})), ...(was?.fee || was?.scope ? { past: true } : {}) }
+    return { name, scope: was?.scope ?? '', fee: was?.fee ? String(was.fee) : '', ...everyMark(everyOfLine(was ?? {})), ...(was?.span ? { span: was.span } : {}), ...(was?.fee || was?.scope ? { past: true } : {}) }
   }
   const toggleLine = (name: string) => {
     if (has(name)) {
@@ -625,7 +666,7 @@ export function OfferSheet({
                         data-testid="offer-fee"
                       />
                       <span className="t-sub text-slate-600">만원</span>
-                      <Chip on={!!l.monthly} testId="offer-monthly" onClick={() => patchLine(i, { monthly: l.monthly ? undefined : true, every: undefined })}>
+                      <Chip on={!!l.monthly} testId="offer-monthly" onClick={() => patchLine(i, { monthly: l.monthly ? undefined : true, every: undefined, span: undefined })}>
                         매달
                       </Chip>
                       {l.monthly && <EverySelect value={everyOfLine(l) || 1} label={`${l.name} 얼마마다`} onChange={(e) => patchLine(i, { monthly: undefined, every: undefined, ...everyMark(e) })} />}
@@ -636,6 +677,7 @@ export function OfferSheet({
                       )}
                       {l.past && <span className="t-meta break-keep text-slate-500">{l.fee ? '앞서 쓴 금액이에요' : '앞서 쓴 글이에요'} — 맞는지 보세요</span>}
                     </span>
+                    {!l.monthly && <SpanField name={l.name} value={l.span ?? ''} past={pasts.get(l.name)} onChange={(v) => patchLine(i, { span: v || undefined })} />}
                   </li>
                 ))}
               </ul>

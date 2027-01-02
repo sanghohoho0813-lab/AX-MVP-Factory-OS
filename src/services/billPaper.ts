@@ -16,6 +16,7 @@ import { feeSayName } from './feeParts'
 import { feeStateOf, fundingFactsOf, notDueYet, type FeeState } from './feeStatus'
 import { leftAs } from './leftClient'
 import { savedRenew } from './renewOffer'
+import { spanSay } from './workSpan'
 import { invoiceSplit } from './taxInvoice'
 
 export type BillKind = 'quote' | 'bill'
@@ -53,6 +54,12 @@ export interface BillLine {
   hint?: string
 }
 
+/** 설명 칸 — 길면 하는 일을 줄이고 기간은 지킨다('… 걸리는 기간 약' 에서 잘리지 않게) */
+function noteOf(scope: string, span: string): string {
+  const room = BILL_NOTE_MAX - (span ? span.length + 3 : 0)
+  return [scope.length > room ? `${scope.slice(0, room - 1).trimEnd()}…` : scope, span].filter(Boolean).join(' · ')
+}
+
 /**
  * 견적서에 넣을 것 — 적어 둔 제안에서(없으면 빈 목록 — 직접 적는다).
  * 계약까지 끝난 제안은 지난 것이다 — 그 금액을 새 견적으로 내밀지 않는다(재계약 제안을 만들어 두었으면 그 금액).
@@ -77,7 +84,7 @@ export function quoteLines(record: ClientOpsRecord): BillLine[] {
     const hint = w.filter(Boolean).join(' · ')
     return hint ? { hint } : {}
   }
-  if (p.lines?.length) return p.lines.map((l, i) => ({ id: `q${i}`, name: l.name, note: l.scope ?? '', won: l.fee ? Math.round(l.fee * 10_000) : null, every: everyOfLine(l), on: !l.opt && !held, ...say(l.opt && '원하시면 더 해 드릴 일', held && heldWord) }))
+  if (p.lines?.length) return p.lines.map((l, i) => ({ id: `q${i}`, name: l.name, note: noteOf(l.scope ?? '', spanSay(l.span)), won: l.fee ? Math.round(l.fee * 10_000) : null, every: everyOfLine(l), on: !l.opt && !held, ...say(l.opt && '원하시면 더 해 드릴 일', held && heldWord) }))
   const names = (p.packages ?? []).map((n) => n.trim()).filter(Boolean)
   if (!names.length) return []
   // 상품표로 만든 제안은 합계만 안다 — 항목마다 금액을 나눠 지어내지 않고 한 줄로(이름이 길면 나머지는 설명에)

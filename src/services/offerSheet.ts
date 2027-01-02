@@ -21,6 +21,7 @@ import { offerYearDoc, type OfferYearDoc } from './offerYear'
 import { isRhythm, normalizeOfferYear } from './offerYearShape'
 import { EVERY, EVERY_WORD, everyMark, everyOfLine, type Every } from './feeEvery'
 import { wonOf } from '../lib/format'
+import { SPAN_MAX, spanOf, spanSay } from './workSpan'
 
 /** 한 장에 담는 항목 수 · 글자 수 */
 export const OFFER_LINES_MAX = 6
@@ -92,6 +93,8 @@ export interface OfferChip {
   monthly?: true
   every?: 3 | 6 | 12
   /** 상담에서 들은 것 · 관심사와 맞는 이름 */
+  /** D-1126 앞서 적은 걸리는 기간 */
+  span?: string
   heard: boolean
 }
 
@@ -120,12 +123,14 @@ export function offerChips(record: ClientOpsRecord, records: readonly ClientOpsR
   const past = pastOfferLines(records)
     .filter((l) => clear(l.name))
     .map((l) => (clear(l.scope) ? l : { ...l, scope: '' }))
+    // D-1126 기간은 읽을 수 있는 말만('6주') — '다움에너지 실사 뒤 2주 · 12월 20일까지' 는 그 업체의 이야기다
+    .map((l) => (l.span && !spanOf(l.span) ? { ...l, span: undefined } : l))
   const out: OfferChip[] = []
   const add = (raw: string, heard = false) => {
     const name = tidy(raw, OFFER_NAME_MAX)
     if (!name || out.some((c) => key(c.name) === key(name))) return
     const was = past.find((p) => key(p.name) === key(name))
-    out.push({ name, scope: was?.scope ?? '', fee: was?.fee ?? null, ...everyMark(everyOfLine(was ?? {})), heard })
+    out.push({ name, scope: was?.scope ?? '', fee: was?.fee ?? null, ...everyMark(everyOfLine(was ?? {})), ...(was?.span ? { span: was.span } : {}), heard })
   }
   for (const [, , name] of heardYes(record)) add(name, true)
   for (const x of record.sales?.interests ?? []) add(x, true)
@@ -166,7 +171,7 @@ export function cleanOffer(input: OfferInput): { heard: string[]; lines: SalesOf
   for (const l of input.lines) {
     const name = tidy(l.name, OFFER_NAME_MAX)
     if (!name || lines.some((x) => key(x.name) === key(name))) continue
-    lines.push({ name, scope: tidy(l.scope, OFFER_SCOPE_MAX), fee: l.fee && l.fee > 0 ? Math.min(Math.round(l.fee), FEE_MAX) : null, ...everyMark(everyOfLine(l)), ...(l.opt ? { opt: true as const } : {}) })
+    lines.push({ name, scope: tidy(l.scope, OFFER_SCOPE_MAX), fee: l.fee && l.fee > 0 ? Math.min(Math.round(l.fee), FEE_MAX) : null, ...everyMark(everyOfLine(l)), ...(tidy(l.span ?? '', SPAN_MAX) && !l.monthly ? { span: tidy(l.span ?? '', SPAN_MAX) } : {}), ...(l.opt ? { opt: true as const } : {}) })
   }
   // D-1119 꼭 해 드릴 일이 하나도 없는 제안은 없다 — 모두 '원하시면' 이면 그냥 해 드릴 일로
   if (!lines.some((l) => !l.opt)) for (const l of lines) delete l.opt
@@ -253,7 +258,7 @@ export function buildOfferDoc(record: ClientOpsRecord, input: OfferInput, today:
       // D-1019 매달 받는 일만 있으면 '마치는 날' 이 없다
       ...(c.lines.length > 0 && c.lines.every((l) => l.monthly) ? [] : ['마치면 결과와 앞으로 챙기실 것을 정리해 드립니다']),
     ],
-    note: '지원금 · 자금 · 인증처럼 심사가 있는 일은 결과를 미리 약속드리지 않습니다.',
+    note: `지원금 · 자금 · 인증처럼 심사가 있는 일은 결과를 미리 약속드리지 않습니다.${all.some((l) => l.span) ? ' 걸리는 기간은 필요한 자료가 제때 모였을 때이고, 심사 기관 사정에 따라 달라질 수 있습니다.' : ''}`,
     sender: { line: sender.line.trim(), phone: sender.phone.trim(), intro: sender.intro.replace(/\s+/g, ' ').trim() },
   }
 }
@@ -291,11 +296,11 @@ export function offerKakao(d: OfferDoc): string {
   const out: string[] = [`[${d.companyName}] 제안서`, '', `${d.who || '대표님'}, 상담 때 말씀 나눈 내용으로 제안드립니다.`, '']
   if (d.heard.length) out.push('■ 말씀하신 것', ...d.heard.map((h) => `- ${h}`), '')
   out.push('■ 해 드릴 일')
-  d.lines.forEach((l, i) => out.push(`${i + 1}. ${l.name}${l.scope ? ` — ${l.scope}` : ''} (${offerFeeText(l.fee, l)})`))
+  d.lines.forEach((l, i) => out.push(`${i + 1}. ${l.name}${l.scope ? ` — ${l.scope}` : ''} (${[offerFeeText(l.fee, l), spanSay(l.span)].filter(Boolean).join(' · ')})`))
   if (d.lines.length > 1) out.push(`합계 ${offerTotalText(d)}`)
   if (d.terms) out.push(`비용 조건: ${d.terms}`)
   out.push('')
-  if (d.extra.length) out.push('■ 원하시면 더 해 드릴 일 (위 비용에는 들어 있지 않습니다)', ...d.extra.map((l) => `- ${l.name}${l.scope ? ` — ${l.scope}` : ''} (${offerFeeText(l.fee, l)})`), '')
+  if (d.extra.length) out.push('■ 원하시면 더 해 드릴 일 (위 비용에는 들어 있지 않습니다)', ...d.extra.map((l) => `- ${l.name}${l.scope ? ` — ${l.scope}` : ''} (${[offerFeeText(l.fee, l), spanSay(l.span)].filter(Boolean).join(' · ')})`), '')
   if (d.year.rows.length) out.push(`■ ${d.year.title}`, ...d.year.rows.map((r) => `- ${r.when} ${r.text}`), '')
   if (d.results.length) out.push('■ 지금까지 함께한 결과', ...d.results.map((x) => `- ${x}`), '')
   if (d.voices.length) out.push('■ 먼저 함께한 분의 말씀', ...d.voices.flatMap((v) => [`"${v.text}"`, `- ${v.who}`]), '')

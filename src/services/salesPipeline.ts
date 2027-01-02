@@ -73,7 +73,7 @@ function normalizeOfferLines(v: unknown): SalesOfferLine[] {
   if (!Array.isArray(v)) return []
   return v
     .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && str((x as Record<string, unknown>).name).trim() !== '')
-    .map((x) => ({ name: str(x.name).trim(), scope: str(x.scope).trim(), fee: typeof x.fee === 'number' && Number.isFinite(x.fee) && x.fee > 0 ? x.fee : null, ...everyMark(everyOfLine({ monthly: x.monthly === true, every: Number(x.every) })), ...(x.opt === true ? { opt: true as const } : {}) }))
+    .map((x) => ({ name: str(x.name).trim(), scope: str(x.scope).trim(), fee: typeof x.fee === 'number' && Number.isFinite(x.fee) && x.fee > 0 ? x.fee : null, ...everyMark(everyOfLine({ monthly: x.monthly === true, every: Number(x.every) })), ...(str(x.span).trim() && x.monthly !== true ? { span: str(x.span).trim().slice(0, 20) } : {}), ...(x.opt === true ? { opt: true as const } : {}) }))
     .slice(0, 12)
 }
 

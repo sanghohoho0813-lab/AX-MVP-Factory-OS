@@ -70,7 +70,7 @@ export function hasNext(record: ClientOpsRecord, openTodo: boolean, today: strin
   if (record.nextAction.trim() || record.nextActionDueDate) return true
   if (openTodo) return true
   if (contractStageOf(record.status) !== 'pre') {
-    return Object.values(record.services).some((s) => (s.status === 'in_progress' || s.status === 'waiting_client') && YMD.test(s.dueDate) && s.dueDate >= today)
+    return Object.values(record.services).some((s) => (s.status === 'in_progress' || s.status === 'waiting_client') && YMD.test(s.dueDate) && s.dueDate >= today && s.dueDate !== s.told)
   }
   return false
 }

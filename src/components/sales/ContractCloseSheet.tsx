@@ -27,6 +27,7 @@ import { startableServices } from '../../content/clientOpsCatalog'
 import { CONTRACT_KIND_LABEL, CONTRACT_KIND_ORDER, isCustomServiceKey, type ClientOpsRecord } from '../../types/clientOps'
 import { useCustomerAudience } from '../../config/customerAudience'
 import { LastOrderPick, useLastOrders } from '../ops/LastOrderPick'
+import { WorkSpans } from './WorkSpans'
 
 const inputCls = 'mt-1 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 text-[1rem] text-slate-900 focus:border-brand-500 focus:outline-none'
 const chip = (on: boolean) =>
@@ -510,6 +511,7 @@ export function ContractCloseSheet({
             <p className="t-meta mt-1 break-keep text-slate-500">
               고른 업무는 {works ? '업무 탭에 ' : ''}'진행 중' 으로 시작합니다.{works?.some((w) => w.on && !w.key) ? ' 처음 쓰는 이름은 내 업무 항목에도 생겨요.' : ''}
             </p>
+            <WorkSpans record={record} d={d} today={today} onSpans={(spans) => setD({ ...d, spans })} />
           </fieldset>
         )}
       </fieldset>

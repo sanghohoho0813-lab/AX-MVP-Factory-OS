@@ -21,6 +21,7 @@ import {
   FEE_KIND_LABEL,
   allServiceMetas,
   noteBuiltinServiceUse,
+  itemsRead,
   serviceCallName,
   normalizeServiceStatus,
 } from '../content/clientOpsCatalog'
@@ -891,11 +892,16 @@ function isLocal(): boolean {
 /* ------------------------------------------------------------------ */
 
 export async function listClients(workspaceId: string | null): Promise<ClientOpsRecord[]> {
-  if (isLocal()) return readLocal().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  if (isLocal()) {
+    await itemsRead(workspaceId)
+    return readLocal().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  }
   if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
   // D-1025 1,000곳이 넘어도 끝까지 · D-1085 부를 때마다 처음부터 받지 않는다(그 뒤 고친 업체만 · 수를 맞춰 본다).
   // 여럿이 같은 줄을 나눠 보므로 옮겨 적어 쓴다(화면이 고친 것이 다음 읽기에 섞이지 않게).
   const rows = await readShelf({ table: 'operations_clients', workspaceId, small: 8 })
+  // D-1126 직접 만든 업무 항목의 이름을 다 읽은 뒤에(같이 받고 있으므로 더 기다리는 일은 거의 없다)
+  await itemsRead(workspaceId)
   const list = rows.map((row) => fromRow(structuredClone(row))).sort((a, b) => (a.updatedAt === b.updatedAt ? 0 : a.updatedAt < b.updatedAt ? 1 : -1))
   for (const r of list) rememberSnapshot(r)
   // D-188: 팀장 화면에서 숨긴 기본 6종이라도 적어 둔 기록이 있으면 다시 보이게
@@ -1391,7 +1397,7 @@ function restarted(prev: ServiceState): Partial<ServiceState> {
     void _u
     return s
   })
-  return { startedAt: nowIso(), dueDate: '', ...(steps?.length ? { steps, nextStep: nextStepText(steps) } : {}) }
+  return { startedAt: nowIso(), dueDate: '', ...(prev.told ? { told: '' } : {}), ...(steps?.length ? { steps, nextStep: nextStepText(steps) } : {}) }
 }
 
 export function withService(
@@ -1421,6 +1427,11 @@ export function withService(
       next.waitingSince = prev.waitingSince ?? nowIso()
     } else if (prev.status === 'waiting_client') {
       next.waitingSince = null
+    }
+    // D-1126 시작 전으로 되돌려 둔 지 이틀이 넘은 일이면 시작한 날도 새로 — 잘못 눌렀던 날부터 며칠 걸렸다고 세지 않게
+    if (prev.status === 'not_started' && prev.startedAt && patch.startedAt === undefined) {
+      const back = record.activity.find((a) => a.kind === 'service_status' && a.serviceKey === key)?.at
+      if (back && Date.now() - Date.parse(back) > 2 * 86_400_000) next.startedAt = null
     }
     if (next.startedAt === null && patch.status !== 'not_started' && patch.status !== 'on_hold') {
       next.startedAt = nowIso()

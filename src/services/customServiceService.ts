@@ -12,7 +12,7 @@
  */
 
 import type { ServiceAccent, ServiceMeta } from '../content/clientOpsCatalog'
-import { SERVICES, clearBuiltinServiceUse, registerCustomServices } from '../content/clientOpsCatalog'
+import { SERVICES, clearBuiltinServiceUse, noteItemsReading, registerCustomServices } from '../content/clientOpsCatalog'
 import { isCustomServiceKey, type ServiceKey } from '../types/clientOps'
 import { workName, workNameKey } from './contractWork'
 import { getDataModeConfig } from '../data/dataMode'
@@ -342,8 +342,9 @@ export function ensureCustomServiceCatalog(workspaceId: string | null): void {
   loadedWorkspace = undefined
   clearBuiltinServiceUse()
   registerCustomServices([])
-  void loadCustomServicesIntoCatalog(workspaceId).then(() => {
+  const reading = loadCustomServicesIntoCatalog(workspaceId).then(() => {
     // 읽는 사이 작업공간이 또 바뀌었으면 그 결과는 버린다
     if (catalogWorkspace !== workspaceId) registerCustomServices([])
   })
+  noteItemsReading(workspaceId, reading)
 }
