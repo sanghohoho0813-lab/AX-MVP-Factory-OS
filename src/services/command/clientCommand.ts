@@ -75,11 +75,13 @@ const TEXT_WORD = /(문구|문자|카톡|메시지|멘트|안내\s*글)/
 const TEXT_DO = /(줘|주세요|보여|알려|뭐|복사|만들어|써|작성|뽑아|있어|(?:문구|문자|카톡|메시지|멘트)\s*$)/
 /** 정해진 안내가 아니라 새로 써야 하는 글(감사 · 축하 · 견적 …)은 AI 가 쓴다 */
 const TEXT_FREE = /(감사|축하|사과|거절|견적|제안서|소개|홍보|후기|명절|새해|추석|설날|답장|위로|안부)/
+/** D-1134 '만난 뒤 글 · 미팅 후 문자' */
+const MET_LETTER = /(?:만난|미팅|방문|상담|통화)\s*(?:한\s*)?(?:뒤|후|다음)에?\s*(?:보낼\s*)?(?:글|문자|문구|인사|카톡)/
 /** 말한 낱말 → 안내 종류(보낼 문구 D-773 · 말로 [보냈어요] D-797 이 같이 쓴다) */
 export const TEXT_KINDS: readonly [NoticeKind[], RegExp, string][] = [
   [['apply'], /신청\s*(?:하는\s*)?(?:날|일)\s*(?:안내|알림|문자|문구|카톡)|접수일?\s*(?:안내|문자|문구|카톡)/, '신청하는 날 안내'],
   // D-1134 '○○ 만난 뒤 글 줘 · 미팅 후 문자' — '미팅 안내' 보다 먼저
-  [['met'], /(?:만난|미팅|방문|상담|통화)\s*(?:한\s*)?(?:뒤|후|다음)에?\s*(?:보낼\s*)?(?:글|문자|문구|인사|카톡)/, '만난 뒤 인사'],
+  [['met'], MET_LETTER, '만난 뒤 인사'],
   [['meet'], /약속|미팅|방문|상담\s*(?:일정|안내)|일정\s*안내/, '약속 안내'],
   [['docs', 'got'], /서류/, '서류'],
   [['fee'], /입금|잔금|계약금|성공\s*보수|수금|미수|청구|돈/, '입금 안내'],
@@ -92,6 +94,11 @@ export const TEXT_KINDS: readonly [NoticeKind[], RegExp, string][] = [
   [['reply'], /회신\s*(?:부탁|요청|독촉|안내|문자|문구)/, '회신 부탁'],
   [['again'], /다시\s*연락|재연락|재접촉/, '다시 연락'],
 ]
+/** 그 말이 가리키는 안내 — '미팅 후 문자' 는 만난 뒤 글이지 약속 안내가 아니다 */
+export const textKindsIn = (t: string): (typeof TEXT_KINDS)[number][] => {
+  const hit = TEXT_KINDS.filter(([, re]) => re.test(t))
+  return hit.some(([k]) => k.includes('met')) ? hit.filter(([k]) => !k.includes('meet')) : hit
+}
 
 /** 쓰는 말 · 다른 길잡이의 말 — 여기서는 받지 않는다 */
 const NOT_ASK = /((?<!사업자\s?)등록(?!\s?(?:증|번호))|추가해|넣어|적어|메모해|기록해|남겨|미뤄|옮겨|완료|열어|열기|켜\s*줘|보여\s*줘|써\s*줘|만들어(?!진|졌)|작성|뽑아|바꿔|바꾸|고쳐|수정|변경|삭제|지워)/
@@ -189,8 +196,8 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   // D-943 '○○ 뭐 받아야 돼 · ○○ 받을 거 뭐야 · 받을 거 있어' — 그 업체에서 받을 것(덜 받은 서류 · 받을 돈) 두 줄 · 서류 · 돈 · 모듈을 말한 것은 아래 그 칸이 · 조언('뭐 받으면 좋을까')은 대화로
   if (/(?:(?:뭐|뭘)\s*(?:더\s*)?받아야|받을\s*(?:거|것|게)\s*(?:이|가|은|는)?\s*(?:뭐|있|남))/.test(t) && !/좋/.test(t) && !TALKY.test(t) && !/(메모|기록해|일정에|할\s*일|서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|돈|잔금|계약금)/.test(t) && !intentsOf(t).length) return { kind: 'info', clientId, fields: ['docs', 'money'], heard: `${name} 받을 것` }
   // D-773 보낼 문구 — 정해진 안내(약속 · 서류 · 입금 · 첫 인사)나 '보낼 문구' 를 달라는 말만(새로 써야 하는 글은 AI 가)
-  if ((TEXT_WORD.test(t) || /(?:뒤|후)에?\s*보낼\s*글/.test(t)) && TEXT_DO.test(t) && !TEXT_FREE.test(t) && !/메모|기록해|일정에|할\s*일/.test(t)) {
-    const hit = TEXT_KINDS.filter(([, re]) => re.test(t))
+  if ((TEXT_WORD.test(t) || MET_LETTER.test(t)) && TEXT_DO.test(t) && !TEXT_FREE.test(t) && !/메모|기록해|일정에|할\s*일/.test(t)) {
+    const hit = textKindsIn(t)
     if (hit.length || /보낼|보내|안내/.test(t)) return { kind: 'text', clientId, kinds: [...new Set(hit.flatMap(([k]) => k))], heard: `${name} ${hit.length ? hit.map(([, , w]) => w).join(' · ') : '보낼'} 문구` }
   }
   // D-814 '○○ 서류 요청해 줘 · 서류 달라고 해 줘' — 보내는 것은 사람이라, 보낼 문구 한 장을 준다(보낼 안내 판과 같은 글 · 모듈 서류 이야기는 대화가)
@@ -579,12 +586,13 @@ export function clientTextResult(ask: Extract<ClientAsk, { kind: 'text' }>, reco
     const body = docRequestText(name, labels)
     if (body) texts.push({ title: `서류 ${Math.min(labels.length, 10)}가지 부탁`, body, tag: '서류 요청' })
   }
+  const met = ask.kinds.includes('met')
   const client = { label: '업체 화면 열기', path: `/ops/clients/${encodeURIComponent(record.id)}` }
   if (!texts.length) {
     return {
       kind: 'client-text',
       ok: false,
-      title: ask.kinds.includes('docs') ? `${josa(name, '은/는')} 지금 부탁할 서류가 없어요` : `${name}에 지금 보낼 안내가 없어요 — 약속 전날 · 서류를 부탁한 지 3일 · 받을 날 즈음에 저절로 생겨요`,
+      title: met ? `${name}에 지금 드릴 만난 뒤 글이 없어요 — 약속 결과를 [했어요] 로 남기면 사흘 동안 나와요` : ask.kinds.includes('docs') ? `${josa(name, '은/는')} 지금 부탁할 서류가 없어요` : `${name}에 지금 보낼 안내가 없어요 — 약속 전날 · 서류를 부탁한 지 3일 · 받을 날 즈음에 저절로 생겨요`,
       heard: [ask.heard],
       rows: [],
       links: [client],

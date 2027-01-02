@@ -1,0 +1,82 @@
+/** D-1135 내 소개 한 장 — 적힌 것만 · 이름 · 계좌가 새지 않게 · 큐알은 읽히게 */
+const store = new Map<string, string>()
+;(globalThis as unknown as { localStorage: Storage }).localStorage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, String(v)),
+  removeItem: (k: string) => void store.delete(k),
+  clear: () => store.clear(),
+  key: (i: number) => [...store.keys()][i] ?? null,
+  get length() {
+    return store.size
+  },
+} as Storage
+;(globalThis as unknown as { window: unknown }).window = { localStorage: globalThis.localStorage, location: { search: '', href: 'http://localhost/', pathname: '/', origin: 'https://os.example.com' }, addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => true }
+
+import { createHash } from 'node:crypto'
+import type { ClientOpsRecord } from '../../types/clientOps'
+const { emptyBrand } = await import('../brandProfile')
+const { INTRO_W, buildIntro, introDoubts, introFrom, introReady, introSvg, introText, loadIntro, normalizeIntro, saveIntro, splitItems } = await import('../introCard')
+const { qrMatrix, qrPath } = await import('../../lib/qr')
+const { normalizeClientOps } = await import('../clientOpsService')
+const { pickTrack, trackItems } = await import('../trackRecord')
+const { pickVoices, voiceKey } = await import('../clientReviews')
+const { customerWho } = await import('../customerWho')
+
+let pass = 0
+let fail = 0
+const check = (name: string, ok: boolean, got?: unknown) => {
+  if (ok) pass += 1
+  else {
+    fail += 1
+    console.log(`FAIL  ${name}`, got === undefined ? '' : JSON.stringify(got))
+  }
+}
+
+/* ---- 큐알 — 바깥 만들개가 그린 것과 한 칸까지 같고(견본 다섯), 길면 만들지 않는다 ---- */
+const sha = (t: string) => createHash('sha1').update((qrMatrix(t) ?? []).flat().map((v) => (v ? '1' : '0')).join('')).digest('hex').slice(0, 16)
+const gold: [string, string][] = [
+  ['https://os.example.com/ask/abcdefghij0123456789', '5718daa545d9cc4f'],
+  ['https://os.example.com/ask/abcdefghij0123456789?by=ab12cd3', 'c28ca36efc228015'],
+  ['가나다라마바사 '.repeat(6) + '끝', '29820a16f6788ccd'],
+  ['A'.repeat(150), '791ba1cfa5fa6eb8'],
+  ['B'.repeat(213), 'aa90d70266cf5bfe'],
+]
+for (const [t, want] of gold) check(`IC1 큐알 ${t.slice(0, 30)}…`, sha(t) === want, sha(t))
+check('IC1b 너무 길거나 비면 만들지 않는다', qrMatrix('C'.repeat(214)) === null && qrMatrix('') === null && qrPath('', 0, 0, 100) === '')
+
+/* ---- 내 정보에서 옮겨 오기 ---- */
+const brand = { ...emptyBrand(), name: '박성훈', company: '성훈경영컨설팅', specialties: '정책자금(중진공, 신보) · 고용지원금 · 기업부설연구소 등', audience: '직원 10명 안팎 제조업 대표님', intro: '서류부터 사후관리까지 한 사람이 챙깁니다. 늘 직접 찾아뵙습니다.', facts: '은행 기업대출 15년 · 상담 120곳\n2026년 12월까지 기록 기준 — 벤처인증 3곳', phone: '010-1234-5678', bank: '국민 123-45-678901 박성훈', bizNo: '123-45-67890', address: '서울시 강남구 테헤란로 1', remember: '수수료는 말하지 않기' }
+check('IC2 괄호 안은 나누지 않는다 · 끝의 등은 뺀다', JSON.stringify(splitItems(brand.specialties)) === JSON.stringify(['정책자금(중진공, 신보)', '고용지원금', '기업부설연구소']), splitItems(brand.specialties))
+const d = introFrom(brand)
+check('IC3 한 줄 · 하는 일 · 경력은 적힌 것만 · 기록에서 센 줄은 두 번 안 적음', d.line === '서류부터 사후관리까지 한 사람이 챙깁니다' && d.does.length === 3 && JSON.stringify(d.career) === JSON.stringify(['은행 기업대출 15년', '상담 120곳']) && d.track.length === 0 && d.voices.length === 0, d)
+check('IC3b 아무것도 안 적은 분 — 지어내지 않고 아직 못 보낸다', !introReady(buildIntro(introFrom(emptyBrand()), { name: '박성훈', company: '', phone: '', link: '' }, { track: [], voices: [] })))
+check('IC3c 긴 한 줄은 자르지 않고 비운다', introFrom({ ...emptyBrand(), intro: '가'.repeat(61) }).line === '')
+check('IC3d 전문분야가 없으면 업종으로', introFrom({ ...emptyBrand(), industry: '정책자금 컨설팅' }).does.join() === '정책자금 컨설팅')
+
+/* ---- 업체 기록에서 — 고른 것만 · 이름은 안 나간다 ---- */
+const at = '2026-12-20T03:00:00.000Z'
+const client = (o: Record<string, unknown>): ClientOpsRecord => normalizeClientOps({ id: 'c1', companyName: '새봄푸드', representativeName: '박은영', contactPhone: '010-1111-2222', status: 'completed', industry: '식품 제조', businessAddress: '충북 청주시 흥덕구', createdAt: at, updatedAt: at, services: { venture: { status: 'done', dueDate: '', nextStep: '', note: '', startedAt: at, completedAt: at, waitingSince: null, updatedAt: at } }, ...o }) as ClientOpsRecord
+const list = [client({ reviews: [{ id: 'rv1', at: '2026-12-21', text: '덕분에 벤처인증을 수월하게 받았습니다.', use: 'hidden', work: '벤처인증' }, { id: 'rv2', at: '2026-12-22', text: '아직 여쭤보지 않은 글', use: 'no' }] })]
+const items = trackItems(list)
+const picked = { ...d, track: items.map((x) => x.key), voices: [voiceKey('c1', 'rv1'), voiceKey('c1', 'rv2')] }
+const doc = buildIntro(picked, { name: brand.name, company: brand.company, phone: brand.phone, link: 'https://os.example.com/ask/abcdefghij0123456789' }, { track: pickTrack(items, picked.track).map((x) => x.text), voices: pickVoices(list, picked.voices) })
+const text = introText(doc, { to: customerWho(list[0]), sender: '박성훈' })
+const { svg, height } = introSvg(doc)
+check('IC4 글 — 받는 분 · 하는 일 · 결과 · 후기 · 연락처', text.startsWith('안녕하세요, 박은영 대표님. 박성훈입니다.\n제가 하는 일을 한 장으로 정리해 보내 드립니다.') && text.includes('[도와드리는 일]\n· 정책자금(중진공, 신보)') && /\[함께한 결과\]\n· .*벤처/.test(text) && text.includes('덕분에 벤처인증을') && text.endsWith('전화 010-1234-5678\n상담 신청 https://os.example.com/ask/abcdefghij0123456789'), text)
+for (const [what, body] of [['글', introText(doc, { sender: '박성훈' })], ['그림', svg]] as const) check(`IC5 ${what}에 회사 · 대표 이름 · 계좌 · 등록번호 · 주소 · 허락 안 받은 후기 0`, !/새봄푸드|박은영|1111|678901|67890|테헤란로|흥덕|수수료|여쭤보지/.test(body), body.match(/새봄푸드|박은영|1111|678901|67890|테헤란로|흥덕|수수료|여쭤보지/)?.[0])
+check('IC6 첫 인사 뒤에는 인사를 되풀이하지 않는다', introText(doc, { to: '박은영 대표님', sender: '박성훈', after: true }).startsWith('제가 하는 일을'))
+check('IC7 그림 — 폭 그대로 · 큐알이 있고 · 줄이 종이 안에', svg.includes(`width="${INTRO_W}" height="${height}"`) && /<path d="M/.test(svg) && [...svg.matchAll(/<text x="[\d.]+" y="([\d.]+)"/g)].every((m) => Number(m[1]) < height - 20), { height })
+const bare = introSvg(buildIntro({ ...d, phone: false, link: false, career: [], who: '', line: '' }, { name: '박성훈', company: '', phone: '010', link: 'x' }, { track: [], voices: [] }))
+check('IC8 끈 것 · 비운 칸은 그림에 없다', !/편하게 연락|<path|지나온 길|이런 분께|010/.test(bare.svg) && bare.height < height)
+const nasty = introSvg(buildIntro({ ...d, does: ['<script>alert(1)</script> & "따옴표"'] }, { name: '박<b>', company: '', phone: '', link: '' }, { track: [], voices: [] }))
+check('IC9 꺾쇠 · 따옴표가 그림을 깨지 않는다', !/<script|<b>/.test(nasty.svg) && nasty.svg.includes('&lt;script&gt;'))
+check('IC10 결과를 약속하거나 대신 해 준다는 말은 알린다', introDoubts({ ...d, does: ['정책자금 신청 대행', '고용지원금 확인'], line: '승인율 98%' }).length === 2 && introDoubts(d).length === 0, introDoubts({ ...d, does: ['정책자금 신청 대행'], line: '승인율 98%' }))
+
+/* ---- 기억하기 — 고친 글 그대로 · 다른 작업공간에서는 안 보인다 ---- */
+check('IC11 처음에는 없다', (await loadIntro(null)) === null)
+await saveIntro(null, picked)
+check('IC12 다시 읽으면 그대로', JSON.stringify(await loadIntro(null)) === JSON.stringify(normalizeIntro(picked)), await loadIntro(null))
+check('IC13 이상한 값은 다듬는다', JSON.stringify(normalizeIntro({ line: 3, does: ['가', '가', ' 나  다 ', 5], phone: false })) === JSON.stringify({ line: '', does: ['가', '나 다'], who: '', career: [], track: [], voices: [], phone: false, link: true }), normalizeIntro({ line: 3, does: ['가', '가', ' 나  다 ', 5], phone: false }))
+
+console.log(`test:introcard — ${pass} pass · ${fail} fail`)
+if (fail) process.exit(1)

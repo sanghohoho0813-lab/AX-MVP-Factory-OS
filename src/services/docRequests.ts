@@ -433,12 +433,12 @@ export function withResentBack(r: DocRequest, was: string): DocRequest {
 }
 
 /** D-1016 부탁해 둔 서류를 '언제까지 주시겠다' 고 새로 말씀하셨다 — 그날까지는 독촉하지 않는다(다시 부탁한 날보다 새 약속이 먼저) */
-export function withRequestDue(record: ClientOpsRecord, id: string, dueOn: string): ClientOpsRecord {
+export function withRequestDue(record: ClientOpsRecord, id: string, dueOn: string, saidOn = ''): ClientOpsRecord {
   return replace(record, id, (r) => {
     const { resentAt: _was, again: _n, ...rest } = r
     void _was
     void _n
-    return { ...rest, dueOn }
+    return { ...rest, dueOn, ...(saidOn ? { dueSaidOn: saidOn } : {}) }
   })
 }
 
@@ -659,6 +659,7 @@ export function normalizeDocRequests(value: unknown): { docRequests?: DocRequest
       ...(typeof v.again === 'number' && Number.isInteger(v.again) && v.again >= 0 ? { again: Math.min(99, v.again) } : {}),
       ...(typeof v.closedAt === 'string' && DAY.test(v.closedAt) ? { closedAt: v.closedAt } : {}),
       ...(typeof v.dueOn === 'string' && DAY.test(v.dueOn) ? { dueOn: v.dueOn } : {}),
+      ...(typeof v.dueSaidOn === 'string' && DAY.test(v.dueSaidOn) ? { dueSaidOn: v.dueSaidOn } : {}),
     })
   }
   return out.length ? { docRequests: pruneDocRequests(out) } : {}

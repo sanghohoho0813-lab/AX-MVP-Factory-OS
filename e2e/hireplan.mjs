@@ -354,6 +354,8 @@ for (const phone of [false, true]) {
   await shot(page, `${w}-15-still`)
   await page.getByTestId('hire-still').click()
   await page.waitForFunction(([k, i]) => !JSON.parse(localStorage.getItem(k)).find((c) => c.id === i).hirePlans?.[0]?.recheck, [K, ID])
+  // 만나고 온 사흘은 만난 뒤 인사가 먼저 — 급하지 않은 채용 안내는 그 뒤에
+  await page.clock.setSystemTime(new Date('2027-02-13T10:00:00+09:00'))
   await page.goto(`${BASE}/?notices=1`, { waitUntil: 'networkidle' })
   await page.getByTestId('notice-sheet').waitFor()
   const more = page.getByTestId('notice-more')

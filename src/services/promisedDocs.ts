@@ -9,6 +9,7 @@
  * 규칙으로 읽는다(AI 아님).
  */
 import type { ClientOpsRecord, DocRequestItem } from '../types/clientOps'
+import { localDateOf } from '../lib/appClock'
 import { awaitedNames, hasDocNamed, itemView, newDocRequest, requestsWaiting, withDocRequest, withRequestDue } from './docRequests'
 import { generateId } from '../storage/localStore'
 import { dateOfTalk } from './homeAsk/homeTalk'
@@ -215,6 +216,7 @@ export function datedPromises(memo: string, record: ClientOpsRecord, met: string
  */
 export function withDatedPromises(record: ClientOpsRecord, docs: readonly PromisedDoc[], at: string, newId: () => string = generateId): ClientOpsRecord {
   let next = record
+  const saidOn = localDateOf(at)
   const names: string[] = []
   for (const r of requestsWaiting(record, docs.map((d) => d.name))) {
     const dueOfItem = (item: DocRequestItem) => docs.find((d) => awaitedNames({ ...record, docRequests: [{ ...r, items: [item] }] }, [d.name]).length > 0)?.due ?? ''
@@ -225,7 +227,7 @@ export function withDatedPromises(record: ClientOpsRecord, docs: readonly Promis
     if (!dues.length) continue
     // 남는 줄(날을 말하지 않은 서류) — 없으면 가장 이른 날의 줄이 처음 요청을 이어받는다
     const stay = byDue.has('') ? '' : dues[0]
-    if (stay) next = withRequestDue(next, r.id, stay)
+    if (stay) next = withRequestDue(next, r.id, stay, saidOn)
     const moved = dues.filter((d) => d !== stay)
     if (moved.length) {
       const gone = new Set(moved.flatMap((d) => byDue.get(d) ?? []))
@@ -237,7 +239,7 @@ export function withDatedPromises(record: ClientOpsRecord, docs: readonly Promis
       next = {
         ...next,
         docRequests: (next.docRequests ?? []).flatMap((x) =>
-          x.id !== r.id ? [x] : [{ ...x, items: x.items.filter((it) => !gone.has(it)) }, ...moved.map((d) => ({ ...base, id: newId(), items: byDue.get(d) ?? [], dueOn: d }))],
+          x.id !== r.id ? [x] : [{ ...x, items: x.items.filter((it) => !gone.has(it)) }, ...moved.map((d) => ({ ...base, id: newId(), items: byDue.get(d) ?? [], dueOn: d, dueSaidOn: saidOn }))],
         ),
       }
     }
@@ -253,7 +255,8 @@ export function withPromisedDocs(record: ClientOpsRecord, docs: readonly Promise
   dues.forEach((due, i) => {
     const req = newDocRequest(next, {
       id: i ? `${a.id}-${i}` : a.id,
-      title: `${a.from}에서 보내 주시기로 한 서류`,
+      // 약속 이름이 길어도 꼬리(만난 뒤 글이 알아보는 말)는 잘리지 않게
+      title: `${a.from.slice(0, 40)}에서 보내 주시기로 한 서류`,
       text: docs.filter((d) => d.due === due).map((d, n) => `${n + 1}. ${d.name}`).join('\n'),
       today: a.met,
       // 만난 날 0시부터 — 뒤늦게 적어도, 그날 먼저 올라온 파일도 '받음' 으로 읽히게

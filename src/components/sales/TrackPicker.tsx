@@ -5,7 +5,7 @@ import { RESULTS_MAX, pickTrack, trackItems } from '../../services/trackRecord'
 import type { SubsidyBook } from '../../services/subsidyIncome'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
-export function TrackPicker({ records, client, works, picked, onPicked, subsidy, note }: { records: readonly ClientOpsRecord[]; /** 제안을 받는 업체(이 업체 것은 세지 않는다) */ client: ClientOpsRecord; works: readonly string[]; picked: readonly string[]; onPicked: (keys: string[]) => void; /** 받은 고용지원금(D-1102) */ subsidy?: ReadonlyMap<string, SubsidyBook>; /** 아직 못 읽은 것이 있으면 그렇다고 */ note?: string }) {
+export function TrackPicker({ records, client, works, picked, onPicked, subsidy, note }: { records: readonly ClientOpsRecord[]; /** 제안을 받는 업체(이 업체 것은 세지 않는다) — 내 소개 한 장처럼 받는 분이 정해지지 않았으면 없음 */ client?: ClientOpsRecord; works: readonly string[]; picked: readonly string[]; onPicked: (keys: string[]) => void; /** 받은 고용지원금(D-1102) */ subsidy?: ReadonlyMap<string, SubsidyBook>; /** 아직 못 읽은 것이 있으면 그렇다고 */ note?: string }) {
   const names = works.join('|')
   const keep = picked.join('|')
   const items = useMemo(() => trackItems(records, { for: client, works: names.split('|').filter(Boolean), keep: keep.split('|').filter(Boolean), subsidy }), [records, client, names, keep, subsidy])

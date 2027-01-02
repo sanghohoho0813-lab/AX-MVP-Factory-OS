@@ -951,7 +951,8 @@ function Jt(e) {
 			...typeof e.resentAt == "string" && qt.test(e.resentAt) ? { resentAt: e.resentAt } : {},
 			...typeof e.again == "number" && Number.isInteger(e.again) && e.again >= 0 ? { again: Math.min(99, e.again) } : {},
 			...typeof e.closedAt == "string" && qt.test(e.closedAt) ? { closedAt: e.closedAt } : {},
-			...typeof e.dueOn == "string" && qt.test(e.dueOn) ? { dueOn: e.dueOn } : {}
+			...typeof e.dueOn == "string" && qt.test(e.dueOn) ? { dueOn: e.dueOn } : {},
+			...typeof e.dueSaidOn == "string" && qt.test(e.dueSaidOn) ? { dueSaidOn: e.dueSaidOn } : {}
 		});
 	}
 	return n.length ? { docRequests: Kt(n) } : {};

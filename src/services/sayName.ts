@@ -80,7 +80,7 @@ export const isOthersMeet = (raw: string): boolean => {
 export function apptSayName(raw: string): string {
   const s = sayName(raw)
     // 우리끼리 부르는 약속 이름('클로징 미팅 · 제안 방문')
-    .replace(/(?:클로징|제안|계약|추가|영업|세일즈|설득)\s*(?=미팅|방문|상담|면담|회의)/g, '')
+    .replace(/(^|[\s·])(?:클로징|제안|계약|추가|영업|세일즈|설득)\s*(?=미팅|방문|상담|면담|회의)/g, '$1')
     .trim()
   if (s && s.length <= 20 && !INSIDE.test(s) && !PRIVATE_WORK.test(s) && !TOGETHER.test(s)) return s
   const m = new RegExp(`((?:\\d+\\s*차|첫|온라인|화상|대면|현장|공장|본사|사무실)\\s*)?(${MEET})`).exec(s)

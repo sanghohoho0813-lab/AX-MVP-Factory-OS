@@ -14,7 +14,7 @@ import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { clientIsSubject } from '../homeAsk/todoEdit'
 import type { NoticeKind } from '../outbound'
-import { TEXT_KINDS } from './clientCommand'
+import { textKindsIn } from './clientCommand'
 import { askish, negated } from './spoken'
 
 export interface SentTick {
@@ -49,10 +49,10 @@ export function sentTick(text: string, clients: readonly NamedClient[] = [], ali
   if (!told && !SENT_CASUAL.test(t)) return null
   // D-807 '보낸 걸로 해도 돼' 는 바로 적지 않는다(한 번 누르게)
   const sure = told && !askish(t)
-  if (!SENT_WORD.test(t) || SENT_NOT.test(t.replace(SENT_SURE, ' '))) return null
+  if ((!SENT_WORD.test(t) && !textKindsIn(t).some(([k]) => k.includes('met'))) || SENT_NOT.test(t.replace(SENT_SURE, ' '))) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
-  const hit = TEXT_KINDS.filter(([, re]) => re.test(t))
+  const hit = textKindsIn(t)
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
   return { clientId: ids[0], kinds: [...new Set(hit.flatMap(([k]) => k))], sure, heard: `${name} ${hit.length ? hit.map(([, , w]) => w).join(' · ') : '안내'} 보냄` }
 }

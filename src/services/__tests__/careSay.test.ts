@@ -171,7 +171,7 @@ const svc = (o: Record<string, unknown>) => ({ status: 'done', dueDate: '', next
   const r = rec({ fees: [{ id: 'm6', label: '자문료 6월분', amount: 330000, dueDate: '2027-06-10', receivedAt: '2027-06-10', note: '', monthly: 'mk1' }] })
   const lines = buildMonthNews(r, [], '2027-06-25', '2027-06').lines
   check('CS7 7월 부가세가 앞으로 챙길 일에 — 개인은 간이과세자일 수 있어 꺼 둔 채', lines.some((l) => l.group === 'next' && !l.on && /간이과세자/.test(l.why ?? '') && l.text === '부가세 신고 (7/26까지) — 신고에 쓸 자료 챙겨 두시기'), lines)
-  const big = corp({ fees: [{ id: 'm6', label: '자문료 6월분', amount: 330000, dueDate: '2027-06-10', receivedAt: '2027-06-10', note: '', monthly: 'mk1' }] })
+  const big = corp({ businessItem: '자동차 부품 제조', fees: [{ id: 'm6', label: '자문료 6월분', amount: 330000, dueDate: '2027-06-10', receivedAt: '2027-06-10', note: '', monthly: 'mk1' }] })
   check('CS7 법인은 켠 채', buildMonthNews(big, [], '2027-06-25', '2027-06').lines.some((l) => l.on && /^부가세 신고 \(7\/26까지\)/.test(l.text)))
   check('CS7 예정신고는 고지서 이야기로', buildMonthNews(big, [], '2027-09-26', '2027-09').lines.some((l) => /부가세 예정신고 \(10\/25까지\) — 고지서를 받으셨으면 그대로/.test(l.text)), buildMonthNews(big, [], '2027-09-26', '2027-09').lines.map((l) => l.text))
   check('CS7 안부로 이미 말씀드린 날은 되풀이하지 않는다', !buildMonthNews({ ...big, care: { said: { 'day:vat3:2027': '2027-06-23' } } } as never, [], '2027-06-26', '2027-06').lines.some((l) => /부가세/.test(l.text)))
@@ -184,9 +184,9 @@ const svc = (o: Record<string, unknown>) => ({ status: 'done', dueDate: '', next
 
 /* CS8 — 독립 검토에서 나온 것 : 틀리게 말하지 않는다 */
 {
-  for (const work of ['도소매업 · 정육점', '소매업 · 과일, 채소', '소매 · 도서', '도매 · 농산물', '부동산 · 주택임대', '소매 · 쌀', '소매업 꽃집', '운송업 · 시내버스'])
+  for (const work of ['도소매업 · 정육점', '소매업 · 과일, 채소', '소매 · 도서', '도매 · 농산물', '부동산 · 주택임대', '소매 · 쌀', '소매업 꽃집', '운송업 · 시내버스', '도매 · 한우', '돼지고기 도소매', '닭고기 유통', '버섯 재배', '양파 도매', '인삼 판매', '콩나물 제조', '김 가공 판매', '소금 제조', '새우 도매', '젓갈 판매', '양봉', '정미소', '화원', '산부인과', '장의사', '국민주택 건설', '데이케어센터', '재가방문센터', '기타 서비스', ''])
     check(`CS8 부가세를 안 낼 수 있는 곳(${work})에는 말하지 않는다`, !careDates(rec({ businessCategory: work }), '2027-07-01', '2027-08-10').some((d) => /부가세/.test(d.name)))
-  for (const work of ['음식점업 · 정육식당', '음식점 · 쌀국수', '가구 소매 · 책상', '제조업 · 금속가공'])
+  for (const work of ['음식점업 · 정육식당', '음식점 · 쌀국수', '가구 소매 · 책상', '제조업 · 금속가공', '생선구이 전문점', '소프트웨어 개발', '인테리어 공사', '자동차 부품 제조'])
     check(`CS8 과세가 뚜렷한 곳(${work})은 그대로`, careDates(rec({ businessCategory: work }), '2027-07-01', '2027-08-10').some((d) => /부가세/.test(d.name)))
   const june = (at2: string, from: string, until: string, settle: string) => careDates(corp({ establishedAt: at2, customFields: [{ id: 'cf1', label: '결산월', value: settle }] }), from, until).find((d) => /^법인세 신고/.test(d.name))?.text ?? ''
   const t1 = june('2019-05-10', '2027-09-05', '2027-10-10', '6월')

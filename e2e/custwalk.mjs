@@ -974,6 +974,19 @@ try {
     await page.waitForTimeout(200)
     check('첫주5-3 [나중에] 를 누르면 기록은 그대로', rec(id, `payload->'notices'`).includes('met:') === false)
 
+    // D-1135 내 소개 한 장 — 구독 고객 계정 · 그림의 큐알은 이 고객의 상담 신청 주소
+    await go('/me?intro=1')
+    await T('intro-sheet').waitFor()
+    await T('intro-does').fill('정책자금 신청 준비\n직원 뽑을 때 받는 지원금 확인')
+    await T('intro-make').click()
+    await T('intro-preview').waitFor()
+    await shot('f3c-intro')
+    const introSrc = decodeURIComponent((await T('intro-preview').getAttribute('src')) ?? '')
+    if (SHOTS) writeFileSync(`${SHOTS}/intro.svg`, introSrc.replace(/^data:image\/svg\+xml[^,]*,/, ''))
+    const introWords = (await T('intro-text').textContent()) ?? ''
+    check('첫주5-4 내 소개 한 장 — 글의 주소는 이 고객의 상담 신청 주소 · 그림에 큐알', introWords.includes(`/ask/${slug}`) && /<path /.test(introSrc), { introWords, src: introSrc.slice(0, 80) })
+    check('첫주5-5 소개에 대표 회사 이름 · 내부 말 0', !/미래\s?AI|MIRAE|판정|예상|영업/.test(introWords), introWords)
+
     // 4. 업체 화면 · 미팅 준비
     await go(`/ops/clients/${id}`)
     await shot('f4-client')

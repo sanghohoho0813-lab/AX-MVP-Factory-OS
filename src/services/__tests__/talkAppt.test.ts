@@ -267,7 +267,11 @@ const plan = withApptResult(
   { outcome: 'done', memo: '정관은 2월 말에 보내 주신대', doneOn: T, next: null, heard: true, docs: true, move: false } as Parameters<typeof withApptResult>[1],
   { today: T, at: `${T}T03:00:00.000Z` },
 ).next
-const two = ['최근 재무제표', '주주명부'].reduce((r, l) => withItemDone(r, 'r1', l, doneAt), plan)
+const twoRaw = ['최근 재무제표', '주주명부'].reduce((r, l) => withItemDone(r, 'r1', l, doneAt), plan)
+// D-1134 만나고 온 날이면 '잘 받았습니다' 는 만난 뒤 글에 같이 나간다(한 통)
+const together = outboundNotices([twoRaw], doneAt)
+ok(together.filter((n) => n.kind === 'got').length === 0 && together.some((n) => n.kind === 'met' && /서류 잘 받았습니다/.test(n.text) && !/모두/.test(n.text) && /1\. 정관 \(2월 28일까지 주시기로 하신 것\)/.test(n.text)), '만나고 온 날에는 받은 안내와 감사 인사가 한 통', JSON.stringify(together.map((n) => [n.kind, n.text])))
+const two = { ...twoRaw, notices: { ...twoRaw.notices, [`met:${T}`]: T } }
 const gotNote = outboundNotices([two], doneAt).filter((n) => n.kind === 'got')
 ok(gotNote.length === 1 && !/모두/.test(gotNote[0].text) && /1\. 정관 \(2월 28일까지 주시기로 하신 것\)/.test(gotNote[0].text) && /말씀하신 날에 맞춰/.test(gotNote[0].text), '받은 안내에 아직 기다리는 정관이 같이', gotNote[0]?.text)
 ok(gotNote[0]?.title === '서류 2가지 받음 · 남은 1가지' && gotNote[0]?.todoId === undefined, '확인 할 일은 아직 끝내지 않는다', gotNote[0]?.title)
@@ -284,7 +288,7 @@ const bothNote = outboundNotices([both], doneAt).filter((n) => n.kind === 'got')
 const bothSent = bothNote[0] ? withNoticeSent(both, bothNote[0], doneAt) : null
 ok(
   bothNote.length === 1 && /모두 잘 받았습니다/.test(bothNote[0].text) && /3\. 정관/.test(bothNote[0].text) && bothNote[0].todoId === 't1' &&
-    !!bothSent && (bothSent.record.docRequests ?? []).every((r) => r.closedAt === doneAt) && outboundNotices([bothSent.record], doneAt).length === 0 &&
+    !!bothSent && (bothSent.record.docRequests ?? []).every((r) => r.closedAt === doneAt) && outboundNotices([bothSent.record], doneAt).filter((n) => n.kind !== 'met').length === 0 &&
     outboundNotices([bothSent.undo(bothSent.record)], doneAt).filter((n) => n.kind === 'got').length === 1,
   '요청이 둘이어도 한 통 — 보내면 둘 다 끝 · 되돌리면 다시 뜬다',
 )

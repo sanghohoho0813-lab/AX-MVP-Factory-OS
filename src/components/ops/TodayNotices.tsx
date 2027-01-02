@@ -22,6 +22,7 @@ import { Button } from '../ui/Button'
 import { BottomSheet } from '../ui/primitives'
 import { CallButton } from './opsControls'
 import { SmsButton } from './SmsButton'
+import { metLaterReset } from './metLater'
 import { twinsOf } from '../../services/clientTwin'
 import { FromPostLine } from '../sales/FromPostLine'
 import { FromLine, SaidLine } from '../sales/LeftWordsLine'
@@ -31,6 +32,8 @@ import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
 
 /** D-1053 [하나로 모으기] 를 누를 때만 */
+/** D-1135 첫 인사 뒤에 보낼 내 소개 한 장 */
+const IntroSheet = lazy(() => import('./IntroSheet').then((m) => ({ default: m.IntroSheet })))
 const GatherSheet = lazy(() => import('./GatherSheet').then((m) => ({ default: m.GatherSheet })))
 
 const SHOW = 5
@@ -218,6 +221,7 @@ function NoticeSheet({
   const mine = useBrandProfile()
   const askBank = !viewing && mine.loaded && mine.workspaceId === workspaceId && !accountText(mine.profile.bank) && items.some((n) => n.kind === 'fee' || n.kind === 'start')
 
+  const [intro, setIntro] = useState<ClientOpsRecord | null>(null)
   const openGather = (id: string) => {
     const a = clients.find((c) => c.id === id)
     const others = a ? twinsOf(a, clients) : []
@@ -260,6 +264,7 @@ function NoticeSheet({
       }
       // D-797 [보냈어요] 한 번은 말로 한 '○○ 안내 보냈어' 와 같은 함수(기록 · 보낸 글 · 요청 끝내기 · 할 일 완료 · 되돌리기)
       const r = await markNoticeSent(n, { workspaceId, logOwner, today, known: clients })
+      if (n.kind === 'met') metLaterReset()
       onSaved(r.saved)
       showToast(`${n.companyName} — 보낸 것으로 적었어요${r.closedRequest ? ` · 서류 요청을 끝냈어요${r.todoDone ? '(할 일도 완료)' : ''}` : ''}`, undoLabel(async () => [await r.undo()]))
     } catch (cause) {
@@ -393,6 +398,12 @@ function NoticeSheet({
                   {n.text}
                 </p>
               )}
+              {/* D-1135 신청하신 분은 내가 누구인지 모른다 — 통화 전에 소개 한 장 */}
+              {n.kind === 'hello' && !parts && !viewing && clients.some((c) => c.id === n.clientId) && (
+                <button type="button" onClick={() => setIntro(clients.find((c) => c.id === n.clientId) ?? null)} className="tap t-sub flex min-h-10 items-center self-start font-semibold break-keep text-brand-700 hover:underline" data-testid="notice-intro" data-guide="fn-intro-card">
+                  내 소개 한 장도 보내기 ›
+                </button>
+              )}
               {/* D-1124 고객 회사에서 종이를 달라고 하면 */}
               {peek === n.key && n.kind === 'fee' && (
                 <Link to={`/ops/clients/${encodeURIComponent(n.clientId)}?bill=bill`} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline" data-testid="notice-bill">
@@ -428,6 +439,11 @@ function NoticeSheet({
         )}
       </div>
     </BottomSheet>
+    {intro && (
+      <Suspense fallback={null}>
+        <IntroSheet workspaceId={workspaceId} to={intro} after onClose={() => setIntro(null)} />
+      </Suspense>
+    )}
     {gather && (
       <Suspense fallback={null}>
       <GatherSheet

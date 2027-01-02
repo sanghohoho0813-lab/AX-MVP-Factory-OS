@@ -10,7 +10,7 @@
  *  - 사업자등록번호 · 주소 · 받을 계좌는 저장만 하고 AI 에 보내지 않는다(화면 · 서버 둘 다).
  *  - 저장이 실패해도 적은 것은 판에 그대로 둔다(D-160).
  */
-import { Fragment, useContext, useEffect, useState } from 'react'
+import { Fragment, Suspense, lazy, useContext, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronRight, Lock } from 'lucide-react'
 import { AuthContext } from '../auth/authContext'
@@ -32,6 +32,9 @@ import {
   type BrandProfile,
 } from '../services/brandProfile'
 
+/** D-1135 처음 만나는 분께 보낼 한 장 — 눌렀을 때만 받는다 */
+const IntroSheet = lazy(() => import('../components/ops/IntroSheet').then((m) => ({ default: m.IntroSheet })))
+
 export function MePage() {
   const workspaceId = useContext(AuthContext)?.currentWorkspaceId ?? null
   const stored = useBrandProfile()
@@ -45,8 +48,10 @@ export function MePage() {
   const [params, setParams] = useSearchParams()
   const [open, setOpen] = useState<BrandGroup | null>(null)
   const [at, setAt] = useState('')
+  const [intro, setIntro] = useState(false)
   const want = params.get('open')
   const wantAt = params.get('at') ?? ''
+  const wantIntro = params.get('intro') === '1'
   useEffect(() => {
     if (!want || !ready) return
     if (BRAND_GROUPS.some((g) => g.key === want)) {
@@ -55,6 +60,11 @@ export function MePage() {
     }
     setParams({}, { replace: true })
   }, [want, wantAt, ready, setParams])
+  useEffect(() => {
+    if (!wantIntro) return
+    setIntro(true)
+    setParams({}, { replace: true })
+  }, [wantIntro, setParams])
 
   useEffect(() => {
     let alive = true
@@ -134,6 +144,24 @@ export function MePage() {
           )
         })}
       </ul>
+      <button
+        type="button"
+        onClick={() => setIntro(true)}
+        data-testid="me-intro"
+        data-guide="fn-intro-card"
+        className="tap flex min-h-16 w-full items-center gap-3 rounded-(--radius-card) border border-slate-200 bg-white px-4 py-3 text-left hover:bg-slate-50"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="t-body block font-semibold text-slate-900">내 소개 한 장</span>
+          <span className="t-meta block break-keep text-slate-500">처음 만나는 분께 보낼 그림</span>
+        </span>
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
+      </button>
+      {intro && (
+        <Suspense fallback={null}>
+          <IntroSheet workspaceId={workspaceId} onClose={() => setIntro(false)} />
+        </Suspense>
+      )}
       {open && <GroupSheet
           workspaceId={workspaceId}
           key={open}

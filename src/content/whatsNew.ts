@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'intro-card',
+    date: '2027-01-02',
+    title: '내 소개를 그림 한 장으로 보내요',
+    how: '왼쪽 아래 내 이름 › [내 소개 한 장] 을 누르면 적어 둔 내 정보로 그림과 카톡 글이 만들어져요. 그림 속 네모 무늬를 비추면 상담 신청 화면이 열려요. 첫 인사를 보낼 때도 그 자리에서 같이 꺼낼 수 있어요.',
+    path: '/me?intro=1',
+    cta: '내 소개 만들기',
+  },
+  {
     id: 'met-letter',
     date: '2027-01-02',
     title: '만나고 나서 바로 드릴 글이 나와요',
@@ -96,14 +104,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     date: '2027-01-02',
     title: '모르는 회사 정보를 한 통으로 여쭤봐요',
     how: '업체 화면의 [더보기] 에서 [회사 정보 여쭙기] 를 누르면 아직 모르는 것만 번호를 붙여 카톡 글로 만들어 드려요. 받은 답장을 그대로 붙여 넣으면 직원 수 · 매출 · 개업일 같은 칸이 한 번에 채워져요.',
-    path: '/ops/clients',
-    cta: '업체 열기',
-  },
-  {
-    id: 'fee-every',
-    date: '2027-01-02',
-    title: '석 달마다 · 해마다 받는 돈도 한 번만 적어요',
-    how: '업체 화면의 수금에서 [매달 · 해마다 받는 돈] 을 누르고 얼마마다 받는지 고르세요. 분기 자문료 · 해마다 받는 조정료도 때가 되면 받을 돈으로 떠요. 제안서와 계약 완료 창에서도 고를 수 있어요.',
     path: '/ops/clients',
     cta: '업체 열기',
   },

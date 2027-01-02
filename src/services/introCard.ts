@@ -1,0 +1,268 @@
+/**
+ * D-1135 내 소개 한 장 — 처음 만나는 분께 보낼 그림 · 카톡 글(무엇을 하는 사람인지 · 누구를 도와 봤는지 · 어떻게 연락하는지).
+ *
+ * 상담을 신청한 분, 소개받은 분은 컨설턴트를 모른다. 그런데 보낼 것이 명함 사진뿐이라 첫 통화가 '어떤 회사세요?' 로 시작했다.
+ *   - 처음 글은 내 정보(하는 일 · 전문분야 · 주요 고객 · 확인된 사실)에서 가져오고, 사람이 고친 것을 기억한다(작업공간에 한 줄).
+ *   - 결과 숫자는 업체 기록에서 센 것만(services/trackRecord), 후기는 허락하신 것만(services/clientReviews) — 열쇠만 기억하고 볼 때마다 지금 기록으로 다시 읽는다.
+ *   - 적힌 것만 쓴다 — 경력 · 자격 · 가능성을 지어내지 않는다. 비운 칸은 종이에 없다.
+ *   - 받을 계좌 · 사업자등록번호 · 주소는 넣지 않는다.
+ */
+import { qrPath } from '../lib/qr'
+import { NOTO_SANS } from '../lib/notoFont'
+import { textWidth, wrapText } from './billPaper'
+import type { BrandProfile } from './brandProfile'
+import { VOICES_MAX, type Voice } from './clientReviews'
+import { listRows, saveRow } from './moduleData'
+import { RESULTS_MAX } from './trackRecord'
+
+export const INTRO_LINE_MAX = 60
+export const INTRO_ITEM_MAX = 40
+export const INTRO_DOES_MAX = 6
+export const INTRO_CAREER_MAX = 4
+export const INTRO_WHO_MAX = 80
+
+/** 기억하는 것 — 사람이 고친 글과 고른 열쇠 */
+export interface IntroDraft {
+  /** 한 줄 소개 */
+  line: string
+  /** 도와드리는 일 */
+  does: string[]
+  /** 이런 분께 */
+  who: string
+  /** 경력 · 자격 */
+  career: string[]
+  track: string[]
+  voices: string[]
+  phone: boolean
+  link: boolean
+}
+
+const clip = (s: unknown, max: number): string => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, max).trim() : '')
+const list = (v: unknown, count: number, max: number): string[] => (Array.isArray(v) ? [...new Set(v.map((x) => clip(x, max)).filter(Boolean))].slice(0, count) : [])
+
+export function normalizeIntro(raw: unknown): IntroDraft | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  return {
+    line: clip(r.line, INTRO_LINE_MAX),
+    does: list(r.does, INTRO_DOES_MAX, INTRO_ITEM_MAX),
+    who: clip(r.who, INTRO_WHO_MAX),
+    career: list(r.career, INTRO_CAREER_MAX, INTRO_WHO_MAX),
+    track: list(r.track, RESULTS_MAX, 120),
+    voices: list(r.voices, VOICES_MAX, 160),
+    phone: r.phone !== false,
+    link: r.link !== false,
+  }
+}
+
+/** 한 칸에 이어 적은 것을 나누기 — 괄호 안의 쉼표 · 점은 나누지 않는다 */
+export function splitItems(s: string): string[] {
+  const out: string[] = []
+  let cur = ''
+  let deep = 0
+  for (const ch of s) {
+    if (ch === '(' || ch === '[') deep += 1
+    if (ch === ')' || ch === ']') deep = Math.max(0, deep - 1)
+    if (!deep && /[·ㆍ•,/\n;]/.test(ch)) {
+      out.push(cur)
+      cur = ''
+    } else cur += ch
+  }
+  out.push(cur)
+  return [...new Set(out.map((x) => x.replace(/\s+/g, ' ').replace(/^(?:및|그리고)\s+|\s*(?:등|등등)\.?$/g, '').trim()).filter((x) => x.length >= 2))]
+}
+
+/** 처음 여는 분께 — 내 정보에 적힌 것만 옮겨 온다 */
+export function introFrom(b: BrandProfile): IntroDraft {
+  const intro = b.intro.split(/[.!?]\s|\n/)[0] ?? ''
+  const does = splitItems(b.specialties)
+  return {
+    line: clip(intro.replace(/[.\s]+$/, ''), INTRO_LINE_MAX) === clip(intro.replace(/[.\s]+$/, ''), 400) ? clip(intro.replace(/[.\s]+$/, ''), INTRO_LINE_MAX) : '',
+    does: list(does.length ? does : splitItems(b.industry), INTRO_DOES_MAX, INTRO_ITEM_MAX),
+    who: clip(b.audience, INTRO_WHO_MAX),
+    // '업체 기록에서 센 결과' 로 넣은 줄은 여기서 따로 고르므로 두 번 적지 않는다
+    career: list(
+      b.facts
+        .split(/\n/)
+        .filter((l) => !/^\d{4}년 \d{1,2}월까지 기록 기준 — /.test(l.trim()))
+        .flatMap((l) => l.split(/\s[·•]\s/))
+        .map((l) => l.replace(/^[-·•\s]+/, '')),
+      INTRO_CAREER_MAX,
+      INTRO_WHO_MAX,
+    ),
+    track: [],
+    voices: [],
+    phone: true,
+    link: true,
+  }
+}
+
+/** 고객에게 보이기 전에 한 번 더 볼 말 — 심사하는 일의 결과를 약속하거나 대신 해 준다고 읽히는 말 */
+const PROMISE = /(?:승인|성공|선정|합격|통과)\s*(?:률|율|보장|확률)|(?:100|99)\s*(?:%|퍼센트|프로)|보장|무조건|반드시\s*(?:받|되)|최저가|업계\s*1위|국내\s*(?:최고|유일)|대출\s*알선|대필|대신\s*(?:써|작성|신청)|신청\s*대행/
+export function introDoubts(d: IntroDraft): string[] {
+  return [d.line, ...d.does, d.who, ...d.career].filter((s) => PROMISE.test(s))
+}
+
+export interface IntroDoc {
+  name: string
+  company: string
+  line: string
+  does: string[]
+  who: string
+  career: string[]
+  track: string[]
+  voices: Pick<Voice, 'text' | 'who'>[]
+  phone: string
+  link: string
+}
+
+export function buildIntro(d: IntroDraft, me: { name: string; company: string; phone: string; link: string }, picked: { track: readonly string[]; voices: readonly Pick<Voice, 'text' | 'who'>[] }): IntroDoc {
+  const name = clip(me.name, 40)
+  const company = clip(me.company, 60)
+  return {
+    name: name || company,
+    company: name ? company : '',
+    line: d.line,
+    does: d.does,
+    who: d.who,
+    career: d.career,
+    track: [...picked.track],
+    voices: picked.voices.map((v) => ({ text: v.text, who: v.who })),
+    phone: d.phone ? clip(me.phone, 40) : '',
+    link: d.link ? me.link : '',
+  }
+}
+
+/** 보낼 만한가 — 누구인지와 하는 일은 있어야 한다 */
+export const introReady = (d: IntroDoc): boolean => d.name !== '' && (d.does.length > 0 || d.line !== '')
+
+/** 그림과 같이 보낼 카톡 글 — 그림 속 주소는 눌리지 않으므로 주소는 글에도 */
+export function introText(d: IntroDoc, o: { to?: string; sender: string; /** 첫 인사 글 바로 뒤에 보낼 때 — 인사를 되풀이하지 않는다 */ after?: boolean }): string {
+  const out = [...(o.after ? [] : [o.to ? `안녕하세요, ${o.to}. ${o.sender}입니다.` : `안녕하세요. ${o.sender}입니다.`]), '제가 하는 일을 한 장으로 정리해 보내 드립니다.']
+  if (d.line) out.push('', d.line)
+  if (d.does.length) out.push('', '[도와드리는 일]', ...d.does.map((x) => `· ${x}`))
+  if (d.who) out.push('', '[이런 분께]', d.who)
+  if (d.career.length) out.push('', '[지나온 길]', ...d.career.map((x) => `· ${x}`))
+  if (d.track.length) out.push('', '[함께한 결과]', ...d.track.map((x) => `· ${x}`))
+  if (d.voices.length) out.push('', '[함께한 분의 말씀]', ...d.voices.map((v) => `"${v.text}" - ${v.who}`))
+  const reach = [d.phone && `전화 ${d.phone}`, d.link && `상담 신청 ${d.link}`].filter(Boolean)
+  out.push('', '궁금하신 점은 편하게 물어봐 주세요.')
+  if (reach.length) out.push('', ...(reach as string[]))
+  return out.join('\n')
+}
+
+/* ------------------------------------------------------------------ */
+/* 그림 — 휴대폰에서 눌러 보지 않아도 읽히는 글자 크기(폭 1080 · 본문 38)            */
+/* ------------------------------------------------------------------ */
+
+export const INTRO_W = 1080
+const M = 76
+const INK = '#0f172a'
+const SUB = '#475569'
+const LINE = '#cbd5e1'
+const ACCENT = '#1e3a5f'
+
+const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** 그림 글(SVG)과 높이 — 적은 만큼만 길어진다 */
+export function introSvg(d: IntroDoc): { svg: string; height: number } {
+  const el: string[] = []
+  const full = INTRO_W - M * 2
+  let y = 0
+  const text = (x: number, at: number, s: string, size: number, o: { bold?: boolean; fill?: string } = {}) => {
+    if (s) el.push(`<text x="${x}" y="${at}" font-size="${size}" font-weight="${o.bold ? 700 : 400}" fill="${o.fill ?? INK}">${esc(s)}</text>`)
+  }
+  const para = (s: string, size: number, gap: number, o: { x?: number; width?: number; max?: number; bold?: boolean; fill?: string } = {}) => {
+    for (const l of wrapText(s, size, o.width ?? full, o.max ?? 6)) {
+      y += gap
+      text(o.x ?? M, y, l, size, o)
+    }
+  }
+  const head = (s: string) => {
+    y += 52
+    el.push(`<line x1="${M}" y1="${y}" x2="${INTRO_W - M}" y2="${y}" stroke="${LINE}" stroke-width="2"/>`)
+    y += 62
+    text(M, y, s, 32, { bold: true, fill: ACCENT })
+    y += 8
+  }
+  const bullets = (items: readonly string[]) => {
+    for (const it of items) {
+      const top = y
+      para(it, 38, 56, { x: M + 40, width: full - 40, max: 3 })
+      el.push(`<circle cx="${M + 11}" cy="${top + 43}" r="7" fill="${ACCENT}"/>`)
+      y += 4
+    }
+  }
+
+  y = 78
+  if (d.company) para(d.company, 36, 46, { fill: SUB, max: 2 })
+  para(d.name, 68, 84, { bold: true, max: 2 })
+  if (d.line) {
+    y += 12
+    para(d.line, 42, 60, { max: 3 })
+  }
+  if (d.does.length) {
+    head('도와드리는 일')
+    bullets(d.does)
+  }
+  if (d.who) {
+    head('이런 분께')
+    para(d.who, 38, 56, { max: 3 })
+  }
+  if (d.career.length) {
+    head('지나온 길')
+    bullets(d.career)
+  }
+  if (d.track.length) {
+    head('함께한 결과')
+    bullets(d.track)
+  }
+  if (d.voices.length) {
+    head('함께한 분의 말씀')
+    for (const v of d.voices) {
+      para(`“${v.text}”`, 36, 54, { max: 6 })
+      para(`- ${v.who}`, 30, 46, { fill: SUB, max: 2 })
+      y += 14
+    }
+  }
+  if (d.phone || d.link) {
+    head('편하게 연락 주세요')
+    const qr = d.link ? 210 : 0
+    const top = y + 24
+    const path = d.link ? qrPath(d.link, INTRO_W - M - qr, top, qr) : ''
+    const room = path ? full - qr - 40 : full
+    if (d.phone) para(d.phone, textWidth(d.phone, 46) > room ? 34 : 46, 66, { bold: true, width: room, max: 2 })
+    if (d.link) {
+      if (path) {
+        y += 6
+        para('오른쪽 네모를 휴대폰 카메라로 비추시면', 30, 46, { fill: SUB, width: room })
+        para('상담 신청 화면이 열립니다.', 30, 42, { fill: SUB, width: room })
+        el.push(`<path d="${path}" fill="${INK}"/>`)
+        y = Math.max(y, top + qr)
+      } else para(`상담 신청 ${d.link}`, 28, 44, { fill: SUB, max: 3 })
+    }
+  }
+  const height = Math.round(y + 84)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${INTRO_W}" height="${height}" viewBox="0 0 ${INTRO_W} ${height}" font-family="${esc(NOTO_SANS)}"><rect width="${INTRO_W}" height="${height}" fill="#ffffff"/><rect x="0" y="0" width="${INTRO_W}" height="18" fill="${ACCENT}"/>${el.join('')}</svg>`
+  return { svg, height }
+}
+
+/* ------------------------------------------------------------------ */
+/* 저장 — 작업공간마다 한 줄(내 브랜드와 같은 창고 · 다른 작업공간에서는 안 보인다)          */
+/* ------------------------------------------------------------------ */
+
+const MODULE = 'brand'
+const BUCKET = 'intro'
+const rowId = (workspaceId: string | null) => `intro_${workspaceId ?? 'local'}`
+
+/** 저장해 둔 소개 — 없으면 null. 못 읽으면 던진다(빈 것으로 여기지 않게) */
+export async function loadIntro(workspaceId: string | null): Promise<IntroDraft | null> {
+  const rows = await listRows(workspaceId, MODULE, BUCKET)
+  return normalizeIntro((rows.find((r) => r.id === rowId(workspaceId)) ?? rows[0])?.data)
+}
+
+export async function saveIntro(workspaceId: string | null, d: IntroDraft): Promise<IntroDraft> {
+  const next = normalizeIntro(d) as IntroDraft
+  await saveRow(workspaceId, MODULE, BUCKET, { id: rowId(workspaceId), data: { ...next } })
+  return next
+}

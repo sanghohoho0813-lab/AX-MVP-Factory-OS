@@ -15,11 +15,12 @@ const store = new Map<string, string>()
 import type { ClientOpsRecord } from '../../types/clientOps'
 const { normalizeClientOps } = await import('../clientOpsService')
 const { withActivity } = await import('../clientOpsActivity')
-const { withPromisedDocs } = await import('../promisedDocs')
+const { withDatedPromises, withPromisedDocs } = await import('../promisedDocs')
 const { withScenarioAnswer } = await import('../scenarioAnswers')
 const { newDocRequest, withDocRequest } = await import('../docRequests')
 const { metNotice, outboundNotices, withNoticeSent, NOTICE_KIND_WORD } = await import('../outbound')
-const { lastMet } = await import('../metLetter')
+const { docSay, lastMet } = await import('../metLetter')
+const { sentTick } = await import('../command/tickCommand')
 const { clientAsk, clientTextResult } = await import('../command/clientCommand')
 const { withMeetingNote } = await import('../salesMeeting')
 const { setWaitingUploads } = await import('../uploadWaiting')
@@ -53,7 +54,7 @@ const T = '2027-03-03'
   check('ML1b 첫 줄은 인사 · 둘째 줄은 감사', /^.*안녕하세요/.test(t) && t.includes('오늘 시간 내어 말씀 나눠 주셔서 감사합니다.'), t)
   check('ML1c 서류는 말씀하신 날과 함께', /1\. 재무제표 \(3월 8일\(월\)까지\)/.test(t) && /2\. .*명부/.test(t), t)
   check('ML1d 다음에 뵐 날 · 시각 · 약속 이름', t.includes('[다음에 뵐 날]') && /3월 11일\(목\) 오후 2시 · 2차 미팅/.test(t), t)
-  check('ML1e 남이 봐도 되는 계획만 — 가지급금은 글에 없다', t.includes('청년 채용 계획은 잘 적어 두었습니다') && !/가지급금/.test(t), t)
+  check('ML1e 들은 말은 싣지 않는다(접은 계획을 적어 두었다고 하지 않게)', !/채용|계획|가지급금/.test(t), t)
   check('ML1f 금액 · 판정 · 내부 말 0', !/만\s?원|판정|가능성|예상|메모|영업|반응|\?/.test(t), t)
   check('ML1g 제목', n?.title === '오늘 만남 · 감사 인사 · 서류 2가지 · 다음 3/11', n?.title)
   const list = outboundNotices([r], T, '미래AI랩')
@@ -145,5 +146,66 @@ const T = '2027-03-03'
     }
   }
 }
+/* ML9 — 독립 검토에서 나온 것 */
+{
+  const soon = { nextAction: '2차 미팅 · 오후 2시', nextActionDueDate: '2027-03-11' }
+  const quiet = (name: string) => met(did(rec(soon), '3/3', name, T), T)
+  for (const name of ['신용보증기금 방문', '기술보증기금 실사', '노동부 방문', '국세청 방문', '등기소 방문', '농협 방문', '새마을금고 방문', '신협 상담', '노무법인 미팅', '법무법인 미팅', '특허법인 방문', '특허사무소 미팅', '보험사 미팅', '증권사 미팅', '투자사 미팅', '지점장 미팅', '주간 회의', '이사 회의', '직원 교육 방문', '가족 만남', '병원 방문', '조문 방문', '세무사 미팅', '다시 전화', '미수금 전화', '보험사 전화'])
+    check(`ML9a 이 고객과 만난 것이라고 볼 수 없으면 내지 않는다(${name})`, quiet(name) === null, quiet(name)?.text)
+  for (const name of ['1차 미팅', '중간 점검 방문', '정책자금 상담', '공장 방문', '새봄푸드 방문', '박은영 대표님 미팅', '대표님 모시고 신보 방문', '2차 미팅 14:00', '결과 보고 미팅', '재계약 미팅', '전화 상담', '통화'])
+    check(`ML9b 아는 말로 된 약속은 그대로(${name})`, quiet(name) !== null)
+  const ahead = (name: string) => met(did(rec({ nextAction: name, nextActionDueDate: '2027-03-11' }), '3/3', '1차 미팅', T), T)?.text ?? ''
+  for (const name of ['특허사무소 미팅', '노동부 방문', '농협 방문', '주간 회의', '미수금 전화', '입금 확인 전화', '서류 독촉 전화하기', '경리 직원 통화', '김영업 이사 통화', '다시 전화', '이탈 방지 방문', '계약 해지 미팅', '보험 가입 권유 방문', '가격 흥정 미팅'])
+    check(`ML9c 다음 약속으로 말하지 않는다(${name})`, !/다음에 뵐 날|다음 통화|3월 11일/.test(ahead(name)), ahead(name))
+  check('ML9d 재계약 미팅이 재미팅이 되지 않는다', /3월 11일\(목\) · 재계약 미팅/.test(ahead('재계약 미팅')) && /· 미팅/.test(ahead('제안 미팅')) && !/제안/.test(ahead('제안 미팅')), [ahead('재계약 미팅'), ahead('제안 미팅')])
+  check('ML9e 시각을 아직 안 정한 것은 날만', /3월 11일\(목\) · 방문\n/.test(ahead('방문 · 시간 확인 중')), ahead('방문 · 시간 확인 중'))
+  check('ML9f 통화 약속은 그대로', /\[다음 통화\]\n3월 11일\(목\) 오후 3시/.test(ahead('전화 상담 · 오후 3시')), ahead('전화 상담 · 오후 3시'))
+  // 전화로 한 상담은 만남이 아니다 · 미팅 기록이 있어도
+  const sales = (on: string) => ({ stage: 'm1done', meetings: [{ id: 'm1', round: 1, at: at(on), text: '' }], history: [], interests: [], source: '', referrer: '', concern: '', movedAt: at(T) })
+  const phone = did(rec({ sales: sales(T) }), '3/3', '1차 전화 상담', T)
+  check('ML9g 전화 상담은 통화로', lastMet(phone, T)?.call === true, lastMet(phone, T))
+  // 결과 창에서 닫고 다음 날 미팅 준비에 메모만 — 같은 만남
+  const memo = did(rec({ sales: sales('2027-03-04') }), '3/3', '1차 미팅', T)
+  check('ML9h 다음 날 메모만 적은 것은 새 만남이 아니다', lastMet(memo, '2027-03-04')?.on === T, lastMet(memo, '2027-03-04'))
+
+  // 전에 부탁한 서류의 날을 그 자리에서 말씀하시면
+  const item = (label: string) => ({ label, where: '' })
+  let asked = did(rec({ docRequests: [{ id: 'q9', sentAt: '2027-02-20', sentAtIso: at('2027-02-20'), title: '첫 서류', items: [item('재무제표'), item('주주명부')] }] }), '3/3', '1차 미팅', T)
+  asked = withDatedPromises(asked, [doc('재무제표', '2027-03-10')], at(T), () => 'q10')
+  const both = met(asked, T)?.text ?? ''
+  check('ML9i 이미 부탁한 서류도 언제까지인지 적힌다', /\[보내 주시기로 하신 서류\]\n1\. 재무제표 \(3월 10일\(수\)까지\)/.test(both) && /\[앞서 부탁드린 서류\]\n1\. 주주명부/.test(both), both)
+
+  // 받은 서류가 있는 날 — 한 통
+  const in3 = rec({ docRequests: [{ id: 'q11', sentAt: '2027-02-20', sentAtIso: at('2027-02-20'), title: '첫 서류', items: [{ ...item('재무제표'), doneAt: T }, item('주주명부')] }] })
+  const gotDay = did(in3, '3/3', '1차 미팅', T)
+  const day = outboundNotices([gotDay], T, '')
+  check('ML9j 받은 서류 · 남은 서류 · 감사 인사를 한 통에', day.map((x) => x.kind).join() === 'met' && /보내 주신 서류 잘 받았습니다/.test(day[0].text) && (day[0].text.match(/주주명부/g) ?? []).length === 1, day.map((x) => [x.kind, x.text]))
+  const sentDay = withNoticeSent(gotDay, day[0], T, at(T))
+  check('ML9j2 끝인사가 두 번 나오지 않는다', (day[0].text.match(/감사합니다\./g) ?? []).length === 2, day[0].text)
+  check('ML9k 보내면 둘 다 끝 · 되돌리면 그대로', outboundNotices([sentDay.record], T, '').length === 0 && outboundNotices([sentDay.undo(sentDay.record)], T, '').map((x) => x.kind).join() === 'met', outboundNotices([sentDay.record], T, '').map((x) => x.title))
+
+  // 계약한 날 — 첫 안내와 내일 약속 안내는 그대로 · 만난 뒤 글은 첫 안내에 맡긴다
+  const signed = did(rec({ status: 'active', nextAction: '착수 미팅 · 오전 10시', nextActionDueDate: '2027-03-04', contract: { amount: 3000000, signedAt: T, start: { id: 'start-1', on: T, works: ['venture'], fees: ['f1'] } }, fees: [{ id: 'f1', label: '계약금', amount: 1000000, dueDate: '2027-03-10', receivedAt: null, note: '' }], services: { venture: { status: 'in_progress', dueDate: '', nextStep: '', note: '', startedAt: at(T), completedAt: null, waitingSince: null, updatedAt: at(T) } } }), '3/3', '계약 미팅', T)
+  const startDay = outboundNotices([signed], T, '').map((x) => x.kind)
+  check('ML9k2 계약한 날 내일 약속 안내가 사라지지 않는다', startDay.includes('start') && startDay.includes('meet') && !startDay.includes('met') && met(signed, T) === null, startDay)
+
+  // 아침에 보낸 요청은 저녁 만남을 막지 않는다
+  const morning = withActivity(rec(soon), 'notice', '서류 요청 보냄 — 사업자등록증', null, `${T}T00:30:00.000Z`)
+  check('ML9l 만나기 전에 보낸 서류 요청은 상관없다', met(did(morning, '3/3', '1차 미팅', T), T) !== null)
+  check('ML9m 만난 뒤에 보낸 요청이면 또 내지 않는다', met(withActivity(did(rec(soon), '3/3', '1차 미팅', T), 'notice', '서류 요청 보냄 — 사업자등록증', null, `${T}T08:30:00.000Z`), T) === null)
+
+  // 서류가 많으면
+  const many = withPromisedDocs(did(rec(), '3/3', '1차 미팅', T), Array.from({ length: 10 }, (_, i) => doc(`서류${'가나다라마바사아자차'[i]} 증명서`)), { id: 'q12', from: '아주 긴 약속 이름이라서 예순 글자를 훌쩍 넘기는 그런 이름의 첫 번째 미팅 그리고 그 뒤의 이야기까지', met: T, at: at(T) })
+  check('ML9n 여덟 가지가 넘으면 외 n가지 · 이름이 길어도 서류가 빠지지 않는다', /\n외 2가지/.test(met(many, T)?.text ?? ''), met(many, T)?.text)
+  check('ML9o 서류 이름의 메모는 빼고', docSay('재무제표 (적자라 보여주기 싫어하심)') === '재무제표' && docSay('통장 사본(법인)') === '통장 사본(법인)', docSay('재무제표 (적자라 보여주기 싫어하심)'))
+  const at9 = did(rec({ nextAction: '2차 미팅 · 오후 2시', nextActionDueDate: '2027-03-11', apptGo: { date: '2027-03-11', place: '강남역 스타벅스(사모님 모르게)' } }), '3/3', '1차 미팅', T)
+  check('ML9p 장소에 붙인 메모는 안 나간다', /장소: 강남역 스타벅스\n/.test(met(at9, T)?.text ?? ''), met(at9, T)?.text)
+
+  const named = [{ id: 'c1', companyName: '새봄푸드', representativeName: '박은영', contactName: '' }]
+  const kinds = (said: string) => JSON.stringify((clientAsk(said, named) as { kinds?: string[] } | null)?.kinds)
+  check('ML9q 말로 — 만난 뒤 글 줘 · 미팅 후 문자는 약속 안내가 아니다', kinds('새봄푸드 만난 뒤 글 줘') === '["met"]' && kinds('새봄푸드 미팅 후 문자 보여 줘') === '["met"]', [kinds('새봄푸드 만난 뒤 글 줘'), kinds('새봄푸드 미팅 후 문자 보여 줘')])
+  check('ML9r 말로 — 만난 뒤 글 보냈어', JSON.stringify(sentTick('새봄푸드 만난 뒤 글 보냈어', named)?.kinds) === '["met"]', sentTick('새봄푸드 만난 뒤 글 보냈어', named))
+}
+
 console.log(`\ntest:metletter — ${pass} pass · ${fail} fail`)
 if (fail) process.exit(1)

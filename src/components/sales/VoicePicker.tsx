@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { VOICES_MAX, pickVoices, voicesOf } from '../../services/clientReviews'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
-export function VoicePicker({ records, except, works, picked, onPicked }: { records: readonly ClientOpsRecord[]; /** 이 업체 후기는 빼고 */ except: string; works: readonly string[]; picked: readonly string[]; onPicked: (keys: string[]) => void }) {
+export function VoicePicker({ records, except, works, picked, onPicked }: { records: readonly ClientOpsRecord[]; /** 이 업체 후기는 빼고 */ except?: string; works: readonly string[]; picked: readonly string[]; onPicked: (keys: string[]) => void }) {
   const names = works.join('|')
   const voices = useMemo(() => voicesOf(records, { except, works: names.split('|').filter(Boolean) }), [records, except, names])
   const chosen = useMemo(() => pickVoices(records, picked, except), [records, picked, except])

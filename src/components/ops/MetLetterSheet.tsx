@@ -25,8 +25,13 @@ export function MetLetterSheet({ record, notice, workspaceId, me, today, onSaved
   const [busy, setBusy] = useState(false)
   const name = record.companyName || '이 고객'
 
+  const edited = text !== notice.text
+  const [ask, setAsk] = useState(false)
   const later = () => {
-    metLaterAgain()
+    // 고친 글을 아직 가져가지 않았으면 한 번 묻는다 — '보낼 안내' 에는 처음 글이 남는다
+    if (edited && !took && !ask) return setAsk(true)
+    // 이미 복사해 가셨으면 미룬 것이 아니다
+    if (!took) metLaterAgain()
     onClose()
   }
   const copy = async () => {
@@ -72,7 +77,7 @@ export function MetLetterSheet({ record, notice, workspaceId, me, today, onSaved
             <Check aria-hidden="true" className="size-4" /> {busy ? '적는 중…' : '보냈어요'}
           </Button>
           <button type="button" onClick={later} className="tap t-sub min-h-10 px-2 font-semibold text-slate-600 hover:underline" data-testid="met-letter-later">
-            나중에
+            {ask ? '그래도 닫기' : '나중에'}
           </button>
         </div>
       }
@@ -87,6 +92,11 @@ export function MetLetterSheet({ record, notice, workspaceId, me, today, onSaved
           data-testid="met-letter-text"
           className="t-body w-full rounded-(--radius-control) border border-slate-300 px-3 py-2.5 leading-relaxed text-slate-900"
         />
+        {ask && (
+          <p role="status" className="t-sub break-keep text-rose-700" data-testid="met-letter-ask">
+            고친 글은 닫으면 사라져요 — 먼저 [글 복사] 를 눌러 주세요.
+          </p>
+        )}
       </div>
     </BottomSheet>
   )

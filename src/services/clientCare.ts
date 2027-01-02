@@ -361,8 +361,10 @@ export function careMessage(record: ClientOpsRecord, item: CareItem, today: stri
     lines.push(`벌써 함께한 지 ${item.anniversary.years}년이 ${item.anniversary.daysLeft > 0 ? '되어 갑니다' : '되었습니다'}. 늘 믿고 맡겨 주셔서 감사합니다.`)
   } else if (item.meet) {
     const asked = careTimes(record, meetName(item.meet.last))
-    if (asked >= 2 && asked % 2 === 0) return [lines[0], '뵙고 달라진 것을 함께 확인하기로 한 일로 연락드립니다.', '많이 바쁘시면 10분 통화로 먼저 여쭈어도 괜찮습니다. 통화 편하신 때를 알려 주시면 전화드리겠습니다. 감사합니다.'].join('\n')
-    if (asked >= 2) return [lines[0], `${Number(today.slice(5, 7))}월 안에 뵙기 어려우시면 다음 달로 적어 두겠습니다.`, '언제쯤이 좋으실지만 알려 주세요. 오래 걸리지 않게 준비해서 찾아뵙겠습니다. 감사합니다.'].join('\n')
+    if (asked >= 2 && asked % 3 === 2) return [lines[0], '뵙고 달라진 것을 함께 확인하기로 한 일로 연락드립니다.', '많이 바쁘시면 10분 통화로 먼저 여쭈어도 괜찮습니다. 통화 편하신 때를 알려 주시면 전화드리겠습니다. 감사합니다.'].join('\n')
+    if (asked >= 2 && asked % 3 === 1) return [lines[0], '그동안 회사에 달라진 것이 있으신지 뵙고 여쭙고 싶어 연락드립니다.', '직원이나 새로 계획하시는 일 가운데 먼저 볼 것이 있으시면 한 가지만 알려 주세요. 준비해서 찾아뵙겠습니다. 편하신 날도 같이 알려 주시면 맞추겠습니다. 감사합니다.'].join('\n')
+    // 달이 거의 끝났으면 '이달 안' 이라고 하지 않는다
+    if (asked >= 2) return [lines[0], Number(today.slice(8, 10)) > 20 ? '이번 달은 바쁘신 것 같아 뵙는 날을 다음 달로 적어 두겠습니다.' : `${Number(today.slice(5, 7))}월 안에 뵙기 어려우시면 다음 달로 적어 두겠습니다.`, '언제쯤이 좋으실지만 알려 주세요. 오래 걸리지 않게 준비해서 찾아뵙겠습니다. 감사합니다.'].join('\n')
     if (asked > 0) return [lines[0], '지난번에 말씀드린 뵐 날을 다시 여쭙니다.', '이번 주나 다음 주 가운데 편하신 날을 알려 주시면 맞추겠습니다. 감사합니다.'].join('\n')
     lines.push('석 달에 한 번 뵙고 달라진 것을 함께 확인하기로 한 때가 되어 연락드립니다.')
   } else {

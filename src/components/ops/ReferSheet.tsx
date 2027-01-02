@@ -6,7 +6,7 @@
  * 보내는 것은 사람이다(외부 발송 0). 사례금 · 할인 약속은 넣지 않는다 — 소개를 적은 분의 이름도 전달 글에 넣지 않는다.
  */
 import { SmsButton } from './SmsButton'
-import { useContext, useMemo, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useContext, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Check, ChevronRight, Copy } from 'lucide-react'
@@ -25,6 +25,9 @@ import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 import { BottomSheet } from '../ui/primitives'
 import { useToast } from '../ui/toastContext'
+
+/** D-1135 전달할 글과 같이 보낼 내 소개 한 장 — 눌렀을 때만 받는다 */
+const IntroSheet = lazy(() => import('./IntroSheet').then((m) => ({ default: m.IntroSheet })))
 
 const areaClass = 't-body w-full resize-y rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 break-keep text-slate-800 focus:border-brand-500 focus:outline-none'
 
@@ -92,6 +95,7 @@ export function ReferSheet({
   const [busy, setBusy] = useState(false)
   const from = useMemo(() => referredFrom(record.id, clients), [record.id, clients])
   const [fromOpen, setFromOpen] = useState(false)
+  const [intro, setIntro] = useState(false)
 
   const copy = async (which: 'ask' | 'forward', text: string) => {
     const ok = await copyText(text)
@@ -141,6 +145,7 @@ export function ReferSheet({
   }
   const bothCopied = copied.ask && copied.forward
   return (
+    <>
     <Modal
       open
       title={`소개 부탁 — ${record.companyName}`}
@@ -183,6 +188,11 @@ export function ReferSheet({
             </Button>
           </div>
         )}
+        {!reading && (
+          <button type="button" onClick={() => setIntro(true)} className="tap t-sub flex min-h-10 items-center self-start font-semibold break-keep text-brand-700 hover:underline" data-testid="refer-intro" data-guide="fn-intro-card">
+            전달하기 좋게 내 소개 그림도 같이 보내기 ›
+          </button>
+        )}
         {link && <p className="t-sub break-keep text-slate-600">이 주소로 신청하면 '{record.companyName} 소개' 로 적혀요.</p>}
         {from.length > 0 && (
           <div>
@@ -205,6 +215,12 @@ export function ReferSheet({
         )}
       </div>
     </Modal>
+    {intro && (
+      <Suspense fallback={null}>
+        <IntroSheet workspaceId={workspaceId} link={link} onClose={() => setIntro(false)} />
+      </Suspense>
+    )}
+    </>
   )
 }
 

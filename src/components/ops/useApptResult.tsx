@@ -5,7 +5,7 @@
  *  - 저장하면 업체 기록 한 번 + (했어요면) 내 업무 일기 한 줄 · 알림 띠의 [되돌리기] 와 '방금 거 취소해 줘' 가 같은 되돌리기다.
  *  - 대표가 팀장 화면을 볼 때는 열지 않는다(대표 이름의 기록을 팀장 작업공간에 만들지 않는다).
  */
-import { Suspense, lazy, useCallback, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useToast } from '../ui/toastContext'
 import { useViewingPilot } from '../../auth/osAccess'
@@ -90,12 +90,15 @@ export function useApptResult(o: {
 
   // D-1134 저장한 뒤 바로 드릴 글 — 낼 것이 없거나(다른 분과의 약속) 세 번 이어서 미룬 분께는 띄우지 않는다
   const [letter, setLetter] = useState<{ record: ClientOpsRecord; notice: OutboundNotice } | null>(null)
+  // 글을 만드는 사이에 [되돌리기] 를 누르면 띄우지 않는다
+  const turn = useRef(0)
   const offerLetter = async (record: ClientOpsRecord) => {
     if (metLaterQuiet()) return
+    const mine = ++turn.current
     try {
       const { metNotice } = await import('../../services/outbound')
       const notice = metNotice(record, today, sender)
-      if (notice) setLetter({ record, notice })
+      if (notice && mine === turn.current) setLetter({ record, notice })
     } catch {
       // 글을 못 만들어도 결과는 저장됐다 — '보낼 안내' 에서 볼 수 있다
     }
@@ -144,6 +147,7 @@ export function useApptResult(o: {
       }
       if (input.outcome === 'done') onJournal?.()
       const undo = async () => {
+        turn.current += 1
         const back = await res.undo()
         setLetter(null)
         onClientSaved(back.record)

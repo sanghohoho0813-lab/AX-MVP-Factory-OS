@@ -81,6 +81,7 @@ export interface ExtraScreen {
   ownerOnly?: boolean
 }
 export const EXTRA_SCREENS: readonly ExtraScreen[] = [
+  { parent: 'settings', label: '내 소개 한 장', aliases: ['내 소개', '내 소개서', '소개 한 장', '회사 소개서', '내 소개 그림'], path: '/me?intro=1', what: '처음 만나는 분께 보낼 소개 그림과 글을 만들어요.' },
   { parent: 'settings', label: '내 정보', aliases: ['내 회사 정보', '내 브랜드', '내 프로필'], path: '/me', what: '나 · 내 회사 · AI 에게 바라는 것을 적어 두는 곳이에요.' },
   { parent: 'settings', label: '백업 · 데이터', aliases: ['백업', '내보내기', '불러오기', '자료 내려받기'], path: '/settings?tab=data', what: '적어 둔 자료를 내려받고 불러와요.' },
   { parent: 'settings', label: '글자 크기 · 보기 설정', aliases: ['글자 크기', '글씨 크기', '글자 크기 설정', '보기 설정'], path: '/settings', what: '글자 크기와 화면 보기를 바꿔요.' },
