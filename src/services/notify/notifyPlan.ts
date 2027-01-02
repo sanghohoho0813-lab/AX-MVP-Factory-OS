@@ -72,9 +72,9 @@ export const GOALS_URL = `/?ask=${encodeURIComponent('맡긴 일 어떻게 돼 �
 
 const WORD = '(오전|오후|아침|저녁|낮|밤|새벽)'
 const KR_CLOCK = new RegExp(`^(?:${WORD}\\s*)?(\\d{1,2})\\s*시(?!간)(?:\\s*(반|(\\d{1,2})\\s*분))?`)
-const HH_MM = /^(\d{1,2}):(\d{2})(?!\d)/
+const HH_MM = new RegExp(`^(?:${WORD}\\s*)?(\\d{1,2}):(\\d{2})(?!\\d)`)
 /** 할 일 글 맨 앞 시각(동안 '3시~5시' 포함) — 떼고 남은 글이 알림 글 */
-const HEAD_CLOCK = new RegExp(`^(?:${WORD}\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?(?:\\s*[~∼-]\\s*(?:${WORD}\\s*)?\\d{1,2}\\s*시(?:\\s*(?:반|\\d{1,2}\\s*분))?)?\\s*|^\\d{1,2}:\\d{2}(?:\\s*[~∼-]\\s*\\d{1,2}:\\d{2})?\\s*`)
+const HEAD_CLOCK = new RegExp(`^(?:${WORD}\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?(?:\\s*[~∼-]\\s*(?:${WORD}\\s*)?\\d{1,2}\\s*시(?:\\s*(?:반|\\d{1,2}\\s*분))?)?\\s*|^(?:${WORD}\\s*)?\\d{1,2}:\\d{2}(?:\\s*[~∼-]\\s*(?:${WORD}\\s*)?\\d{1,2}:\\d{2})?\\s*`)
 /** 업체 약속 글 끝 시각('2차 미팅 · 오후 2시' — 다음 할 일 칸이 쓰는 꼴) */
 const TAIL_CLOCK = new RegExp(`\\s*·\\s*((?:${WORD}\\s*)?\\d{1,2}\\s*시(?:\\s*(?:반|\\d{1,2}\\s*분))?)\\s*$`)
 
@@ -102,8 +102,10 @@ function readClock(text: string): number | null {
   const t = String(text ?? '').trim()
   const hm = HH_MM.exec(t)
   if (hm) {
-    const h = Number(hm[1])
-    const m = Number(hm[2])
+    const h = Number(hm[2])
+    const m = Number(hm[3])
+    // '오후 2:30' · 때 말 없는 '2:30 미팅' 은 '2시 반' 과 같이 오후다('02:30' 처럼 두 자리로 적은 것은 적힌 그대로)
+    if (hm[1] || (hm[2].length === 1 && h >= 1 && h <= 7)) return clockOf(hm[1], h, m)
     return h <= 23 && m <= 59 ? h * 60 + m : null
   }
   const k = KR_CLOCK.exec(t)
@@ -117,7 +119,7 @@ export const todoClock = (content: string): number | null => readClock(content)
 /** 할 일 글에서 맨 앞 시각을 뗀 글 */
 export const withoutClock = (content: string): string => String(content ?? '').replace(HEAD_CLOCK, '').trim()
 
-const CLOCK_IN = `(?:${WORD}\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?|(?<![\\d:/.-])\\d{1,2}:\\d{2}(?![\\d:])`
+const CLOCK_IN = `(?:${WORD}\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?|(?:${WORD}\\s*)?(?<![\\d:/.-])\\d{1,2}:\\d{2}(?![\\d:])`
 /** 때 말이 붙었거나(오후 2시) 14:30 꼴 — 글 속 어디에 있어도 시각이다 */
 const SURE_CLOCK = new RegExp(`${WORD}\\s*\\d{1,2}\\s*시(?!간)|\\d{1,2}:\\d{2}`)
 /** 그 시각에 만나는 것이 아닌 말 — '오후 5시까지 서류 받기 · 3시 전에 전화' */

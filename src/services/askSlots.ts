@@ -11,13 +11,14 @@
 import type { JournalEntry } from '../types/bridge'
 import type { ClientOpsRecord } from '../types/clientOps'
 import { josa } from '../lib/josa'
-import { suggestsFirstMeeting } from './apptKind'
+import { apptName, isCallAppt, isMeetingAppt, suggestsFirstMeeting } from './apptKind'
 import { addDaysLocal, friendlyDate, joinNextTime, splitNextTime, withNextAction } from './clientOpsNextAction'
 import { customerWho as noticeWho } from './customerWho'
 import { SLOT_MIN, WORK_FROM, WORK_TO, holidayOn, slotsOn } from './freeTime'
-import { goKindOf, hasAhead } from './goOut'
+import { goKindOf } from './goOut'
 import { areaOf, nearLevel, visitArea } from './nearby'
-import { clockLabel, meetClock, todoClock } from './notify/notifyPlan'
+import { clockLabel, meetClock } from './notify/notifyPlan'
+import { localDateOf } from '../lib/appClock'
 import type { OutboundNotice } from './outbound'
 
 const daysBetween = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
@@ -70,17 +71,49 @@ export interface SlotsAsked {
   last: string
   kind: SlotKind
   slots: Slot[]
-  /** 정해졌거나 그만 기다리기로 했다 */
+  /** 창에서 고르셨거나 그만 기다리기로 했다 */
   closed: boolean
+  /** 창에서 고르지 않았지만 그 뒤 약속이 적혔거나 이미 만났다 */
+  settled: boolean
   /** 답 없이 이어서 여쭌 횟수(이번까지) */
   times: number
 }
 export const SLOTS_KEEP = 45
 const closeKey = (id: string): string => `got:${id}`
 
+/** 만나거나 통화하는 약속인가 — '견적서 검토 · 서류 보내기' 같은 내 할 일은 날이 정해진 것이 아니다 */
+const isAppt = (text: string): boolean => isMeetingAppt(text) || isCallAppt(text)
+type Log = ClientOpsRecord['activity'][number]
+/** 그 줄이 '만날 날이 정해졌다 · 이미 만나거나 통화했다' 는 기록인가 */
+function settledBy(e: Log, on: string): boolean {
+  if (e.kind === 'appt') return /— 했어요$/.test(e.text) && isAppt(apptName(e.text.replace(/^약속 · (?:\d{1,2}\/\d{1,2} )?/, '').replace(/ — 했어요$/, '')))
+  const m = /^다음 할 일 · (.+) · (\d{4}-\d{2}-\d{2})$/.exec(e.text)
+  return m ? m[2] >= on && isAppt(m[1]) : /^약속 옮김 · /.test(e.text)
+}
+/** 여쭌 글을 보냈다고 적은 줄의 자리(새것이 앞) — 오래되어 없으면 그날로 어림한다 */
+const askedAt = (acts: readonly Log[], a: { id: string; last: string }): number => {
+  const i = acts.findIndex((e) => e.sent?.notices?.some(([k]) => k === a.id))
+  if (i >= 0) return i
+  const j = acts.findIndex((e) => localDateOf(e.at) <= a.last)
+  return j < 0 ? acts.length : j
+}
+
+/**
+ * 여쭌 뒤에 날이 정해졌나 — 창에서 고르지 않고 [정하기] · 말 · 카톡 대화로 적었어도, 이미 만나고 왔어도 끝난 것이다.
+ * 전부터 있던 약속을 옮기려고 여쭌 것이면(그 약속이 여쭙기 전에 적혀 있었다) 아직 기다린다.
+ */
+function settledAfter(record: Pick<ClientOpsRecord, 'activity' | 'nextAction' | 'nextActionDueDate'>, a: { id: string; on: string; last: string }): boolean {
+  const acts = record.activity ?? []
+  const i = askedAt(acts, a)
+  if (acts.slice(0, i).some((e) => settledBy(e, a.on))) return true
+  const text = (record.nextAction ?? '').trim()
+  if (!text || !isAppt(text) || (record.nextActionDueDate ?? '') < a.on) return false
+  return !acts.slice(i).some((e) => e.text.startsWith('다음 할 일 · ') && e.text.includes(text) && e.text.includes(record.nextActionDueDate))
+}
+
 /** 가장 최근에 여쭌 것 — 한 달 반이 지난 것은 잊는다 */
-export function lastSlotsAsked(record: Pick<ClientOpsRecord, 'notices' | 'decided'>, today: string): SlotsAsked | null {
-  const all: (Omit<SlotsAsked, 'times'> & { nth: number })[] = []
+export function lastSlotsAsked(record: Pick<ClientOpsRecord, 'notices' | 'decided' | 'activity' | 'nextAction' | 'nextActionDueDate'>, today: string): SlotsAsked | null {
+  const all: (Omit<SlotsAsked, 'times' | 'settled'> & { nth: number })[] = []
   for (const [id, last] of Object.entries(record.notices ?? {})) {
     const m = KEY_RE.exec(id)
     if (!m || addDaysLocal(last, SLOTS_KEEP) < today) continue
@@ -90,19 +123,25 @@ export function lastSlotsAsked(record: Pick<ClientOpsRecord, 'notices' | 'decide
   if (!all.length) return null
   all.sort((a, b) => b.on.localeCompare(a.on) || b.nth - a.nth)
   const [{ nth: _nth, ...top }] = all
-  const open = all.findIndex((a) => a.closed)
-  return { ...top, times: Math.max(1, open < 0 ? all.length : open) }
+  const acts = record.activity ?? []
+  // 그 사이 날이 정해졌거나 만났으면 그 앞의 것은 '답이 없던' 것이 아니다
+  const cut = all.findIndex((a, i) => a.closed || (i > 0 && acts.slice(askedAt(acts, all[i - 1]) + 1, askedAt(acts, a)).some((e) => settledBy(e, a.on))))
+  return { ...top, settled: !top.closed && settledAfter(record, top), times: Math.max(1, cut < 0 ? all.length : cut) }
 }
 
 /** 아직 고를 수 있는 때 — 처음 보낸 번호 그대로(지난 때도 줄은 남긴다) */
 export const slotRows = (asked: SlotsAsked, today: string, nowMin: number): { no: number; slot: Slot; past: boolean }[] =>
   asked.slots.map((slot, i) => ({ no: i + 1, slot, past: slot.date < today || (slot.date === today && slot.at <= nowMin) }))
 
-/** 답을 기다리는 중인가 — 앞날 약속이 적혔으면 날은 정해진 것이다 */
+/** 여쭌 때가 모두 지나고도 이만큼이면 더 기다리지 않는다 — '다음 약속이 없어요' 로 돌아간다 */
+const SLOTS_STALE = 14
+/** 답을 기다리는 중인가 */
 export function slotsWaiting(record: ClientOpsRecord, today: string): SlotsAsked | null {
-  if (record.archivedAt || record.status === 'completed' || record.sales?.stage === 'lost' || hasAhead(record, today)) return null
+  if (record.archivedAt || record.sales?.stage === 'lost') return null
   const asked = lastSlotsAsked(record, today)
-  return asked && !asked.closed ? asked : null
+  if (!asked || asked.closed || asked.settled) return null
+  const end = asked.slots.reduce((m, s) => (s.date > m ? s.date : m), '')
+  return addDaysLocal(end, SLOTS_STALE) < today ? null : asked
 }
 
 /** 업체 화면 '다음 약속' 칸의 한 줄 — '1/5에 만날 날을 여쭸어요 · 2일째' */
@@ -121,6 +160,22 @@ export function slotsDue(record: ClientOpsRecord, today: string, nowMin = 0): { 
   const left = slotRows(asked, today, nowMin).filter((r) => !r.past).length
   if (left > 0 && addDaysLocal(asked.last, SLOTS_WAIT) > today) return null
   return { asked, left, call: asked.times >= 3 }
+}
+
+/**
+ * 확인할 것 한 줄의 열쇠 — [아직] 이라고 답하면 사흘 뒤 새 열쇠로 다시 묻고, 여쭌 때가 모두 지나면 따로 한 번 더 묻는다.
+ * 물을 때가 아니면 ''.
+ */
+export function slotsAskId(due: { asked: SlotsAsked; left: number }, answered: Readonly<Record<string, { at: string }>>, today: string): string {
+  const base = `ask:slots:${due.asked.last}`
+  if (!due.left) return answered[`${base}:past`] ? '' : `${base}:past`
+  for (let k = 1; k <= 9; k += 1) {
+    const id = k === 1 ? base : `${base}:${k}`
+    const prev = answered[id]
+    if (!prev) return id
+    if (daysBetween(localDateOf(prev.at), today) < 3) return ''
+  }
+  return ''
 }
 
 /** 그만 기다리기 · 날이 정해짐 */
@@ -147,11 +202,43 @@ export interface SlotWorld {
   nowMin: number
 }
 
-/** 그날은 다른 사람을 만날 수 없다고 적어 둔 일 — 시각이 없으면 하루 */
-const AWAY = /휴가|연차|월차|반차|출장|외근|휴무|예비군|민방위|워크숍|종일|하루\s*종일/
+/**
+ * 그날은 다른 분을 만나기 어렵다고 적어 둔 일 — 시각이 적혀 있어도('오전 7시 KTX 부산 출장') 하루를 비운다.
+ * 비어 있는데 안 내미는 것은 [고치기] 로 고르면 되지만, 안 비어 있는 때를 고객께 말하면 되돌리기 어렵다.
+ */
+const AWAY = /휴가|연차|월차|반차|출장|외근|휴무|예비군|민방위|워크숍|종일|\d\s*박(?!람)|여행|비행기|공항|항공편|KTX|SRT|박람회|전시회|컨퍼런스|골프|라운딩|연수(?!구|원|동)|입원|수술|건강\s*검진/i
+/** 시각 없이 적은 것 가운데 사람을 만나러 가는 일이 아닌 것('미팅 자료 만들기 · 방문 일정 잡기') */
+const DESK = /자료|준비|정리|잡기|작성|보내|쓰기|만들|예약|신청|결과|보고서|연락|확인|입금|등록/
 /** 오가는 시간 — 얼마나 걸리는지는 모르므로 한 시간씩 비워 둔다 */
 const ROAD = 60
-const GOING = /방문|미팅|외근|출장|찾아|뵙|면담|실사|세미나|교육|행사|병원/
+const GOING = /방문|미팅|외근|출장|찾아|뵙|면담|실사|세미나|교육|행사|병원|회의|상담|발표|심사/
+
+/** 그 일이 걸친 날들 — '2박 3일 제주 · 부산 출장 1/6~1/8 · 6~8일 휴가 · 3일간' (안 적었으면 그날 하루) */
+export function awayDays(text: string, due: string): [string, string] {
+  const ymd = (m: number, d: number): string => {
+    const y = Number(due.slice(0, 4))
+    const near = [y - 1, y, y + 1].map((v) => `${v}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`).sort((a, b) => Math.abs(daysBetween(due, a)) - Math.abs(daysBetween(due, b)))[0]
+    return near
+  }
+  const ok = (a: string, b: string): boolean => !Number.isNaN(Date.parse(a)) && !Number.isNaN(Date.parse(b)) && a <= b && daysBetween(a, b) <= 31
+  const r = /(\d{1,2})\s*(?:\/|\.|월)\s*(\d{1,2})\s*일?\s*(?:\([월화수목금토일]\)\s*)?(?:부터|[~∼–-])\s*(?:(\d{1,2})\s*(?:\/|\.|월)\s*)?(\d{1,2})(?!\s*시|\d|:)/.exec(text)
+  if (r) {
+    const a = ymd(Number(r[1]), Number(r[2]))
+    const b = ymd(Number(r[3] ?? r[1]), Number(r[4]))
+    if (ok(a, b)) return [a, b]
+  }
+  const s = /(\d{1,2})\s*일?\s*(?:부터|[~∼–-])\s*(\d{1,2})\s*일/.exec(text)
+  if (s) {
+    const m = Number(due.slice(5, 7))
+    const a = ymd(m, Number(s[1]))
+    const b = ymd(m, Number(s[2]))
+    if (ok(a, b)) return [a, b]
+  }
+  const n = /(\d{1,2})\s*박(?!람)/.exec(text)
+  const l = /(\d{1,2})\s*일\s*(?:간|동안)/.exec(text)
+  const more = n ? Number(n[1]) : l ? Number(l[1]) - 1 : /일주일|한\s*주\s*(?:내내|동안)/.test(text) ? 6 : 0
+  return [due, more > 0 && more <= 31 ? addDaysLocal(due, more) : due]
+}
 
 interface Busy {
   from: number
@@ -165,7 +252,10 @@ function busyOn(d: string, w: SlotWorld, selfId: string, kind: SlotKind): Busy[]
   const others = w.clients.filter((c) => c.id !== selfId)
   const name = new Map(others.map((c) => [c.id, c.companyName]))
   const pad = (text: string): number => (kind === 'v' || GOING.test(text) ? ROAD : 0)
-  const mine = slotsOn(d, w.entries, others, w.today, name).timed.map((s) => ({ from: s.at - pad(s.text), to: s.end + pad(s.text), text: s.text }))
+  const day = slotsOn(d, w.entries, others, w.today, name)
+  const mine = [...day.timed, ...day.more].map((s) => ({ from: s.at - pad(s.text), to: s.end + pad(s.text), text: s.text }))
+  // '정오 · 점심 약속' — 시각을 안 적어도 낮 12시 무렵이다
+  for (const x of day.loose) if (/정오|점심/.test(x.text) && !DESK.test(x.text)) mine.push({ from: 720 - ROAD, to: 780 + ROAD, text: x.text })
   const asked = others.flatMap((c) => {
     const a = slotsWaiting(c, w.today)
     return a ? a.slots.filter((s) => s.date === d).map((s) => ({ from: s.at - (a.kind === 'v' ? ROAD : 0), to: s.at + SLOT_MIN + (a.kind === 'v' ? ROAD : 0), text: `${c.companyName || '다른 고객'}에 여쭌 때` })) : []
@@ -173,24 +263,40 @@ function busyOn(d: string, w: SlotWorld, selfId: string, kind: SlotKind): Busy[]
   return [...mine, ...asked]
 }
 
+/** 몇 시인지 안 적은 만나는 일이 있는 날 — 비었는지 알 수 없다(저절로는 맨 나중에만 고르고, 고르면 그렇다고 보여 준다) */
+function looseWhy(d: string, w: SlotWorld, selfId: string): string {
+  const others = w.clients.filter((c) => c.id !== selfId)
+  const hit = slotsOn(d, w.entries, others, w.today, new Map(), false).loose.find((x) => (x.clientId ? isMeetingAppt(x.text) && !isCallAppt(x.text) : GOING.test(x.text) && !DESK.test(x.text)))
+  if (!hit) return ''
+  const who = hit.clientId ? `${others.find((c) => c.id === hit.clientId)?.companyName ?? ''} ` : ''
+  return `몇 시인지 안 적은 일정('${`${who}${hit.text}`.trim().slice(0, 24)}')이 있는 날이에요`
+}
+
 /** 그날 하루를 비워야 하는 까닭 — 없으면 '' */
-function dayOffWhy(d: string, w: SlotWorld): string {
+function dayOffWhy(d: string, w: SlotWorld, selfId: string): string {
   const off = w.offDays?.get(d) ?? holidayOn(d)
   if (off) return `쉬는 날(${off})이에요`
   const dow = new Date(`${d}T00:00:00Z`).getUTCDay()
   if (dow === 0 || dow === 6) return `${dow === 0 ? '일' : '토'}요일이에요`
-  const away = w.entries.find((e) => e.entryType === 'follow_up' && !e.completed && e.dueDate === d && todoClock(e.content) === null && AWAY.test(e.content))
-  return away ? `'${away.content.slice(0, 20)}' 일정이 있는 날이에요` : ''
+  const covers = (text: string, due: string): boolean => {
+    if (!due || Math.abs(daysBetween(due, d)) > 31 || !AWAY.test(text) || DESK.test(text)) return false
+    const [a, b] = awayDays(text, due)
+    return a <= d && d <= b
+  }
+  const away = w.entries.find((e) => e.entryType === 'follow_up' && !e.completed && covers(e.content, e.dueDate ?? ''))
+  if (away) return `'${away.content.slice(0, 20)}' 일정이 있는 날이에요`
+  const trip = w.clients.find((c) => c.id !== selfId && !c.archivedAt && covers(c.nextAction ?? '', c.nextActionDueDate ?? ''))
+  return trip ? `'${`${trip.companyName} ${trip.nextAction}`.slice(0, 24)}' 일정이 있는 날이에요` : ''
 }
 
 /** 이 때가 왜 걸리는지 — 내 화면에만. 없으면 '' */
 export function clashOf(slot: Slot, kind: SlotKind, w: SlotWorld, selfId: string): string {
   if (slot.date < w.today || (slot.date === w.today && slot.at <= w.nowMin)) return '이미 지난 때예요'
-  const off = dayOffWhy(slot.date, w)
+  const off = dayOffWhy(slot.date, w, selfId)
   if (off) return off
   const hit = busyOn(slot.date, w, selfId, kind).find((b) => b.from < slot.at + SLOT_MIN && b.to > slot.at)
   if (hit) return `'${hit.text.slice(0, 30)}' 일정과 겹치거나 가까워요`
-  return ''
+  return looseWhy(slot.date, w, selfId)
 }
 
 const HOURS: Record<SlotKind, readonly number[]> = { v: [600, 840, 960, 660, 900], m: [600, 840, 960, 660, 900], c: [600, 840, 960, 660, 900, 1020] }
@@ -216,12 +322,18 @@ export function slotChoices(record: ClientOpsRecord, kind: SlotKind, w: SlotWorl
   const start = addDaysLocal(w.today, kind === 'c' ? 1 : 2)
   const near: SlotPick[] = []
   const rest: SlotPick[][] = []
+  /** 몇 시인지 모르는 일정이 있는 날 — 다른 날이 모자랄 때만 */
+  const last: SlotPick[] = []
   for (let i = 0; i < days; i += 1) {
     const d = addDaysLocal(start, i)
-    if (dayOffWhy(d, w)) continue
+    if (dayOffWhy(d, w, record.id)) continue
     const busy = busyOn(d, w, record.id, kind)
     const free = HOURS[kind].filter((at) => at >= WORK_FROM && at + SLOT_MIN <= WORK_TO && !busy.some((b) => b.from < at + SLOT_MIN && b.to > at))
     if (!free.length) continue
+    if (looseWhy(d, w, record.id)) {
+      last.push(...free.map((at) => ({ date: d, at })))
+      continue
+    }
     const by = going(d)
     if (by) {
       // 그 방문에 가장 가까운 때부터
@@ -243,7 +355,7 @@ export function slotChoices(record: ClientOpsRecord, kind: SlotKind, w: SlotWorl
   for (let k = 0; k < depth; k += 1) for (const day of rest) if (day[k] && !(k === 0 && taken.has(day[k].date))) out.push(day[k])
   for (const n of near.slice(2)) out.push(n)
   for (const day of rest) if (day[0] && taken.has(day[0].date)) out.push(day[0])
-  return out.filter((s, i) => out.findIndex((x) => sameSlot(x, s)) === i)
+  return [...out, ...last].filter((s, i, all) => all.findIndex((x) => sameSlot(x, s)) === i)
 }
 
 /** 처음 채워 둘 셋 — 다시 여쭐 때는 아직 남은 때를 먼저 지키고 모자란 만큼만 */

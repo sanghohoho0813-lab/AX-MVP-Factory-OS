@@ -10,7 +10,7 @@ import { copyText } from '../../lib/copyText'
 import { errorText } from '../../lib/errorText'
 import { nowDate, nowIso } from '../../lib/appClock'
 import { minutesNow } from '../../services/apptDue'
-import { MAX_SLOTS, SLOT_KINDS, clashOf, heldWord, lastSlotsAsked, pickSlots, sameSlot, slotBlock, slotChoices, slotRows, slotSetNotice, slotSetText, slotText, slotTime, slotsNotice, slotsText, withSlotPicked, withSlotsClosed, type Slot, type SlotKind, type SlotPick, type SlotWorld } from '../../services/askSlots'
+import { MAX_SLOTS, SLOT_KINDS, clashOf, heldWord, lastSlotsAsked, pickSlots, slotsWaiting, sameSlot, slotBlock, slotChoices, slotRows, slotSetNotice, slotSetText, slotText, slotTime, slotsNotice, slotsText, withSlotPicked, withSlotsClosed, type Slot, type SlotKind, type SlotPick, type SlotWorld } from '../../services/askSlots'
 import { NEXT_TIME_OPTIONS, relativeDay } from '../../services/clientOpsNextAction'
 import { undoEdits } from '../../services/clientMerge'
 import { editClient, listClients } from '../../services/clientOpsService'
@@ -39,7 +39,8 @@ export function AskSlotsSheet({ record, today, workspaceId, me, onSaved, onClose
   const sender = useSenderLine()
   const nowMin = minutesNow(nowDate())
   const asked = useMemo(() => lastSlotsAsked(record, today), [record, today])
-  const open = !!asked && !asked.closed
+  // 그 뒤 다른 약속을 적었어도, 여쭌 때가 아직 남았으면 고르신 때를 누를 수 있게
+  const open = !!slotsWaiting(record, today) || (!!asked && !asked.closed && slotRows(asked, today, nowMin).some((r) => !r.past))
   const [view, setView] = useState<View>(open ? 'wait' : 'ask')
   const [again, setAgain] = useState(false)
   const name = record.companyName || '이 고객'
@@ -47,13 +48,17 @@ export function AskSlotsSheet({ record, today, workspaceId, me, onSaved, onClose
   /* 내 일정 — 못 읽으면 빈 때를 지어내지 않는다 */
   const [world, setWorld] = useState<SlotWorld | null>(null)
   const [missed, setMissed] = useState(false)
+  /** 쉬는 날만 못 읽었다 — 휴무일을 비었다고 내밀 수 있어 그렇다고 보인다 */
+  const [offMissed, setOffMissed] = useState(false)
   const [tick, setTick] = useState(0)
   useEffect(() => {
     let live = true
     setMissed(false)
-    void Promise.all([listClients(workspaceId), listJournal(workspaceId), listDaysOff(workspaceId).catch(() => [])]).then(
+    void Promise.all([listClients(workspaceId), listJournal(workspaceId), listDaysOff(workspaceId).catch(() => null)]).then(
       ([clients, entries, off]) => {
-        if (live) setWorld({ clients, entries, offDays: new Map(off.map((d) => [d.date, d.name])), today, nowMin: minutesNow(nowDate()) })
+        if (!live) return
+        setOffMissed(off === null)
+        setWorld({ clients, entries, offDays: new Map((off ?? []).map((d) => [d.date, d.name])), today, nowMin: minutesNow(nowDate()) })
       },
       () => {
         if (live) setMissed(true)
@@ -88,7 +93,12 @@ export function AskSlotsSheet({ record, today, workspaceId, me, onSaved, onClose
     setChosen(next)
     setTook(false)
   }
+  const [swap, setSwap] = useState<SlotKind | null>(null)
   const reKind = (k: SlotKind) => {
+    if (k === kind) return
+    // 고쳐 쓴 글이 말없이 새 글로 바뀌지 않게 한 번 묻는다
+    if (hand !== null && !took && swap !== k) return setSwap(k)
+    setSwap(null)
     setKind(k)
     setChosen(null)
     setHand(null)
@@ -124,6 +134,7 @@ export function AskSlotsSheet({ record, today, workspaceId, me, onSaved, onClose
       setBusy(false)
     }
   }
+  const gone = slots.some((s) => s.date < today || (s.date === today && s.at <= nowMin))
   const twice = slots.some((s, i) => slots.findIndex((x) => sameSlot(x, s)) !== i)
 
   /* 고르신 때 */
@@ -139,10 +150,20 @@ export function AskSlotsSheet({ record, today, workspaceId, me, onSaved, onClose
     setBusy(true)
     try {
       let was: ClientOpsRecord | null = null
+      let elsewhere = false
       const saved = await editClient(workspaceId, record.id, (fresh) => {
+        // 창을 연 사이 다른 곳에서 약속이 적혔다 — 덮지 않고 그것을 보여 준 뒤 사람이 다시 누른다
+        elsewhere = heldWord(fresh, today) !== ahead
+        if (elsewhere) return null
         was = fresh
         return withSlotPicked(fresh, asked, asked?.kind ?? kind, slot, nowIso())
       })
+      if (elsewhere) {
+        onSaved(saved)
+        setSure(heldWord(saved, today) ? slot : null)
+        showToast('그사이 다음 약속이 바뀌었어요 — 지금 적힌 약속을 보고 다시 눌러 주세요')
+        return
+      }
       const from = was as ClientOpsRecord | null
       onSaved(saved)
       setSet({ slot, kind: asked?.kind ?? kind })
@@ -218,7 +239,7 @@ export function AskSlotsSheet({ record, today, workspaceId, me, onSaved, onClose
         view === 'ok' && set
           ? letterFoot(okText, () => void mark(slotSetNotice(record, set.slot, okText, today), '약속 확인 글 보냄', `${name} — 보낸 것으로 적었어요`), !!okText.trim(), '안 보내고 닫기')
           : view === 'ask' && slots.length > 0
-            ? letterFoot(text, () => void mark(slotsNotice(record, kind, slots, text, today), '만날 날 여쭘', '보낸 것으로 적었어요 — 답이 오면 이 업체 [다음 약속] 에서 고르신 때를 누르세요'), !stale && !twice && !!text.trim(), leave ? '그래도 닫기' : '닫기')
+            ? letterFoot(text, () => void mark(slotsNotice(record, kind, slots, text, today), '만날 날 여쭘', '보낸 것으로 적었어요 — 답이 오면 이 업체 [다음 약속] 에서 고르신 때를 누르세요'), !stale && !twice && !gone && !!text.trim(), leave ? '그래도 닫기' : '닫기')
             : undefined
       }
     >
@@ -267,7 +288,7 @@ export function AskSlotsSheet({ record, today, workspaceId, me, onSaved, onClose
               <button
                 type="button"
                 onClick={() => {
-                  setAgain(true)
+                  setAgain(!asked.settled)
                   setView('ask')
                 }}
                 className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline"
@@ -291,6 +312,11 @@ export function AskSlotsSheet({ record, today, workspaceId, me, onSaved, onClose
                 </button>
               ))}
             </div>
+            {swap && hand !== null && (
+              <p role="status" className="t-sub break-keep text-rose-700" data-testid="slots-swap">
+                고친 글이 새 글로 바뀌어요 — 맞으면 한 번 더 눌러 주세요
+              </p>
+            )}
             {missed ? (
               <div className="flex flex-wrap items-center gap-3 rounded-(--radius-control) border border-slate-200 bg-white p-3" role="alert" data-testid="slots-missed">
                 <p className="t-sub min-w-0 flex-1 break-keep text-slate-700">내 일정을 읽지 못해 비어 있는 때를 고를 수 없어요.</p>
@@ -402,6 +428,12 @@ export function AskSlotsSheet({ record, today, workspaceId, me, onSaved, onClose
                   </p>
                 )}
                 {twice && <p className="t-sub text-rose-700">같은 때가 두 번 있어요</p>}
+                {gone && (
+                  <p className="t-sub text-rose-700" data-testid="slots-gone">
+                    이미 지난 때가 있어요 — [다른 때] 를 눌러 바꿔 주세요
+                  </p>
+                )}
+                {offMissed && <p className="t-sub break-keep text-slate-600">일정에 적은 쉬는 날을 읽지 못했어요 — 쉬는 날이 들어 있지 않은지 봐 주세요.</p>}
               </>
             )}
           </>

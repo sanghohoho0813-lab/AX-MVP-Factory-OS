@@ -261,7 +261,13 @@ for (const phone of [true, false]) {
   await p.waitForFunction(([k, i]) => JSON.parse(localStorage.getItem(k)).find((c) => c.id === i).activity?.some((a) => /^연락 안 됨/.test(a.text)), [K, ID])
   check('H9 덮지 않는다', (await rec(p)).nextAction === '공장 방문 · 오후 2시' && (await rec(p)).nextActionDueDate === '2027-02-19', (await rec(p)).nextAction)
   await p.waitForTimeout(400)
-  check('H10 적은 뒤에는 줄이 내려간다', (await bar(p).count()) === 0)
+  check('H10 안 받으셨다고 적어도 앞 통화에서 적던 말은 남는다 — [이어서 적기]', (await bar(p).count()) === 1 && /적다 마셨어요/.test(flat(await bar(p).innerText())), flat(await bar(p).innerText().catch(() => '')))
+  await p.getByTestId('call-back-done').click()
+  check('H10b 그 글 그대로', (await p.getByTestId('appt-memo').inputValue()) === '올해는 설비를 바꾸고 싶으시대요', await p.getByTestId('appt-memo').inputValue())
+  await p.getByTestId('appt-save').click()
+  await p.waitForFunction(([k, i]) => JSON.parse(localStorage.getItem(k)).find((c) => c.id === i).activity?.some((a) => /통화 — 했어요/.test(a.text)), [K, ID])
+  await p.waitForTimeout(400)
+  check('H10c 적고 나면 줄이 내려간다', (await bar(p).count()) === 0)
   await p.context().close()
 }
 {

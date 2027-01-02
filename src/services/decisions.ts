@@ -20,10 +20,10 @@
  * 규칙 계산이다 — 외부 호출 · LLM 0. 저장은 업체 기록 payload 하나(DB 변경 없음).
  */
 
-import { slotText, slotsDue, slotsWaiting } from './askSlots'
+import { slotText, slotsAskId, slotsDue, slotsWaiting } from './askSlots'
 import { overPromised, toldWord } from './workPromise'
 import type { ClientOpsRecord, ShareholderRelation } from '../types/clientOps'
-import { localDateOf } from '../lib/appClock'
+import { localDateOf, nowDate } from '../lib/appClock'
 import { contractStageOf } from '../types/clientOps'
 import { factDef, pendingFacts, readFact, sameFactValue, withFactConfirmed, withFactDecisions, withFactValue, withRecheckFacts } from './customerFacts'
 import { birthFromRrnPrefix, bizNoKind, corpNoChecksumOk } from './koreanDocParser'
@@ -43,7 +43,7 @@ import { conditionText, doneClaimsOf, feeStateOf, fundingClaimText, fundingFacts
 import { withFee, withService } from './clientOpsService'
 import { isMovedIn, withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
-import { apptPath } from './apptDue'
+import { apptPath, minutesNow } from './apptDue'
 import { noNextQuiet } from './nudgeRest'
 import { salesStageOf } from './salesPipeline'
 import { feeFamily, feeSayName, feeToldOn } from './feeParts'
@@ -726,11 +726,13 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   }
 
   // 5g-2) D-1138 만날 날을 여쭌 지 이틀 — 고르신 때를 누를 곳으로(다 지났으면 바로 · 세 번 여쭸으면 전화로)
-  const slots = slotsDue(record, today)
-  if (slots) {
+  //      [아직] 이면 사흘 뒤 다시 묻는다(영영 아님) · 여쭌 때가 모두 지난 것은 다른 일이라 따로 묻는다
+  const slots = slotsDue(record, today, minutesNow(nowDate()))
+  const slotsId = slots ? slotsAskId(slots, answered, today) : ''
+  if (slots && slotsId) {
     const when = `${Number(slots.asked.last.slice(5, 7))}/${Number(slots.asked.last.slice(8))}`
     push({
-      id: `ask:${slots.asked.id.split('@')[0]}`,
+      id: slotsId,
       kind: 'next',
       title: slots.left ? `만날 날 답이 왔나요? — ${when}에 여쭸어요` : `${when}에 여쭌 날이 모두 지났어요 — 다시 여쭐까요?`,
       why: slots.call ? `${slots.asked.times}번 여쭸는데 답이 없어요 · 글보다 전화가 빨라요` : `여쭌 때 ${slots.asked.slots.map(slotText).join(' · ')}`,
@@ -742,7 +744,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
       openPath: `/ops/clients/${encodeURIComponent(record.id)}?slots=1`,
       openLabel: '여쭌 날 보기',
       rank: 20,
-      noText: '그대로 두었어요',
+      noText: slots.left ? '그대로 두었어요 — 사흘 뒤에 다시 물어요' : '그대로 두었어요',
     })
   }
 

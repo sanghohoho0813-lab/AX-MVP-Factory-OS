@@ -1,8 +1,9 @@
 /* D-1138 만날 날 여쭙기 — 내 일정에서 비어 있는 때만 · 두 분께 같은 때를 말하지 않음 · 고르신 때가 다음 약속으로 · 여쭌 것은 안내 열쇠 하나에 */
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { clashOf, heldWord, lastSlotsAsked, pickSlots, slotChoices, slotKey, slotRows, slotSetNotice, slotSetText, slotText, slotsAskedLine, slotsDue, slotsNotice, slotsText, slotsWaiting, withSlotPicked, withSlotsClosed, type SlotWorld } from '../askSlots'
+import { awayDays, clashOf, heldWord, lastSlotsAsked, pickSlots, slotChoices, slotKey, slotRows, slotSetNotice, slotSetText, slotText, slotsAskedLine, slotsDue, slotsNotice, slotsText, slotsWaiting, withSlotPicked, withSlotsClosed, type SlotWorld } from '../askSlots'
 import { normalizeClientOps } from '../clientOpsService'
+import { withNextAction } from '../clientOpsNextAction'
 import { buildDecisions } from '../decisions'
 import { journalReview, reviewPeriod } from '../journalReview'
 import { withNoticeSent } from '../outbound'
@@ -148,7 +149,78 @@ const world = (o: Partial<SlotWorld> = {}): SlotWorld => ({ entries: [], clients
   const talk = [{ ...todo('통화 — 자료 보내 드리기로', '2027-01-05'), entryType: 'call', dueDate: null, clientId: 'c1', completed: false } as unknown as JournalEntry]
   const week = (c: ClientOpsRecord) => journalReview(talk, [c], '2027-01-05', reviewPeriod('this', '2027-01-05')).loose.length
   check('AS9g 주간 돌아보기 — 여쭙고 기다리는 곳은 비어 있는 곳이 아니다', week(r) === 1 && week(sent) === 0, [week(r), week(sent)])
-  check('AS9h 끝난 · 보관한 · 이탈한 곳은 기다리지 않는다', slotsWaiting({ ...sent, status: 'completed' }, T) === null && slotsWaiting({ ...sent, archivedAt: at(T) }, T) === null)
+  check('AS9h 보관한 · 이탈한 곳은 기다리지 않고, 계약이 끝난 고객께 여쭌 것은 기다린다', slotsWaiting({ ...sent, status: 'completed' }, T) !== null && slotsWaiting({ ...sent, archivedAt: at(T) }, T) === null && slotsWaiting({ ...sent, sales: { ...sent.sales, stage: 'lost' } } as never, T) === null)
+  // [아직] 은 영영 아님이 아니다 — 사흘 뒤 다시 · 여쭌 때가 다 지나면 따로
+  const no = (r0: ClientOpsRecord, id: string, on: string) => ({ ...r0, decided: { ...(r0.decided ?? {}), [id]: { a: 'no' as const, at: at(on) } } })
+  const ids = (r0: ClientOpsRecord, on: string) => buildDecisions(r0, on, []).map((x) => x.id).filter((x) => x.startsWith('ask:slots:'))
+  const first = ids(sent, '2027-01-07')[0]
+  const still = no(sent, first, '2027-01-07')
+  check('AS9i [아직] 뒤 이틀은 조용 · 사흘 뒤 다시', ids(still, '2027-01-09').length === 0 && ids(still, '2027-01-10').length === 1 && ids(still, '2027-01-10')[0] !== first, [ids(still, '2027-01-09'), ids(still, '2027-01-10')])
+  check('AS9j 여쭌 때가 모두 지나면 [아직] 이었어도 한 번 더', ids(still, '2027-01-14').some((x) => x.endsWith(':past')), ids(still, '2027-01-14'))
+  const passed = no(still, ids(still, '2027-01-14')[0], '2027-01-14')
+  check('AS9k 거기에도 [아직] 이면 더 묻지 않고, 한참 뒤에는 「다음 약속이 없어요」 로 돌아간다', ids(passed, '2027-01-20').length === 0 && buildDecisions(passed, '2027-02-05', []).some((x) => x.id.startsWith('next:empty')), buildDecisions(passed, '2027-02-05', []).map((x) => x.id))
+}
+
+/* AS11 비어 있지 않은 때를 비었다고 하지 않는다(독립 검토에서 나온 글 그대로) */
+{
+  const r = mk()
+  const at7 = (text: string, kind: 'v' | 'm' | 'c' = 'm') => slotChoices(r, kind, world({ entries: [todo(text, '2027-01-07')] })).filter((s) => s.date === '2027-01-07').map((s) => s.at)
+  for (const t of ['오전 9시 부산 출장', '오전 7시 KTX 부산 출장', '2박 3일 제주', '오전 10시 민방위', '오후 반차']) check(`AS11 '${t}' — 그날은 내밀지 않는다`, at7(t).length === 0, at7(t))
+  const busyTo = (t: string, from: number, to: number) => check(`AS11b '${t}' — ${from / 60}시부터 ${to / 60}시까지는 안 비었다`, at7(t, 'c').every((a) => a + 60 <= from || a >= to), at7(t, 'c'))
+  busyTo('오전 10시부터 오후 5시까지 세미나', 600, 1020)
+  busyTo('오후 2시부터 4시까지 교육', 840, 960)
+  busyTo('14:00~16:00 교육', 840, 960)
+  busyTo('14시-16시 교육', 840, 960)
+  busyTo('오후 2시-5시 교육', 840, 1020)
+  busyTo('오후 2~4시 교육', 840, 960)
+  busyTo('오후 2시~4시 교육', 840, 960)
+  busyTo('오후 2시 교육 3시간', 840, 1020)
+  busyTo('회의 오후 2시', 840, 900)
+  busyTo('세미나 오후 2시', 840, 900)
+  busyTo('미팅 14:00', 840, 900)
+  busyTo('정오 점심 약속', 720, 780)
+  busyTo('오후 2:30 미팅', 870, 930)
+  busyTo('2:30 미팅', 870, 930)
+  busyTo('오후 2:30~4:00 교육', 870, 960)
+  busyTo('3시부터 두 시간 회의', 900, 1020)
+  busyTo('2시 한솔 통화 3시 다움 통화', 840, 960)
+  check("AS11j 범위의 끝을 또 다른 일로 세지 않는다", at7('오후 2시~4시 통화', 'c').includes(960), at7('오후 2시~4시 통화', 'c'))
+  const trip = (text: string, due: string, d: string) => slotChoices(r, 'm', world({ entries: [todo(text, due)] })).every((s) => s.date !== d)
+  check('AS11c 한 줄에 적은 여러 날 출장 — 걸친 날 모두', ['2027-01-07', '2027-01-08'].every((d) => trip('부산 출장 1/6~1/8', '2027-01-06', d)) && !trip('부산 출장 1/6~1/8', '2027-01-06', '2027-01-11'))
+  check('AS11d 2박 3일 · 사흘 동안 · 6~8일', trip('2박 3일 제주', '2027-01-06', '2027-01-08') && trip('3일간 휴가', '2027-01-06', '2027-01-08') && trip('6~8일 휴가', '2027-01-06', '2027-01-08') && trip('1월 6일부터 8일까지 휴가', '2027-01-06', '2027-01-07'))
+  check('AS11e 해를 넘기는 출장', JSON.stringify(awayDays('출장 12/30~1/2', '2026-12-30')) === '["2026-12-30","2027-01-02"]', awayDays('출장 12/30~1/2', '2026-12-30'))
+  const other = (nextAction: string, d = '2027-01-07') => slotChoices(r, 'c', world({ clients: [r, mk({ id: 'c2', companyName: '한솔정밀', nextAction, nextActionDueDate: '2027-01-07' })] })).filter((s) => s.date === d).map((s) => s.at)
+  check('AS11f 다른 업체 약속의 끝 시각', other('실사 · 오전 10시 ~ 오후 5시').every((a) => a >= 1020), other('실사 · 오전 10시 ~ 오후 5시'))
+  const w = world({ clients: [r, mk({ id: 'c2', companyName: '한솔정밀', nextAction: '부산 공장 실사', nextActionDueDate: '2027-01-07' })] })
+  check('AS11g 몇 시인지 안 적은 약속이 있는 날은 저절로 고르지 않고, 고르면 그렇다고', pickSlots(r, 'm', w).every((s) => s.date !== '2027-01-07') && clashOf({ date: '2027-01-07', at: 600 }, 'm', w, 'c1').includes('몇 시인지 안 적은'), [pickSlots(r, 'm', w), clashOf({ date: '2027-01-07', at: 600 }, 'm', w, 'c1')])
+  check('AS11h 책상에서 하는 일은 막지 않는다', ['미팅 자료 만들기', '제안서 쓰기', '휴가 신청', '방문 일정 잡기', '출장비 정리'].every((t) => at7(t).length > 0), ['미팅 자료 만들기', '제안서 쓰기', '휴가 신청', '방문 일정 잡기', '출장비 정리'].map((t) => at7(t)))
+  const all = Array.from({ length: 21 }, (_, i) => mk({ id: `x${i}`, companyName: `회사${i}`, nextAction: '방문', nextActionDueDate: new Date(Date.parse('2027-01-06T00:00:00Z') + i * 86_400_000).toISOString().slice(0, 10) }))
+  check('AS11i 날마다 시각 없는 약속이 있으면 — 비워 두지 않고 골라 주되 까닭을 보인다', pickSlots(r, 'm', world({ clients: [r, ...all] })).length === 3)
+}
+
+/* AS12 날이 정해졌거나 만나고 온 뒤 */
+{
+  const r = mk()
+  const s = pickSlots(r, 'v', world())
+  const sent = withNoticeSent(r, slotsNotice(r, 'v', s, 'x', T), T, at(T)).record
+  const byHand = withNextAction(sent, '방문 · 오전 10시', '2027-01-08', { at: at('2027-01-06') })
+  const met = { ...byHand, nextAction: '', nextActionDueDate: '', activity: [{ id: 'm1', kind: 'appt' as const, text: '약속 · 1/8 방문 — 했어요', serviceKey: null, at: at('2027-01-08') }, ...byHand.activity] }
+  check('AS12 손으로 정하고 만나고 온 뒤 되살아나지 않는다', slotsWaiting(byHand, '2027-01-06') === null && slotsWaiting(met, '2027-01-09') === null && slotsAskedLine(met, '2027-01-09') === '')
+  check('AS12b 지난 약속의 결과를 아직 안 남겼어도', slotsWaiting(byHand, '2027-01-12') === null)
+  const work = withNextAction(sent, '견적서 검토', '2027-01-20', { at: at('2027-01-06') })
+  check('AS12c 내 할 일을 적은 것은 날이 정해진 것이 아니다', slotsWaiting(work, '2027-01-07') !== null && slotsDue(work, '2027-01-07') !== null)
+  const had = withNextAction(mk(), '방문 · 오후 2시', '2027-01-14', { at: at('2027-01-04') })
+  const moved = withNoticeSent(had, slotsNotice(had, 'v', s, 'x', T), T, at(T)).record
+  check('AS12d 적어 둔 약속을 옮기려고 여쭌 것은 기다린다', slotsWaiting(moved, '2027-01-07') !== null, slotsWaiting(moved, '2027-01-07'))
+  check('AS12e 그 뒤 새 날로 적으면 끝', slotsWaiting(withNextAction(moved, '방문 · 오전 10시', '2027-01-11', { at: at('2027-01-06') }), '2027-01-07') === null)
+  const call = { ...sent, activity: [{ id: 'm2', kind: 'appt' as const, text: '약속 · 1/6 통화 — 했어요', serviceKey: null, at: at('2027-01-06') }, ...sent.activity] }
+  check('AS12f 통화하고 온 뒤에도', slotsWaiting(call, '2027-01-07') === null)
+  const task = { ...sent, activity: [{ id: 'm3', kind: 'appt' as const, text: '약속 · 1/6 견적서 보내기 — 했어요', serviceKey: null, at: at('2027-01-06') }, ...sent.activity] }
+  check('AS12g 혼자 하는 일을 끝낸 것은 아니다', slotsWaiting(task, '2027-01-07') !== null)
+  const again = withNoticeSent(met, slotsNotice(met, 'v', s, 'x', '2027-02-01'), '2027-02-01', at('2027-02-01')).record
+  check('AS12h 만난 뒤 새로 여쭈면 다시 첫 번째', lastSlotsAsked(again, '2027-02-02')?.times === 1, lastSlotsAsked(again, '2027-02-02'))
+  const twice = pickSlots(mk({ id: 'c9' }), 'v', world({ clients: [mk({ id: 'c9' }), work] }))
+  check('AS12i 할 일이 적힌 고객께 여쭌 때도 다른 분께 내밀지 않는다', twice.every((x) => !s.some((y) => x.date === y.date && Math.abs(x.at - y.at) < 120)), { s, twice })
 }
 
 /* AS10 말 */
@@ -158,8 +230,11 @@ const world = (o: Partial<SlotWorld> = {}): SlotWorld => ({ entries: [], clients
     const p = planCommand(t, { today: T, nowMin: 600, clients: names } as never)
     return JSON.stringify(p ?? '').includes('slots=1')
   }
-  const yes = ['새봄푸드 만날 날 여쭤봐 줘', '새봄푸드 언제 만날지 물어볼 글 써 줘', '새봄푸드 미팅 날짜 여쭤볼 글', '새봄푸드 뵐 날 여쭙기', '새봄푸드 언제 시간 되시는지 여쭤봐 줘', '새봄푸드 약속 시간 물어보는 문자']
-  const no = ['새봄푸드 미팅 언제야', '새봄푸드 미팅 날짜 여쭤봐야 돼', '새봄푸드 만날 날 여쭤보라고 내일 알려 줘', '새봄푸드 다음 약속 뭐야', '내일 시간 돼?']
+  const yes = ['새봄푸드 만날 날 여쭤봐 줘', '새봄푸드 언제 만날지 물어볼 글 써 줘', '새봄푸드 미팅 날짜 여쭤볼 글', '새봄푸드 뵐 날 여쭙기', '새봄푸드 언제 시간 되시는지 여쭤봐 줘', '새봄푸드 약속 시간 물어보는 문자', '새봄푸드 편한 시간 물어봐 줘', '새봄푸드 언제 볼 수 있는지 물어봐 줘', '새봄푸드 편하신 때 여쭤봐 줘']
+  const no = ['새봄푸드 미팅 언제야', '새봄푸드 미팅 날짜 여쭤봐야 돼', '새봄푸드 만날 날 여쭤보라고 내일 알려 줘', '새봄푸드 다음 약속 뭐야', '내일 시간 돼?', '새봄푸드 만날 때 여쭤볼 것 정리해 줘', '새봄푸드 방문할 때 물어볼 질문 뽑아 줘', '새봄푸드 미팅할 때 여쭤볼 내용 보여 줘', '새봄푸드 통화할 때 물어볼 것 알려 줘', '새봄푸드 결산 볼 때 여쭤볼 질문 써 줘', '새봄푸드 서류 볼 시간 물어봐 줘', '새봄푸드 만날 날 여쭤봐 달라고 내일 알려 줘', '새봄푸드 약속 날짜 여쭤봤는지 확인해 줘']
+  const how = (t: string) => JSON.stringify(planCommand(t, { today: T, nowMin: 600, clients: names } as never) ?? '').includes('fn-ask-slots')
+  for (const t of ['첫 방문 때 뭐 물어보면 돼', '미팅 전에 물어보는 법 알려 줘', '미팅 가서 물어보려면 뭐 준비해']) check(`AS10b 하는 법 안내가 가로채지 않는다 '${t}'`, !how(t))
+  check('AS10c 만날 날을 여쭙는 법은 안내로', how('고객한테 만날 날 여쭤보는 법 알려 줘'))
   for (const t of yes) check(`AS10 '${t}'`, go(t))
   for (const t of no) check(`AS10 아니다 '${t}'`, !go(t))
 }

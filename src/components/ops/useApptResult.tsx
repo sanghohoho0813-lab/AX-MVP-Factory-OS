@@ -172,9 +172,11 @@ export function useApptResult(o: {
         showToast('약속이 그사이 바뀌었어요 — 창 맨 위의 지금 약속이 맞으면 다시 눌러 주세요')
         return false
       }
-      drafts.delete(t.byCall ? callDraftOf(t.record.id) : draftOf(t.record.id, t.seen))
+      // 다시 걸었는데 안 받으셨다고 적은 것이다 — 앞 통화에서 적다 만 말은 그대로 두고 이어서 묻는다
+      const unfinished = !!t.byCall && input.outcome === 'missed' && !!drafts.get(callDraftOf(t.record.id))?.trim()
+      if (!unfinished) drafts.delete(t.byCall ? callDraftOf(t.record.id) : draftOf(t.record.id, t.seen))
       // 다른 약속을 정리했다고 통화하며 적던 말까지 잊지 않는다 — 그 통화를 적었거나, 적던 말 없이 통화 약속을 닫았을 때만
-      if (t.byCall || (isPlainCall(t.seen.text, t.record) && !drafts.get(callDraftOf(t.record.id))?.trim())) dropCall(t.record.id)
+      if ((t.byCall && !unfinished) || (!t.byCall && isPlainCall(t.seen.text, t.record) && !drafts.get(callDraftOf(t.record.id))?.trim())) dropCall(t.record.id)
       if (res.kind === 'already') {
         showToast(res.done)
         return true

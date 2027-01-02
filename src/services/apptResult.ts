@@ -293,7 +293,8 @@ export type ApptSaved =
   /** 못 닿은 것이 이미 적혀 있다 — 또 적지 않았다(횟수가 두 번 늘지 않게) */
   | { kind: 'already'; record: ClientOpsRecord; done: string }
 
-const CALL_LINE = new RegExp(`^(?:약속 · \\S+ ${CALL_NAME} — 했어요|${MISS_CALL_LOG} · ${CALL_NAME} )`)
+/** 같은 통화를 두 번 적지 않게 — '안 받으심' 을 적은 뒤 앞 통화에서 적던 말을 이어 적는 것은 다른 줄이다 */
+const callLine = (outcome: ApptInput['outcome']): RegExp => new RegExp(outcome === 'missed' ? `^${MISS_CALL_LOG} · ${CALL_NAME} ` : `^약속 · \\S+ ${CALL_NAME} — 했어요`)
 
 /** 업체마다 한 번에 하나씩 — 빠르게 두 번 눌러도 둘째는 '바뀜' 으로 읽혀 두 줄이 되지 않는다 */
 const lanes = new Map<string, Promise<unknown>>()
@@ -345,7 +346,7 @@ async function saveNow(a: Parameters<typeof saveApptResult>[0]): Promise<ApptSav
         return null
       }
       // D-1136 이 통화를 이미 적었다(답만 못 받고 다시 누름) — 전화 단추를 누른 때가 그 줄의 때다
-      if (a.seen.call && (fresh.activity ?? []).some((x) => x.at === a.seen.call && CALL_LINE.test(x.text))) {
+      if (a.seen.call && (fresh.activity ?? []).some((x) => x.at === a.seen.call && callLine(a.input.outcome).test(x.text))) {
         already = true
         plan = null
         return null

@@ -278,6 +278,46 @@ try {
     check('F4 통화로 바꾸면 내일부터 · 글도', (await rowsOf(p))[0] >= '2027-01-06' && (await t(p, 'slots-text').inputValue()).includes('통화'), await rowsOf(p))
     await p.context().close()
   }
+  /* G — 독립 검토에서 나온 것 */
+  {
+    const p = await open({ state: kept, path: '/ops/clients/cli_hansol?slots=1' })
+    await t(p, 'slots-pick').first().waitFor()
+    // 창을 연 사이 다른 기기에서 약속이 잡혔다
+    await p.evaluate((k) => {
+      const l = JSON.parse(localStorage.getItem(k))
+      localStorage.setItem(k, JSON.stringify(l.map((c) => (c.id === 'cli_hansol' ? { ...c, nextAction: '공장 방문 · 오후 1시', nextActionDueDate: '2027-01-14' } : c))))
+    }, K)
+    await t(p, 'slots-pick').first().click()
+    await t(p, 'slots-sure').waitFor()
+    const held = await one(p, 'cli_hansol')
+    check('G1 그사이 적힌 약속을 덮지 않고 보여 준다', held.nextAction === '공장 방문 · 오후 1시' && /1월 14일.*오후 1시 공장 방문/.test(flat(await t(p, 'slots-sure').innerText())) && (await t(p, 'slots-ok-text').count()) === 0, [held.nextAction, flat(await t(p, 'slots-sure').innerText())])
+    await t(p, 'slots-pick').first().click()
+    await t(p, 'slots-ok-text').waitFor()
+    check('G1b 보고 한 번 더 누르면 바뀐다', /^방문/.test((await one(p, 'cli_hansol')).nextAction))
+    await p.context().close()
+
+    const q = await open({ path: '/ops/clients/cli_hansol?slots=1' })
+    await t(q, 'slots-row').first().waitFor()
+    await t(q, 'slots-fix').first().click()
+    await t(q, 'slots-fix-day').fill('2027-01-05')
+    await t(q, 'slots-fix-time').selectOption('오전 8시')
+    await q.waitForTimeout(100)
+    check('G2 이미 지난 때가 있으면 보낼 수 없다', (await t(q, 'slots-gone').count()) === 1 && (await t(q, 'slots-sent').isDisabled()) && (await t(q, 'slots-copy').isDisabled()))
+    await t(q, 'slots-other').first().click()
+    await q.waitForTimeout(100)
+    check('G2b 바꾸면 다시 보낼 수 있다', (await t(q, 'slots-gone').count()) === 0 && !(await t(q, 'slots-sent').isDisabled()))
+    await t(q, 'slots-text').fill((await t(q, 'slots-text').inputValue()) + ' 주차는 뒤에 하겠습니다.')
+    await t(q, 'slots-kind').nth(2).click()
+    check('G3 고친 글은 무엇으로를 바꿔도 말없이 사라지지 않는다', (await t(q, 'slots-swap').count()) === 1 && (await t(q, 'slots-text').inputValue()).includes('주차는 뒤에'))
+    await t(q, 'slots-kind').nth(2).click()
+    await q.waitForTimeout(100)
+    check('G3b 한 번 더 누르면 통화 글로', (await t(q, 'slots-text').inputValue()).includes('통화') && !(await t(q, 'slots-text').inputValue()).includes('주차는'))
+    await q.context().close()
+
+    const s = await open({ state: kept, path: '/ops/clients/cli_hansol', patch: { arg: { K }, fn: ({ K }) => { const l = JSON.parse(localStorage.getItem(K)); const h = l.find((c) => c.id === 'cli_hansol'); h.nextAction = '견적서 검토'; h.nextActionDueDate = '2027-01-20'; localStorage.setItem(K, JSON.stringify(l)) } } })
+    check('G4 내 할 일이 적혀 있어도 기다림 줄과 단추는 남는다', (await t(s, 'next-step-asked').count()) === 1 && (await t(s, 'next-step-ask').innerText()).includes('고르신 날 적기'))
+    await s.context().close()
+  }
   check('J JS 오류 0', errs.length === 0, errs)
 } catch (e) {
   check('도는 중 멈춤 없음', false, String(e.stack ?? e).slice(0, 900))
