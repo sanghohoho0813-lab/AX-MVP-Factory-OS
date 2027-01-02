@@ -44,7 +44,7 @@ import {
   FileText,
   Sparkles,
 } from 'lucide-react'
-import { FileArchive, FlaskConical, FolderOpen, Handshake, HardDrive, Link2, ListChecks, ListTree, MessageCircleQuestion, PenLine, ReceiptText, ShieldCheck, ClipboardCheck, RefreshCcw, ChartColumn, MessageSquareText, ClipboardPaste, CalendarRange } from 'lucide-react'
+import { FileArchive, FlaskConical, FolderOpen, Handshake, HardDrive, Link2, ListChecks, ListTree, MessageCircleQuestion, MessageCircleReply, PenLine, ReceiptText, ShieldCheck, ClipboardCheck, RefreshCcw, ChartColumn, MessageSquareText, ClipboardPaste, CalendarRange } from 'lucide-react'
 import { usePilotMarketingScreens } from '../config/pilotMarketing'
 import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard'
@@ -274,6 +274,7 @@ import {
   type Tone,
 } from '../components/ui/primitives'
 import { loadCustomServicesIntoCatalog, readItemsSoon } from '../services/customServiceService'
+import { useAnswers } from '../components/ops/useAnswers'
 import { useKakao } from '../components/ops/useKakao'
 import { takeKakao } from '../services/kakaoHand'
 import { DocFileActions } from '../components/ops/DocFileActions'
@@ -598,6 +599,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     next.delete('refund_of')
     setSearchParams(next, { replace: true })
   }, [refundParam, clientId, searchParams, setSearchParams])
+  // D-1127 물으시면 하던 답 — [더보기] · 말로(?answers=1)
+  const answers = useAnswers(workspaceId)
+  const { open: openAnswers } = answers
+  const answersParam = searchParams.get('answers') === '1'
+  useEffect(() => {
+    if (!answersParam || !recordName) return
+    openAnswers(latestRef.current)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('answers')
+        return next
+      },
+      { replace: true },
+    )
+  }, [answersParam, recordName, openAnswers, setSearchParams])
   const kakaoParam = searchParams.get('kakao') === '1'
   useEffect(() => {
     if (!kakaoParam || !recordName) return
@@ -3211,6 +3228,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       {stopWhy.sheet}
       {goOut.sheet}
       {kakao.sheet}
+      {answers.sheet}
       {offerSheet.sheet}
       {askFacts.sheet}
       {billOpen && (
@@ -3413,6 +3431,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               : !customer && { key: 'offer', tab: 'deal', label: '제안서(상품 · 제안)', icon: <FileText aria-hidden="true" className="size-4" />, onSelect: () => navigate(`/sales/proposal?client=${encodeURIComponent(record.id)}`) },
             !customer && { key: 'diag', tab: 'deal', label: '맞춤 진단서', icon: <ClipboardCheck aria-hidden="true" className="size-4" />, onSelect: () => navigate(`/ops/clients/${encodeURIComponent(record.id)}?tab=smart&diag=1`) },
             // D-1124 견적서 · 청구서 한 장
+            // D-1127 비용 · 기간 · 안 되면 어떻게 되는지 — 늘 받는 물음에 내가 하던 답을 이 고객 이름으로
+            answers.enabled && { key: 'answers', tab: 'deal', label: '물으시면 하던 답', icon: <MessageCircleReply aria-hidden="true" className="size-4" />, guide: 'fn-answers', onSelect: () => openAnswers(latestRef.current ?? record) },
             { key: 'bill', tab: 'deal', label: '견적서 · 청구서', icon: <ReceiptText aria-hidden="true" className="size-4" />, guide: 'fn-bill', onSelect: () => setBillOpen({}) },
             contractStageOf(record.status) !== 'pre' && { key: 'renew', tab: 'deal', label: '재계약 제안서', icon: <RefreshCcw aria-hidden="true" className="size-4" />, guide: 'fn-renew-offer', onSelect: () => setRenewOpen(true) },
             // D-154 고객 미팅 · 재계약 때 드리는 '함께 만든 성과' 한 장

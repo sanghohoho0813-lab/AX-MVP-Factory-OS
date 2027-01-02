@@ -1056,11 +1056,11 @@ export function EventRow({
 }) {
   const cls = SCHEDULE_KIND_CLASS[event.kind]
   return (
-    <li className="flex flex-col">
+    <li className="flex flex-col overflow-hidden rounded-(--radius-card) border border-slate-200 bg-white">
       <button
         type="button"
         onClick={onOpen}
-        className={`flex w-full items-start gap-3 rounded-(--radius-card) border border-slate-200 bg-white px-4 py-3 text-left hover:bg-slate-50 ${event.done ? 'opacity-60' : ''}`}
+        className={`flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50 ${event.done ? 'opacity-60' : ''}`}
       >
         <span aria-hidden="true" className={`mt-1.5 size-2.5 shrink-0 rounded-full ${cls.dot}`} />
         <span className="min-w-0 flex-1">
@@ -1094,9 +1094,9 @@ export function EventRow({
           </span>
         )}
       </button>
-      {/* D-122: 카드 모서리에 떠 있던 '+' 는 남은 날 배지를 가렸고 뜻도 몰랐다 — 카드 아래 글자 단추로 */}
+      {/* D-122: 카드 모서리에 떠 있던 '+' 는 남은 날 배지를 가렸고 뜻도 몰랐다 — 카드 안 아래 줄의 글자 단추로(줄이 넘어가도 잘린 꼴이 되지 않게 D-1127) */}
       {(onResult || onGo || onTodo) && (
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-x-1 border-t border-slate-100 px-2">
         {onGo && (
           <button
             type="button"
@@ -1104,7 +1104,7 @@ export function EventRow({
             onClick={onGo}
             data-testid="calendar-appt-go"
             data-guide="fn-go-out"
-            className="tap t-sub -mt-px inline-flex items-center gap-1 rounded-b-(--radius-control) border border-t-0 border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-brand-700 hover:bg-brand-50"
+            className="tap t-sub inline-flex min-h-10 items-center gap-1 px-2 font-semibold text-brand-700 hover:underline"
           >
             <CalendarPlus aria-hidden="true" className="size-4" />
             {/* 이 화면도 달력이라 '달력에 넣기' 는 헷갈린다 */}
@@ -1117,7 +1117,7 @@ export function EventRow({
             aria-label={`${event.clientName} ${event.title} — 결과 남기기`}
             onClick={onResult}
             data-testid="calendar-appt-result"
-            className="tap t-sub -mt-px inline-flex items-center gap-1 rounded-b-(--radius-control) border border-t-0 border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-brand-700 hover:bg-brand-50"
+            className="tap t-sub inline-flex min-h-10 items-center gap-1 px-2 font-semibold text-brand-700 hover:underline"
           >
             <CalendarCheck2 aria-hidden="true" className="size-4" />
             결과 남기기
@@ -1128,7 +1128,7 @@ export function EventRow({
             type="button"
             aria-label={`${event.clientName} ${event.title} — 할 일로 넣기`}
             onClick={onTodo}
-            className="tap t-sub -mt-px inline-flex items-center gap-1 rounded-b-(--radius-control) border border-t-0 border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-brand-700 hover:bg-brand-50"
+            className="tap t-sub inline-flex min-h-10 items-center gap-1 px-2 font-semibold text-brand-700 hover:underline"
           >
             <Plus aria-hidden="true" className="size-4" />
             할 일로 넣기

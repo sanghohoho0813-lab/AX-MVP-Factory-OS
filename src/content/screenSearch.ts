@@ -99,6 +99,7 @@ export const EXTRA_SCREENS: readonly ExtraScreen[] = [
   { parent: 'calendar', label: '업무 일기', aliases: ['일지', '전체 기록', '기록 보기'], path: '/journal', what: '그날그날 적은 기록을 한곳에서 봐요.' },
   { parent: 'sales', label: '영업 돌아보기', aliases: ['돌아보기', '계약 돌아보기', '이탈 까닭', '안 된 까닭'], path: '/sales/board?look=1', what: '새로 온 분이 어디까지 갔는지 · 어디서 왔고 왜 멈췄는지 한 장으로 봐요.' },
   { parent: 'sales', label: '명함으로 등록', aliases: ['명함 등록', '명함 사진', '명함 스캔', '명함 찍기'], path: '/sales/board?card=1', what: '받은 명함을 찍으면 이름 · 전화 · 회사를 읽어 잠재고객으로 등록해요.' },
+  { parent: 'client-ops', label: '물으시면 하던 답', aliases: ['하던 답', '내 답', '적어 둔 답', '답 모음', '자주 받는 물음', '자주 받는 질문', '자주 묻는 질문 답'], path: '/?answers=1', what: '고객이 늘 물으시는 것에 내가 하던 답을 모아 두고 꺼내 써요.' },
   { parent: 'sales', label: '미팅 준비', path: '/sales/meeting', what: '미팅 전에 챙길 것을 한 화면에서 준비해요.' },
   { parent: 'sales', label: '상품 · 제안', aliases: ['상품 제안', '제안서 만들기'], path: '/sales/proposal', what: '고객에게 제안할 상품을 고르고 제안서를 만들어요.', basicHidden: true },
   { parent: 'sales', label: '영업 전략', path: '/sales/strategy', what: '영업 방향을 정리해요.', basicHidden: true },

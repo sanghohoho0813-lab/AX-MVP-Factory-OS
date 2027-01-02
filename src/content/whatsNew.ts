@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'my-answers',
+    date: '2027-01-02',
+    title: '늘 받는 물음에 내가 하던 답을 꺼내 써요',
+    how: '업체 화면의 [더보기] 에서 [물으시면 하던 답] 을 누르세요. 비용 · 기간처럼 자주 물으시는 것의 답을 한 번 적어 두면, 다음 고객에게는 이름만 바뀐 글이 바로 나와요.',
+    path: '/?answers=1',
+    cta: '하던 답 열기',
+  },
+  {
     id: 'work-span',
     date: '2027-01-02',
     title: '‘얼마나 걸려요?’ 에 내 기록으로 답해요',
@@ -108,14 +116,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     path: '/sales/meeting',
     cta: '미팅 준비 열기',
     basicOnly: true,
-  },
-  {
-    id: 'care-meeting',
-    date: '2027-01-02',
-    title: '계약한 고객을 만나기 전 한 장',
-    how: '계약한 고객과 만날 약속이 있으면 오늘 화면 약속 줄의 [미팅 준비] 를 누르세요. 아직 안 온 서류 · 지난번에 하신 말씀 · 그동안 한 일이 모여 있어, 만나서 무엇을 여쭐지 바로 보여요.',
-    path: '/sales/meeting',
-    cta: '미팅 준비 열기',
   },
 ]
 

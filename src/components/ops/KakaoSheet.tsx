@@ -19,6 +19,7 @@ import { listJournalFor } from '../../services/journalService'
 import { docsToAsk, filesToPut, type KakaoInput } from '../../services/kakaoSave'
 import { KAKAO_KEY, clientsOfTalk, customersOf, freshOf, meOf, plainTalk, readKakaoTalk, readTalk, recentTalk, savedKeys, sureClient, talkMemo, withDays } from '../../services/kakaoTalk'
 import { isKakaoTalk } from '../../services/kakaoShape'
+import { asksInTalk, listAnswers, topicOf } from '../../services/myAnswers'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 const KAKAO_FILE_MAX = 600_000
@@ -37,6 +38,7 @@ export function KakaoSheet({
   onSave,
   onFiles,
   onFilesLater,
+  onAnswers,
   onClose,
 }: {
   clients: readonly ClientOpsRecord[]
@@ -54,6 +56,8 @@ export function KakaoSheet({
   onFiles: (clientId: string, files: File[]) => void
   /** 받은 파일은 나중에 — 할 일 한 줄 */
   onFilesLater: (clientId: string, files: readonly string[]) => Promise<boolean>
+  /** D-1127 물으신 것에 내가 하던 답을 꺼내거나(q) · 방금 한 답을 내 답으로 남긴다(q · a) */
+  onAnswers: (record: ClientOpsRecord | null, start: { q: string; a?: string }) => void
   onClose: () => void
 }) {
   const [draft, setDraft] = useState(text)
@@ -163,6 +167,27 @@ export function KakaoSheet({
     ...(read?.unanswered ? [{ key: 't:answer', text: `카톡 답하기 — ${read.unanswered}`, date: today }] : []),
   ]
   const todoOn = (k: string) => !flipped.has(k)
+
+  // D-1127 비용 · 기간처럼 늘 받는 물음 — 아직 답하지 않았으면 하던 답을, 길게 답했으면 내 답으로 둘지
+  const asks = useMemo(() => {
+    if (!talk || (customers.length === 0 && !bare)) return { now: null, past: null }
+    return asksInTalk(talk.lines.filter((l) => bare || customers.includes(l.who) || mine.includes(l.who)).map((l) => ({ text: l.text, mine: !bare && !customers.includes(l.who) })))
+  }, [talk, customers, mine, bare])
+  const [myTopics, setMyTopics] = useState<ReadonlySet<string> | null>(null)
+  const asked = !!asks.past
+  useEffect(() => {
+    if (!asked) return
+    let alive = true
+    // 못 읽으면 '내 답으로 두기' 줄만 안 보인다
+    void listAnswers(workspaceId).then(
+      (list) => alive && setMyTopics(new Set(list.map((x) => topicOf(x.q)))),
+      () => undefined,
+    )
+    return () => {
+      alive = false
+    }
+  }, [asked, workspaceId])
+  const keepAsk = asks.past && myTopics && !myTopics.has(topicOf(asks.past.q)) ? asks.past : null
 
   /** 고객이 보낸 파일 가운데 서류함에 아직 없는 것 */
   const files = useMemo(() => (record && read ? filesToPut(record, read.files) : []), [record, read])
@@ -399,6 +424,22 @@ export function KakaoSheet({
                     'kakao-todos',
                     todos.map((t) => <div key={t.key}>{check(todoOn(t.key), () => flip(t.key), 'kakao-todo', <>{t.text}<span className="text-slate-600"> · {t.date === today ? '오늘' : dayWord(t.date)}</span></>)}</div>),
                   )}
+                {asks.now && (
+                  <p className="t-sub break-keep text-slate-700" data-testid="kakao-ask">
+                    {read.unanswered ? '자주 받는 물음이에요.' : `'${asks.now.q}' 라고 물으셨어요.`}{' '}
+                    <button type="button" onClick={() => onAnswers(record, { q: asks.now!.q })} className="tap min-h-10 font-semibold text-brand-700 hover:underline" data-testid="kakao-ask-open">
+                      하던 답 보기
+                    </button>
+                  </p>
+                )}
+                {!asks.now && keepAsk && (
+                  <p className="t-sub break-keep text-slate-700" data-testid="kakao-ask-keep">
+                    '{keepAsk.q}' 에 답하신 글 — 다음에 또 물으시면 바로 쓰게{' '}
+                    <button type="button" onClick={() => onAnswers(record, keepAsk)} className="tap min-h-10 font-semibold text-brand-700 hover:underline" data-testid="kakao-ask-keep-open">
+                      내 답으로 두기
+                    </button>
+                  </p>
+                )}
                 {(words.length > 0 || replaces.length > 0) &&
                   block(
                     '들은 업체 사정',

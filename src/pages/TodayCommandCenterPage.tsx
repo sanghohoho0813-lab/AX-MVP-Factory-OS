@@ -88,6 +88,7 @@ import {
   updateJournalEntry,
 } from '../services/journalService'
 import { usePitchReplySheet } from '../components/ops/usePitchReplySheet'
+import { useAnswers } from '../components/ops/useAnswers'
 import { useKakao } from '../components/ops/useKakao'
 import { takeKakao } from '../services/kakaoHand'
 import { useApptResult } from '../components/ops/useApptResult'
@@ -937,6 +938,22 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   // D-1031 붙여 넣은 카톡 대화 → 약속 · 받을 서류 · 할 일을 골라 적는 창(업체 화면 · AI 비서와 같은 창)
   const kakao = useKakao({ workspaceId, userId, clients, today, onClientSaved: onNoticeSaved, onJournal: () => void listJournal(workspaceId).then(setJournal, () => undefined) })
   const { open: openKakao } = kakao
+  // D-1127 물으시면 하던 답 — 찾기 · 말로(?answers=1). 업체 없이 열면 부르는 말은 '대표님'
+  const answers = useAnswers(workspaceId)
+  const { open: openAnswers } = answers
+  const answersParam = searchParams.get('answers') === '1'
+  useEffect(() => {
+    if (!answersParam) return
+    openAnswers(null)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('answers')
+        return next
+      },
+      { replace: true },
+    )
+  }, [answersParam, openAnswers, setSearchParams])
   const kakaoParam = searchParams.get('kakao') === '1'
   useEffect(() => {
     if (!kakaoParam || loading) return
@@ -1711,6 +1728,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       {appt.sheet}
       {goOut.sheet}
       {kakao.sheet}
+      {answers.sheet}
 
       {todoPick && (
         <TodoActionSheet

@@ -13,6 +13,7 @@ import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import { handDocsTo } from '../../services/docHandoff'
 import type { KakaoInput } from '../../services/kakaoSave'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { useAnswers } from './useAnswers'
 
 const KakaoSheet = lazy(() => import('./KakaoSheet').then((m) => ({ default: m.KakaoSheet })))
 const KEPT = '되돌렸어요 — 그 뒤에 고친 다음 약속은 그대로 두었어요'
@@ -123,9 +124,11 @@ export function useKakao(o: {
     }
   }
 
+  const { open: openAnswers, sheet: answersSheet } = useAnswers(workspaceId)
   const sheet = target ? (
     <Suspense fallback={null}>
-      <KakaoSheet key={target.n} clients={known} loading={alone && others === null} clientId={target.clientId} text={target.text} me={me} today={today} workspaceId={workspaceId} onSave={save} onFiles={putFiles} onFilesLater={laterFiles} onClose={() => setTarget(null)} />
+      <KakaoSheet key={target.n} onAnswers={openAnswers} clients={known} loading={alone && others === null} clientId={target.clientId} text={target.text} me={me} today={today} workspaceId={workspaceId} onSave={save} onFiles={putFiles} onFilesLater={laterFiles} onClose={() => setTarget(null)} />
+      {answersSheet}
     </Suspense>
   ) : null
 

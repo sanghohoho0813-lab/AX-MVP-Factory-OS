@@ -317,7 +317,10 @@ export function ClientBoardCard({
               <Badge tone={tone}>지금 {criticalCount}</Badge>
             ) : warningCount > 0 ? (
               <Badge tone={tone === 'neutral' ? 'warning' : tone}>곧 {warningCount}</Badge>
-            ) : uploads > 0 && onUploads ? null : (
+            ) : uploads > 0 && onUploads ? null : tone === 'danger' && record.nextActionDueDate && record.nextActionDueDate <= today ? (
+              // D-1127 빨간 테두리인데 '이상 없음' 이라고 하지 않는다 — 계약 전 업체는 약속이 지나도 챙길 것에 세지 않아 그렇게 보였다
+              <Badge tone="danger">{record.nextActionDueDate < today ? '약속 지남' : '오늘 약속'}</Badge>
+            ) : (
               <Badge tone="success">이상 없음</Badge>
             )}
             {/* D-159: 진행률(%)은 뺐다 — 대표: 몇 % 진행됐는지는 의미가 없다 */}
