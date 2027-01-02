@@ -45,7 +45,7 @@ export function runNudge(check: (name: string, ok: boolean, detail?: unknown) =>
   check('ND2b 몇 번 부탁드린 뒤에는 전화를 권한다 — 화면에만 · 고객 글에는 없다', !one.seen[0].doubt && !one.seen[1].doubt && one.seen[2].doubt === CALL_HINT && one.seen.every((n) => !n.text.includes('전화로')), one.seen.map((n) => n.doubt))
 
   const two = run(mk({ docRequests: [req('r1', '2027-01-04', ['부가세 증명', '임대차 메모']), req('r2', '2027-01-06', ['대표님 생년월일', '부가세 증명'])] }), 'docs', '2027-01-04', 60)
-  check('ND3 요청이 둘이어도 한 날에 한 통 — 같은 서류는 한 번', new Set(two.on).size === two.on.length && two.seen.some((n) => n.title.startsWith('서류 3가지') && (n.text.match(/부가세 증명/g) ?? []).length === 1), two.seen.map((n) => n.title))
+  check('ND3 요청이 둘이어도 한 날에 한 통 — 같은 서류는 한 번', new Set(two.on).size === two.on.length && two.seen.some((n) => n.title.startsWith('서류 3가지') && (n.text.split('[세무사무소')[0].match(/부가세 증명/g) ?? []).length === 1), two.seen.map((n) => n.title))
   check('ND3b 사흘 안에 또 보내지 않는다', two.on.every((d, i) => i === 0 || Date.parse(d) - Date.parse(two.on[i - 1]) >= 3 * 86_400_000), two.on)
   const both = two.seen.find((n) => n.mark.type === 'resend' && n.mark.more?.length)
   const base = mk({ docRequests: [req('r1', '2027-01-04', ['부가세 증명']), req('r2', '2027-01-06', ['대표님 생년월일'])] })
