@@ -119,7 +119,7 @@ for (const phone of [false, true]) {
   await until(page, 'h[0].news?.length === 1')
   await page.goto(`${BASE}/ops/calendar`, { waitUntil: 'networkidle' })
   await page.getByRole('button', { name: /^(?:1월\s*)?19(?!\d)/ }).first().click()
-  check(`H2e 답 받기로 한 날이 일정에(${w})`, /김정훈 변리사/.test(flat(await page.locator('main').innerText())), flat(await page.locator('main').innerText()).slice(0, 900))
+  check(`H2e 답 받기로 한 날이 일정에(${w})`, /변리사 답 받는 날/.test(flat(await page.locator('main').innerText())), flat(await page.locator('main').innerText()).slice(0, 900))
 
   /* ── H3 ── 답 받기로 한 날이 지났다 */
   await page.clock.setSystemTime(new Date('2027-01-21T10:00:00+09:00'))
@@ -198,11 +198,28 @@ for (const phone of [false, true]) {
   await page.context().close()
 }
 
+/* ── H8 때를 모르게 말했으면 넘긴 날을 묻는다 ── */
+{
+  const page = await open('2027-01-12')
+  await page.goto(`${BASE}/ops/clients/${ID}?handed=new&hr=tax&ht=${encodeURIComponent('기장')}&hd=ask`, { waitUntil: 'networkidle' })
+  await page.getByTestId('handed-sheet').waitFor()
+  check('H8a 언제 넘기셨는지 묻는다', /언제 넘기셨나요/.test(flat(await page.getByTestId('handed-sheet').innerText())), flat(await page.getByTestId('handed-sheet').innerText()).slice(0, 300))
+  await page.context().close()
+}
+
 /* ── H7 저장이 실패하면 적은 것 그대로 ── */
 {
   const page = await open('2027-01-12')
   await page.goto(`${BASE}/ops/clients/${ID}?handed=new`, { waitUntil: 'networkidle' })
   await page.getByTestId('handed-sheet').waitFor()
+  // D-1120 독립 검토 — 적은 칸에 회사 이름 · 메모 · 번호가 섞여도 가린 글에는 없다
+  await page.getByTestId('handed-what').fill('한솔테크 취업규칙 신고 (영업자 박철수 20%)')
+  await page.getByTestId('handed-next').click()
+  await page.getByTestId('handed-note').fill('대표님 번호 010-2222-3333 급하대요')
+  const hid = flat(await page.getByTestId('handed-letter').innerText())
+  check('H7b 가린 글 — 적은 칸의 회사 이름 · 메모 · 번호 0 · 뺐다고 알린다', /취업규칙 신고를/.test(hid) && !/한솔|박철수|20%|3333/.test(hid) && (await page.getByTestId('handed-hid').isVisible()), hid)
+  await shot(page, 'h7-hid')
+  await page.getByRole('button', { name: '이전' }).click()
   await page.getByTestId('handed-what').fill('취업규칙 신고')
   await page.getByTestId('handed-name').fill('박노무')
   await page.getByTestId('handed-next').click()

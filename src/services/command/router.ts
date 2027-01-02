@@ -10,6 +10,7 @@
  * 새 기능을 만들면 여기에 말로 시키는 길을 같이 둔다(CLAUDE.md '최종 목표').
  */
 import { handedAsk, handedSaid } from './handedSay'
+import { nearAsk } from './nearSay'
 import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dateOfTalk, talkAnswers } from '../homeAsk/homeTalk'
@@ -620,8 +621,14 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   if (handAsk && !named.length) return { kind: 'list', ask: { key: 'handed', role: handAsk.role, heard: `${handAsk.role ? EXPERT_SAY[handAsk.role] : '전문가'}에게 넘긴 일` } }
   if (handAsk || handSaid) {
     const name = ctx.clients.find((c) => c.id === gaveTo)?.companyName ?? '업체'
-    const q = handSaid ? `new&hr=${handSaid.role}${handSaid.name ? `&hn=${encodeURIComponent(handSaid.name)}` : ''}${handSaid.what ? `&ht=${encodeURIComponent(handSaid.what)}` : ''}${handSaid.on ? `&hd=${handSaid.on}` : ''}` : '1'
+    const q = handSaid ? `new&hr=${handSaid.role}${handSaid.name ? `&hn=${encodeURIComponent(handSaid.name)}` : ''}${handSaid.what ? `&ht=${encodeURIComponent(handSaid.what)}` : ''}${handSaid.on ? `&hd=${handSaid.on}` : handSaid.askOn ? '&hd=ask' : ''}` : '1'
     return { kind: 'open', path: `/ops/clients/${encodeURIComponent(gaveTo)}?handed=${q}`, label: `${name} · 전문가에게 넘긴 일`, heard: `${name} 전문가에게 넘긴 일${handSaid ? ' 적기' : ''}`, toast: handSaid ? `${name} — 들은 대로 채웠어요. 맞으면 [이미 넘겼어요] 를 눌러 주세요` : `${name} — 전문가에게 넘긴 일을 열었어요` }
+  }
+  // D-1121 가는 김에 들를 곳 — '내일 청주 가는데 들를 데 있어 · ○○ 가는 김에 들를 곳'
+  const near = named.length <= 1 ? nearAsk(text, ctx.today, named.length ? [ctx.clients.find((c) => c.id === named[0])?.companyName ?? '', ...Object.keys(ctx.aliases ?? {}).filter((a) => ctx.aliases?.[a] === named[0])] : []) : null
+  if (near) {
+    const at = named[0] ?? (near.place || near.day ? '' : (focus?.id ?? ''))
+    return { kind: 'list', ask: { key: 'near', nearPlace: near.place, nearDay: near.day, ...(at ? { nearClient: at } : {}), heard: '가는 김에 들를 곳' } }
   }
   // D-1007 약속 결과 — '○○ 방문 취소됐어 · 취소해 줘' 는 그 업체 약속 결과 창으로(창에서 사람이 저장 — 말로 지우지 않는다) · 적어 둔 약속이 없으면 아래 안내 그대로
   //   ('○○ 방문했어 · 미뤄졌어' 는 할 일 끝내기 · 옮기기 자리에서 맞는 할 일이 먼저)

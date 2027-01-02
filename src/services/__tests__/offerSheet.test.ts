@@ -181,6 +181,19 @@ const saved = withOfferSheet(heardRec, input, AT)
     check(`O21 '${more}' 를 켜고 계약 — 계약한 일이 된다`, saved2.feeManwon === 400 && !saved2.lines!.some((l) => l.opt), saved2)
   }
   {
+    // 이름이 비슷한 '원하시면' 둘을 켰다 하나를 끄면 — 남은 일의 업무는 그대로 · 잔금에도 걸린 업무가 남는다
+    const two = withOfferSheet(base, { heard: [], terms: '계약할 때 절반 · 마칠 때 절반', lines: [{ name: '고용지원금', scope: '', fee: 100 }, { name: '벤처인증', scope: '', fee: 300, opt: true as const }, { name: '벤처인증 패키지', scope: '', fee: 500, opt: true as const }] }, AT)
+    const on = withOption(two, withOption(two, contractCloseDraft(two, { today: TODAY }), '벤처인증'), '벤처인증 패키지')
+    const left = withOption(two, on, '벤처인증')
+    check('O29 하나를 꺼도 남은 일의 업무는 시작할 업무에', won(left) === 6_000_000 && left.works?.filter((w) => w.on).length === 2 && left.works?.some((w) => w.opt === '벤처인증 패키지') === true, left.works)
+    const none = withOption(two, left, '벤처인증 패키지')
+    check('O30 둘 다 끄면 업무도 빠진다', won(none) === 1_000_000 && none.works?.length === 1, none.works)
+    // 깎은 금액으로 적어 둔 예상 수임료 — 켠 일만큼만 더한다
+    const cut = { ...two, sales: { ...two.sales!, expectedFee: 800_000 } }
+    const c9 = withContractClose(cut, withOption(cut, contractCloseDraft(cut, { today: TODAY }), '벤처인증'), AT)
+    check('O31 예상 수임료는 적어 둔 금액에 켠 일만큼', c9.sales!.expectedFee === 3_800_000, c9.sales!.expectedFee)
+  }
+  {
     type D = typeof h1
     const fix = (d: D, fn: (l: D['lines'][number]) => D['lines'][number] | null): D => dropLostOptions({ ...d, whole: undefined, lines: d.lines.flatMap((l) => fn({ ...l }) ?? []) })
     const pair = withOfferSheet(base, { heard: [], terms: '계약할 때 절반 · 마칠 때 절반', lines: [{ name: '벤처인증', scope: '', fee: 300 }, { name: '교육', scope: '', fee: 100, opt: true as const }] }, AT)

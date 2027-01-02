@@ -15,7 +15,7 @@ import { copyText } from '../../lib/copyText'
 import { errorText } from '../../lib/errorText'
 import { undoEdits } from '../../services/clientMerge'
 import { editClient, listClients } from '../../services/clientOpsService'
-import { EXPERTS, NO_FEE_LINE, bareExpert, chaseText, docsToGive, expertCall, expertTo, expertsOf, giveText, handedState, heldDocNames, okText, openHanded, quietDays, roleOfWork, withHanded, withHandedAsked, withHandedNews, withHandedStatus, type Expert, type HandedInput } from '../../services/handed'
+import { EXPERTS, NO_FEE_LINE, bareExpert, chaseText, docsToGive, expertCall, expertTo, expertsOf, giveText, handedState, heldDocNames, hidden, okText, openHanded, quietDays, roleOfWork, withHanded, withHandedAsked, withHandedNews, withHandedStatus, type Expert, type HandedInput } from '../../services/handed'
 import { EXPERT_ROLES } from '../../services/handedShape'
 import { generateId } from '../../storage/localStore'
 import { useSenderLine } from '../layout/useCurrentUser'
@@ -71,6 +71,8 @@ export function HandedSheet({
   const [news, setNews] = useState('')
   const [newDue, setNewDue] = useState('')
   const [showEnded, setShowEnded] = useState(false)
+  /** 맡을 분을 직접 골랐나 */
+  const [picked, setPicked] = useState(false)
   const set = (patch: Partial<HandedInput>) => setDraft((d) => ({ ...d, ...patch }))
 
   // 전에 맡긴 분 — 모든 업체의 기록에서(못 읽으면 칸에 직접 적는다)
@@ -152,8 +154,17 @@ export function HandedSheet({
   /** already — 벌써 넘긴 일을 적기만(회사 정보도 이미 드렸다고 본다 — 전할 글을 거치지 않는다) */
   const saveDraft = async (already = false) => {
     const fresh = !hit(draft.id)
-    if (!(await save((r) => withHanded(r, already ? { ...draft, ok: true } : draft, today, nowIso()), fresh ? `${expertTo(draft)} 넘긴 것으로 적었어요 — 소식이 없으면 알려 드려요` : '고쳤어요'))) return
+    // 글을 다시 보낸 것이면 칸이 그대로여도 오늘 이야기가 오간 것이다
+    const again = !fresh && view.on === 'letter'
+    const put = (r: ClientOpsRecord) => {
+      const at = nowIso()
+      const next = withHanded(r, already ? { ...draft, ok: true } : draft, today, at)
+      const h = (next.handed ?? []).find((x) => x.id === draft.id)
+      return again && h && h.okOn !== today ? withHandedAsked(next, draft.id, today, at) : next
+    }
+    if (!(await save(put, fresh ? `${expertTo(draft)} 넘긴 것으로 적었어요 — 소식이 없으면 알려 드려요` : '고쳤어요'))) return
     setDraft(blank())
+    setPicked(false)
     setDocs([])
     setNote('')
     setView({ on: 'list' })
@@ -291,6 +302,7 @@ export function HandedSheet({
               data-testid="handed-add"
               onClick={() => {
                 setDraft(blank())
+                setPicked(false)
                 setDocs([])
                 setNote('')
                 setView({ on: 'form' })
@@ -330,13 +342,9 @@ export function HandedSheet({
                 value={draft.what}
                 maxLength={60}
                 onChange={(e) => {
-                  const next = e.target.value
-                  set({ what: next })
-                }}
-                onBlur={() => {
-                  // 이름을 아직 안 적었으면 일에 맞는 분으로(고른 뒤에는 그대로)
-                  const r = roleOfWork(draft.what)
-                  if (r && !draft.name.trim() && !start?.role) set({ role: r })
+                  // 일에 맞는 분으로 — 적는 동안 맞춘다(칸을 떠날 때 바꾸면 창 높이가 움직여 바로 누른 단추가 안 눌린다). 직접 고른 뒤에는 그대로
+                  const r = roleOfWork(e.target.value)
+                  set({ what: e.target.value, ...(r && !picked && !draft.name.trim() && !start?.role ? { role: r } : {}) })
                 }}
                 placeholder="예: 특허 출원"
                 className={field}
@@ -347,7 +355,7 @@ export function HandedSheet({
               <span className="t-sub font-semibold text-slate-700">누가 맡나요?</span>
               <div role="group" aria-label="누가 맡나요" className="flex flex-wrap gap-1.5">
                 {EXPERT_ROLES.map((r) => (
-                  <button key={r} type="button" aria-pressed={draft.role === r} onClick={() => set({ role: r })} className={chip(draft.role === r)} data-testid="handed-role" data-role={r}>
+                  <button key={r} type="button" aria-pressed={draft.role === r} onClick={() => { setPicked(true); set({ role: r }) }} className={chip(draft.role === r)} data-testid="handed-role" data-role={r}>
                     {EXPERTS[r].label}
                   </button>
                 ))}
@@ -384,10 +392,10 @@ export function HandedSheet({
                 </div>
               </div>
             )}
-            {(hit(draft.id) || (start?.on && start.on !== today)) && (
+            {(hit(draft.id) || start?.askOn || (start?.on && start.on !== today)) && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="flex flex-col gap-1">
-                  <span className="t-sub font-semibold text-slate-700">넘긴 날</span>
+                  <span className="t-sub font-semibold text-slate-700">{start?.askOn && !hit(draft.id) ? '언제 넘기셨나요?' : '넘긴 날'}</span>
                   <DayInput value={draft.on} max={today} onDay={(v) => v && set({ on: v })} className={field} aria-label="넘긴 날" />
                 </label>
               </div>
@@ -450,6 +458,11 @@ export function HandedSheet({
             <pre className="t-body rounded-(--radius-control) border border-slate-200 bg-white p-3 font-sans break-keep whitespace-pre-wrap text-slate-900 [overflow-wrap:anywhere]" data-testid="handed-letter">
               {letter}
             </pre>
+            {!draft.ok && hidden(record, [draft.what, note]) && (
+              <p className="t-sub break-keep text-slate-600" data-testid="handed-hid">
+                회사를 알아볼 이름 · 번호는 이 글에서 뺐어요.
+              </p>
+            )}
             {NO_FEE_LINE[draft.role] && (
               <p className="t-sub break-keep text-slate-600" data-testid="handed-nofee">
                 {NO_FEE_LINE[draft.role]}

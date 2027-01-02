@@ -88,7 +88,7 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
     } else if (plan.kind === 'list') {
       // D-784 · D-785 고객 관리 '보기' · 카드 추천 띠 · 영업 보드와 같은 함수로
       const { runListAsk } = await import('./listRun')
-      const journal = (plan.ask.key === 'care' || plan.ask.key === 'look') && !env.blind ? await env.loadJournal().catch(() => null) : null
+      const journal = (plan.ask.key === 'care' || plan.ask.key === 'look' || plan.ask.key === 'near') && !env.blind ? await env.loadJournal().catch(() => null) : null
       result = runListAsk(plan.ask, env.records ?? [], env.today, env.usable ?? (() => true), journal)
     } else if (plan.kind === 'week') {
       // D-791 AI 비서가 같이 보는 그 주 기록 칸과 같은 함수로

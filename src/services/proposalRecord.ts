@@ -8,12 +8,16 @@ import { localDateOf } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
 import { freshStop, salesStageOf } from './salesPipeline'
 
+/** 멈춘 뒤에 제안을 새로 저장했나 — 같은 날이면 활동 기록의 시각으로 가른다 */
+const lightened = (record: ClientOpsRecord, proposedOn: string, stoppedAt: string): boolean =>
+  !!stoppedAt && (proposedOn > localDateOf(stoppedAt) || (proposedOn === localDateOf(stoppedAt) && record.activity.some((a) => a.text.startsWith('제안 저장 — ') && a.at > stoppedAt)))
+
 /** D-1119 비용이 부담돼 멈춘 곳에 작게 다시 내밀 수 있나 — 꼭 해 드릴 일을 둘 넘게 적은 제안서가 있을 때(계약까지 끝난 것은 아니다) */
 export const canLighten = (record: ClientOpsRecord): boolean => {
   const p = record.sales?.proposal
   const why = freshStop(record)
   // 멈춘 뒤에 새로 만든 제안서가 있으면 이미 작게 다시 내민 것이다
-  return !!why?.picks.includes('cost') && !!p && p.status !== '계약 완료' && (!why.at || localDateOf(why.at) >= p.at) && (p.lines ?? []).filter((l) => !l.opt).length > 1
+  return !!why?.picks.includes('cost') && !!p && p.status !== '계약 완료' && !lightened(record, p.at, why.at) && (p.lines ?? []).filter((l) => !l.opt).length > 1
 }
 
 /** 제안한 것(상품 · 할 일)이 바뀐 저장의 꼬리 — 금액만 고친 것과 가른다(언제부터 답을 기다리는지 recontact 가 읽는다) */

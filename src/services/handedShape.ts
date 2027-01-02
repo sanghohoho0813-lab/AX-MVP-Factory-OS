@@ -6,7 +6,8 @@ export const EXPERT_ROLES: readonly ExpertRole[] = ['tax', 'labor', 'patent', 'l
 export const HANDED_MAX = 40
 export const HANDED_NEWS_MAX = 12
 const DAY = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/
-const day = (v: unknown): v is string => typeof v === 'string' && DAY.test(v)
+/** 달력에 있는 날만('2/31' 은 아니다) */
+const day = (v: unknown): v is string => typeof v === 'string' && DAY.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v
 const line = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 
 /** 너무 많으면 끝난 것이 오래된 차례로 밀려난다 — 아직 기다리는 일은 지우지 않는다 */
@@ -32,10 +33,10 @@ export function normalizeHanded(value: unknown): { handed?: HandedWork[] } {
     const asked = Array.isArray(v.asked) ? [...new Set(v.asked.filter(day))].sort().slice(-HANDED_NEWS_MAX) : []
     const news = (Array.isArray(v.news) ? v.news : [])
       .map((n, i) => {
-        const x = (n && typeof n === 'object' ? n : {}) as { id?: unknown; on?: unknown; text?: unknown }
-        return { id: typeof x.id === 'string' && x.id ? x.id.slice(0, 80) : `n${i}`, on: x.on, text: line(x.text, 300) }
+        const x = (n && typeof n === 'object' ? n : {}) as { id?: unknown; on?: unknown; text?: unknown; due?: unknown }
+        return { id: typeof x.id === 'string' && x.id ? x.id.slice(0, 80) : `n${i}`, on: x.on, text: line(x.text, 300), ...(day(x.due) ? { due: x.due } : {}) }
       })
-      .filter((n): n is { id: string; on: string; text: string } => day(n.on) && !!n.text)
+      .filter((n): n is { id: string; on: string; text: string; due?: string } => day(n.on) && !!n.text)
       .sort((a, b) => b.on.localeCompare(a.on))
       .slice(0, HANDED_NEWS_MAX)
     const phone = line(v.phone, 30)

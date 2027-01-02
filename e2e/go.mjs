@@ -7,6 +7,7 @@
  *   GO4 업체 화면에서 시각을 고치면 '달력에는 …로 남아 있을 수 있어요' · 알림의 [달력에 넣기] → 창에도 예전 것을 지우라고
  *   GO5 회사 주소가 빈 업체 — 주소를 적으면 '회사 주소에도 적기' → 회사 정보에 들어감 · 가게 이름이면 묻지 않음
  *   GO6 말로 '한솔테크 길찾기 열어 줘' · 지난 약속이면 결과부터 · 일정 화면 줄에서도 · 약속이 옮겨지면 지난번 곳은 한 번 누르게
+ *   GO8 가는 김에 들를 곳(D-1121) — 같은 구의 안 온 서류 · 따로 잡힌 방문 · 같은 시 다른 구는 접힌 채 · 여쭤볼 글(다른 고객 이름 0) · [방문으로 적기] → 그 업체 다음 약속 · 되돌리기 · 옮기기 창 · 말로 · 그날 준비 한 장
  *   GO7 390 — 넘침 0 · 단추 40px 이상 · 화면 오류 0
  */
 import { chromium } from 'playwright'
@@ -200,6 +201,63 @@ const run = async (name, viewport, touch) => {
   await ctx.close()
 }
 
+/* ── GO8 가는 김에 들를 곳 ── */
+const NEAR = [
+  base('n_trip', '한솔테크(주)', { businessAddress: '충북 청주시 흥덕구 대농로 1', nextAction: '중간 점검 방문 · 오후 2시', nextActionDueDate: ago(-1), care: { lastContactAt: ago(2) } }),
+  base('n_docs', '다움에너지', { businessAddress: '충청북도 청주시 흥덕구 오송읍 연제리 1', care: { lastContactAt: ago(2) }, docRequests: [{ id: 'r1', sentAt: ago(9), sentAtIso: at(9), title: '서류 요청', items: [{ label: '재무제표', where: '' }, { label: '주주명부', where: '' }] }] }),
+  base('n_soon', '가람정밀', { businessAddress: '청주시 흥덕구 직지대로 1', nextAction: '2차 미팅 · 오전 10시', nextActionDueDate: ago(-6), care: { lastContactAt: ago(2) } }),
+  base('n_gu', '새빛상사', { businessAddress: '충북 청주시 상당구 1', care: { lastContactAt: ago(50) } }),
+  base('n_ok', '바른산업', { businessAddress: '충북 청주시 흥덕구 2', care: { lastContactAt: ago(2) } }),
+  base('n_none', '주소없는곳', { care: { lastContactAt: ago(50) } }),
+]
+const nearRun = async (name, viewport, touch) => {
+  const ctx = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), deviceScaleFactor: 2, permissions: ['clipboard-read', 'clipboard-write'], locale: 'ko-KR', timezoneId: 'Asia/Seoul' })
+  const page = await ctx.newPage()
+  page.setDefaultTimeout(9000)
+  page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)))
+  await page.clock.install({ time: NOW })
+  await page.addInitScript(`if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); ${seed.replace(JSON.stringify(JSON.stringify(CLIENTS)), JSON.stringify(JSON.stringify(NEAR)))} }`)
+  const t = (id) => page.getByTestId(id)
+  await page.goto(`${BASE}/ops/clients/n_trip?go=1`, { waitUntil: 'networkidle' })
+  await t('near-open').waitFor()
+  check(`${name} GO8 들를 까닭이 있는 곳만 센다(까닭 없는 곳 · 주소 없는 곳 빼고)`, (await t('near-open').innerText()).includes('3곳'), await t('near-open').innerText())
+  await shot(page, `GO8-${name}-closed`)
+  await t('near-open').click()
+  const rows = await t('near-row').allInnerTexts()
+  check(`${name} GO8 같은 구 먼저 · 안 온 서류 → 따로 잡힌 방문`, rows.length === 2 && rows[0].includes('다움에너지') && rows[0].includes('안 온 서류 2') && rows[1].includes('가람정밀') && rows[1].includes('1/5 방문이 따로'), rows)
+  await t('near-around').click()
+  check(`${name} GO8 같은 시의 다른 구는 눌러야`, (await t('near-row').count()) === 3 && (await t('near-row').last().innerText()).includes('청주 상당구'), await t('near-row').allInnerTexts())
+  await t('near-row').first().getByTestId('near-ask').click()
+  const say = await t('near-text').innerText()
+  check(`${name} GO8 여쭤볼 글 — 지역까지만 · 다른 고객 이름 0 · 받아 갈 서류`, say.includes('내일(목)에 청주 흥덕구에 갈 일이 있어') && say.includes('재무제표 · 주주명부') && !/한솔테크|가람|새빛|며칠째|조용/.test(say), say)
+  await t('near-text').scrollIntoViewIfNeeded()
+  await shot(page, `GO8-${name}-ask`)
+  await t('near-copy').click()
+  check(`${name} GO8 복사한 글 = 보이는 글`, (await page.evaluate(() => navigator.clipboard.readText())).replace(/\s+/g, ' ') === say.replace(/\s+/g, ' '))
+  check(`${name} GO8 복사만으로는 적히지 않는다`, !(await stored(page, 'n_docs')).nextAction)
+  check(`${name} GO8 넘침 0 · 단추 40px`, (await over(page)) <= 0 && !(await small(page.locator('[role=dialog]'))).length, [await over(page), await small(page.locator('[role=dialog]'))])
+  await t('near-put').click()
+  check(`${name} GO8 [방문으로 적기] → 그 업체의 다음 약속`, await until(async () => (await stored(page, 'n_docs')).nextActionDueDate === ago(-1)) && (await stored(page, 'n_docs')).nextAction.startsWith('방문'), await stored(page, 'n_docs'))
+  check(`${name} GO8 지금 보던 업체 화면은 그대로`, (await page.locator('h1, h2').allInnerTexts()).join(' ').includes('한솔테크') && (await stored(page, 'n_trip')).nextAction.includes('중간 점검'))
+  await page.getByRole('button', { name: '되돌리기' }).last().click()
+  check(`${name} GO8 되돌리기`, await until(async () => !(await stored(page, 'n_docs')).nextAction))
+  await t('near-row').nth(1).getByTestId('near-ask').click()
+  await t('near-move').click()
+  check(`${name} GO8 따로 잡힌 방문은 약속 결과 창의 '옮겼어요' 로 · 그날이 채워져`, await until(async () => (await t('appt-save').count()) === 1) && page.url().includes('/ops/clients/n_soon'), page.url())
+  await shot(page, `GO8-${name}-move`)
+  await page.goto(BASE + '/?ask=' + encodeURIComponent('청주 가는 김에 들를 곳 있어'), { waitUntil: 'networkidle' })
+  const res = t('cmd-result').last()
+  await res.waitFor()
+  check(`${name} GO8 말로 — 같은 곳 셋`, /들를 곳 3곳/.test(await res.innerText()) && (await res.innerText()).includes('다움에너지'), await res.innerText())
+  await page.goto(BASE + '/?ask=' + encodeURIComponent('내일 준비해 줘'), { waitUntil: 'networkidle' })
+  const prep = t('cmd-result').last()
+  await prep.waitFor()
+  check(`${name} GO8 그날 준비 한 장에도`, (await prep.innerText()).includes('청주 흥덕구 가는 김에') && (await prep.innerText()).includes('다움에너지'), await prep.innerText())
+  await shot(page, `GO8-${name}-prep`)
+  await ctx.close()
+}
+await nearRun('PC', { width: 1440, height: 900 }, false)
+await nearRun('390', { width: 390, height: 844 }, true)
 await run('PC', { width: 1440, height: 900 }, false)
 await run('390', { width: 390, height: 844 }, true)
 check('GO7 화면 오류 0', errs.length === 0, errs)

@@ -674,8 +674,11 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   }
 
   // 5f) D-1120 전문가에게 넘긴 일 — 받기로 한 날이 지났거나 오래 소식이 없다(복사하면 여쭌 날이 남아 한동안 조용하다)
+  let handedN = 0
   for (const q of handedAsks(record, today)) {
-    push({
+    // 업체마다 둘까지 — 이미 답한 것은 세지 않는다(둘에 [아직 괜찮아요] 를 눌러도 셋째가 나온다)
+    if (handedN >= 2) break
+    const asked = push({
       id: q.id,
       kind: 'handed',
       title: q.title,
@@ -689,6 +692,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
       doneText: '복사했어요 — 카톡이나 문자에 붙여 보내세요',
       noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
     })
+    if (asked) handedN += 1
   }
 
   // 6) 밀린 업무 — 진행 중 · 고객 대기인데 기한이 일주일 넘게 지남 → 2주 뒤로 다시 잡기

@@ -11,8 +11,9 @@ import { buildMeetCare } from '../meetCare'
 import { buildMonthNews } from '../monthNews'
 import { withSteps } from '../workSteps'
 import { withService } from '../clientOpsService'
-import { bareExpert, chaseText, expertCall, expertTo, expertsOf, giveText, handedAsks, handedList, handedState, okText, openHanded, quietDays, roleOfWork, withHanded, withHandedAsked, withHandedNews, withHandedStatus, type HandedInput } from '../handed'
+import { bareExpert, chaseText, docsToGive, expertCall, expertTo, expertsOf, giveText, heldDocNames, hidden, handedAsks, handedList, handedState, okText, openHanded, quietDays, roleOfWork, withHanded, withHandedAsked, withHandedNews, withHandedStatus, type HandedInput } from '../handed'
 import { handedAsk, handedSaid } from '../command/handedSay'
+import { clientAsk } from '../command/clientCommand'
 import { planCommand, type PlanContext } from '../command/router'
 import { listAsk } from '../command/listCommand'
 import { runListAsk } from '../command/listRun'
@@ -141,7 +142,7 @@ const give = (r: ClientOpsRecord, over: Partial<HandedInput> = {}, today = '2027
   check('확인할 것 5 일을 마친 업체라도 남은 일은 묻는다', decs({ ...r, status: 'completed' } as never, TODAY).some((x) => x.kind === 'handed'), decs({ ...r, status: 'completed' } as never, TODAY).map((x) => x.kind))
   const due = give(base(), { due: '2027-01-28' })
   const ev = buildClientSchedule(due, TODAY).find((e) => e.id === 'c1:handed:h1')
-  check('일정 1 답 받기로 한 날', ev?.date === '2027-01-28' && ev.title === '특허 출원 — 김정훈 변리사님 답 받는 날', ev)
+  check('일정 1 답 받기로 한 날', ev?.date === '2027-01-28' && ev.title === '특허 출원 — 변리사 답 받는 날', ev)
   check('일정 2 끝난 일은 일정에 없다', !buildClientSchedule(withHandedStatus(due, 'h1', 'done', TODAY, at(TODAY)), TODAY).some((e) => e.id.includes(':handed:')))
   const care = buildMeetCare(r, [], TODAY)
   check('미팅 준비 1 만나기 전에 끝낼 일', care.handed.length === 1 && care.handed[0].quiet && care.handed[0].text === '김정훈 변리사님께 넘긴 특허 출원', care.handed)
@@ -200,6 +201,113 @@ const give = (r: ClientOpsRecord, over: Partial<HandedInput> = {}, today = '2027
     check(`말 아님 · ${t}`, !(p?.path ?? '').includes('handed=') && p?.ask?.key !== 'handed', p)
   }
   check('말 아님 · 읽기 함수', handedAsk('세무사한테 넘길 일 적어 줘') === null && handedSaid('다움에너지 계약서 세무사한테 넘겼어', ['다움에너지'], TODAY) !== undefined)
+}
+
+/* ── 독립 검토에서 나온 것 ── */
+{
+  const LEAK = /한솔테크|김한솔|7777|1234|123-45|abcd|900101|박철수|20%|가지급금 3억/
+  const blindOf = (over: Record<string, unknown>, what: string, note = '') => giveText(base(over), { role: 'patent', name: '김정훈', what }, { named: false, contact: true, bizNo: true, docs: [], note }, TODAY, '미래AI랩 김상호 대표')
+  const spots: [string, string][] = [
+    ['일 이름', blindOf({}, '한솔테크 특허 출원')],
+    ['일 이름 (주)', blindOf({}, '(주)한솔테크의 특허 출원')],
+    ['덧붙일 말', blindOf({}, '특허 출원', '한솔테크 김한솔 010-7777-1234 비밀번호 abcd1234! 900101-1234567')],
+    ['사업자번호', blindOf({}, '특허 출원', '사업자번호 123-45-67890 · 메일 han@hansoltech.co.kr')],
+    ['업종에 회사 이름', blindOf({ industry: '한솔테크 정밀기계' }, '특허 출원')],
+    ['업종에 대표', blindOf({ industry: '대표 김한솔 휴대폰 케이스' }, '특허 출원')],
+    ['메모가 붙은 일', blindOf({}, '특허 출원 (영업자 박철수 20%)')],
+    ['줄표 뒤 메모', blindOf({}, '연구소 — 가지급금 3억 정리 먼저')],
+  ]
+  for (const [name, text] of spots) check(`가림 · ${name}`, !LEAK.test(text) && !/hansoltech/.test(text), text)
+  check('가림 · 일 이름은 남는다', spots[0][1].includes('\n특허 출원을 맡아 주실 수 있는지') && spots[1][1].includes('\n특허 출원을 맡아'), spots[1][1])
+  check('가림 · 업종은 남는다', spots[4][1].includes('정밀기계 회사') && spots[5][1].includes('휴대폰 케이스 회사'), [spots[4][1], spots[5][1]])
+  check('가림 · 주소가 적힌 업종은 끝 낱말만', !/화성|동탄/.test(blindOf({ industry: '경기도 화성시 동탄 음식점' }, '상표 출원')) && blindOf({ industry: '경기도 화성시 동탄 음식점' }, '상표 출원').includes('음식점 회사'))
+  check('가림 · 업종이 회사 이름뿐이면 비운다', !/가온카페/.test(blindOf({ companyName: '가온카페', industry: '가온카페' }, '상표 출원')))
+  check('가림 · 가구 · 공구 · 전시 업종은 그대로', ['가구 제조', '공구 도매', '전시 기획', '도로 포장'].every((v) => blindOf({ industry: v }, '상표 출원').includes(`${v} 회사`)))
+  check('가림 · 멀쩡한 덧붙일 말은 그대로', blindOf({}, '특허 출원', '시제품이 있고 아직 공개하지 않았습니다').includes('· 시제품이 있고 아직 공개하지 않았습니다'))
+  check('가림 · 뺀 것이 있으면 알린다', hidden(base(), ['한솔테크 특허 출원']) && hidden(base(), ['특허 출원', '김한솔 대표님 급하심']) && !hidden(base(), ['특허 출원', '이달 안에 부탁드립니다']))
+  const bl = withHanded(base(), input({ ok: false, what: '한솔테크 특허' }), '2027-01-10', at('2027-01-10'))
+  check('가림 · 여쭙는 글도', !LEAK.test(chaseText(bl, openHanded(bl)[0], '')) && chaseText(bl, openHanded(bl)[0], '').includes('여쭤본 특허 건으로'), chaseText(bl, openHanded(bl)[0], ''))
+  const named = giveText(base(), { role: 'patent', name: '김정훈', what: '한솔테크 특허 출원 (영업자 박철수 20%)' }, { named: true, contact: false, bizNo: false, docs: [], note: '홈택스 비밀번호 abcd1234!' }, TODAY, '')
+  check('이름 넣은 글 · 회사 이름은 한 번 · 메모 · 비밀번호 0', named.includes('(주)한솔테크 특허 출원을 부탁드립니다') && !/박철수|abcd/.test(named), named)
+  check('대표님께 여쭤볼 글 · 메모 0', !/박철수|20%/.test(okText(base(), { role: 'patent', name: '김정훈', what: '특허 출원 (영업자 박철수 20%)' }, '')))
+  check('대표님께 여쭤볼 글 · 민감한 일은 이름 없이', okText(base(), { role: 'tax', name: '', what: '가지급금 정리' }, '').includes('맡겨 주신 일은 세무사님과'), okText(base(), { role: 'tax', name: '', what: '가지급금 정리' }, ''))
+  check('저장 · 비밀번호 · 주민번호는 적지 않는다', !/abcd1234|900101-1/.test(JSON.stringify(withHandedNews(give(base()), 'h1', '비밀번호 abcd1234! 900101-1234567 로 들어가래요', TODAY, at(TODAY)).handed)))
+
+  // 서류
+  const held = base({ documents: { businessRegistration: { received: true, note: '' }, representativeId: { received: true, note: '' } } })
+  check('서류 · 신분증은 저절로 켜지 않는다', same(docsToGive(held, 'patent', TODAY), ['사업자등록증']) && !heldDocNames(held, TODAY).some((n) => /신분증|인증서/.test(n)), [docsToGive(held, 'patent', TODAY), heldDocNames(held, TODAY)])
+
+  // 전에 맡긴 분
+  const from = (label: string, value: string) => expertsOf([], base({ customFields: [{ id: 'f', label, value }] }), undefined).map((x) => `${x.name}|${x.phone}`)[0] ?? ''
+  const cells: [string, string, string][] = [
+    ['세무사 수수료', '건당 30만원', ''], ['기장료', '월 15만원', ''], ['기장 세무사 사무실', '가온세무회계 비번 1234', '가온세무회계|'], ['담당 세무사', '이영희 세무사 010-2222-3333 (월 기장료 22만원)', '이영희|010-2222-3333'],
+    ['세무사', '영업자 박철수 소개', ''], ['세무사', '없음', ''], ['세무사', '모름', ''], ['세무사', '직접', ''], ['세무사', 'tax@gaon.kr', ''], ['세무사', '이영희', '이영희|'], ['담당 세무사', '세무법인 가온 02-123-4567', '세무법인 가온|02-123-4567'],
+    ['변리사', '김정훈 변리사님', '김정훈|'], ['세무사', '김철수 공인회계사', '김철수 회계사|'], ['노무사', '노무사 정하늘', '정하늘|'],
+  ]
+  for (const [l, v, want] of cells) check(`전에 맡긴 분 · ${l}: ${v}`, from(l, v) === want, from(l, v))
+  const calls: [string, string, string][] = [['tax', '김철수 공인회계사', '김철수 회계사님'], ['tax', '세무사 김철수', '김철수 세무사님'], ['patent', '김정훈 변리사 (특허법인 가온)', '김정훈 변리사님'], ['tax', '세무법인 가온', '세무법인 가온'], ['tax', '가온세무회계', '가온세무회계'], ['labor', '정하늘 노무사님', '정하늘 노무사님'], ['tax', '', '세무사님']]
+  for (const [role, name, want] of calls) check(`부르는 말 · ${name}`, expertCall({ role: role as never, name }) === want, expertCall({ role: role as never, name }))
+
+  // 맡을 분
+  check('맡을 분 · 세액공제 · 경정청구는 세무사', roleOfWork('통합고용세액공제 경정청구') === 'tax' && roleOfWork('고용증대 세액공제') === 'tax' && roleOfWork('고용지원금 신청') === 'labor' && roleOfWork('상표 출원') === 'patent')
+
+  // 확인할 것
+  const three = ['h1', 'h2', 'h3'].reduce((r, id) => give(r, { id, what: `일 ${id}` }), base())
+  const first = decs(three, TODAY).filter((d) => d.kind === 'handed')
+  const two = first.reduce((r, d) => withDecisionAnswer(r, d as never, 'no', at(TODAY)), three)
+  check('확인할 것 · 둘에 답하면 셋째가 나온다', first.length === 2 && decs(two, TODAY).filter((d) => d.kind === 'handed').length === 1, decs(two, TODAY).map((d) => d.id))
+  const quiet = decs(give(base()), '2027-01-17').find((d) => d.kind === 'handed')
+  const later = withHanded(withDecisionAnswer(give(base()), quiet as never, 'no', at('2027-01-17')), input({ due: '2027-01-19' }), '2027-01-18', at('2027-01-18'))
+  check('확인할 것 · 날을 새로 잡았으면 지나고 다시', decs(later, '2027-01-20').some((d) => d.kind === 'handed'), later.decided)
+  const sent = withHanded(give(base(), { ok: false }, '2027-01-01'), input({ on: '2027-01-01' }), '2027-01-09', at('2027-01-09'))
+  check('확인할 것 · 회사 정보를 보낸 날부터 센다', quietDays(openHanded(sent)[0], '2027-01-09') === null && chaseText(sent, openHanded(sent)[0], '').includes('1월 9일에 부탁드린'), chaseText(sent, openHanded(sent)[0], ''))
+
+  // 답이 왔으면
+  const due = give(base(), { due: '2027-01-15' })
+  const heard = withHandedNews(due, 'h1', '출원번호 나왔대요', '2027-01-16', at('2027-01-16'))
+  const evs = (r: ClientOpsRecord, day: string) => buildClientSchedule(r, day).filter((e) => e.id.includes(':handed:'))
+  check('답 · 온 뒤에는 일정에 지난 일로 남지 않는다', evs(due, TODAY).length === 1 && evs(heard, TODAY).length === 0)
+  const early = withHandedNews(give(base(), { due: '2027-01-22' }), 'h1', '초안 보내 주셨대요', '2027-01-21', at('2027-01-21'))
+  check('답 · 하루 먼저 온 것도 답이다', quietDays(openHanded(early)[0], '2027-01-23') === null && !/아직/.test(handedState(openHanded(early)[0], '2027-01-23')), handedState(openHanded(early)[0], '2027-01-23'))
+  const moved = withHandedNews(give(base(), { due: '2027-01-15' }), 'h1', '내일까지 준대요', '2027-01-21', at('2027-01-21'), '2027-01-22')
+  check('답 · 날을 잡은 소식은 답이 아니다', quietDays(openHanded(moved)[0], '2027-01-23')?.late === true, openHanded(moved)[0])
+  check('답 · 저장을 거쳐도 그대로', same(normalizeClientOps(JSON.parse(JSON.stringify(moved)) as never).handed, moved.handed))
+  const lost = normalizeClientOps({ ...due, sales: { stage: 'lost', source: '', referrer: '', interests: [], history: [], meetings: [] } } as never)
+  check('떠난 업체 · 목록 · 일정에도 없다', handedList([lost], null, TODAY).length === 0 && evs(lost, TODAY).length === 0)
+  check('없는 날짜는 버린다', normalizeClientOps({ ...base(), handed: [{ id: 'z', what: '일', role: 'tax', on: '2027-02-31', status: 'open' }] } as never).handed === undefined)
+
+  // 두 기기에서 다른 날 끝냄
+  const a = withHandedStatus(due, 'h1', 'done', '2027-01-18', at('2027-01-18'))
+  const b = withHandedStatus(due, 'h1', 'done', '2027-01-19', at('2027-01-19'))
+  const m = mergeClientEdits(due, a, b)
+  check('합치기 · 둘 다 끝냈으면 묻지 않는다', m.conflicts.length === 0 && m.merged.handed?.[0].doneOn === '2027-01-18', [m.conflicts, m.merged.handed])
+
+  // 말로
+  const heardSay = (t: string) => handedSaid(t, ['다움에너지'], TODAY)
+  const clean: [string, string, string, boolean][] = [
+    ['3일 전에 다움에너지 특허 변리사한테 맡겼어', '특허', '2027-01-17', false],
+    ['어제저녁에 다움에너지 특허 변리사한테 맡겼어', '특허', '2027-01-19', false],
+    ['저번 달에 다움에너지 특허 변리사한테 맡겼어', '특허', '', true],
+    ['지난주에 다움에너지 특허 변리사한테 맡겼어', '특허', '', true],
+    ['다움에너지 우리 특허 아는 변리사한테 맡겼어', '특허', '', false],
+    ['다움에너지 상표도 변리사한테 맡겼어', '상표', '', false],
+    ['다움에너지 세무사한테 경정청구 검토해 달라고 부탁했어', '경정청구', '', false],
+    ['다움에너지 특허 변리사한테 맡겨 놨어', '특허', '', false],
+  ]
+  for (const [t, what, on, ask] of clean) {
+    const h = heardSay(t)
+    check(`말 · ${t}`, h?.what === what && (h?.on ?? '') === on && !!h?.askOn === ask, h)
+  }
+  for (const t of ['다움에너지 대표님이 직접 세무사한테 맡겼어', '다움에너지가 특허 변리사한테 맡겼어', '다움에너지 급여대장 노무사한테 넘겼어', '다움에너지 세금계산서 세무사한테 넘겼어', '다움에너지 통장내역 세무사한테 넘겼어', '다움에너지 근로계약서 노무사한테 넘겼어', '다움에너지 도장 법무사한테 맡겼어', '다움에너지 세무사한테 견적 부탁했어', '다움에너지 세무사한테 회의 부탁했어'])
+    check(`말 아님 · ${t}`, heardSay(t) === null, heardSay(t))
+  const whys: [string, boolean][] = [
+    ['한솔테크 왜 계약이 안 됐지', true], ['한솔테크 왜 안 됐어', true], ['한솔테크 계약 왜 안 됐어', true], ['한솔테크 이탈 이유 뭐야', true], ['근데 한솔테크는 왜 안 한대', true],
+    ['한솔테크 지원사업 왜 안 됐어', false], ['한솔테크 특허 왜 안 됐어', false], ['한솔테크 재계약 왜 안 됐어', false], ['한솔테크 추가 계약 왜 안 됐어', false], ['한솔테크 입금 왜 안 됐어', false], ['한솔테크 대출 왜 안 됐지', false], ['한솔테크 서류 접수 왜 안 됐어', false],
+  ]
+  for (const [t, yes] of whys) {
+    const p = clientAsk(t, [{ id: 'c1', companyName: '(주)한솔테크' }], {})
+    check(`까닭 · ${t}`, (p?.kind === 'info' && p.fields.join() === 'why') === yes, p)
+  }
 }
 
 console.log(`전문가에게 넘긴 일: ${passed} passed, ${failed} failed`)

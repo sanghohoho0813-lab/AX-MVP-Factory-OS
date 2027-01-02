@@ -12,6 +12,7 @@ import { cleanStop, stopText } from '../stopWhy'
 import { openCommandTarget } from '../homeAsk/homeOpen'
 import { searchScreens } from '../../content/screenSearch'
 import { canLighten } from '../proposalRecord'
+import { MISS_CALL_LOG } from '../missed'
 import { clientInfoResult } from '../command/clientCommand'
 import { listAsk } from '../command/listCommand'
 import { runListAsk } from '../command/listRun'
@@ -171,6 +172,7 @@ const signed = (r: ClientOpsRecord, day: string, amount: number): ClientOpsRecor
   check('검토 4 미팅 · 클로징까지 간 곳은 연락한 곳이다', none(moved(link('자차상사'), ['m1done', '2027-01-06'], ['closing', '2027-01-09'])) === 0)
   check('검토 5 미팅 기록만 남긴 곳도', none(link('카타상사', { meetings: [{ id: 'm', round: 1, at: at('2027-01-05'), memo: '이야기' }] })) === 0)
   check('검토 6 안부 · 다시 연락을 보낸 곳도', none(link('파하상사', {}, { activity: [{ id: 'x', kind: 'care', text: '안부 전화', serviceKey: null, at: at('2027-01-05') }] })) === 0 && none(link('거너상사', {}, { notices: { 'again:2027-01-09': '2027-01-09' } })) === 0)
+  check('검토 6b 걸었는데 안 받으신 곳 · 견적을 드린 곳도 연락한 곳이다', none(link('머버상사', {}, { activity: [{ id: 'x', kind: 'care', text: `${MISS_CALL_LOG} · 첫 통화`, serviceKey: null, at: at('2027-01-02') }] })) === 0 && none(link('서어상사', { proposal: { status: '견적 전달', packages: ['벤처인증'], feeManwon: 300, monthly: null, at: '2027-01-08' } })) === 0)
   check('검토 7 보류로 치운 날은 연락한 날이 아니다', none(moved(link('더러상사'), ['hold', '2027-01-06'])) === 1)
   // 처음부터 계약 고객
   const act = (...texts: string[]) => texts.map((text, k) => ({ id: `t${k}`, kind: 'service_status', text, serviceKey: null, at: at(`2027-01-0${k + 3}`) })).reverse()
@@ -181,6 +183,8 @@ const signed = (r: ClientOpsRecord, day: string, amount: number): ClientOpsRecor
   // 작게 다시 제안하기
   check('검토 11 비용으로 멈춘 곳에는 작게 다시', canLighten(a) === true)
   check('검토 12 그 뒤 새로 만든 제안서가 있으면 더 권하지 않는다', canLighten({ ...a, sales: { ...a.sales!, proposal: { ...a.sales!.proposal!, at: '2027-01-18' } } } as ClientOpsRecord) === false)
+  const sameDay = { ...a, sales: { ...a.sales!, proposal: { ...a.sales!.proposal!, at: '2027-01-15' } }, activity: [{ id: 'z', kind: 'sales', text: '제안 저장 — 제안서 작성 · 작게', serviceKey: null, at: '2027-01-15T09:00:00.000Z' }, ...a.activity] } as unknown as ClientOpsRecord
+  check('검토 12b 멈춘 그날 다시 만든 제안서도', canLighten(sameDay) === false && canLighten({ ...sameDay, activity: a.activity } as ClientOpsRecord) === true)
   const other = withStopWhy(moved(a, ['m2', '2027-01-16'], ['lost', '2027-01-19']), { picks: ['other'], note: '' }, at('2027-01-19'))
   check('검토 13 이번에 다른 까닭으로 멈췄으면 권하지 않는다', canLighten(other) === false, other.sales?.stopWhy)
   // 말 — 업체를 고른 대화

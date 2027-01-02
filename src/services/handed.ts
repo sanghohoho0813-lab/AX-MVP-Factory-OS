@@ -13,15 +13,18 @@
  */
 import type { ClientOpsRecord, ExpertRole, HandedWork, ServiceKey } from '../types/clientOps'
 import { allDocumentMetas } from './clientOpsDocuments'
-import { serviceStateOf } from '../types/clientOps'
+import { isCustomDocumentKey, serviceStateOf } from '../types/clientOps'
 import { documentMeta, serviceMeta } from '../content/clientOpsCatalog'
 import { josa } from '../lib/josa'
+import { scrubSecrets, withoutMarks } from './clientBulkSecrets'
 import { documentStatus } from './clientOpsAlerts'
 import { withActivity } from './clientOpsActivity'
 import { customerWho } from './customerWho'
 import { cutHanded, HANDED_NEWS_MAX } from './handedShape'
-import { caseParts } from './marketing/clientCase'
+import { caseParts, companyCore, personCore } from './marketing/clientCase'
 import { nudgeRest } from './nudgeRest'
+import { CLOSED_DOC, openDoc } from './openDoc'
+import { publicName, sayName } from './sayName'
 import { withStepDone } from './workSteps'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -49,26 +52,32 @@ export const NO_FEE_LINE: Partial<Record<ExpertRole, string>> = {
 export function roleOfWork(label: string): ExpertRole | null {
   const t = label.replace(/\s/g, '')
   if (/특허|상표|디자인권|디자인출원|실용신안|지식재산|선행기술/.test(t)) return 'patent'
+  // '통합고용세액공제 경정청구' 는 고용이 들어도 세무사 일이다
+  if (/세액|경정|세무/.test(t)) return 'tax'
   if (/고용|장려금|노무|근로계약|취업규칙|급여|4대보험|육아휴직/.test(t)) return 'labor'
   if (/등기|정관|법인설립|법인전환|임원변경|목적추가|목적사항|증자|감자/.test(t)) return 'law'
   if (/세금|세액|경정|절세|감면|기장|결산|신고|부가세|법인세|소득세|가지급금|상속|증여/.test(t)) return 'tax'
   return null
 }
 
-/** '김정훈 변리사' · '김정훈 변리사님' · '김정훈' → '김정훈' (사무소 이름은 그대로) */
-export const bareExpert = (name: string): string =>
-  name
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/\s*(?:세무사|회계사|노무사|공인노무사|변리사|법무사|변호사|행정사|전문가)?\s*님?$/, '')
-    .trim()
-const OFFICE = /(?:사무소|법인|그룹|센터|회계|세무|노무|특허|법률|\(주\)|㈜|주식회사)$/
+const TITLE = '(?:공인\\s*)?(?:세무사|노무사|회계사|변리사|법무사|변호사|행정사|전문가)'
+const TITLE_HEAD = new RegExp(`^${TITLE}\\s*(?:님)?\\s+(?=\\S)`)
+const TITLE_TAIL = new RegExp(`\\s*(?:${TITLE})?\\s*(?:님|씨)?$`)
+/** '김정훈 변리사' · '변리사 김정훈' · '김정훈 변리사님 (특허법인 가온)' → '김정훈' · 회계사는 부르는 말이 달라 남긴다 (사무소 이름은 그대로) */
+export function bareExpert(name: string): string {
+  const all = name.replace(/\s+/g, ' ').trim()
+  const t = all.replace(/\s*\([^)]*\)\s*/g, ' ').trim() || all
+  const core = t.replace(TITLE_HEAD, '').replace(TITLE_TAIL, '').trim()
+  return /회계사/.test(t) ? `${core} 회계사`.trim() : core
+}
+const OFFICE = /(?:사무소|사무실|법인|그룹|센터|회계|세무|노무|특허|법률|\(주\)|㈜|주식회사)$|^(?:세무|회계|노무|특허|법무|법률)\s*(?:법인|사무소)\s/
 /** 부르는 말 — '김정훈 변리사님' · 사무소면 '가온특허법인' · 이름을 모르면 '변리사님' */
 export function expertCall(h: Pick<HandedWork, 'role' | 'name'>): string {
   const name = bareExpert(h.name)
   const title = EXPERTS[h.role].label
   if (!name) return h.role === 'etc' ? '전문가' : `${title}님`
   if (OFFICE.test(name)) return name
+  if (/회계사$/.test(name)) return `${name}님`
   return h.role === 'etc' ? `${name}님` : `${name} ${title}님`
 }
 
@@ -95,6 +104,21 @@ const ROLE_CELL: readonly (readonly [RegExp, ExpertRole])[] = [
 ]
 const PHONE = /0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}/
 
+const NOT_PERSON = /^(?:없음|모름|미정|직접|본인|자체|확인|문의|상담|대표|사장|경리|담당|예정|동일|상동|해당)|(?:없음|확인|예정|직접)$/
+/**
+ * 회사 정보 칸에 적힌 글에서 맡은 분의 이름만 — '이영희 세무사 010-… (월 기장료 22만원)' → '이영희' · '가온세무회계' 그대로.
+ * 이름이라고 또렷이 읽히지 않으면 비운다('건당 30만원 · 없음 · 영업자 박철수 소개 · 메일 주소' 를 사람으로 부르지 않게).
+ */
+export function expertIn(value: string): string {
+  const t = value.replace(PHONE, ' ').replace(/[()[\]/,·|]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const titled = new RegExp(`(?<![가-힣])([가-힣]{2,4})\\s*${TITLE}|(?<![가-힣])${TITLE}\\s*(?:님)?\\s+([가-힣]{2,4})(?![가-힣])`).exec(t)
+  const person = titled?.[1] ?? titled?.[2] ?? ''
+  if (person && !NOT_PERSON.test(person) && !/^(?:담당|기장|우리|저희|공인)$/.test(person)) return /회계사/.test(titled?.[0] ?? '') ? `${person} 회계사` : person
+  const office = /(?:세무|회계|노무|특허|법무|법률)법인\s*[가-힣A-Za-z]{2,10}|[가-힣A-Za-z]{1,10}\s?(?:(?:세무|회계|노무|특허|법무|법률)법인|세무회계(?:사무소)?|(?:세무사|회계사|노무사|변리사|법무사|세무|노무|특허|법률)\s?사무소)/.exec(t)
+  if (office) return office[0].trim()
+  return /^[가-힣]{2,4}님?$/.test(t) && !NOT_PERSON.test(t) ? t.replace(/님$/, '') : ''
+}
+
 /** 전에 일을 맡긴 분 — 모든 업체의 기록에서(주소록을 따로 만들지 않는다). 이 업체 회사 정보에 적어 둔 '담당 세무사' 가 맨 앞 */
 export function expertsOf(records: readonly ClientOpsRecord[], record: ClientOpsRecord | null, role?: ExpertRole): Expert[] {
   const by = new Map<string, Expert>()
@@ -113,10 +137,10 @@ export function expertsOf(records: readonly ClientOpsRecord[], record: ClientOps
   for (const r of records) for (const h of r.handed ?? []) put(h.role, h.name, h.phone ?? '', h.on, 1)
   const mine: Expert[] = []
   for (const f of record?.customFields ?? []) {
-    const hit = /세무사|회계사|노무사|변리사|법무사|담당\s*(?:세무|회계|노무)|기장/.test(f.label) ? ROLE_CELL.find(([re]) => re.test(f.label)) : undefined
+    const hit = /세무사|회계사|노무사|변리사|법무사|담당\s*(?:세무|회계|노무)|기장/.test(f.label) && !/수수료|기장료|비용|금액|비번|비밀|아이디|여부|메모/.test(f.label) ? ROLE_CELL.find(([re]) => re.test(f.label)) : undefined
     const phone = PHONE.exec(f.value)?.[0] ?? ''
-    const name = bareExpert(f.value.replace(PHONE, ' ').replace(/[()/,·]+/g, ' '))
-    if (!hit || !name || name.length > 20 || (role && hit[1] !== role)) continue
+    const name = expertIn(f.value)
+    if (!hit || !name || (role && hit[1] !== role)) continue
     const key = `${hit[1]}|${name.replace(/\s/g, '')}`
     const known = by.get(key)
     by.delete(key)
@@ -152,7 +176,7 @@ export interface HandedInput {
 
 /** 넘긴 일 적기 · 고치기. 같은 id 면 그 줄을 고친다(두 번 눌러도 한 줄) */
 export function withHanded(record: ClientOpsRecord, input: HandedInput, today: string, at: string): ClientOpsRecord {
-  const what = input.what.replace(/\s+/g, ' ').trim().slice(0, 60)
+  const what = scrubSecrets(input.what.replace(/\s+/g, ' ').trim()).slice(0, 60)
   const name = bareExpert(input.name).slice(0, 40)
   if (!what || !DAY.test(input.on)) return record
   const cur = (record.handed ?? []).find((h) => h.id === input.id)
@@ -171,7 +195,8 @@ export function withHanded(record: ClientOpsRecord, input: HandedInput, today: s
   else delete next.workKey
   if (DAY.test(input.due)) next.due = input.due
   else delete next.due
-  if (input.ok) next.okOn = cur?.okOn ?? today
+  // 처음부터 회사 정보를 드린 일이면 넘긴 날이 곧 그날이다 · 물어보기만 한 일에 회사 정보를 넣어 보내면 오늘
+  if (input.ok) next.okOn = cur ? (cur.okOn ?? today) : next.on
   else delete next.okOn
   if (cur && JSON.stringify({ ...cur, updatedAt: '' }) === JSON.stringify({ ...next, updatedAt: '' })) return record
   const list = put(record, cur ? (record.handed ?? []).map((h) => (h.id === cur.id ? next : h)) : [next, ...(record.handed ?? [])])
@@ -184,13 +209,13 @@ export function withHanded(record: ClientOpsRecord, input: HandedInput, today: s
 
 /** 들은 소식 — 같은 날 같은 글은 한 줄 */
 export function withHandedNews(record: ClientOpsRecord, id: string, text: string, today: string, at: string, due?: string): ClientOpsRecord {
-  const say = text.replace(/\s+/g, ' ').trim().slice(0, 300)
+  const say = scrubSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 300)
   return edit(record, id, (h) => {
     const same = (h.news ?? []).some((n) => n.on === today && n.text === say)
     const moved = due !== undefined && due !== (h.due ?? '') && (due === '' || DAY.test(due))
     if ((!say || same) && !moved) return h
     const next: HandedWork = { ...h, updatedAt: at }
-    if (say && !same) next.news = [{ id: at, on: today, text: say }, ...(h.news ?? [])].slice(0, HANDED_NEWS_MAX)
+    if (say && !same) next.news = [{ id: at, on: today, text: say, ...(moved && due ? { due } : {}) }, ...(h.news ?? [])].slice(0, HANDED_NEWS_MAX)
     if (moved) {
       if (due) next.due = due
       else delete next.due
@@ -224,31 +249,35 @@ export const openHanded = (record: Pick<ClientOpsRecord, 'handed'>): HandedWork[
 /** 그 업무에 넘긴 일 가운데 아직 기다리는 것 */
 export const handedFor = (record: Pick<ClientOpsRecord, 'handed'>, key: ServiceKey): HandedWork[] => openHanded(record).filter((h) => h.workKey === key)
 
+/** 회사 정보를 넣어 맡긴 날 — 먼저 이름을 가리고 물어본 일이면 그 뒤에 보낸 날 */
+export const givenOn = (h: HandedWork): string => (h.okOn && h.okOn > h.on ? h.okOn : h.on)
 /** 마지막으로 이야기가 오간 날 — 넘긴 날 · 여쭌 날 · 들은 날 */
-export const lastTouchOf = (h: HandedWork): string => [h.on, h.asked?.at(-1) ?? '', h.news?.[0]?.on ?? ''].filter(Boolean).sort().at(-1) ?? h.on
-/** 마지막으로 소식을 들은 날(없으면 '') */
-const heardOn = (h: HandedWork): string => h.news?.[0]?.on ?? ''
+export const lastTouchOf = (h: HandedWork): string => [givenOn(h), h.asked?.at(-1) ?? '', h.news?.[0]?.on ?? ''].filter(Boolean).sort().at(-1) ?? h.on
+/** 받기로 한 답이 왔나 — 그날(또는 이틀 전부터) 뒤에 들은 소식. 그 날짜를 잡은 소식은 답이 아니다 */
+export const answeredDue = (h: HandedWork): boolean => !!h.due && (h.news ?? []).some((n) => n.due !== h.due && gap(n.on, h.due as string) <= 2)
 
 /** 지금 여쭤볼 때인가 — 받기로 한 날이 지났거나(그 뒤 소식 없음) · 오래 소식이 없다 */
 export function quietDays(h: HandedWork, today: string): { late: boolean; days: number } | null {
   if (h.status !== 'open') return null
   const last = lastTouchOf(h)
   const rest = gap(last, today)
-  if (h.due && h.due < today && heardOn(h) < h.due) return rest >= 1 && (!h.asked?.length || (h.asked.at(-1) as string) < h.due || rest >= nudgeRest(HANDED_REST, h.due, h.asked.at(-1) as string, HANDED_CAP)) ? { late: true, days: gap(h.due, today) } : null
+  if (h.due && h.due < today && !answeredDue(h)) return rest >= 1 && (!h.asked?.length || (h.asked.at(-1) as string) < h.due || rest >= nudgeRest(HANDED_REST, h.due, h.asked.at(-1) as string, HANDED_CAP)) ? { late: true, days: gap(h.due, today) } : null
   // 앞으로 받기로 한 날이 있으면 그때까지 기다린다
-  if (h.due && h.due >= today) return null
-  return rest >= nudgeRest(HANDED_REST, h.on, last, HANDED_CAP) ? { late: false, days: rest } : null
+  if (h.due && h.due >= today && !answeredDue(h)) return null
+  return rest >= nudgeRest(HANDED_REST, givenOn(h), last, HANDED_CAP) ? { late: false, days: rest } : null
 }
 
 /** 한 줄 상태 — '1/2에 넘김 · 12일째 · 마지막 소식 1/5' */
 export function handedState(h: HandedWork, today: string): string {
   if (h.status === 'done') return `${h.doneOn ? `${md(h.doneOn)}에 ` : ''}끝남`
   if (h.status === 'off') return '안 하기로 함'
-  const days = gap(h.on, today)
+  const from = givenOn(h)
+  const days = gap(from, today)
+  const did = h.okOn ? '넘김' : '여쭤봄'
   const news = h.news?.[0]
   return [
-    days <= 0 ? '오늘 넘김' : `${md(h.on)}에 넘김 · ${days + 1}일째`,
-    h.due ? (h.due < today && heardOn(h) < h.due ? `${md(h.due)}까지 받기로 했는데 아직` : h.due >= today ? `${md(h.due)}까지 받기로` : '') : '',
+    days <= 0 ? `오늘 ${did}` : `${md(from)}에 ${did} · ${days + 1}일째`,
+    h.due && !answeredDue(h) ? (h.due < today ? `${md(h.due)}까지 받기로 했는데 아직` : `${md(h.due)}까지 받기로`) : '',
     news ? `마지막 소식 ${md(news.on)}` : days > 0 && !(h.due && h.due < today) ? '아직 소식 없음' : '',
   ]
     .filter(Boolean)
@@ -262,16 +291,16 @@ export interface HandedAsk {
   why: string
   text: string
 }
-/** 확인할 것 — 소식이 없는 일(업체마다 둘까지 · 급한 것 먼저). 떠난 곳 · 보관한 곳은 묻지 않는다 */
+/** 확인할 것 — 소식이 없는 일(급한 것 먼저 · 한 번에 몇을 물을지는 부르는 쪽이 이미 답한 것을 빼고 센다). 떠난 곳 · 보관한 곳은 묻지 않는다 */
 export function handedAsks(record: ClientOpsRecord, today: string, sender = ''): HandedAsk[] {
   if (record.archivedAt || record.sales?.stage === 'lost') return []
   return openHanded(record)
     .map((h) => ({ h, q: quietDays(h, today) }))
     .filter((x): x is { h: HandedWork; q: { late: boolean; days: number } } => !!x.q)
     .sort((a, b) => Number(b.q.late) - Number(a.q.late) || b.q.days - a.q.days)
-    .slice(0, 2)
     .map(({ h, q }) => ({
-      id: `handed:${h.id}@${lastTouchOf(h)}`,
+      // 받기로 한 날을 새로 잡았으면 새 물음이다
+      id: `handed:${h.id}@${lastTouchOf(h)}${q.late ? `/${h.due}` : ''}`,
       work: h,
       title: `${expertTo(h)} 넘긴 ${h.what} — 소식이 왔나요?`,
       why: q.late ? `${md(h.due as string)}까지 받기로 했는데 ${q.days}일 지났어요` : `${q.days}일째 오간 이야기가 없어요`,
@@ -293,19 +322,60 @@ export function blindLine(record: ClientOpsRecord, today: string): string {
   return `${who ? `${who} 회사` : '제 고객사 한 곳'}${more ? ` (${more})` : ''}`
 }
 
+/** 받아 둔 서류 이름 가운데 밖으로 적어도 되는 것 — 신분증 · 인증서 · 신용자료는 저절로 켜지도 고르게 하지도 않는다 */
+const docName = (label: string): string => label.replace(/\s*\(\d+\)$/, '').trim()
+
+/** 이 회사를 알아볼 글자 — 회사 이름 · 대표 · 담당자 이름 */
+const ownNames = (r: ClientOpsRecord): { company: string; people: string[] } => ({
+  company: companyCore(r.companyName),
+  people: [...new Set([personCore(r.representativeName), personCore(r.contactName)])].filter(Boolean),
+})
+const quote = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const CORP_MARK = '(?:\\(주\\)|㈜|주식회사|유한회사|\\(유\\)|농업회사법인)'
+
+/**
+ * 밖으로 나가는 글 한 칸 — 비밀번호 · 주민등록번호는 늘 빼고, 이름을 가린 글이면 회사 · 대표 · 담당자 이름과 번호 · 메일도 뺀다.
+ * 사람이 적은 칸('한솔테크 특허 출원' · '김한솔 010-…')이 가렸다고 말한 글에 그대로 실리지 않게.
+ */
+export function outward(record: ClientOpsRecord, text: string, blind: boolean): string {
+  let t = withoutMarks(scrubSecrets(text.replace(/\s+/g, ' ')))
+  const { company, people } = ownNames(record)
+  if (company.length >= 2) {
+    const body = [...company].map(quote).join('\\s*')
+    t = t.replace(new RegExp(`(?:${CORP_MARK}\\s*)?${company.length === 2 ? '(?<![가-힣A-Za-z])' : ''}${body}${company.length === 2 ? '(?![가-힣A-Za-z])' : ''}(?:\\s*${CORP_MARK})?(?:의(?=\\s))?`, 'gi'), ' ')
+  }
+  if (blind) {
+    for (const p of people) t = t.replace(new RegExp(`(?<![가-힣])${quote(p)}${p.length === 2 ? '(?=\\s*(?:대표|사장|이사|실장|부장|과장|팀장|님|씨|$))' : ''}`, 'g'), ' ')
+    t = t
+      .replace(/[^\s@]+@[^\s@]+\.[A-Za-z]{2,}/g, ' ')
+      .replace(/(?<!\d)\d{3}-\d{2}-\d{5}(?!\d)|(?<!\d)\d{6}-\d{7}(?!\d)|(?<!\d)\d{10}(?!\d)/g, ' ')
+      .replace(new RegExp(PHONE.source, 'g'), ' ')
+  }
+  return t
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\(\s*\)/g, '')
+    .replace(/^[\s,·:—-]+|[\s,·:—-]+$/g, '')
+    .trim()
+}
+/** 일 이름 — 내 메모('(영업자 20%)')는 떼고 · 회사 이름이 또 나오지 않게 */
+const workName = (record: ClientOpsRecord, what: string, blind: boolean): string => outward(record, sayName(what), blind)
+/** 가린 글에서 뺀 것이 있나 — 창이 알린다 */
+export const hidden = (record: ClientOpsRecord, texts: readonly string[]): boolean => texts.some((t) => outward(record, t, true).replace(/\s/g, '') !== outward(record, t, false).replace(/\s/g, '') || outward(record, t, false).replace(/\s/g, '') !== t.replace(/\s/g, ''))
+
 /** 이 업무에 쓸 서류 가운데 서류함에 있는 것 */
 export function docsToGive(record: ClientOpsRecord, workKey: ServiceKey | undefined, today: string): string[] {
   const keys = workKey ? serviceMeta(workKey).requiredDocuments : []
-  return keys.filter((k) => record.documents[k] && documentStatus(k, record.documents[k], today).usable).map((k) => documentMeta(k).label.replace(/\s*\(\d+\)$/, ''))
+  return keys.filter((k) => record.documents[k] && documentStatus(k, record.documents[k], today).usable).map((k) => docName(documentMeta(k).label)).filter(openDoc)
 }
 /** 그 밖에 서류함에 있는 서류 이름(고르라고) */
 export function heldDocNames(record: ClientOpsRecord, today: string): string[] {
   const out: string[] = []
   for (const meta of allDocumentMetas(record)) {
     const st = record.documents[meta.key]
-    if (!st || meta.key === 'representativeId' || !documentStatus(meta.key, st, today).usable) continue
-    const name = meta.label.replace(/\s*\(\d+\)$/, '').trim()
-    if (name && !out.includes(name)) out.push(name)
+    if (!st || !documentStatus(meta.key, st, today).usable) continue
+    const name = docName(meta.label)
+    if (!name || out.includes(name) || (isCustomDocumentKey(meta.key) ? !openDoc(name) : CLOSED_DOC.test(name))) continue
+    out.push(name)
   }
   return out
 }
@@ -324,12 +394,12 @@ export interface GiveParts {
 
 /** 전문가께 드릴 글 — 이름을 가린 첫 문의 · 회사 정보를 넣은 부탁 */
 export function giveText(record: ClientOpsRecord, h: Pick<HandedWork, 'role' | 'name' | 'what' | 'due'>, parts: GiveParts, today: string, sender: string): string {
-  const note = parts.note.trim()
-  const what = h.what.trim()
+  const note = outward(record, parts.note, !parts.named)
+  const what = workName(record, h.what, !parts.named)
   if (!parts.named)
     return [
       hello(expertCall(h), sender),
-      `${josa(what, '을/를')} 맡아 주실 수 있는지 여쭙니다.`,
+      what ? `${josa(what, '을/를')} 맡아 주실 수 있는지 여쭙니다.` : '맡아 주실 수 있는 일인지 여쭙니다.',
       '',
       `· 회사: ${blindLine(record, today)}`,
       ...(note ? [`· ${note}`] : []),
@@ -340,7 +410,7 @@ export function giveText(record: ClientOpsRecord, h: Pick<HandedWork, 'role' | '
   const phone = record.contactPhone.trim()
   return [
     hello(expertCall(h), sender),
-    `${record.companyName.trim()} ${josa(what, '을/를')} 부탁드립니다.`,
+    `${record.companyName.trim()} ${what ? josa(what, '을/를') : '일을'} 부탁드립니다.`,
     '',
     `· 회사: ${blindLine(record, today).replace(/^제 고객사 한 곳/, '').trim() ? `${record.companyName.trim()} — ${blindLine(record, today).replace(' 회사', '')}` : record.companyName.trim()}`,
     ...(parts.bizNo && record.businessNumber.trim() ? [`· 사업자등록번호: ${record.businessNumber.trim()}`] : []),
@@ -357,17 +427,19 @@ export function giveText(record: ClientOpsRecord, h: Pick<HandedWork, 'role' | '
 export function okText(record: ClientOpsRecord, h: Pick<HandedWork, 'role' | 'name' | 'what'>, sender: string): string {
   return [
     hello(customerWho(record), sender),
-    `${josa(h.what.trim(), '은/는')} ${josa(expertCall(h), '과/와')} 함께 진행하려고 합니다.`,
+    `${josa(outward(record, publicName(h.what), false) || '맡겨 주신 일', '은/는')} ${josa(expertCall(h), '과/와')} 함께 진행하려고 합니다.`,
     '회사 이름 · 연락처와 필요한 서류를 전해 드려도 괜찮으실까요? 맡기실지와 비용은 직접 이야기 나누고 정하시면 됩니다.',
   ].join('\n')
 }
 
 /** 어디까지 됐는지 여쭙는 글 — 이름을 가리고 물어본 것이면 회사 이름을 적지 않는다 */
 export function chaseText(record: ClientOpsRecord, h: HandedWork, sender: string): string {
-  const day = `${Number(h.on.slice(5, 7))}월 ${Number(h.on.slice(8, 10))}일`
+  const from = givenOn(h)
+  const day = `${Number(from.slice(5, 7))}월 ${Number(from.slice(8, 10))}일`
+  const what = workName(record, h.what, !h.okOn)
   return [
     hello(expertCall(h), sender),
-    h.okOn ? `${day}에 부탁드린 ${record.companyName.trim()} ${h.what} 건으로 연락드립니다.` : `${day}에 여쭤본 ${h.what} 건으로 연락드립니다.`,
+    h.okOn ? `${day}에 부탁드린 ${[record.companyName.trim(), what].filter(Boolean).join(' ')} 건으로 연락드립니다.` : `${day}에 여쭤본 ${what ? `${what} 건` : '일'}으로 연락드립니다.`,
     h.okOn ? '지금 어디까지 진행됐는지, 더 필요한 자료가 있는지 알려 주시면 대표님께 전하겠습니다.' : '맡아 주실 수 있는지 살펴보셨을까요?',
   ].join('\n')
 }
@@ -375,7 +447,7 @@ export function chaseText(record: ClientOpsRecord, h: HandedWork, sender: string
 /** 여러 업체 — 아직 기다리는 일(말로 물을 때) */
 export function handedList(records: readonly ClientOpsRecord[], role: ExpertRole | null, today: string): { record: ClientOpsRecord; work: HandedWork; quiet: boolean }[] {
   return records
-    .filter((r) => !r.archivedAt)
+    .filter((r) => !r.archivedAt && r.sales?.stage !== 'lost')
     .flatMap((record) => openHanded(record).filter((h) => !role || h.role === role).map((work) => ({ record, work, quiet: !!quietDays(work, today) })))
     .sort((a, b) => Number(b.quiet) - Number(a.quiet) || a.work.on.localeCompare(b.work.on))
 }

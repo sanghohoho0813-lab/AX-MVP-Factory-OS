@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { CalendarPlus, Copy, MapPin } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
+import { NearStops } from './NearStops'
 import { CallButton } from './opsControls'
 import { downloadText } from '../consulting/studioParts'
 import { copyText } from '../../lib/copyText'
@@ -16,6 +17,7 @@ import { relativeDay } from '../../services/clientOpsNextAction'
 import { openRequests, requestProgress } from '../../services/docRequests'
 import { calEventOf, calStale, goKindOf, goWhen, googleCalUrl, icsName, icsOf, kakaoMapUrl, lastPlace, looksAddress, naverMapUrl, placeOf } from '../../services/goOut'
 import { PLACE_MAX } from '../../services/apptGo'
+import { areaOf } from '../../services/nearby'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 const linkButton = 'tap t-sub inline-flex min-h-11 items-center justify-center rounded-(--radius-control) border border-slate-300 bg-white px-4 font-semibold text-slate-800 hover:border-brand-400 hover:text-brand-700'
@@ -29,6 +31,9 @@ export function GoOutSheet({
   onPlace,
   onCal,
   onClose,
+  workspaceId,
+  readOnly = false,
+  onOther,
 }: {
   record: ClientOpsRecord
   today: string
@@ -38,6 +43,11 @@ export function GoOutSheet({
   /** 달력 화면 · 파일을 열었다 */
   onCal: () => void
   onClose: () => void
+  workspaceId: string | null
+  /** 팀장 화면을 볼 때 — 적지 않는다 */
+  readOnly?: boolean
+  /** 가는 김에 들를 곳에 방문을 적었을 때 — 다른 업체의 기록이다 */
+  onOther: (saved: ClientOpsRecord) => void
 }) {
   const kind = goKindOf(record.nextAction)
   const place = placeOf(record)
@@ -169,6 +179,11 @@ export function GoOutSheet({
             <span className="font-semibold text-slate-900">받아 올 서류 {docs.length}</span> — {docs.slice(0, DOCS_MAX).join(' · ')}
             {docs.length > DOCS_MAX ? ` 외 ${docs.length - DOCS_MAX}` : ''}
           </p>
+        )}
+
+        {/* D-1121 같은 시 · 군 · 구의 고객 가운데 들를 까닭이 있는 곳 — 만나는 곳이 주소가 아니면 회사 주소로 */}
+        {kind === 'visit' && !editing && (
+          <NearStops workspaceId={workspaceId} place={areaOf(place.text) ? place.text : record.businessAddress} clientId={record.id} day={record.nextActionDueDate} today={today} readOnly={readOnly} onSaved={onOther} />
         )}
 
         {event && (

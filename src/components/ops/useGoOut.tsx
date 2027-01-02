@@ -78,9 +78,14 @@ export function useGoOut(o: { workspaceId: string | null; clients: readonly Clie
       .catch(() => undefined)
   }
 
+  // 들를 곳에 적은 것은 지금 연 업체의 기록이 아니다 — 이 화면의 목록에 있는 업체일 때만 알린다(업체 화면에서는 그 업체 하나뿐)
+  const onOther = (saved: ClientOpsRecord) => {
+    if (clients.some((c) => c.id === saved.id)) onSaved(saved)
+  }
+
   const sheet = target ? (
     <Suspense fallback={null}>
-      <GoOutSheet key={target.id} record={target} today={today} nowIso={nowIso} onPlace={onPlace} onCal={onCal} onClose={() => setTarget(null)} />
+      <GoOutSheet key={target.id} record={target} today={today} nowIso={nowIso} onPlace={onPlace} onCal={onCal} onClose={() => setTarget(null)} workspaceId={workspaceId} readOnly={viewing} onOther={onOther} />
     </Suspense>
   ) : null
   return { open, sheet }

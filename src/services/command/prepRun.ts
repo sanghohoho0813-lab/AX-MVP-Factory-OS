@@ -10,7 +10,9 @@ import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { particle } from '../../lib/josa'
 import { moneyPlanOf } from '../feeStatus'
+import { goKindOf, placeOf } from '../goOut'
 import { isDailyTodo } from '../journalKind'
+import { areaLabel, areaOf, nearStops } from '../nearby'
 import type { OutboundNotice } from '../outbound'
 import { pendingDocs } from './clientCommand'
 import type { ScheduleQuery } from './scheduleCommand'
@@ -50,6 +52,16 @@ export function prepResult(q: ScheduleQuery, entries: readonly JournalEntry[], r
       if (!q.basic && MEETING.test(r.nextAction)) says.push(`${short(r.companyName)} 말하기 대본 보여 줘`)
     }
   })
+  // D-1121 찾아가는 약속이 있는 날 — 같은 시 · 군 · 구에서 들를 까닭이 있는 고객(약속 나서기 창과 같은 함수 · 첫 방문 약속 하나만)
+  const trip = meets.map((m) => m.r).find((r) => goKindOf(r.nextAction) === 'visit' && (areaOf(placeOf(r).text) ?? areaOf(r.businessAddress)))
+  const area = trip ? (areaOf(placeOf(trip).text) ?? areaOf(trip.businessAddress)) : null
+  if (trip && area) {
+    const near = nearStops(records, area, day, today, entries, meets.map((m) => m.r.id)).here
+    if (near.length) {
+      rows.push({ label: `${areaLabel(area)} 가는 김에`, value: `${near[0].record.companyName} — ${near[0].whys[0].text}${near.length > 1 ? ` · 외 ${near.length - 1}곳` : ''}` })
+      says.push(`${short(trip.companyName)} 가는 김에 들를 곳 있어`)
+    }
+  }
   todos.slice(0, MAX_TODO).forEach((e) => rows.push({ label: '할 일', value: `${e.content}${who(e)}` }))
   if (unsent) says.push('오늘 보낼 안내 뭐 있어')
   const notes: string[] = []

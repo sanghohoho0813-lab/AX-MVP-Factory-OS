@@ -5,6 +5,9 @@
  *  - 영업 단계 · 현황 = 영업 보드(groupBySalesStage)
  * 줄에는 회사 이름과 그 화면의 값만(사람 이름 · 전화 없음). 무거운 판정을 부르므로 runner 가 그때 import 한다.
  */
+import { placeOf } from '../goOut'
+import { goKindOf } from '../apptKind'
+import { areaLabel, areaOf, nearLevel, nearStops, type Area } from '../nearby'
 import { expertCall, handedList, handedState } from '../handed'
 import type { ClientOpsRecord, FundingApplication, HirePlan, SalesStage } from '../../types/clientOps'
 import { openPlans, planEnd, planStart, planTitle } from '../hirePlan'
@@ -476,6 +479,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'cert') return certResult(ask, live, today)
   if (ask.key === 'keep') return keepResult(ask, live, today)
   if (ask.key === 'handed') return handedResult(ask, live, today)
+  if (ask.key === 'near') return nearResult(ask, live, today, journal ?? null)
   if (ask.key === 'care' && ask.care === 'loose') {
     if (!journal) return { kind: 'client-list', ok: false, title: '업무 일기를 읽지 못해 지금은 알 수 없어요 — 잠시 뒤 다시 물어봐 주세요', heard: [ask.heard], rows: [], links: [], aiText: '' }
     // 지난주 월요일부터 오늘까지 — 화면의 [지난주] · [이번 주] 를 합친 것
@@ -659,6 +663,60 @@ function docQueryResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: s
 
 /** D-1110 곧 다시 신청할 인증 · 내야 할 연차료 — 보낼 안내 · 일정과 같은 날(keepRights). 여섯 달 안의 것을 가까운 차례로 */
 /** D-1120 전문가에게 넘긴 일 — 아직 기다리는 것만 · 오래 소식이 없는 것부터 */
+/**
+ * D-1121 가는 김에 들를 곳 — 약속 나서기 창과 같은 함수. 지역을 말했으면 그 시 · 군 · 구, 업체를 말했으면 그 업체가 있는 곳,
+ * 날만 말했거나 아무것도 말하지 않았으면 그날(가장 가까운) 방문 약속이 있는 곳.
+ */
+function nearResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string, journal: readonly JournalEntry[] | null): CommandResult {
+  const none = (title: string, notes: string[] = []): CommandResult => ({ kind: 'client-list', ok: false, title, heard: [ask.heard], rows: [], notes, links: [{ label: '고객 관리 열기', path: '/ops/clients' }], aiText: '' })
+  const visits = live.filter((r) => !r.archivedAt && goKindOf(r.nextAction) === 'visit' && r.nextActionDueDate >= today && (!ask.nearDay || r.nextActionDueDate === ask.nearDay)).sort((a, b) => a.nextActionDueDate.localeCompare(b.nextActionDueDate))
+  const placeOfVisit = (r: ClientOpsRecord): Area | null => areaOf(placeOf(r).text) ?? areaOf(r.businessAddress)
+  let area: Area | null = null
+  let day = ask.nearDay || ''
+  let skip: string[] = []
+  const said = (ask.nearPlace ?? '').trim()
+  if (ask.nearClient) {
+    const r = live.find((c) => c.id === ask.nearClient)
+    if (!r) return none('그 업체를 찾지 못했어요')
+    const v = visits.find((x) => x.id === r.id)
+    area = v ? placeOfVisit(v) : areaOf(r.businessAddress)
+    day = day || v?.nextActionDueDate || today
+    skip = [r.id]
+    if (!area) return none(`${r.companyName} 주소에 시 · 군 · 구가 없어 근처를 찾지 못했어요`, ['업체 화면 › 회사 정보에 주소를 적어 두면 찾을 수 있어요'])
+  } else if (said) {
+    const [city, gu] = said.split(' ')
+    // 말한 이름과 같은 시 · 군 · 구에 있는 고객의 주소로 — '흥덕구' 처럼 구만 말해도
+    const hit = live.map((r) => areaOf(r.businessAddress)).find((a): a is Area => !!a && (a.city === city || a.gu === city || a.gu === `${city}구`) && (!gu || a.gu === gu))
+    if (!hit) return none(`${said} 쪽에 주소가 적힌 고객이 없어요`, ['업체 기록의 주소로만 찾아요'])
+    area = hit.city === city ? { wide: '', city: hit.city, gu: gu ?? '' } : hit
+    day = day || visits.find((v) => nearLevel(area, placeOfVisit(v)) > 0)?.nextActionDueDate || today
+  } else {
+    const v = visits.find((x) => placeOfVisit(x))
+    if (!v) return none(`${ask.nearDay ? '그날' : '앞으로'} 찾아가는 약속이 없어요`, ["'청주 가는 김에 들를 곳' 처럼 지역을 넣어 물어보셔도 돼요"])
+    area = placeOfVisit(v)
+    day = v.nextActionDueDate
+    skip = visits.filter((x) => x.nextActionDueDate === day).map((x) => x.id)
+  }
+  const list = nearStops(live, area, day, today, journal, skip)
+  const all = [...list.here, ...list.around]
+  const where = areaLabel(area as Area)
+  return {
+    kind: 'client-list',
+    ok: true,
+    title: all.length ? `${day > today ? `${md(day)} ` : ''}${where} 가는 김에 들를 곳 ${all.length}곳` : `${where} 쪽에 지금 들를 까닭이 있는 고객은 없어요`,
+    heard: [`${where} 가는 김에 들를 곳`],
+    rows: all.slice(0, MAX).map((s, i) => ({ label: s.record.companyName, value: `${areaLabel(s.area)} · ${s.whys[0].text}`, strong: i === 0 })),
+    notes: [
+      ...(all.length > MAX ? [`그 밖에 ${all.length - MAX}곳이 더 있어요`] : []),
+      '안 온 서류 · 반응 확인 · 안부 · 다시 연락할 때가 된 곳만 골랐어요',
+      ...(journal ? [] : ['업무 일기를 못 읽어 안부 · 다시 연락할 곳은 빼고 봤어요']),
+      ...(list.blind ? [`주소가 없어 보지 못한 곳이 ${list.blind}곳 있어요`] : []),
+    ],
+    links: all.length ? all.slice(0, 2).map((s) => ({ label: `${s.record.companyName} 열기`, path: `/ops/clients/${encodeURIComponent(s.record.id)}` })) : [{ label: '고객 관리 열기', path: '/ops/clients' }],
+    aiText: '',
+  }
+}
+
 function handedResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
   const rows = handedList(live, ask.role ?? null, today)
   const quiet = rows.filter((x) => x.quiet).length

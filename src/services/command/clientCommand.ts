@@ -48,6 +48,22 @@ export type ClientField = 'person' | 'phone' | 'biz' | 'corp' | 'work' | 'financ
 /** 그 업체가 왜 멈췄는지 묻는 말 — 말 끝까지 그 꼴일 때만 */
 const WHY_STOP = /(?:왜\s*(?:이렇게\s*)?(?:계약(?:이|을)?\s*)?(?:안|못)\s*(?:됐|된|했|한|하기로\s*했)(?:어|지|나|을까|대|는지|더라)(?:요)?|왜\s*(?:이탈|보류|멈췄|떠났)(?:했|됐|이)?(?:어|지|나|야|을까)?(?:요)?|계약(?:이|을)?\s*왜\s*(?:안|못)\s*(?:됐|했)(?:어|지|나|을까)(?:요)?|(?:이탈|보류|멈춘|계약\s*안\s*된|안\s*한)\s*(?:한\s*)?(?:까닭|이유)(?:이|가|은|는|를|을)?\s*(?:뭐야|뭐였어|뭐였지|뭐지|알려\s*줘|보여\s*줘)?)\s*[?.!~]*$/
 
+/** '왜' 앞에 있어도 되는 말 — 업체 이름 · 가리키는 말 · 계약 이야기 */
+const WHY_LEAD = /^(?:근데|그런데|그래서|결국|도대체|대체|혹시|아니|참|그때|지난번에?|저번에?|예전에?|처음에?|작년에?|전에|우리랑|나랑|저희랑|그|이|저|그거|그건|그게|거기|여기|업체|회사|고객|고객님|곳|계약|제안|견적|상담)(?:이|가|은|는|을|를|도|에서|랑)?$/
+/** 그 업체와의 계약이 멈춘 까닭을 묻는 말인가 — '○○ 특허 왜 안 됐어 · 입금 왜 안 됐어' 처럼 다른 일을 물은 것은 아니다 */
+function whyStopped(t: string, names: readonly string[]): boolean {
+  const at = WHY_STOP.exec(t)
+  if (!at) return false
+  return t
+    .slice(0, at.index)
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .every((w) => {
+      const bare = normName(w.replace(/(?:이|가|은|는|이랑|랑|하고|과|와|도|에서|쪽)$/, ''))
+      return WHY_LEAD.test(w) || (bare.length >= 2 && names.some((n) => n.includes(bare) || n.includes(normName(w))))
+    })
+}
+
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
   | { kind: 'info'; clientId: string; fields: ClientField[]; heard: string; /** D-1063 일이 어디까지 됐는지 물은 말 — 한눈에 한 장 맨 위에 업무 상태 */ progress?: true; /** D-830 업체 이름만 말한 것 — 찾기 · 다른 대화창은 가로채지 않는다(오늘 대화창 · AI 비서만 한 장) */ bare?: true; /** D-875 업무 진행을 물은 말(어느 업무인지 낱말을 찾는다) */ said?: string }
@@ -189,7 +205,7 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
     // D-941 '○○ 언제 계약했더라 · 대표 이름이 뭐였더라' — 기억을 더듬는 물음(들은 말이 아니다)
     (/(언제|얼마|누구|어디|뭐|몇)/.test(t) && /(?:했|였|었|았)더라\s*\??$/.test(t))
   // D-1118 '○○ 왜 계약이 안 됐지 · 이탈 이유 뭐야 · 보류 까닭 알려 줘' — 까닭을 묻는 조언 꼴보다 먼저
-  if (WHY_STOP.test(t)) return { kind: 'info', clientId, fields: ['why'], heard: `${name} 멈춘 까닭` }
+  if (whyStopped(t, [full, ...Object.entries(aliases).flatMap(([a, id]) => (id === clientId ? [normName(a)] : []))])) return { kind: 'info', clientId, fields: ['why'], heard: `${name} 멈춘 까닭` }
   if (NOT_ASK.test(t) || (HEARSAY.test(t) && !asksWhen)) return null
   // D-860 방법 · 시세를 묻는 조언('미수금 어떻게 받아 · 수수료는 보통 얼마 받아')과 다른 것을 요약해 달라는 말('오늘 회의 내용 요약해 줘')은 업체 한 줄이 아니다 — 대화로
   if (/(어떻게\s*(?:받|해야|하면|하지|할까|풀|정리|대응|답|올려|늘려|말해|말하)|보통\s*(?:얼마|어떻게|몇)|(?:받는|하는|내는)\s*(?:게|것이)\s*(?:좋|적당|맞)|(?:회의|미팅|통화|강의|영상|글|문서|내용|자료|대화)\s*(?:내용\s*)?(?:을|를|좀)?\s*(?:요약|정리))/.test(t)) return null

@@ -12,6 +12,7 @@ import type { JournalEntry } from '../types/bridge'
 import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
 import { LINK_SOURCE } from './marketing/mkPath'
+import { MISS_CALL_LOG } from './missed'
 import { OFFER_FOLLOW_KEY, offerSent } from './pitchState'
 import { MOVED_IN_TEXT } from './clientOpsActivity'
 import { moneyPlanOf } from './feeStatus'
@@ -163,7 +164,9 @@ export function salesLook(records: readonly ClientOpsRecord[], journal: readonly
     .map(({ r, on }) => {
       // 첫 인사 · 다시 연락을 보냄 · 미팅 기록 · 이야기하고 단계를 옮김 · 업체 기록에 남은 연락 · 업무 일기 — 가장 이른 것
       const sent = Object.entries(r.notices ?? {}).filter(([k]) => k.startsWith('hello:') || k.startsWith('again:')).map(([, at]) => dayOf(at))
-      const day = [...sent, ...talkDays(r), ...(isSigned(r) ? [dayOf(r.contract.signedAt)] : []), touch.get(r.id)?.first ?? ''].filter((d) => d >= on).sort()[0]
+      // 걸었는데 안 받으신 것도 연락한 것이다(업무 일기에 적은 것과 같게) · 제안을 드렸으면 그날
+      const tried = r.activity.filter((a) => a.text.startsWith(MISS_CALL_LOG)).map((a) => dayOf(a.at))
+      const day = [...sent, ...tried, offerOutOn(r), ...talkDays(r), ...(isSigned(r) ? [dayOf(r.contract.signedAt)] : []), touch.get(r.id)?.first ?? ''].filter((d) => d >= on).sort()[0]
       return day ? { record: r, days: between(on, day) } : null
     })
     .filter((x): x is { record: ClientOpsRecord; days: number } => !!x)

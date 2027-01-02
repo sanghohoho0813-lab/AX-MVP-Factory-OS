@@ -1,6 +1,7 @@
 /** D-1120 업무 카드의 한 줄 — 창(HandedSheet)은 열 때만 받는다 */
 import type { ClientOpsRecord, ExpertRole, ServiceKey } from '../../types/clientOps'
 import { EXPERTS, expertTo, handedState, openHanded, roleOfWork } from '../../services/handed'
+import { sayName } from '../../services/sayName'
 
 export interface HandedStart {
   role?: ExpertRole
@@ -9,6 +10,8 @@ export interface HandedStart {
   workKey?: ServiceKey
   /** 넘긴 날(말했을 때) */
   on?: string
+  /** 때를 말했는데 어느 날인지 모르겠다 — 넘긴 날 칸을 연다 */
+  askOn?: boolean
   /** '맡겼어' 라고 말해서 연 것 — 벌써 넘긴 일이라 [이미 넘겼어요] 가 먼저 */
   told?: boolean
 }
@@ -31,7 +34,7 @@ export function HandedLine({ record, serviceKey, name, today, closed, onOpen }: 
     )
   if (!role || closed) return null
   return (
-    <button type="button" onClick={() => onOpen('', { role, what: name, workKey: serviceKey })} data-testid="work-hand" className="tap t-sub inline-flex min-h-10 items-center self-start text-left font-semibold break-keep text-slate-700 hover:underline">
+    <button type="button" onClick={() => onOpen('', { role, what: sayName(name) || name, workKey: serviceKey })} data-testid="work-hand" className="tap t-sub inline-flex min-h-10 items-center self-start text-left font-semibold break-keep text-slate-700 hover:underline">
       {EXPERTS[role].label}에게 넘기기 — 누구에게 언제 넘겼는지 남아요 ›
     </button>
   )

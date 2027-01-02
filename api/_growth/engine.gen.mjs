@@ -1074,7 +1074,7 @@ var hn = (e, t) => [mn(e.when, t), e.count ? `${e.count}명` : ""].filter(Boolea
 	"patent",
 	"law",
 	"etc"
-], _n = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/, vn = (e) => typeof e == "string" && _n.test(e), yn = (e, t) => typeof e == "string" ? e.replace(/\s+/g, " ").trim().slice(0, t) : "";
+], _n = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/, vn = (e) => typeof e == "string" && _n.test(e) && (/* @__PURE__ */ new Date(`${e}T00:00:00Z`)).toISOString().slice(0, 10) === e, yn = (e, t) => typeof e == "string" ? e.replace(/\s+/g, " ").trim().slice(0, t) : "";
 function bn(e) {
 	if (e.length <= 40) return [...e];
 	let t = e.filter((e) => e.status === "open"), n = e.filter((e) => e.status !== "open").sort((e, t) => t.updatedAt.localeCompare(e.updatedAt)), r = new Set([...t, ...n.slice(0, Math.max(0, 40 - t.length))].map((e) => e.id));
@@ -1093,7 +1093,8 @@ function xn(e) {
 			return {
 				id: typeof n.id == "string" && n.id ? n.id.slice(0, 80) : `n${t}`,
 				on: n.on,
-				text: yn(n.text, 300)
+				text: yn(n.text, 300),
+				...vn(n.due) ? { due: n.due } : {}
 			};
 		}).filter((e) => vn(e.on) && !!e.text).sort((e, t) => t.on.localeCompare(e.on)).slice(0, 12), c = yn(e.phone, 30);
 		n.push({

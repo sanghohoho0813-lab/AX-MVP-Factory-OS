@@ -729,7 +729,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   useEffect(() => {
     if (!handedParam || !recordName) return
     const role = EXPERT_ROLES.find((r) => r === searchParams.get('hr'))
-    const start = handedParam === 'new' ? { ...(role ? { role, told: true } : {}), name: (searchParams.get('hn') ?? '').slice(0, 40), what: (searchParams.get('ht') ?? '').slice(0, 60), ...(/^20\d{2}-\d{2}-\d{2}$/.test(searchParams.get('hd') ?? '') ? { on: searchParams.get('hd') as string } : {}) } : undefined
+    const start = handedParam === 'new' ? { ...(role ? { role, told: true } : {}), name: (searchParams.get('hn') ?? '').slice(0, 40), what: (searchParams.get('ht') ?? '').slice(0, 60), ...(/^20\d{2}-\d{2}-\d{2}$/.test(searchParams.get('hd') ?? '') ? { on: searchParams.get('hd') as string } : searchParams.get('hd') === 'ask' ? { askOn: true } : {}) } : undefined
     setHandedOpen({ focus: handedParam === '1' || handedParam === 'new' ? '' : handedParam, start })
     setSearchParams(
       (cur) => {

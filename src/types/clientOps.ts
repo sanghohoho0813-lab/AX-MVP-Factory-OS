@@ -1034,7 +1034,7 @@ export interface HandedWork {
   /** 어디까지 됐는지 여쭌 날들(최근 것이 뒤) */
   asked?: string[]
   /** 들은 소식(최근 것이 앞) — 내 화면에만 */
-  news?: { id: string; on: string; text: string }[]
+  news?: { id: string; on: string; text: string; /** 이 소식에서 답 받는 날을 새로 정했을 때 그 날 — 답이 온 것이 아니라 날을 잡은 소식 */ due?: string }[]
   status: 'open' | 'done' | 'off'
   doneOn?: string
   at: string

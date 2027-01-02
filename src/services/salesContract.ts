@@ -283,6 +283,14 @@ export function contractCloseDraft(
   }
 }
 
+/** 끈 일의 업무를 뺀다 — 같은 업무를 쓰는 다른 '원하시면'('벤처인증' 과 '벤처인증 패키지')이 아직 켜져 있으면 그 일의 업무로 남긴다 */
+const worksWithout = (works: NonNullable<ContractCloseDraft['works']>, off: readonly string[], options: NonNullable<ContractCloseDraft['options']>): NonNullable<ContractCloseDraft['works']> =>
+  works.flatMap((w) => {
+    if (!w.opt || !off.includes(w.opt)) return [w]
+    const heir = options.find((o) => o.on && !off.includes(o.name) && workNameKey(o.name) === workNameKey(w.name))
+    return heir ? [{ ...w, opt: heir.name }] : []
+  })
+
 /**
  * D-1119 제안서의 '원하시면' 을 켜고 끈다 — 켜면 받을 돈 줄(절반씩 나눠 둔 계약이면 그 일도 절반씩)과 시작할 업무가 같이 들어간다.
  * 들어온 줄 · 업무에는 꼬리표(opt)를 달아 두고, 끄면 그 꼬리표가 달린 것만 뺀다 — 이름을 고쳤든 금액을 고쳤든 그 일의 돈만 정확히 빠진다
@@ -302,7 +310,7 @@ export function withOption(record: Pick<ClientOpsRecord, 'services'>, d: Contrac
       options,
       lines: left.length ? left : [{ label: '계약금', amount: null }],
       ...(d.whole ? { whole: drop(d.whole) } : {}),
-      ...(d.works ? { works: d.works.filter((w) => w.opt !== name) } : {}),
+      ...(d.works ? { works: worksWithout(d.works, [name], options) } : {}),
     }
   }
   const line: ContractCloseLine = { label: o.name, amount: o.fee ? o.fee * 10_000 : null, opt: name, ...(o.monthly ? { monthly: { id: newMonthlyId(), day: d.lines.find((l) => l.monthly?.day)?.monthly?.day ?? null } } : {}) }
@@ -319,7 +327,7 @@ export function withOption(record: Pick<ClientOpsRecord, 'services'>, d: Contrac
 export function dropLostOptions(d: ContractCloseDraft): ContractCloseDraft {
   const lost = (d.options ?? []).filter((o) => o.on && !d.lines.some((l) => l.opt === o.name)).map((o) => o.name)
   if (!lost.length) return d
-  return { ...d, options: d.options?.map((o) => (lost.includes(o.name) ? { ...o, on: false } : o)), ...(d.works ? { works: d.works.filter((w) => !w.opt || !lost.includes(w.opt)) } : {}) }
+  return { ...d, options: d.options?.map((o) => (lost.includes(o.name) ? { ...o, on: false } : o)), ...(d.works ? { works: worksWithout(d.works, lost, d.options ?? []) } : {}) }
 }
 
 /** '원하시면' 을 다시 여쭙지 않기로 한 답(업체 기록 decided) */
@@ -511,7 +519,7 @@ export function withContractClose(record: ClientOpsRecord, draft: ContractCloseD
     const proposal = withTaken(next.sales.proposal, d)
     // 켠 '원하시면' 만큼 예상 수임료도 — 계약을 되돌려 다시 열 때 처음 금액으로 돌아가지 않게
     const more = proposal.feeManwon - next.sales.proposal.feeManwon
-    next = { ...next, sales: { ...next.sales, proposal: { ...proposal, status: '계약 완료', at: localDateOf(at) }, ...(more > 0 && proposal.feeManwon > 0 ? { expectedFee: proposal.feeManwon * 10_000 } : {}) } }
+    next = { ...next, sales: { ...next.sales, proposal: { ...proposal, status: '계약 완료', at: localDateOf(at) }, ...(more > 0 && proposal.feeManwon > 0 ? { expectedFee: (next.sales.expectedFee || next.sales.proposal.feeManwon * 10_000) + more * 10_000 } : {}) } }
   }
   // D-1113 '앞으로 1년' 은 매달 받는 일을 그대로 계약했을 때만 약속이다 · 되돌리거나 끝낸 계약의 약속은 새 계약에서 되살아나지 않는다
   const fresh = contractStageOf(record.status) !== 'signed' || record.sales?.stage === 'lost'

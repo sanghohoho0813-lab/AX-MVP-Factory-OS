@@ -27,11 +27,14 @@ export function handedAsk(text: string): { role: ExpertRole | null } | null {
   return LIST_TAIL.test(t.slice(at)) ? { role: roleIn(t) } : null
 }
 
-const GAVE = /(?:넘겼|맡겼|의뢰했|의뢰\s*드렸|부탁했|부탁\s*드렸)(?:어요?|지|음|다|습니다|네|거든요?)?\s*[.!~]*$|(?:넘긴|맡긴|의뢰한|부탁한)\s*(?:걸로|것으로|거로)\s*(?:좀\s*)?(?:적어|기록해|남겨)\s*(?:줘|주세요|둬|놔)?\s*[.!~]*$|(?:넘겨|맡겨|의뢰해)\s*(?:줘|주세요)\s*[.!~]*$/
+const GAVE = /(?:넘겼|맡겼|맡겨\s*(?:놨|뒀|두었|놓았)|의뢰했|의뢰\s*드렸|부탁했|부탁\s*드렸)(?:어요?|지|음|다|습니다|네|거든요?)?\s*[.!~]*$|(?:넘긴|맡긴|의뢰한|부탁한)\s*(?:걸로|것으로|거로)\s*(?:좀\s*)?(?:적어|기록해|남겨)\s*(?:줘|주세요|둬|놔)?\s*[.!~]*$|(?:넘겨|맡겨|의뢰해)\s*(?:줘|주세요)\s*[.!~]*$/
 const SURNAME = /^[김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국은편용][가-힣]{2}$/
 const NOT_NAME = /(?:금|료|비|서|권|법|건|일|원|청구|신고|등기|출원|계약|검토|변경|업무|회사|대표|대표님|이번|지난|하고|해서|공제|감면|설립|사업|을|를|는)$/
 const isName = (w: string): boolean => SURNAME.test(w) && !NOT_NAME.test(w)
-const WHEN = /(?:오늘|어제|그저께|그제|엊그제|방금|아까|지난\s*주|저번\s*주|지난\s*달|(?:지난|저번)\s*[월화수목금토일]요일|[월화수목금토일]요일|\d{1,2}월\s*\d{1,2}일|\d{1,2}일)(?:에|날)?/g
+const WHEN = /(?:(?:오늘|어제|그저께|그제|엊그제)\s*(?:아침|점심|오전|오후|저녁|밤|새벽)?|방금|아까|(?:지난|저번)\s*(?:주|달)(?:\s*[월화수목금토일]요일)?|(?:지난|저번)\s*[월화수목금토일]요일|[월화수목금토일]요일|\d{1,2}월\s*\d{1,2}일|(?:\d{1,2}\s*일|\d{1,2}\s*주|일주일|이틀|사흘|나흘|열흘|한\s*달|며칠)\s*전|\d{1,2}일)(?:에|날)?(?=\s|$)/g
+
+/** 건넨 물건 · 부탁한 한마디 — 일을 맡긴 것이 아니다(적어 둔 할 일을 끝낸 말일 수 있어 하던 대로 둔다) */
+const HANDED_THING = /(?:서류|자료|파일|사본|명함|연락처|증명서?|증명원|등록증|명부|제표|대장|명세서?|계산서|영수증|내역서?|계약서|인감|도장|인증서|비밀\s*번호|비번|잔금|계약금|수수료|견적서?|회의|미팅|상담|통화|전화|답변?|회신|연락|확인)(?:들)?$/
 
 export interface HandedSaid {
   role: ExpertRole
@@ -39,6 +42,8 @@ export interface HandedSaid {
   what: string
   /** 넘긴 날(말했을 때) */
   on: string
+  /** 때를 말했는데 어느 날인지 모르겠다('지난주에') — 창이 넘긴 날을 묻는다 */
+  askOn?: true
 }
 
 /** '○○ 특허 출원 변리사 김정훈한테 맡겼어' — 업체 이름은 부르는 쪽이 안다(`drop` 은 뺄 낱말) */
@@ -50,6 +55,8 @@ export function handedSaid(text: string, drop: readonly string[], today: string)
   const role = roleIn(who[0])
   if (!role) return null
   const name = who[2] && !NOT_NAME.test(who[2]) ? who[2] : who[1] && isName(who[1]) ? who[1] : ''
+  // '한솔테크가 · 대표님이 직접 세무사한테 맡겼어' 는 내가 넘긴 일이 아니다
+  if (/(?:대표님?|사장님?|고객님?|업체|거기|그쪽|회사)(?:이|가|께서|에서|쪽에서)(?=\s)/.test(t) || drop.some((d) => d.trim().length >= 2 && new RegExp(`${d.replace(/\(주\)|㈜|주식회사/g, '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:이|가|에서|께서)(?=\\s)`).test(t))) return null
   const gone = new Set(drop.flatMap((d) => d.replace(/\(주\)|㈜|주식회사/g, ' ').split(/\s+/)).filter(Boolean))
   const rest = `${t.slice(0, who.index)} ${who[1] && who[1] !== name ? who[1] : ''} ${t.slice(who.index + who[0].length)}`
     .replace(GAVE, ' ')
@@ -59,12 +66,16 @@ export function handedSaid(text: string, drop: readonly string[], today: string)
     .join(' ')
   const what = rest
     .replace(/(?:을|를)(?=\s|$)/g, '')
-    .replace(/(?:^|\s)(?:그|이|저|좀|건|일|업무|관련|관련해서|내가|제가|우리가|지금|이미|벌써|다)(?=\s|$)/g, ' ')
+    .replace(/(?:^|\s)(?:그|이|저|좀|건|일|업무|관련|관련해서|내가|제가|우리가|우리|저희|아는|잘|지금|이미|벌써|다|또|직접)(?=\s|$)/g, ' ')
+    .replace(/(?:\s*(?:좀\s*)?(?:해|봐|검토해|진행해|처리해|맡아)?\s*(?:달라고|주라고|보라고|하라고))$/, '')
+    .replace(/(?<=[가-힣]{2})도$/, '')
     .replace(/\s*(?:건|업무)$/, '')
     .replace(/\s+/g, ' ')
     .trim()
   const on = pastDateOf(t, today)?.date ?? ''
+  const when = !on && new RegExp(WHEN.source).test(t) && !/오늘|방금|아까/.test(t) ? ({ askOn: true } as const) : {}
   // 서류 · 자료를 건넨 것은 일을 맡긴 것이 아니다 — 하던 대로(적어 둔 할 일 끝내기)
-  if (!what || /^(?:서류|자료|파일|명함|연락처|사본)(?:들)?$|(?:서류|자료|파일|증명서?|등록증|명부|제표|통장\s*사본)$/.test(what)) return what ? null : { role, name, what: '', on }
-  return { role, name, what: what.slice(0, 60), on }
+  if (!what) return { role, name, what: '', on, ...when }
+  if (HANDED_THING.test(what)) return null
+  return { role, name, what: what.slice(0, 60), on, ...when }
 }

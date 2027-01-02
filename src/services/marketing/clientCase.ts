@@ -47,7 +47,7 @@ export function consentDayText(c: CaseConsent | undefined): string {
 // ---------------------------------------------------------------- 이름을 가린 한 줄
 
 /** 사례에 쓰는 업체 칸 — 이것만 읽는다(매출 · 금액 · 서류 · 메모는 받지도 않는다) */
-export type CaseSource = Pick<ClientOpsRecord, 'businessAddress' | 'industry' | 'businessCategory' | 'businessItem' | 'employeeCount' | 'establishedAt'>
+export type CaseSource = Pick<ClientOpsRecord, 'businessAddress' | 'industry' | 'businessCategory' | 'businessItem' | 'employeeCount' | 'establishedAt'> & Partial<Pick<ClientOpsRecord, 'companyName' | 'representativeName' | 'contactName'>>
 
 export type CasePartKey = 'region' | 'industry' | 'size' | 'age'
 export const CASE_PART_LABEL: Record<CasePartKey, string> = { region: '지역', industry: '업종', size: '규모', age: '업력' }
@@ -128,15 +128,30 @@ export function ageBand(establishedAt: string, today: string): string {
   return '창업 15년 차 이후'
 }
 
-/** 업종 한마디 — 업종 칸 · 없으면 업태 · 종목. 괄호 · 숫자 · 긴 설명은 뺀다 */
-export function industryOf(record: Pick<CaseSource, 'industry' | 'businessCategory' | 'businessItem'>): string {
-  const raw = [record.industry, record.businessCategory, record.businessItem].map((v) => String(v ?? '').trim()).find(Boolean) ?? ''
-  const first = raw
-    .replace(/\([^)]*\)/g, ' ')
-    .split(/[,/·|\n]| 및 | 외 /)[0]
-    .replace(/[0-9]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+/** 업종 한마디 — 업종 칸 · 없으면 업태 · 종목. 괄호 · 숫자 · 긴 설명은 뺀다 · 그 칸에 같이 적힌 회사 이름 · 사람 이름 · 시군구도 뺀다 */
+export function industryOf(record: Pick<CaseSource, 'industry' | 'businessCategory' | 'businessItem' | 'companyName' | 'representativeName' | 'contactName'>): string {
+  const company = companyCore(record.companyName ?? '')
+  const people = [personCore(record.representativeName ?? ''), personCore(record.contactName ?? '')].filter((p) => p.length >= 2)
+  const clean = (value: string): string => {
+    let s = value
+      .replace(/\([^)]*\)/g, ' ')
+      .split(/[,/·|\n]| 및 | 외 /)[0]
+      .replace(/[0-9]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    // '한솔테크 정밀기계' — 회사 이름('디자인' 처럼 업종과 같은 흔한 낱말이면 그대로)
+    if (company.length >= 2 && !GENERIC.has(company)) s = s.replace(new RegExp(`(?:${CORP})?\\s*${[...company].map(esc).join('\\s*')}(?:\\s*(?:${CORP}))?`, 'gi'), ' ')
+    // '대표 김한솔 휴대폰 케이스' — 사람 이름과 그 직함
+    for (const p of people) s = s.replace(new RegExp(`(?:(?:${TITLES})\\s*)?(?<![가-힣])${esc(p)}(?:\\s*(?:${TITLES}))?(?![가-힣])`, 'g'), ' ')
+    let words = s.trim().split(/\s+/).filter(Boolean)
+    // '경기도 화성시 동탄 음식점' — 시 · 도로 시작하면 주소를 같이 적은 칸이다: 맨 끝 낱말만
+    if (words.length > 1 && (regionOf(words[0]) || /^[가-힣]{2,3}(?:시|군)$/.test(words[0]))) {
+      const rest = words.slice(1).filter((w) => !/^[가-힣]{1,4}(?:시|군|구|읍|면|동|리)$/.test(w))
+      words = rest.length < words.length - 1 ? rest.slice(-1) : rest
+    }
+    return words.join(' ')
+  }
+  const first = [record.industry, record.businessCategory, record.businessItem].map((v) => clean(String(v ?? ''))).find(Boolean) ?? ''
   return first.length > 14 ? first.slice(0, 14).trim() : first
 }
 

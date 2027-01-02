@@ -21,7 +21,7 @@ import type { KeepKind } from '../keepRights'
 import type { LookKey } from '../salesLook'
 import { SERVICES } from '../../content/clientOpsCatalog'
 
-export type ListKey = 'look' | 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep' | 'handed'
+export type ListKey = 'near' | 'look' | 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep' | 'handed'
 /** D-885 서류로 여러 업체 묻기 — 만료(지난 · 곧 · 이번 달 · 다음 달 · 다시 받아야) · 그 서류를 받은/없는 업체 · 서류를 다 받은 업체 */
 export type DocQuery = 'expired' | 'soon' | 'month' | 'nextMonth' | 'renew' | 'have' | 'lack' | 'allIn' | 'recent'
 /** D-887 받은 날로 서류 묻기의 기간 */
@@ -62,6 +62,10 @@ export interface ListAsk {
   keepKinds?: KeepKind[]
   /** key = keep — '인증 · 확인서' 라고만 했으면 서류함의 다른 인증 · 확인서도 */
   keepRest?: boolean
+  /** key = near — 가는 김에 들를 곳(D-1121): 말한 지역 · 말한 날 · 이름을 말한 업체 */
+  nearPlace?: string
+  nearDay?: string
+  nearClient?: string
   /** key = look — 영업 돌아보기의 기간(D-1118 · 짚은 기간이면 range) */
   look?: LookKey
   lookLabel?: string

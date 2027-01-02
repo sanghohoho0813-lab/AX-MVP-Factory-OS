@@ -20,7 +20,7 @@ import { rateCut } from './grants/rateCut'
 import { customFactValue, directorYearsOf } from './customerFacts'
 import { settleMonthOf } from './fiscalMonth'
 import { isAuditor, officerEndsWith, officerTermsOf } from './registryTax'
-import { expertCall, openHanded } from './handed'
+import { EXPERTS, answeredDue, openHanded } from './handed'
 import { planDates } from './hirePlan'
 import { keepDays } from './keepRights'
 import { promiseDate, promisedDays, yearText } from './offerYear'
@@ -283,15 +283,17 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
   }
 
   // D-1120 전문가가 답을 주기로 한 날
-  for (const h of openHanded(record)) {
-    if (!h.due) continue
+  for (const h of record.sales?.stage === 'lost' ? [] : openHanded(record)) {
+    // 답이 왔으면 지난 일로 남기지 않는다
+    if (!h.due || answeredDue(h)) continue
     out.push({
       id: `${record.id}:handed:${h.id}`,
       date: h.due,
       kind: 'task',
       clientId: record.id,
       clientName: name,
-      title: `${h.what} — ${expertCall(h)} 답 받는 날`,
+      // 일정은 AI 도우미에도 실린다 — 맡은 분 이름은 적지 않는다(누르면 그 줄에 있다)
+      title: `${h.what} — ${EXPERTS[h.role].label} 답 받는 날`,
       detail: '전문가에게 넘긴 일',
       serviceKey: null,
       done: false,
