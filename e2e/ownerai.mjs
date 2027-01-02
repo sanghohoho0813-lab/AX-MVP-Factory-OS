@@ -647,7 +647,7 @@ let caseId = ''
   const tabs = await page.locator('[role="tab"]').allInnerTexts()
   check('F 업체 상세: 탭 줄 그대로(AI 전략실은 더보기)', !tabs.some((t) => t.includes('AI 전략실')), tabs)
   await page.getByRole('button', { name: /더보기/ }).first().click()
-  await page.getByTestId('more-ai').click()
+  await page.getByTestId('client-open-ai').click()
   await page.getByTestId('client-ai-open').click()
   await page.getByTestId('case-workspace').waitFor()
   const linked = (await cases()).find((c) => c.clientId === 'cli_hansol')
@@ -670,7 +670,7 @@ let caseId = ''
   }, owner)
   await page.goto(`${BASE}/ops/clients/cli_wooil`, { waitUntil: 'networkidle' })
   await page.getByRole('button', { name: /더보기/ }).first().click()
-  await page.getByTestId('more-ai').click()
+  await page.getByTestId('client-open-ai').click()
   let askedLink = ''
   page.once('dialog', (d) => { askedLink = d.message(); void d.accept() })
   await page.getByTestId('client-ai-open').click()

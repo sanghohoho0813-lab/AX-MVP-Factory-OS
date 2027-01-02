@@ -606,6 +606,9 @@ try {
   await page.waitForTimeout(1800)
   const so = JSON.parse(sql(`select payload from public.operations_clients where id='cw-small'`))
   check('제안26 저장 — 켠 일도 계약한 일로 · 받을 돈 350만원', so.fees.length === 2 && so.fees.reduce((x, y) => x + y.amount, 0) === 3_500_000 && so.sales.proposal.status === '계약 완료' && so.sales.proposal.packages.join() === '고용지원금,벤처인증' && !so.sales.proposal.lines.some((l) => l.opt), { f: so.fees.map((x) => [x.label, x.amount]), p: so.sales.proposal })
+  // 다음 묶음(첫 주 · 옮겨 오기)은 빈 계정에서 시작한다
+  sql(`delete from public.ops_journal_entries where client_id='cw-small'`)
+  sql(`delete from public.operations_clients where id='cw-small'`)
   await ctx.close()
     // 390
     {
@@ -737,6 +740,7 @@ try {
     await page.keyboard.press('Escape')
     // 4. 보고 — 진행 상황 문구 · 성과 보고서
     await page.getByRole('button', { name: /^더보기/ }).first().click()
+    await T('more-tab-send').click()
     await T('more-status-report').click()
     await page.locator('[data-testid="news-sheet"][data-ym="now"][data-ready="1"]').waitFor()
     await T('news-next').click()
@@ -754,6 +758,7 @@ try {
     // 5. 다른 업체 — 계약한 일이 '시작 전' 으로 섞이지 않는다
     await go('/ops/clients/cw-renew')
     await page.getByRole('button', { name: /^더보기/ }).first().click()
+    await T('more-tab-send').click()
     await T('more-status-report').click()
     await page.waitForTimeout(900)
     await shot('w11-other')
@@ -1453,6 +1458,7 @@ try {
     await go('/ops/clients/cw-g6')
     const quiet = await T('client-now').count() ? await flat(T('client-now')) : ''
     await page.getByRole('button', { name: '더보기' }).first().click()
+    await T('more-tab-admin').click()
     await T('more-gather').click()
     await T('gather-find').fill('새봄')
     await page.waitForTimeout(400)

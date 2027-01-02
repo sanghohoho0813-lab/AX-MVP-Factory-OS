@@ -15,12 +15,13 @@ import { tableBirth, tableDate } from './clientBulkMore'
 import { tidyBizNo, tidyEmail } from './clientBulkPaste'
 import { scrubSecrets } from './clientBulkSecrets'
 import { withCustomField } from './clientOpsService'
+import { josa } from '../lib/josa'
 import { normalizeSpoken } from './command/spoken'
 import { customFactValue, readFact, usableFactValue, withFactValue } from './customerFacts'
 import { withHeardPlan } from './hirePlan'
 import { talkAnswers, type TalkAnswer } from './homeAsk/homeTalk'
 import { isMetro, readArea } from './regions'
-import { ARREARS_LABEL, LOAN_LABEL } from './saidArrears'
+import { ARREARS_LABEL, arrearsClauses, arrearsSaid, LOAN_LABEL } from './saidArrears'
 import { withScenarioAnswer } from './scenarioAnswers'
 
 export interface FactPick {
@@ -99,9 +100,17 @@ const UNIT: Record<string, number> = { 천만: 1e7, 천: 1e7, 백만: 1e6, 만: 
 const num = (s: string) => Number(s.replace(/,/g, ''))
 const unitOf = (s: string) => UNIT[s.replace(/\s/g, '')] ?? 0
 const wonOfMatch = (m: RegExpMatchArray): number => Math.round(m[1] ? num(m[1]) * 1e8 + (m[2] ? num(m[2]) * unitOf(m[3]) : 0) : m[4] ? num(m[4]) * unitOf(m[5]) : num(m[6]))
+/** '8천5백만원 · 1억2천5백만원 · 1억2500' → '8500만원 · 1억 2500만원' */
+const plainWon = (t: string): string =>
+  t
+    .replace(/(\d)\s*천\s*(\d)\s*백(?:\s*(\d)\s*십)?\s*만/g, (_a, c: string, b: string, s?: string) => `${Number(c) * 1000 + Number(b) * 100 + Number(s ?? 0) * 10}만`)
+    .replace(/억\s*(\d)\s*천\s*(\d)\s*백(?!\s*[만\d])/g, (_a, c: string, b: string) => `억 ${Number(c) * 1000 + Number(b) * 100}만`)
+    .replace(/억\s*([1-9]\d{2,3})(?=\s*(?:$|[,.\s)]|정도|쯤|이요|입니다|이에요|예요))(?!\s*(?:만|천|원))/g, '억 $1만')
 const YEARS = /(20\d{2})\s*년(?:도)?|(\d{2})\s*년(?:도)?|재작년|작년|지난\s*해|전년(?:도)?|올해/g
 const SALES_WORDS = '연|매출|매출액|매출은|연매출|연간|일년|1년|한해|일년에|부가세|별도|빼고|제외|제외하고|세전|했습니다|했어요|나왔습니다|나왔어요|올렸습니다|이고'
 /** 한 해 매출이 아닐 수 있는 말 */
+/** 금액 바로 앞뒤가 매출이 아닌 돈 */
+const NOT_SALES = /(?:부가(?:가치)?세|vat|세금|소득세|법인세|급여|인건비|비용|투자|자본금?|월세|임대료|계약금?)/i
 const NOT_YEAR = /월|매달|분기|반기|하루|일\s*매출|주\s*매출|이상|이하|미만|초과|넘|안\s*(?:돼|되|됩)|못\s*(?:돼|되|미)|억\s*대(?!출)|만\s*원?\s*대(?!출)|목표|예상|이익|수주|채권|대출|[~∼]|사이|늘었|늘어|줄었|줄어|모두\s*합|두\s*회사|개인|법인/
 
 const STREET = /^(?:[가-힣A-Za-z0-9·-]*(?:읍|면|동|리|로|길|가|시|군|구|도|번지|호|층|산단|공단|단지|빌딩|타워|센터|아파트|상가|밸리|파크|플라자|오피스텔|테크노\S*)|\d[\d-]*|산|지하|[A-Za-z]동)$/
@@ -109,13 +118,9 @@ const STREET = /^(?:[가-힣A-Za-z0-9·-]*(?:읍|면|동|리|로|길|가|시|군
 const WHAT_NOUN = /(?:제조|판매|가공|개발|시공|공사|운영|서비스|수리|임대|유통|도매|소매|도소매|생산|납품|무역|업|점|집|가게|장사|소|원|실|방|관|샵|숍|몰|센터|컨설팅|디자인|광고|농사|농장|양식|식품|의류|잡화|부품|기계|장비|IT|AI)$/i
 const NOT_WHAT = /말씀|만나|보냈|보내|드릴|참고|적었|적어|보세요|보시|위에|비밀|등록증|명함|물어|여쭤|왜|아시|전화|연락|드림|올림|보니/
 
-const TAX_NAMES = '세금|국세|지방세|부가세|소득세|종소세|종합소득세|법인세|원천세|재산세|보험|보험료|4대보험|4대보험료|국민연금|건강보험|건강보험료|고용보험|산재보험|연금|건보료'
-const TAX_NO = `${NO_WORDS}|${TAX_NAMES}|밀린|밀린적|밀린건|밀린거|밀린것|연체된적|체납된적|연체|연체된|체납|체납된|미납|미납된|적|적이|한번|한번도|번도|잘|제때|꼬박꼬박|정상|정상적으로|납부|냈습니다|냈어요|완납|완납했습니다|완납증명|완납증명서|나옵니다|나와요|조금|조금도|걸로|것으로`
-const TAX_YES = `${TAX_NAMES}|다|조금|좀|약간|있습니다|있어요|있음|있는데|밀렸습니다|밀렸어요|밀려|밀린|것|거|게|건|분납|분납중|분할|중|나눠|나눠서|내고|내는|못|냈습니다|냈어요|안|낸|남았습니다|남았어요|남아|연체|연체중|체납|체납중|미납|치|분|달|두|세|하고`
-const TAX_NONE_SIGN = /없|안\s*밀|밀리지\s*않|다\s*(?:냈|내고)|잘\s*내|제때|정상|완납/
-const TAX_YES_SIGN = /있|밀렸|밀려|못\s*(?:냈|내)|안\s*낸|분납|분할|나눠|남았|남아|\d\s*(?:만|개월|달|건)|연체|체납|미납/
-
 const LENDER = /중진공|소진공|소상공인|중소벤처|신보|기보|신용보증|기술보증|재단|[가-힣]{1,4}은행|농협|수협|신협|새마을|축협|카카오|토스|케이뱅크|캐피탈|저축|카드론|담보|정책자금|보증/
+const LENDERS = /중소벤처기업진흥공단|소상공인시장진흥공단|중진공|소진공|신용보증기금|기술보증기금|신용보증재단|지역신보|신보|기보|[가-힣]{1,4}은행|농협|수협|신협|새마을금고|축협|카카오뱅크|토스뱅크|케이뱅크|카카오|토스|캐피탈|저축은행/g
+const LOAN_YES = '정책자금|운전자금|시설자금|창업자금|창업기반|일반경영안정자금|대출|대출금|보증서|보증|담보|담보로|집|집담보|신용|신용대출|카드론|마이너스|마이너스통장|통장|에서|있습니다|있어요|있음|있고|있네요|쓰고|쓰는|쓰고있습니다|받은|받은거|받은것|받았습니다|받았어요|받았고|받아서|빌렸습니다|빌린|남았습니다|남았어요|남았고|남음|남아|잔액|원금|작년|작년에|재작년에|올해|그리고|원|거|것|쪽|쪽에'
 const LOAN_NO = `${NO_WORDS}|정책자금|보증서|보증|대출|대출금|은행|안|쓰고|쓰는|쓴|씁니다|써요|썼어요|썼습니다|받은|받았습니다`
 
 const CREDIT_WORDS = '신용점수|신용|점수|점|나이스|나이스지키미|nice|kcb|올크레딧|케이씨비|토스|토스에서|카카오|보니까|보니|조회|조회하니|나옵니다|나와요|나왔어요'
@@ -188,7 +193,7 @@ const READ: Record<FactAskKey, (t: string, today: string) => Read> = {
   },
   staff: (t0) => {
     const t = (/\d/.test(t0) ? t0 : normalizeSpoken(t0)).replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/[4사]\s*대\s*보험/g, ' 보험 ')
-    if (/없|혼자|^0\s*명?$|1인\s*(?:기업|사업자)|^무$/.test(t.trim()) && plainOnly(t.replace(/1인/, ' ').replace(/(^|\s)0\s*명?/, ' '), `${NO_WORDS}|혼자|혼자서|합니다|해요|하고|일합니다|있습니다|있어요|직원|한|명|명도|저|제가|대표|기업|사업자|가입된|보험|가입`)) return { value: '0명', show: '0명(대표님 혼자)' }
+    if (/없|혼자|^0\s*명?$|1인\s*(?:기업|사업자)|^무$|(?:저|나|대표|대표님)만|안\s*(?:쓰|써)/.test(t.trim()) && plainOnly(t.replace(/1인/, ' ').replace(/(^|\s)0\s*명?/, ' '), `${NO_WORDS}|혼자|혼자서|합니다|해요|하고|일합니다|있습니다|있어요|직원|직원도|직원없이|직원없음|한|명|명도|저|저만|나만|대표만|대표님만|저만요|제가|대표|기업|사업자|가입된|보험|가입|안|쓰고|쓰고있습니다|써요|씁니다`)) return { value: '0명', show: '0명(대표님 혼자)' }
     const ns = [...t.matchAll(/\d+/g)].map((m) => Number(m[0]))
     if (!ns.length) return /없|혼자/.test(t) ? unread('없다는 말씀 뒤에 다른 이야기가 있어요') : unread('몇 명인지 읽지 못했어요')
     if (/없|혼자/.test(t)) return unread('없다는 말씀과 숫자가 같이 있어요 — 4대보험에 든 분만 몇 명인지 적어 주세요')
@@ -199,12 +204,14 @@ const READ: Record<FactAskKey, (t: string, today: string) => Read> = {
     const unit = /\d\s*(?:명|분|인|사람)/.test(t)
     if (n > 9999 || (!unit && !/^\D*\d+\D*$/.test(t)) || /\d\s*(?:억|만|천|원|%|년|월|일|개월|살|세|점)/.test(t)) return unread('몇 명인지 읽지 못했어요')
     if (SELF.test(t)) return n > 0 ? { value: `${n - 1}명`, sure: false, note: `대표님까지 ${n}명이라고 하셔서 한 분을 뺐어요` } : unread('몇 명인지 읽지 못했어요')
+    // '모두 포함해서 5명 · 저희 포함 6명' — 대표님까지 센 수일 수 있다
+    if (/포함|합쳐|합해/.test(t.replace(/외국인\s*(?:도|까지)?\s*포함(?:해서|하여)?/g, ' '))) return { value: `${n}명`, sure: false, note: '대표님까지 센 수인지 봐 주세요' }
     if (!unit && n >= 300) return { value: `${n}명`, sure: false, note: '단위가 없어요 — 직원 수가 맞는지 봐 주세요' }
     if (plainOnly(t.replace(LESS, ' ').replace(/(?:대표(?:이사|님|자)?|저|알바|일용직?)\s*제외/, ' ').replace(/\d+\s*(?:명|분|인|사람)?/, ' '), STAFF_WORDS)) return { value: `${n}명` }
     return unit ? { value: `${n}명`, sure: false, note: /알바|아르바이트|프리랜서|일용|외주|파견|계약직|가족|아내|와이프|남편/.test(t) ? '4대보험에 든 분만 센 것인지 봐 주세요' : `${MORE} — 4대보험에 든 직원 수가 맞는지 봐 주세요` } : unread('몇 명인지 읽지 못했어요')
   },
   sales: (t0, today) => {
-    const t = (/\d/.test(t0) ? t0 : normalizeSpoken(t0)).replace(/수출\s*포함/g, ' ')
+    const t = plainWon((/\d/.test(t0) ? t0 : normalizeSpoken(t0)).replace(/수출\s*포함/g, ' '))
     const last = year(today) - 1
     const money = [...t.matchAll(MONEY)].map((m) => ({ at: m.index, won: wonOfMatch(m) }))
     if (!money.length) return /없|시작했|개업/.test(t) ? unread('매출이 없다고 하셨어요 — 메모에 남겨요') : unread('얼마인지 읽지 못했어요 — 억 · 만 단위로 적어 주세요')
@@ -212,6 +219,7 @@ const READ: Record<FactAskKey, (t: string, today: string) => Read> = {
     const rest = t.replace(MONEY, ' ').replace(YEARS, ' ')
     if (/\d/.test(rest.replace(/1년/g, ' '))) return unread('금액이 또렷하지 않아요 — 억 · 만 단위로 적어 주세요')
     if (NOT_YEAR.test(rest) || NOT_YEAR.test(t.replace(YEARS, ' '))) return unread('한 해 매출이 얼마인지 또렷하지 않아요 — 여쭤봐 주세요')
+    if (NOT_SALES.test(rest.replace(/(?:부가(?:가치)?세|vat)\s*(?:는|은|를|을)?\s*(?:별도|포함|빼고|제외|뺀|미포함)/gi, ' '))) return unread('매출이 아니라 다른 돈 같아요 — 한 해 매출이 얼마인지 여쭤봐 주세요')
     let hit: { won: number; y: number } | null = null
     if (money.length === 1 && new Set(ys.map((x) => x.y)).size <= 1) hit = { won: money[0].won, y: ys[0]?.y ?? last }
     else if (money.length === ys.length && money.every((m, i) => ys[i].at < m.at && (i === 0 || ys[i].at > money[i - 1].at))) {
@@ -242,31 +250,37 @@ const READ: Record<FactAskKey, (t: string, today: string) => Read> = {
     if (!(m >= 1 && m <= 12)) return unread(hits.length > 1 ? '달이 둘이에요 — 결산하시는 달만 적어 주세요' : '몇 월인지 읽지 못했어요')
     return plainOnly(t.replace(hits[0]?.[0] ?? String(m), ' '), '결산|결산월|결산일|결산달|결산법인|마감|매년|보통|일반|일반적인|일반적으로|법인|회계연도|말|말일') ? { value: `${m}월` } : { value: `${m}월`, sure: false, note: '신고하시는 달이 아니라 결산하시는 달인지 봐 주세요' }
   },
-  tax: (t0, today) => {
-    const t = t0.replace(/(?:내고|알고|납부\s*(?:중|하고))\s*(?:있(?:습니다|어요|고요?)?|이?에요|입니다)?/g, (m) => (/알고/.test(m) ? ' ' : /납부/.test(m) ? ' 납부 ' : ' 내고있음 '))
-    const calm = t.replace(/안\s*밀(?:렸(?:습니다|어요)|려|리고)?|밀리지\s*않(?:았(?:습니다|어요)|습니다|아요)/g, ' 안밀 ')
-    const none = TAX_NONE_SIGN.test(t) || /안밀/.test(calm)
-    const owes = TAX_YES_SIGN.test(calm.replace(/(?:연체|체납|미납|밀린)(?:된|된\s*적|적|\s*적)?(?:은|는|이|도)?\s*(?:것|거|건|게)?\s*(?:은|는|이|도)?\s*(?:전혀|하나도|한\s*번도)?\s*없[가-힣]*/g, ' 없음 ').replace(/내고있음/g, ' '))
+  // 마디마다 '무엇이 밀렸나 · 냈나' 를 아는 꼴로 읽는다(`saidArrears.ts` — 정책자금 판정이 칸을 읽을 때와 같은 읽기). 한 마디라도 모르면 꺼 둔다
+  tax: (t, today) => {
     const no = { value: `없다고 하심(${md(today)})`, show: '없다고 하심' }
-    const said = trimTail(t0).replace(/^(?:있(?:습니다|어요|음)?)$/, '').slice(0, 80)
+    const said = trimTail(t).replace(/^(?:있(?:습니다|어요|음)?)$/, '').slice(0, 80)
     const yes = { value: `있다고 하심(${md(today)})${said ? ` — ${said}` : ''}`, show: '있다고 하심' }
-    if (none && !owes && !/만(?:요|이|\s|$)/.test(t) && plainOnly(calm, `${TAX_NO}|안밀|내고있음`)) return no
-    if (/있었|이었|예전|작년|재작년|지난해|년\s*전|끝났|정리|했었|정도\s*전/.test(t)) return none && !owes ? { ...no, sure: false, note: '지금은 없으신지 봐 주세요' } : unread('예전 이야기 같아요 — 지금도 밀려 있는지 여쭤봐 주세요')
-    if (owes && !none && !/^(?:아니|아뇨)/.test(t) && plainOnly(calm.replace(/\d[\d,]*\s*(?:천만|백만|억|만|천|개월|달|건)?\s*원?/g, ' '), `${TAX_YES}|내고있음`)) return /세|보험|연금|건보|있|밀|못|안\s*낸|분|나눠/.test(t) ? yes : { ...yes, sure: false }
-    if (owes) return { ...yes, sure: false, note: none || /^(?:아니|아뇨)/.test(t) ? '있다는 말씀과 없다는 말씀이 같이 있어요 — 무엇이 밀렸는지 봐 주세요' : '지금 밀려 있다는 말씀인지 봐 주세요' }
-    if (none) return { ...no, sure: false, note: `${MORE} — 밀린 것이 없으신지 봐 주세요` }
+    const talk = arrearsSaid(t)
+    if (talk.state === 'clear') return no
+    if (talk.state === 'owe') return /^(?:아니|아뇨)/.test(t) ? { ...yes, sure: false, note: '있다는 말씀과 없다는 말씀이 같이 있어요 — 무엇이 밀렸는지 봐 주세요' } : yes
+    if (talk.half) return { ...no, sure: false, note: `밀린 ${josa(talk.half, '은/는')} 없으신지도 봐 주세요` }
+    const list = arrearsClauses(t)
+    const clear = list.some((c) => c.state === 'clear')
+    const owes = list.some((c) => c.state === 'owe' || c.state === 'except') || /밀렸|밀려|못\s*(?:냈|내)|안\s*낸|분납|분할|나눠|남았|연체|체납|미납|\d\s*(?:만|개월|달|건)|조금|아직|거의|일부/.test(t)
+    if (/있었|이었|예전|작년|재작년|지난해|년\s*전|끝났|정리|했었|정도\s*전|밀렸던/.test(t)) return clear ? { ...no, sure: false, note: '지금은 없으신지 봐 주세요' } : unread('예전 이야기 같아요 — 지금도 밀려 있는지 여쭤봐 주세요')
+    if (/증명|보험이\s*없|가입/.test(t) && !clear) return unread('밀린 것이 있는지 없는지 읽지 못했어요')
+    if (owes) return { ...yes, sure: false, note: clear || /없|^(?:아니|아뇨)/.test(t) ? '있다는 말씀과 없다는 말씀이 같이 있어요 — 무엇이 밀렸는지 봐 주세요' : '지금 밀려 있다는 말씀인지 봐 주세요' }
+    if (clear || /없/.test(t)) return { ...no, sure: false, note: `${MORE} — 밀린 것이 없으신지 봐 주세요` }
     return unread('있는지 없는지 읽지 못했어요')
   },
+  // 켜 두는 것은 '어디서 얼마' 만 적은 답 — '받고 싶어요 · 접수했어요 · 친구가 …' 처럼 모르는 말이 섞이면 꺼 둔다
   loan: (t, today) => {
     const none = /없|안\s*(?:쓰|써|썼|받)|^(?:아니|아뇨)|^무$/.test(t)
     const no = { value: `없다고 하심(${md(today)})`, show: '없다고 하심' }
-    if (none && !/\d/.test(t) && plainOnly(t, LOAN_NO)) return no
-    const v = trimTail(t).replace(/\s+(?:있습니다|있어요|있음)$/, '').slice(0, 120)
+    // '정책자금은 없어요' 는 은행 대출 이야기가 빠졌다
+    if (none && !/\d/.test(t) && plainOnly(t, LOAN_NO)) return /(?:정책자금|은행|보증서?|은행\s*대출)(?:은|는)\s/.test(t) ? { ...no, sure: false, note: '정책자금 · 은행 대출 둘 다 없으신지 봐 주세요' } : no
+    const v = trimTail(t).replace(/\s*(?:(?:쓰고|남아|받아(?:서)?\s*쓰고|받고|이용\s*하고)\s*)?(?:있습니다|있어요|있음|있네요)$/, '').slice(0, 120)
     const who = LENDER.test(t)
-    const much = /\d[\d,.]*\s*(?:억|천|백|만)/.test(t)
+    const much = new RegExp(MONEY.source).test(t) || /\d\s*(?:억|천|백|만)/.test(t)
     const read = { value: `${v}(${md(today)})`, show: v }
     if (/물어|말씀|비밀|왜|신청|예정|알아/.test(t) && !(who && much)) return none && /^(?:아니|아뇨|없)/.test(t) ? { ...no, sure: false, note: `${MORE} — 쓰고 계신 것이 없는지 봐 주세요` } : unread('어느 기관에서 얼마인지까지 여쭤봐 주세요')
-    if (who && much && !none && !/갚|상환|완납|예전|끝|거절|부결|떨어|신청|예정/.test(t)) return read
+    const rest = t.replace(MONEY, ' ').replace(/\d+\s*(?:억|천|백|만)(?:\s*원)?/g, ' ').replace(LENDERS, ' ').replace(/20\d{2}\s*년(?:도)?(?:에)?/g, ' ')
+    if (who && much && !none && !/\d/.test(rest) && plainOnly(rest, LOAN_YES)) return read
     return who || much ? { ...read, sure: false, note: '지금 쓰고 계신 것인지 · 얼마인지 봐 주세요' } : unread('어느 기관에서 얼마인지까지 여쭤봐 주세요')
   },
   credit: (t) => {
@@ -368,12 +382,23 @@ function plainHeads(lines: readonly string[], count: number): readonly string[] 
   }
   return lines
 }
+/** '7, 8번은 없습니다 · 7~10 없음' — 여러 번호에 없다고 한 번에 답한 줄을 번호마다 한 줄로 */
+function manyNo(line: string, count: number): string[] {
+  const m = /^\s*((?:\d{1,2}\s*번?\s*(?:[,·/~∼-]|이?랑|하고|와|과)?\s*)+)(?:은|는|도|다|모두|전부|둘\s*다|\s)*((?:없|해당\s*없|아니)[가-힣]*\s*[.!]*)$/.exec(line)
+  if (!m) return [line]
+  const ns: number[] = []
+  for (const x of m[1].matchAll(/(\d{1,2})\s*번?\s*[~∼-]\s*(\d{1,2})|(\d{1,2})/g)) {
+    if (x[3]) ns.push(Number(x[3]))
+    else for (let n = Number(x[1]); n <= Number(x[2]); n += 1) ns.push(n)
+  }
+  return ns.length >= 2 && ns.every((n, i) => n >= 1 && n <= count && (i === 0 || n > ns[i - 1])) ? ns.map((n) => `${n}) ${m[2]}`) : [line]
+}
 const HEAD = /^\s*(?:\[[^\]]*\]\s*){0,2}(?:[①-⑭]|\(?\d{1,2}\s*(?:\)|번|\.(?!\d)|[:：]))\s*(.*)$/
 
 /** 답장 → 번호마다. 처음 보낸 번호 차례(asked.keys)로 읽는다 */
 export function readFactsReply(reply: string, asked: Pick<FactsAsked, 'keys'>, _record: ClientOpsRecord, today: string): FactsReply {
   const asks = asked.keys.map((key) => ({ key, text: askOf(key, today)?.say ?? key }))
-  const lines = plainHeads(scrubSecrets(reply ?? '').split(/\r?\n/), asks.length).flatMap((l) => rollOut(l, asks.length).split('\n'))
+  const lines = plainHeads(scrubSecrets(reply ?? '').split(/\r?\n/).flatMap((l) => manyNo(l, asks.length)), asks.length).flatMap((l) => rollOut(l, asks.length).split('\n'))
   // 마지막 번호에 답이 적혀 있으면 그 뒤의 번호 없는 줄은 답이 아니라 덧붙인 말이다('내일 전화 주세요 · 김한솔 드림 · 매출은 30억으로 고칠게요')
   const lastNo = lines.map((l) => HEAD.exec(l)).reduce((at, h, i) => (h ? i : at), -1)
   const bare = (x: string) => x.replace(/[\s?？.:→-]/g, '')

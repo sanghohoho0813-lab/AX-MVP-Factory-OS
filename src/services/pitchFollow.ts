@@ -135,6 +135,25 @@ export const offerHanded = (prev: SalesProposal | undefined, next: SalesProposal
   !prev || !(offerSent(prev.status) || prev.status === '보류') || !sameOffer(prev, next) || (next.status === '견적 전달' && prev.status !== '견적 전달')
 
 /**
+ * D-1124 견적서를 뽑았을 때의 반응 확인 — 제안서와 같은 할 일 한 줄.
+ * 확인 날을 기다리는 줄이 있으면 그대로 두고, 같은 제안을 이미 확인했으면 다시 묻지 않는다. 그 밖에는 3일 뒤로 한 줄(밀린 줄은 날을 옮긴다).
+ */
+export async function ensureQuoteFollow(a: { workspaceId: string | null; userId: string | null; clientId: string; today: string; names: readonly string[] }): Promise<PitchFollowResult> {
+  const mine = offerFollowText(a.names)
+  try {
+    const stay = await inLane(slotOf(a.workspaceId, a.clientId, OFFER_FOLLOW_KEY), async () => {
+      const rows = (await listJournalFor(a.workspaceId, a.clientId, OFFER_FOLLOW_KEY)).filter((e) => isPitchFollow(e, OFFER_FOLLOW_KEY) && e.clientId === a.clientId)
+      const open = rows.filter((e) => !e.completed)
+      return open.length ? open.some((e) => !!e.dueDate && e.dueDate >= a.today) : rows.some((e) => e.content === mine)
+    })
+    if (stay) return { kind: 'skipped' }
+  } catch {
+    return { kind: 'failed' }
+  }
+  return ensureFollowTodo({ workspaceId: a.workspaceId, userId: a.userId, clientId: a.clientId, key: OFFER_FOLLOW_KEY, day: a.today, content: (was) => offerFollowText(a.names, was) })
+}
+
+/**
  * D-1011 영업 관리에서 저장한 제안이 고객에게 나간 상태면 3일 뒤 '영업 제안 반응 확인' 할 일 한 줄(진단서 · 공고 안내와 같은 길).
  *  - '제안 전 · 제안서 작성 · 계약 완료 · 보류' 로 저장하면 넣지 않는다.
  *  - 새로 나간 것이 아니면(상태만 고침 · 그대로 다시 저장) 사람이 옮겨 둔 확인 날을 건드리지 않고 다시 묻지도 않는다 —

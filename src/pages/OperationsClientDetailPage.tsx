@@ -44,7 +44,7 @@ import {
   FileText,
   Sparkles,
 } from 'lucide-react'
-import { FileArchive, FlaskConical, FolderOpen, Handshake, HardDrive, Link2, ListChecks, ListTree, MessageCircleQuestion, PenLine, ReceiptText, ShieldCheck } from 'lucide-react'
+import { FileArchive, FlaskConical, FolderOpen, Handshake, HardDrive, Link2, ListChecks, ListTree, MessageCircleQuestion, PenLine, ReceiptText, ShieldCheck, ClipboardCheck, RefreshCcw, ChartColumn, MessageSquareText, ClipboardPaste, CalendarRange } from 'lucide-react'
 import { usePilotMarketingScreens } from '../config/pilotMarketing'
 import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard'
@@ -243,6 +243,7 @@ import type { BillKind } from '../services/billPaper'
 import { useAskFacts } from '../components/ops/useAskFacts'
 import { blankFactCount } from '../services/blankFacts'
 import { useOfferSheet } from '../components/sales/useOfferSheet'
+import { ClientMenuSheet } from '../components/ops/ClientMenuSheet'
 import { useMonthNews, useMonthNewsDue, useProgressDue } from '../components/ops/useMonthNews'
 import { NOW_YM, hasProgress, isNowNews } from '../services/monthNews'
 import { useRefer, useReferDue } from '../components/ops/useRefer'
@@ -265,7 +266,6 @@ import { ClientToolsCard } from '../components/ops/ClientToolsCard'
 import { toolsNeeding } from '../config/toolRegistry'
 import {
   Badge,
-  BottomSheet,
   Disclosure,
   Dot,
   MetricTile,
@@ -3318,415 +3318,196 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         />
       )}
 
+      {/* D-1125 [더보기] — 할 수 있는 일을 다섯 묶음으로(계약 전이면 제안 · 돈, 계약한 고객이면 보내기부터) */}
       {moreOpen && (
-        <BottomSheet title="이 업체에서 할 수 있는 것" onClose={() => setMoreOpen(false)}>
-          <div className="flex flex-col gap-4">
+        <ClientMenuSheet
+          first={contractStageOf(record.status) === 'pre' ? 'deal' : 'send'}
+          // D-295 · D-544 업체에서 바로 AI 전략실로(팀장에게는 없음)
+          onAi={!pilot && ownerAi !== 'no' && tab !== 'ai' ? () => setTab('ai') : undefined}
+          onClose={() => setMoreOpen(false)}
+          items={[
+            /* ── 보내기 ── */
+            {
+              key: 'doc-request',
+              tab: 'send',
+              label: '서류 요청 문구',
+              icon: <Send aria-hidden="true" className="size-4" />,
+              guide: 'fn-docs-request',
+              onSelect: () =>
+                setMessage({
+                  title: '서류 요청 문구',
+                  description: '지금 진행 중인 업무에 필요한데 아직 없는 서류만 골라 정리했습니다.',
+                  text: buildDocumentRequestMessage(record, today),
+                }),
+            },
+            // L-41 · D-652 업체 대표가 휴대폰으로 바로 올리는 링크
+            upl.state && {
+              key: 'upload-link',
+              tab: 'send',
+              label: '서류 올리기 링크 보내기',
+              note: upl.state.files.length ? `받은 서류 ${upl.state.files.length}` : '',
+              icon: <Link2 aria-hidden="true" className="size-4" />,
+              onSelect: () => setUplView(upl.state?.files.length ? 'inbox' : upl.state?.link ? 'ready' : 'make'),
+            },
+            // D-1054 '지금 어디까지 됐어요?' — 줄을 고르고 고쳐 보낸다(다음 할 일 · 내부 글은 꺼 둔 채)
+            newsEnabled && {
+              key: 'status-report',
+              tab: 'send',
+              label: '진행 상황 알리기',
+              icon: <ClipboardCopy aria-hidden="true" className="size-4" />,
+              guide: 'fn-progress-news',
+              onSelect: () => {
+                // D-1013 알릴 업무가 없으면 빈 창 대신 업무 탭으로
+                if (!hasProgress(record)) {
+                  setTab('work')
+                  showToast('아직 시작한 업무가 없어요 — 업무를 진행 중으로 바꾸면 보낼 글이 만들어져요.')
+                  return
+                }
+                openNews(record, NOW_YM)
+              },
+            },
+            // D-1021 그 달에 한 일 · 앞으로 할 일을 고객에게
+            newsEnabled && contractStageOf(record.status) !== 'pre' && {
+              key: 'month-news',
+              tab: 'send',
+              label: '이번 달 한 일 알리기',
+              icon: <ListChecks aria-hidden="true" className="size-4" />,
+              guide: 'fn-month-news',
+              onSelect: () => openNews(record),
+            },
+            // D-1123 아직 모르는 회사 정보를 번호로 한 번에 여쭙고, 답장을 붙여 넣으면 칸이 채워진다
+            askFacts.enabled && {
+              key: 'facts',
+              tab: 'send',
+              label: '회사 정보 여쭙기',
+              icon: <MessageCircleQuestion aria-hidden="true" className="size-4" />,
+              guide: 'fn-ask-facts',
+              onSelect: () => askFacts.open(latestRef.current ?? record),
+            },
+            // D-1023 부탁 글 + 그대로 전달할 글(내 상담 신청 주소)
+            referEnabled && contractStageOf(record.status) !== 'pre' && {
+              key: 'refer',
+              tab: 'send',
+              label: '소개 부탁',
+              icon: <UserPlus aria-hidden="true" className="size-4" />,
+              guide: 'fn-refer',
+              onSelect: () => openRefer(record),
+            },
+            // D-1058 후기 부탁 글 · 받은 후기 적기(어디까지 써도 되는지)
+            referEnabled && contractStageOf(record.status) !== 'pre' && {
+              key: 'review',
+              tab: 'send',
+              label: '후기 부탁 · 받은 후기',
+              note: record.reviews?.length ? String(record.reviews.length) : '',
+              icon: <MessageSquareQuote aria-hidden="true" className="size-4" />,
+              guide: 'fn-review',
+              onSelect: () => openRefer(record, 'review'),
+            },
 
-            {/* D-700 토스처럼 — 줄마다 두른 상자 대신 한 판 안의 칸막이 줄 목록 */}
-            <div className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white">
-              {/* D-295 업체에서 바로 AI 전략실로 — U4(D-544) 머리 단추에서 [더보기] 맨 위로(팀장에게는 없음) */}
-              {!pilot && ownerAi !== 'no' && tab !== 'ai' && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="client-open-ai"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    setTab('ai')
-                  }}
-                >
-                  <Sparkles aria-hidden="true" className="size-4 text-violet-600" />
-                  AI 전략실
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                className={MORE_ROW}
-                data-testid="more-doc-request"
-                data-guide="fn-docs-request"
-                onClick={() => {
-                  setMoreOpen(false)
-                  setMessage({
-                    title: '서류 요청 문구',
-                    description: '지금 진행 중인 업무에 필요한데 아직 없는 서류만 골라 정리했습니다.',
-                    text: buildDocumentRequestMessage(record, today),
-                  })
-                }}
-              >
-                <Send aria-hidden="true" className="size-4" />
-                서류 요청 문구
-              </Button>
-              {/* L-41 · D-652 업체 대표가 휴대폰으로 바로 올리는 링크 */}
-              {upl.state && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-upload-link"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    setUplView(upl.state?.files.length ? 'inbox' : upl.state?.link ? 'ready' : 'make')
-                  }}
-                >
-                  <Link2 aria-hidden="true" className="size-4" />
-                  서류 올리기 링크 보내기{upl.state.files.length ? ` · 받은 서류 ${upl.state.files.length}` : ''}
-                </Button>
-              )}
-              {/* D-1054 '지금 어디까지 됐어요?' — 줄을 고르고 고쳐 보낸다(다음 할 일 · 내부 글은 꺼 둔 채) */}
-              {newsEnabled && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-status-report"
-                  data-guide="fn-progress-news"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    // D-1013 알릴 업무가 없으면 빈 창 대신 업무 탭으로
-                    if (!hasProgress(record)) {
-                      setTab('work')
-                      showToast('아직 시작한 업무가 없어요 — 업무를 진행 중으로 바꾸면 보낼 글이 만들어져요.')
-                      return
-                    }
-                    openNews(record, NOW_YM)
-                  }}
-                >
-                  <ClipboardCopy aria-hidden="true" className="size-4" />
-                  진행 상황 알리기
-                </Button>
-              )}
-              {/* D-1021 그 달에 한 일 · 앞으로 할 일을 고객에게 — 줄을 고르고 고쳐 보낸다 */}
-              {newsEnabled && contractStageOf(record.status) !== 'pre' && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-month-news"
-                  data-guide="fn-month-news"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    openNews(record)
-                  }}
-                >
-                  <ListChecks aria-hidden="true" className="size-4" />
-                  이번 달 한 일 알리기
-                </Button>
-              )}
-              {/* D-1110 인증 · 확인서 · 특허가 언제 끝나는지 — 끊기기 전에 다시 신청하게 */}
-              {contractStageOf(record.status) !== 'pre' && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-keep"
-                  data-guide="fn-keep-rights"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    setKeepOpen(true)
-                  }}
-                >
-                  <ShieldCheck aria-hidden="true" className="size-4" />
-                  인증 · 특허 이어 가기
-                </Button>
-              )}
-              {/* D-1124 견적서 · 청구서 한 장 */}
-              <Button
-                variant="ghost"
-                className={MORE_ROW}
-                data-testid="more-bill"
-                data-guide="fn-bill"
-                onClick={() => {
-                  setMoreOpen(false)
-                  setBillOpen({})
-                }}
-              >
-                <ReceiptText aria-hidden="true" className="size-4" />
-                견적서 · 청구서
-              </Button>
-              {/* D-1123 아직 모르는 회사 정보를 번호로 한 번에 여쭙고, 답장을 붙여 넣으면 칸이 채워진다 */}
-              {askFacts.enabled && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-facts"
-                  data-guide="fn-ask-facts"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    askFacts.open(latestRef.current ?? record)
-                  }}
-                >
-                  <MessageCircleQuestion aria-hidden="true" className="size-4" />
-                  회사 정보 여쭙기
-                </Button>
-              )}
-              {/* D-1120 세무사 · 노무사 · 변리사 · 법무사께 넘긴 일 */}
-              <Button
-                variant="ghost"
-                className={MORE_ROW}
-                data-testid="more-handed"
-                data-guide="fn-handed"
-                onClick={() => {
-                  setMoreOpen(false)
-                  setHandedOpen({ focus: '' })
-                }}
-              >
-                <Handshake aria-hidden="true" className="size-4" />
-                전문가에게 넘긴 일{openHanded(record).length ? ` ${openHanded(record).length}` : ''}
-              </Button>
-              {/* D-1107 상담에서 들은 채용 · 정규직 전환 · 육아휴직 계획 — 뽑기 전에 챙기게 */}
-              {!customer && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-hire"
-                  data-guide="fn-hire-plan"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    setHireOpen({ focus: '' })
-                  }}
-                >
-                  <BriefcaseBusiness aria-hidden="true" className="size-4" />
-                  채용 계획 적기{openPlanCount(record) ? ` ${openPlanCount(record)}` : ''}
-                </Button>
-              )}
-              {/* D-1023 부탁 글 + 그대로 전달할 글(내 상담 신청 주소) */}
-              {referEnabled && contractStageOf(record.status) !== 'pre' && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-refer"
-                  data-guide="fn-refer"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    openRefer(record)
-                  }}
-                >
-                  <UserPlus aria-hidden="true" className="size-4" />
-                  소개 부탁
-                </Button>
-              )}
-              {/* D-1058 후기 부탁 글 · 받은 후기 적기(어디까지 써도 되는지) */}
-              {referEnabled && contractStageOf(record.status) !== 'pre' && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-review"
-                  data-guide="fn-review"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    openRefer(record, 'review')
-                  }}
-                >
-                  <MessageSquareQuote aria-hidden="true" className="size-4" />
-                  후기 부탁 · 받은 후기{record.reviews?.length ? ` ${record.reviews.length}` : ''}
-                </Button>
-              )}
-              {/* D-680 고객사 → 마케팅 — 이 업체를 고른 채로 스레드 쓰기의 사례 판이 열린다(이름을 가린 한 줄) */}
-              {caseWriteOpen && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-case"
-                  data-guide="fn-client-case"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    navigate(`/marketing/threads?case=${encodeURIComponent(record.id)}`)
-                  }}
-                >
-                  <PenLine aria-hidden="true" className="size-4" />
-                  이 업체 사례로 글 쓰기(이름 가림)
-                </Button>
-              )}
-              {/* D-680 사례 공개 허락 — 고객이 '글에 회사 이름을 써도 된다' 고 한 날을 적어 둔다 · 다시 누르면 취소 */}
-              {caseWriteOpen && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-case-consent"
-                  data-on={record.caseConsent ? '1' : '0'}
-                  onClick={() => {
-                    const on = !record.caseConsent
-                    const next = withActivity(withCaseConsent(record, on, today), 'profile', on ? '사례 공개 허락받음 — 공개 글에 회사 이름을 써도 됨' : '사례 공개 허락 취소 — 공개 글에 회사 이름을 쓰지 않음')
-                    setMoreOpen(false)
-                    void commit(next).then((ok) => ok && showToast(on ? '허락받은 날을 남겼어요 — 글에 이 회사 이름을 쓰면 허락받은 고객으로 보여요.' : '허락을 취소했어요 — 글에 이 회사 이름이 있으면 다시 짚어 드려요.'))
-                  }}
-                >
-                  <ShieldCheck aria-hidden="true" className="size-4" />
-                  {record.caseConsent ? `사례 공개 허락 취소(${consentDayText(record.caseConsent)} 받음)` : '사례 공개 허락받음으로 적기'}
-                </Button>
-              )}
-              {/* D-154: 고객 미팅 · 재계약 때 드리는 '함께 만든 성과' 한 장 */}
-              <Button
-                variant="ghost"
-                className={MORE_ROW}
-                data-testid="more-report"
-                onClick={() => {
-                  setMoreOpen(false)
-                  setReportOpen(true)
-                }}
-              >
-                <FileText aria-hidden="true" className="size-4" />
-                성과 보고서 한 장(인쇄 · PDF)
-              </Button>
-              {/* D-157: 업체 홈 더보기에서도 서류 한꺼번에 올리기(대표 요청) */}
-              <Button
-                variant="ghost"
-                className={MORE_ROW}
-                data-testid="more-upload"
-                onClick={() => {
-                  setMoreOpen(false)
-                  openUpload()
-                }}
-              >
-                <FileUp aria-hidden="true" className="size-4" />
-                서류 올리기(파일 · 폴더째)
-              </Button>
-              {/* D-549 SAFE-5 서류 원본 한 번에 — 칸 이름 그대로 압축 하나(정책자금 신청 서류만도) */}
-              {uploadable && originalItems(record).length > 0 && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-doc-originals"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    setOriginalsOpen(true)
-                  }}
-                >
-                  <FileArchive aria-hidden="true" className="size-4" />
-                  서류 원본 한 번에 내려받기(ZIP · {originalItems(record).length}개)
-                </Button>
-              )}
-              {/* D-129: 기본 탭 줄에서 뺀 두 영역 — 기능과 기록은 그대로, 여기서 연다 */}
-              {!pilot && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-consulting"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    setTab('consulting')
-                  }}
-                >
-                  <Workflow aria-hidden="true" className="size-4" />
-                  컨설팅 프로젝트(특허·MVP) 보기
-                </Button>
-              )}
-              {!pilot && ownerAi !== 'no' && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-ai"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    setTab('ai')
-                  }}
-                >
-                  <Sparkles aria-hidden="true" className="size-4" />
-                  AI 전략실(대표 전용)
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                className={MORE_ROW}
-                data-testid="more-funding"
-                onClick={() => {
-                  setMoreOpen(false)
-                  setTab('funding')
-                }}
-              >
-                <Landmark aria-hidden="true" className="size-4" />
-                자금 · 지원사업 보기{record.fundingApplications.length > 0 ? ` (${record.fundingApplications.length}건)` : ''}
-              </Button>
-              <Button
-                variant="ghost"
-                className={MORE_ROW}
-                onClick={() => {
-                  setMoreOpen(false)
-                  setImportOpen(true)
-                }}
-              >
-                <Upload aria-hidden="true" className="size-4" />
-                서류에서 회사 정보 불러오기
-              </Button>
-              {/* D-181: 고객 종류 옮기기 — 대표만(팀장 화면에는 없다). 기록은 그대로, 고객 관리에서 보이는 쪽만 바뀐다 */}
-              {!pilot && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-client-type"
-                  onClick={() => {
-                    const to = clientTypeOf(record) === 'consultant' ? 'sme' : 'consultant'
-                    const next = withActivity(withClientType(record, to), 'profile', `고객 종류 → ${CLIENT_TYPE_LABEL[to]}`)
-                    setMoreOpen(false)
-                    void commit(next).then((ok) => {
-                      if (!ok) return
-                      // 고객 관리로 돌아가면 옮긴 쪽이 보이게
-                      rememberClientTypeView(to)
-                      showToast(`${CLIENT_TYPE_LABEL[to]}으로 옮겼습니다. 고객 관리 › ${CLIENT_TYPE_LABEL[to]}에서 봅니다.`)
-                    })
-                  }}
-                >
-                  {clientTypeOf(record) === 'consultant' ? <Building2 aria-hidden="true" className="size-4" /> : <BriefcaseBusiness aria-hidden="true" className="size-4" />}
-                  {clientTypeOf(record) === 'consultant' ? '중소기업 고객으로 되돌리기' : '컨설턴트 고객으로 옮기기'}
-                </Button>
-              )}
-              {/* D-220: 임시등록 표시 지우기 — 기록은 그대로, 보통 고객 기록이 된다 */}
-              {record.provisional && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-clear-provisional"
-                  onClick={() => {
-                    const next = withActivity(withoutProvisional(record), 'profile', '임시등록 표시 지움 — 정식 고객 기록으로')
-                    setMoreOpen(false)
-                    void commit(next).then((ok) => ok && showToast('임시등록 표시를 지웠어요. 이제 보통 고객 기록이에요.'))
-                  }}
-                >
-                  <FlaskConical aria-hidden="true" className="size-4" />
-                  임시등록 표시 지우기(정식으로)
-                </Button>
-              )}
-              {/* D-1018 이름도 번호도 달라 저절로 못 찾은 같은 분 — 직접 골라 모은다 */}
-              {!record.archivedAt && !viewingPilot && peers.filter((c) => c.id !== record.id && !c.archivedAt).length > 0 && (
-                <Button
-                  variant="ghost"
-                  className={MORE_ROW}
-                  data-testid="more-gather"
-                  data-guide="fn-gather"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    setGather({ a: latestRef.current ?? record, others: peers.filter((c) => c.id !== record.id && !c.archivedAt).sort((x, y) => x.companyName.localeCompare(y.companyName, 'ko')), manual: true })
-                  }}
-                >
-                  <Users aria-hidden="true" className="size-4" />
-                  다른 기록과 모으기
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                className={MORE_ROW}
-                onClick={() => {
-                  const next = withArchived(record, record.archivedAt === null)
-                  setMoreOpen(false)
-                  // D-120: 저장이 된 뒤에 알린다(실패하면 commit 이 따로 알린다)
-                  void commit(next).then((ok) => {
-                    if (ok) showToast(next.archivedAt ? '보관 처리했습니다. 목록·경고에서 빠집니다.' : '보관을 해제했습니다.')
-                  })
-                }}
-              >
-                <Archive aria-hidden="true" className="size-4" />
-                {record.archivedAt ? '보관 해제' : '보관하기'}
-              </Button>
-              <Button
-                variant="danger"
-                className={`${MORE_ROW} border-0!`}
-                onClick={() => {
-                  setMoreOpen(false)
-                  setDeleteStep(1)
-                }}
-              >
-                <Trash2 aria-hidden="true" className="size-4" />
-                업체 삭제
-              </Button>
-            </div>
-          </div>
-        </BottomSheet>
+            /* ── 제안 · 돈 ── */
+            offerEnabled
+              ? { key: 'offer', tab: 'deal', label: '제안서 한 장', icon: <FileText aria-hidden="true" className="size-4" />, guide: 'fn-offer-sheet', onSelect: () => openOffer(latestRef.current ?? record) }
+              : !customer && { key: 'offer', tab: 'deal', label: '제안서(상품 · 제안)', icon: <FileText aria-hidden="true" className="size-4" />, onSelect: () => navigate(`/sales/proposal?client=${encodeURIComponent(record.id)}`) },
+            !customer && { key: 'diag', tab: 'deal', label: '맞춤 진단서', icon: <ClipboardCheck aria-hidden="true" className="size-4" />, onSelect: () => navigate(`/ops/clients/${encodeURIComponent(record.id)}?tab=smart&diag=1`) },
+            // D-1124 견적서 · 청구서 한 장
+            { key: 'bill', tab: 'deal', label: '견적서 · 청구서', icon: <ReceiptText aria-hidden="true" className="size-4" />, guide: 'fn-bill', onSelect: () => setBillOpen({}) },
+            contractStageOf(record.status) !== 'pre' && { key: 'renew', tab: 'deal', label: '재계약 제안서', icon: <RefreshCcw aria-hidden="true" className="size-4" />, guide: 'fn-renew-offer', onSelect: () => setRenewOpen(true) },
+            // D-154 고객 미팅 · 재계약 때 드리는 '함께 만든 성과' 한 장
+            { key: 'report', tab: 'deal', label: '성과 보고서 한 장', note: '인쇄 · PDF', icon: <FileText aria-hidden="true" className="size-4" />, onSelect: () => setReportOpen(true) },
+            { key: 'fin', tab: 'deal', label: '결산을 지난해와 비교', icon: <ChartColumn aria-hidden="true" className="size-4" />, guide: 'fn-fin-compare', onSelect: () => setFinOpen(true) },
+
+            /* ── 챙기기 ── */
+            { key: 'meeting', tab: 'care', label: '미팅 준비', icon: <Presentation aria-hidden="true" className="size-4" />, onSelect: () => navigate(`/sales/meeting?client=${encodeURIComponent(record.id)}`) },
+            !customer && { key: 'talk', tab: 'care', label: '말하기 대본', icon: <MessageSquareText aria-hidden="true" className="size-4" />, onSelect: () => navigate(`/ops/clients/${encodeURIComponent(record.id)}?tab=smart&talk=1`) },
+            kakao.enabled && { key: 'kakao', tab: 'care', label: '카톡 대화 붙여넣기', icon: <ClipboardPaste aria-hidden="true" className="size-4" />, guide: 'fn-kakao', onSelect: () => openKakao('', record.id) },
+            // D-1110 인증 · 확인서 · 특허가 언제 끝나는지 — 끊기기 전에 다시 신청하게
+            contractStageOf(record.status) !== 'pre' && { key: 'keep', tab: 'care', label: '인증 · 특허 이어 가기', icon: <ShieldCheck aria-hidden="true" className="size-4" />, guide: 'fn-keep-rights', onSelect: () => setKeepOpen(true) },
+            // D-1120 세무사 · 노무사 · 변리사 · 법무사께 넘긴 일
+            { key: 'handed', tab: 'care', label: '전문가에게 넘긴 일', note: openHanded(record).length ? String(openHanded(record).length) : '', icon: <Handshake aria-hidden="true" className="size-4" />, guide: 'fn-handed', onSelect: () => setHandedOpen({ focus: '' }) },
+            // D-1107 상담에서 들은 채용 · 정규직 전환 · 육아휴직 계획 — 뽑기 전에 챙기게
+            !customer && { key: 'hire', tab: 'care', label: '채용 계획 적기', note: openPlanCount(record) ? String(openPlanCount(record)) : '', icon: <BriefcaseBusiness aria-hidden="true" className="size-4" />, guide: 'fn-hire-plan', onSelect: () => setHireOpen({ focus: '' }) },
+            !customer && { key: 'year', tab: 'care', label: '1년 일정표', icon: <CalendarRange aria-hidden="true" className="size-4" />, onSelect: () => navigate(`/ops/clients/${encodeURIComponent(record.id)}?tab=smart&year=1`) },
+
+            /* ── 자료 ── */
+            // D-157 업체 홈 더보기에서도 서류 한꺼번에 올리기(대표 요청)
+            { key: 'upload', tab: 'data', label: '서류 올리기', note: '파일 · 폴더째', icon: <FileUp aria-hidden="true" className="size-4" />, onSelect: openUpload },
+            // D-549 SAFE-5 서류 원본 한 번에 — 칸 이름 그대로 압축 하나(정책자금 신청 서류만도)
+            uploadable && originalItems(record).length > 0 && { key: 'doc-originals', tab: 'data', label: '서류 원본 내려받기', note: `ZIP · ${originalItems(record).length}개`, icon: <FileArchive aria-hidden="true" className="size-4" />, onSelect: () => setOriginalsOpen(true) },
+            { key: 'import', tab: 'data', label: '서류에서 회사 정보 불러오기', icon: <Upload aria-hidden="true" className="size-4" />, onSelect: () => setImportOpen(true) },
+            { key: 'funding', tab: 'data', label: '자금 · 지원사업 보기', note: record.fundingApplications.length > 0 ? `${record.fundingApplications.length}건` : '', icon: <Landmark aria-hidden="true" className="size-4" />, onSelect: () => setTab('funding') },
+            // D-129 기본 탭 줄에서 뺀 영역 — 기능과 기록은 그대로, 여기서 연다
+            !pilot && { key: 'consulting', tab: 'data', label: '컨설팅 프로젝트(특허 · MVP)', icon: <Workflow aria-hidden="true" className="size-4" />, onSelect: () => setTab('consulting') },
+            // D-680 고객사 → 마케팅 — 이 업체를 고른 채로 스레드 쓰기의 사례 판이 열린다(이름을 가린 한 줄)
+            caseWriteOpen && { key: 'case', tab: 'data', label: '이 업체 사례로 글 쓰기', note: '이름 가림', icon: <PenLine aria-hidden="true" className="size-4" />, guide: 'fn-client-case', onSelect: () => navigate(`/marketing/threads?case=${encodeURIComponent(record.id)}`) },
+            // D-680 사례 공개 허락 — 고객이 '글에 회사 이름을 써도 된다' 고 한 날을 적어 둔다 · 다시 누르면 취소
+            caseWriteOpen && {
+              key: 'case-consent',
+              tab: 'data',
+              label: record.caseConsent ? '사례 공개 허락 취소' : '사례 공개 허락받음으로 적기',
+              note: record.caseConsent ? `${consentDayText(record.caseConsent)} 받음` : '',
+              on: !!record.caseConsent,
+              icon: <ShieldCheck aria-hidden="true" className="size-4" />,
+              onSelect: () => {
+                const on = !record.caseConsent
+                const next = withActivity(withCaseConsent(record, on, today), 'profile', on ? '사례 공개 허락받음 — 공개 글에 회사 이름을 써도 됨' : '사례 공개 허락 취소 — 공개 글에 회사 이름을 쓰지 않음')
+                void commit(next).then((ok) => ok && showToast(on ? '허락받은 날을 남겼어요 — 글에 이 회사 이름을 쓰면 허락받은 고객으로 보여요.' : '허락을 취소했어요 — 글에 이 회사 이름이 있으면 다시 짚어 드려요.'))
+              },
+            },
+
+            /* ── 관리 ── */
+            // D-181 고객 종류 옮기기 — 대표만. 기록은 그대로, 고객 관리에서 보이는 쪽만 바뀐다
+            !pilot && {
+              key: 'client-type',
+              tab: 'admin',
+              label: clientTypeOf(record) === 'consultant' ? '중소기업 고객으로 되돌리기' : '컨설턴트 고객으로 옮기기',
+              icon: clientTypeOf(record) === 'consultant' ? <Building2 aria-hidden="true" className="size-4" /> : <BriefcaseBusiness aria-hidden="true" className="size-4" />,
+              onSelect: () => {
+                const to = clientTypeOf(record) === 'consultant' ? 'sme' : 'consultant'
+                const next = withActivity(withClientType(record, to), 'profile', `고객 종류 → ${CLIENT_TYPE_LABEL[to]}`)
+                void commit(next).then((ok) => {
+                  if (!ok) return
+                  // 고객 관리로 돌아가면 옮긴 쪽이 보이게
+                  rememberClientTypeView(to)
+                  showToast(`${CLIENT_TYPE_LABEL[to]}으로 옮겼습니다. 고객 관리 › ${CLIENT_TYPE_LABEL[to]}에서 봅니다.`)
+                })
+              },
+            },
+            // D-220 임시등록 표시 지우기 — 기록은 그대로, 보통 고객 기록이 된다
+            record.provisional && {
+              key: 'clear-provisional',
+              tab: 'admin',
+              label: '임시등록 표시 지우기(정식으로)',
+              icon: <FlaskConical aria-hidden="true" className="size-4" />,
+              onSelect: () => {
+                const next = withActivity(withoutProvisional(record), 'profile', '임시등록 표시 지움 — 정식 고객 기록으로')
+                void commit(next).then((ok) => ok && showToast('임시등록 표시를 지웠어요. 이제 보통 고객 기록이에요.'))
+              },
+            },
+            // D-1018 이름도 번호도 달라 저절로 못 찾은 같은 분 — 직접 골라 모은다
+            !record.archivedAt && !viewingPilot && peers.filter((c) => c.id !== record.id && !c.archivedAt).length > 0 && {
+              key: 'gather',
+              tab: 'admin',
+              label: '다른 기록과 모으기',
+              icon: <Users aria-hidden="true" className="size-4" />,
+              guide: 'fn-gather',
+              onSelect: () => setGather({ a: latestRef.current ?? record, others: peers.filter((c) => c.id !== record.id && !c.archivedAt).sort((x, y) => x.companyName.localeCompare(y.companyName, 'ko')), manual: true }),
+            },
+            {
+              key: 'archive',
+              tab: 'admin',
+              label: record.archivedAt ? '보관 해제' : '보관하기',
+              icon: <Archive aria-hidden="true" className="size-4" />,
+              onSelect: () => {
+                const next = withArchived(record, record.archivedAt === null)
+                // D-120: 저장이 된 뒤에 알린다(실패하면 commit 이 따로 알린다)
+                void commit(next).then((ok) => {
+                  if (ok) showToast(next.archivedAt ? '보관 처리했습니다. 목록·경고에서 빠집니다.' : '보관을 해제했습니다.')
+                })
+              },
+            },
+            { key: 'delete', tab: 'admin', label: '업체 삭제', danger: true, icon: <Trash2 aria-hidden="true" className="size-4" />, onSelect: () => setDeleteStep(1) },
+          ]}
+        />
       )}
 
       {/*
@@ -4164,7 +3945,6 @@ function putDayText(at: number, today: string): string {
 const QUICK =
   'h-auto! min-h-0! flex-col! gap-1! border-transparent! bg-transparent! px-0! py-1! text-[0.875rem]! font-semibold! text-slate-700! hover:border-transparent! hover:bg-slate-50! hover:text-slate-900!'
 /** D-700 업체 [더보기] 판의 한 줄 — 칸막이 목록 안의 글자 줄(상자 없음) */
-const MORE_ROW = 'w-full justify-start rounded-none! min-h-12! px-4! hover:bg-slate-50'
 const QUICK_ICON_BASE = 'flex size-12 items-center justify-center rounded-full'
 /** 보통 칸 · 강조 칸(첫 칸) — 바탕 이름이 한 칸에 겹치지 않게 나눠 둔다 */
 const QUICK_ICON = `${QUICK_ICON_BASE} border border-slate-200 bg-white`

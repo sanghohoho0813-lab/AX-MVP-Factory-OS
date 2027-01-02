@@ -48,6 +48,7 @@ check('D1 처음엔 서류함에 요청한 서류 판 없음', (await page.getBy
 // D2
 // U4(D-544) 머리 단추는 [서류 올리기] · [AI 도우미] · [더보기] — 서류 요청 문구는 [더보기] 안
 await page.getByTestId('client-more').click()
+await page.getByTestId('more-tab-send').click()
 await page.getByTestId('more-doc-request').click()
 const dlg = page.getByRole('dialog', { name: '서류 요청 문구' })
 await dlg.waitFor()
@@ -188,6 +189,7 @@ await mp.goto(DETAIL, { waitUntil: 'networkidle' })
 await mp.locator('#docs').waitFor({ state: 'attached' })
 // 휴대폰은 [서류 요청 문구] 가 '더보기' 안 — 서류 칸의 [이 업무 서류 요청 문구] 대신 머리 더보기
 await mp.getByRole('button', { name: '더보기', exact: true }).first().click()
+await mp.getByTestId('more-tab-send').click()
 await mp.getByTestId('more-doc-request').click()
 const md = mp.getByRole('dialog', { name: '서류 요청 문구' })
 await md.waitFor()
@@ -255,6 +257,7 @@ check('D12 JS 오류 0', errs.length === 0, errs.slice(0, 3))
   await p.goto(DETAIL, { waitUntil: 'networkidle' })
   await p.locator('#docs').waitFor({ state: 'attached' })
   await p.getByTestId('client-more').click()
+  await p.getByTestId('more-tab-send').click()
   await p.getByTestId('more-doc-request').click()
   const d = p.getByRole('dialog', { name: '서류 요청 문구' })
   await d.waitFor()

@@ -14,9 +14,12 @@ export function withBillMade(record: ClientOpsRecord, d: BillDoc, at: string, se
   return withActivity(record, 'sales', tail, null, at)
 }
 
-/** 이 돈들을 지금 안내할 때면 그 안내들 — [보냈어요] 를 누르면 같이 보낸 것이 된다(고객에게 같은 말을 또 하지 않게) */
+/** 이 돈들을 지금 안내할 때면 그 안내들 — [보냈어요] 를 누르면 같이 보낸 것이 된다(고객에게 같은 말을 또 하지 않게). 한 통에 묶인 다른 돈은 청구서에 없으니 그대로 둔다 */
 export function billNotices(record: ClientOpsRecord, feeIds: readonly string[], today: string, sender: string, bank: string): OutboundNotice[] {
   const has = new Set(feeIds)
-  return outboundNotices([record], today, sender, [record], null, bank).filter((n) => n.kind === 'fee' && n.mark.type === 'notice' && feeIdsOf(n).some((id) => has.has(id)))
+  return outboundNotices([record], today, sender, [record], null, bank).flatMap((n): OutboundNotice[] => {
+    if (n.kind !== 'fee' || n.mark.type !== 'notice') return []
+    const ids = [n.mark.id, ...(n.mark.more?.ids ?? [])].filter((id) => has.has(/^fee:([^@]+)/.exec(id)?.[1] ?? ''))
+    return ids.length ? [{ ...n, mark: { type: 'notice', id: ids[0], ...(ids.length > 1 ? { more: { ids: ids.slice(1), resend: [], close: [] } } : {}) } }] : []
+  })
 }
-const feeIdsOf = (n: OutboundNotice): string[] => (n.mark.type === 'notice' ? [n.mark.id, ...(n.mark.more?.ids ?? [])].flatMap((id) => /^fee:([^@]+)/.exec(id)?.[1] ?? []) : [])

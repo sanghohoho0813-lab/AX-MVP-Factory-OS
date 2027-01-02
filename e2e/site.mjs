@@ -610,6 +610,7 @@ const errors = []
   const hadBadge = (await page.getByTestId('client-provisional-badge').count()) === 1
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/d220-client-badge.png`, fullPage: false })
   await page.getByRole('button', { name: /더보기/ }).first().click()
+  await page.getByTestId('more-tab-admin').click()
   await page.getByTestId('more-clear-provisional').click()
   await wait(500)
   check('D220 업체 상세 — 임시등록 표시 · 더보기 [표시 지우기] → 사라짐(기록은 그대로)', hadBadge && (await page.getByTestId('client-provisional-badge').count()) === 0 && (await clientRec(newId))?.provisional === undefined && (await clientRec(newId))?.companyName === '봄날베이커리')

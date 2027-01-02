@@ -110,6 +110,7 @@ for (const phone of [true, false]) {
   const page = await open('2027-01-25', phone)
   await page.goto(`${BASE}/ops/clients/c_a`, { waitUntil: 'networkidle' })
   await page.getByTestId('client-more').first().click()
+  await page.getByTestId('more-tab-care').click()
   await page.getByTestId('more-keep').click()
   const sheet = page.getByTestId('keep-sheet')
   await sheet.waitFor()

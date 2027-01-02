@@ -56,6 +56,7 @@ const row = (p, key) => p.locator(`[data-testid="facts-row"][data-key="${key}"]`
 const openMore = async (p) => {
   await p.goto(`${BASE}/ops/clients/${ID}`, { waitUntil: 'networkidle' })
   await p.getByRole('button', { name: /더보기|더 보기/ }).first().click()
+  await p.getByTestId('more-tab-send').click()
   await p.getByTestId('more-facts').click()
 }
 const REPLY = `안녕하세요 이새봄입니다~
@@ -120,6 +121,7 @@ for (const phone of [false, true]) {
   // 새로 고쳐도 붙여 넣은 답장은 남는다
   await page.reload({ waitUntil: 'networkidle' })
   await page.getByRole('button', { name: /더보기|더 보기/ }).first().click()
+  await page.getByTestId('more-tab-send').click()
   await page.getByTestId('more-facts').click()
   check(`F2e 새로 고쳐도 붙여 넣은 답장이 남아 있음(${w})`, (await page.getByTestId('facts-reply').inputValue()) === REPLY)
   await page.getByTestId('facts-split').click()

@@ -541,6 +541,7 @@ await page.getByRole('button', { name: '더보기' }).first().click()
 await page.waitForTimeout(400)
 
 // 삭제 — 1차
+await page.getByTestId('more-tab-admin').click()
 await page.getByRole('button', { name: '업체 삭제' }).click()
 await page.waitForTimeout(400)
 check('1차 확인이 뜬다', await page.getByText('이 업체를 삭제할까요?').isVisible())

@@ -315,9 +315,6 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
 const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean; /** D-1012 구독 고객 계정에서 대신 여는 곳 */ basic?: { path: (id: string) => string; label: string } }[] = [
   { re: /미팅\s*준비/, path: (id) => `/sales/meeting?client=${id}`, label: '미팅 준비' },
   // D-814 상품 · 제안(그 업체로 — 고객 계정에는 닫힌 화면이라 pro)
-  // D-1124 견적서 · 청구서 한 장(계정을 가리지 않고 같은 창)
-  { re: /견적서/, path: (id) => `/ops/clients/${id}?bill=quote`, label: '견적서' },
-  { re: /^(?!.*(?:세금|카드|가스|전기|관리비)\s*(?:비\s*)?청구서).*청구서/, path: (id) => `/ops/clients/${id}?bill=bill`, label: '청구서' },
   { re: /제안서|상품\s*제안/, path: (id) => `/sales/proposal?client=${id}`, label: '상품 · 제안', pro: true, basic: { path: (id) => `/ops/clients/${id}?offer=1`, label: '제안서 한 장' } },
   { re: /정책\s*자금/, path: (id) => `/tools/policy-funding?client=${id}`, label: '정책자금' },
   { re: /고용\s*지원금|채용\s*진단/, path: (id) => `/tools/employment?client=${id}`, label: '고용지원금' },
@@ -330,7 +327,28 @@ const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label
   { re: /홈페이지/, path: (id) => `/tools/homepage?client=${id}`, label: '홈페이지 만들기' },
 ]
 /** 모듈을 열라는 말(화면 · 모듈 이름 + 열어 · 보여 · 가 줘) 또는 만드는 모듈(홍보 글 · 홈페이지)을 만들어 달라는 말 */
-const MODULE_MAKE = /(홍보\s*글|블로그\s*글|체험단|홈페이지|제안서|견적서|청구서).{0,8}(만들어|써\s*줘|쓰자|만들자|시작|뽑아)|(?:견적서|청구서)\s*(?:좀\s*)?(?:보내\s*)?(?:줘|주세요)\s*[.!]*$/
+const MODULE_MAKE = /(홍보\s*글|블로그\s*글|체험단|홈페이지|제안서).{0,8}(만들어|써\s*줘|쓰자|만들자|시작|뽑아)/
+/**
+ * D-1124 견적서 · 청구서 한 장을 만들라는 말 — 낱말 앞이 업체 이름이나 받을 돈의 이름일 때만('경정 청구서 · 지원금 청구서 · 카드 청구서' 는 우리 청구서가 아니다),
+ * 뒤는 만들어 · 뽑아 · 열어 · 보내 달라는 말로 끝날 때만('견적서 내용으로 글 써 줘' 는 대화로).
+ */
+const BILL_MAKE = /^(.*?)\s*(견적서|청구서)\s*(?:를|을)?\s*(?:좀|하나만?|한\s*장만?)?\s*(?:(?:새로|다시|바로)\s*)?(?:(?:만들어|뽑아|써|작성해|열어|보여|보내|띄워)\s*)?(?:줘|주세요|줄래|줄래요|만들자|뽑자|만들기|열기)\s*[.!?]*$/
+const BILL_LEAD = /^(?:에게|한테|께|에|의|앞으로|으로|로|보낼|드릴|줄|이번\s*달|지난\s*달|\d{1,2}월(?:분)?|계약금|착수금|선금|중도금|잔금|성공\s*보수|자문료|기장료|관리비용|컨설팅(?:비|\s*비용)?|수수료|미수금|밀린\s*돈|님|대표님|대표|사장님|\s)*$/
+function billAsk(text: string, clientId: string, ctx: Pick<PlanContext, 'clients' | 'aliases'>): 'quote' | 'bill' | null {
+  const m = BILL_MAKE.exec(text)
+  if (!m) return null
+  const head = m[1].trim()
+  // 낱말을 앞에서부터 떼며 그 업체 이름이 아닌 말만 남긴다
+  const words = head.split(' ').filter(Boolean)
+  const names = (s: string) => findClients(s, ctx.clients, ctx.aliases ?? {})
+  for (let n = 0; n <= words.length; n += 1) {
+    const rest = words.slice(n).join(' ')
+    if (names(rest).includes(clientId)) continue
+    // 업체 이름 낱말에 붙은 말('한솔테크한테')은 이름을 뗀 나머지로 본다 — 남은 말이 받을 돈 이름뿐이어야 한다
+    return BILL_LEAD.test(rest) ? (m[2] === '견적서' ? 'quote' : 'bill') : null
+  }
+  return null
+}
 /** D-803 백업을 받으라는 말 */
 const BACKUP = /^(?:(?:자료|데이터|전체|내\s*자료)\s*)?백업\s*(?:파일\s*)?(?:좀\s*)?(?:받아|내려\s*받아|내려받아|해|떠|만들어)\s*(?:줘요?|주세요|놔|둬)?\s*[.!]*$/
 /** D-799 홈으로 */
@@ -862,6 +880,13 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
       const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'
       return { kind: 'open', path: hireAt(newsAt(deep.path(encodeURIComponent(clientId)), text, ctx.today), text, ctx.today), label: `${name} · ${deep.label}`, heard: `${name} ${deep.label}`, toast: `${name} — ${deep.label} 화면을 열었어요`, ...(deep.pro ? { pro: true } : {}) }
     }
+  }
+  // D-1124 '○○ 견적서 만들어 줘 · ○○ 잔금 청구서 뽑아 줘' — 그 업체의 견적서 · 청구서 창
+  const bill = clientId && text.length <= 50 ? billAsk(text, clientId, ctx) : null
+  if (bill) {
+    const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'
+    const word = bill === 'quote' ? '견적서' : '청구서'
+    return { kind: 'open', path: `/ops/clients/${encodeURIComponent(clientId)}?bill=${bill}`, label: `${name} · ${word}`, heard: `${name} ${word}`, toast: `${name} — ${word} 창을 열었어요` }
   }
   // 1⁗″ 모듈 · 영업 화면을 그 업체로(D-789) — '○○ 정책자금 열어 줘' 가 업체 화면만 여는 대신 그 모듈이 그 업체로(문구 · 사례 글 말은 위에서 먼저 받는다)
   if (clientId && text.length <= 50 && (wantsOpen || MODULE_MAKE.test(text)) && !/(문구|문자|카톡|메시지|서류함|맞춤\s*추천|업체\s*화면|계산기|설계서)/.test(text)) {

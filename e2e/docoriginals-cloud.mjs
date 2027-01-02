@@ -233,6 +233,7 @@ await page.waitForTimeout(300)
 
 // ---------- 3) 더보기 › [서류 원본 한 번에 내려받기] ----------
 await page.getByRole('button', { name: '더보기' }).first().click()
+await page.getByTestId('more-tab-data').click()
 const more = page.getByTestId('more-doc-originals')
 await more.waitFor({ timeout: 5000 })
 check('3 더보기 › [서류 원본 한 번에 내려받기(ZIP · 5개)]', /5개/.test((await more.innerText()) ?? ''))

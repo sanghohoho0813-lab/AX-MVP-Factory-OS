@@ -60,6 +60,7 @@ const line = (p, i) => p.getByTestId('bill-line').nth(i)
 const openMore = async (p) => {
   await p.goto(`${BASE}/ops/clients/${ID}`, { waitUntil: 'networkidle' })
   await p.getByRole('button', { name: /더보기|더 보기/ }).first().click()
+  await p.getByTestId('more-tab-deal').click()
   await p.getByTestId('more-bill').click()
   await p.getByTestId('bill-pick').waitFor()
 }
@@ -177,6 +178,39 @@ for (const phone of [true, false]) {
   await p4.context().close()
 }
 check('오류 0', errs.length === 0, errs)
+/* B6 창을 연 뒤에 입금된 돈 · 돈마다 적어 둔 부가세 · 계약까지 끝난 제안 */
+{
+  const DUE = { fees: [
+    { id: 'f1', label: '계약금', kind: 'deposit', amount: 1100000, status: 'unpaid', dueDate: '2027-01-02', invoiceVat: 'incl', createdAt: '2026-12-20T00:00:00Z' },
+    { id: 'f2', label: '중도금', kind: 'deposit', amount: 1000000, status: 'unpaid', dueDate: '2027-01-04', createdAt: '2026-12-20T00:00:00Z' },
+    { id: 'f3', label: '잔금', kind: 'deposit', amount: 500000, status: 'unpaid', dueDate: '2027-01-05', createdAt: '2026-12-20T00:00:00Z' },
+  ], sales: { stage: 'contracted', proposal: { packages: ['벤처기업 확인 준비'], feeManwon: 260, status: '계약 완료', at: '2026-12-20', monthly: null, terms: '', lines: [{ name: '벤처기업 확인 준비', scope: '', fee: 260 }] } } }
+  const p = await open(true, DUE)
+  await p.goto(`${BASE}/ops/clients/${ID}?bill=quote`, { waitUntil: 'domcontentloaded' })
+  await p.getByTestId('bill-pick').waitFor({ timeout: 15000 })
+  check('B6 계약까지 끝난 제안의 금액이 새 견적으로 나오지 않는다', (await p.getByTestId('bill-line').count()) === 0 || !(await p.getByTestId('bill-lines').innerText()).includes('벤처기업'), await p.getByTestId('bill-lines').innerText())
+  await p.getByTestId('bill-kind-bill').click()
+  await p.getByTestId('bill-vat-excl').click()
+  check('B6 부가세를 적어 둔 돈은 그대로 — 나머지만 고른 대로', (await p.getByTestId('bill-vat-own').innerText()).includes('그대로 따라요') && (await p.getByTestId('bill-sum').innerText()).includes('2,750,000'), [await p.getByTestId('bill-vat-own').innerText(), await p.getByTestId('bill-sum').innerText()])
+  await shot(p, 'b6-mixed-390')
+  // 다른 기기에서 중도금을 입금 확인했다
+  await p.evaluate(([k, id]) => {
+    const list = JSON.parse(localStorage.getItem(k))
+    const c = list.find((x) => x.id === id)
+    c.fees = c.fees.map((f) => (f.id === 'f2' ? { ...f, status: 'received', receivedAt: '2027-01-05' } : f))
+    c.updatedAt = '2027-01-05T02:30:00.000Z'
+    localStorage.setItem(k, JSON.stringify(list))
+  }, [K, ID])
+  await p.getByTestId('bill-next').click()
+  await p.getByTestId('bill-note-change').waitFor({ timeout: 8000 }).catch(() => null)
+  check('B6 그 사이 입금된 돈은 빼고 알린다', (await p.getByTestId('bill-note-change').count()) === 1 && (await p.getByTestId('bill-note-change').innerText()).includes('중도금은 그 사이 입금되어 뺐어요') && !(await p.getByTestId('bill-lines').innerText()).includes('중도금'), await p.getByTestId('bill-pick').innerText())
+  await shot(p, 'b6-paid-390')
+  await p.getByTestId('bill-next').click()
+  await p.getByTestId('bill-total').waitFor({ timeout: 8000 })
+  check('B6 종이에는 남은 돈만', (await p.getByTestId('bill-total').innerText()).includes('1,650,000'), await p.getByTestId('bill-total').innerText())
+  await p.context().close()
+}
+
 console.log(`\nbill: ${pass} passed, ${fail} failed`)
 await browser.close()
 process.exit(fail ? 1 : 0)

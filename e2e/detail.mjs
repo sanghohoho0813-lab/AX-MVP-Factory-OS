@@ -225,6 +225,7 @@ for (const width of [360, 390, 430]) {
     await page.goto(BASE + '/ops/clients/cli_hansol', { waitUntil: 'networkidle' })
     await page.waitForTimeout(600)
     await page.getByRole('button', { name: '더보기' }).first().click()
+    await page.getByTestId('more-tab-admin').click()
     await page.getByRole('button', { name: '업체 삭제' }).click()
     await page.waitForTimeout(300)
     check('390 삭제 1차: 대신 보관하기를 권한다', (await page.getByTestId('delete-archive-instead').count()) === 1)
@@ -690,6 +691,7 @@ for (const width of [1440, 390]) {
   // D-166 → U4(D-544) PC 도 머리 단추를 줄여 '서류 요청 문구' 는 [더보기] 안에 있다
   check(`머리에는 서류 요청 문구 단추가 없다(더보기 안) ${tag}`, (await page.getByRole('button', { name: '서류 요청 문구', exact: true }).filter({ visible: true }).count()) === 0)
   await page.getByTestId('client-more').click()
+  await page.getByTestId('more-tab-send').click()
   await page.getByTestId('more-doc-request').click()
   await page.waitForTimeout(400)
   const msg = (await page.getByRole('dialog').locator('textarea').inputValue()) ?? ''
@@ -779,6 +781,7 @@ for (const width of [1440, 390]) {
   }, year)
   await page.goto(BASE + '/ops/clients/cli_hansol', { waitUntil: 'networkidle' })
   await page.getByRole('button', { name: '더보기' }).first().click()
+  await page.getByTestId('more-tab-deal').click()
   await page.getByTestId('more-report').click()
   await page.getByTestId('report-preview').waitFor()
   const prev = await page.getByTestId('report-preview').innerText()
@@ -804,6 +807,7 @@ for (const width of [1440, 390]) {
   await page.keyboard.press('Escape')
   await page.waitForTimeout(300)
   await page.getByRole('button', { name: '더보기' }).first().click()
+  await page.getByTestId('more-tab-data').click()
   await page.getByTestId('more-upload').click()
   await page.waitForTimeout(300)
   check(`${width} 더보기 → 서류 한꺼번에 올리기 창`, (await page.getByRole('dialog').filter({ hasText: '— 서류 올리기' }).count()) === 1)
@@ -1678,6 +1682,7 @@ for (const vp of [{ tag: '1440', w: 1440, h: 900 }, { tag: '390', w: 390, h: 844
   await page.waitForTimeout(700)
   // U4(D-544) PC · 휴대폰 모두 [더보기] 안
   await page.getByTestId('client-more').click()
+  await page.getByTestId('more-tab-send').click()
   await page.getByTestId('more-status-report').click()
   await page.locator('[data-testid="news-sheet"][data-ym="now"][data-ready="1"]').waitFor({ timeout: 6000 })
   check(`D-314 ${vp.tag} 진행 상황 알리기에는 서류 요청의 [보냈어요] 없음`, (await page.getByTestId('message-followup').count()) === 0)

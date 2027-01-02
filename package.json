@@ -235,6 +235,7 @@
     "qa:filing": "node e2e/filing.mjs",
     "qa:saleslook": "node e2e/saleslook.mjs",
     "qa:handed": "node e2e/handed.mjs",
+    "qa:clientmenu": "node e2e/clientmenu.mjs",
     "qa:askfacts": "node e2e/askfacts.mjs",
     "qa:bill": "node e2e/bill.mjs",
     "qa:finyear": "node e2e/finyear.mjs",

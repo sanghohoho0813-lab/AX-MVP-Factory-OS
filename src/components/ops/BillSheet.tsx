@@ -13,20 +13,20 @@ import { useViewingPilot } from '../../auth/osAccess'
 import { nowIso } from '../../lib/appClock'
 import { copyText } from '../../lib/copyText'
 import { errorText } from '../../lib/errorText'
+import { josa } from '../../lib/josa'
 import { canShareFile, saveFile, shareFile } from '../../lib/saveFile'
 import { svgSrc, svgToPng } from '../../lib/svgPng'
 import { useIsPhone } from '../../lib/useIsPhone'
 import { useNotoSvg } from '../../lib/useNotoSvg'
-import { BILL_H, BILL_LINES_MAX, BILL_NAME_MAX, BILL_NOTE_MAX, BILL_TERMS_MAX, BILL_W, BILL_WORD, billSvg, billText, buildBill, feeLines, quoteLines, termsVat, wonKorean, type BillKind, type BillLine, type BillVat } from '../../services/billPaper'
+import { BILL_H, BILL_LINES_MAX, BILL_NAME_MAX, BILL_NOTE_MAX, BILL_TERMS_MAX, BILL_W, BILL_WORD, billSvg, billText, buildBill, feeLines, freshLines, quoteLines, readVatTerms, wonKorean, type BillKind, type BillLine, type BillVat } from '../../services/billPaper'
 import { billNotices, withBillMade } from '../../services/billSent'
-import { saveBrand, useBrandProfile, type BrandKey } from '../../services/brandProfile'
+import { emptyBrand, loadBrand, saveBrand, useBrandProfile, type BrandKey } from '../../services/brandProfile'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
-import { editClient } from '../../services/clientOpsService'
+import { editClient, readClientNow } from '../../services/clientOpsService'
 import { EVERY_WORD } from '../../services/feeEvery'
 import { markEachSent } from '../../services/noticeSend'
-import { savedOffer } from '../../services/offerSheet'
-import { ensureFollowTodo, followNote } from '../../services/pitchFollow'
-import { OFFER_FOLLOW_KEY, offerFollowText } from '../../services/pitchState'
+import { ensureQuoteFollow, followNote } from '../../services/pitchFollow'
+import { savedRenew } from '../../services/renewOffer'
 import { generateId } from '../../storage/localStore'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { useInvoiceSettings } from '../money/useInvoiceSettings'
@@ -39,6 +39,9 @@ import { SmsButton } from './SmsButton'
 
 const field = 't-body min-h-11 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 text-slate-800 focus:border-brand-500 focus:outline-none'
 const VAT_KEY = 'axmvp.bill.vat'
+/** 돈에 적어 둔 부가세 — 줄에 보이는 말 */
+const VAT_SAID: Record<BillVat, string> = { excl: '부가세 별도', incl: '부가세 포함', none: '부가세 안 나눔' }
+const NO_ME = emptyBrand()
 const VATS: readonly [BillVat, string, string][] = [
   ['excl', '따로 받아요', '적은 금액에 10%를 더해요'],
   ['incl', '금액에 들어 있어요', '적은 금액을 공급가액과 부가세로 나눠요'],
@@ -96,20 +99,47 @@ export function BillSheet({
   const [lines, setLines] = useState<Record<BillKind, BillLine[]>>(() => ({ quote: orBlank(quoteLines(record)), bill: orBlank(feeLines(record, today)) }))
   const [kind, setKind] = useState<BillKind>(first ?? (lines.bill.some((l) => l.on && l.name) ? 'bill' : 'quote'))
   const [editing, setEditing] = useState(() => blankId(lines[first ?? (lines.bill.some((l) => l.on && l.name) ? 'bill' : 'quote')]))
-  const offer = savedOffer(record)
-  const [terms, setTerms] = useState<Record<BillKind, string>>({ quote: offer?.terms ?? '', bill: '' })
+  const [terms, setTerms] = useState<Record<BillKind, string>>(() => {
+    const p = record.sales?.proposal
+    return { quote: (p && p.status !== '계약 완료' ? p.terms : savedRenew(record)?.terms) ?? '', bill: '' }
+  })
   const [until, setUntil] = useState<Record<BillKind, string>>(() => ({ quote: addDaysLocal(today, 30), bill: [...lines.bill].filter((l) => l.on).map((l) => record.fees.find((f) => f.id === l.feeId)?.dueDate ?? '').filter((d) => d >= today).sort()[0] ?? '' }))
   const [vat, setVat] = useState<Partial<Record<BillKind, BillVat>>>({})
   const [at] = useState(() => nowIso())
   const [more, setMore] = useState(false)
   const [done, setDone] = useState(false)
   const [zoom, setZoom] = useState(false)
+  /** 창을 연 뒤에 바뀐 돈 — 그 사이 입금됐거나 금액이 바뀐 것 */
+  const [note, setNote] = useState('')
+  const [seen, setSeen] = useState(record)
+  const refresh = (now: ClientOpsRecord): boolean => {
+    const f = freshLines(lines.bill, now, today)
+    const moved = f.gone.length > 0 || f.changed.length > 0
+    if (moved || f.lines.length !== lines.bill.length) setLines((c) => ({ ...c, bill: orBlank(f.lines) }))
+    if (moved) {
+      setNote([f.gone.length ? `${josa(f.gone.join(' · '), '은/는')} 그 사이 입금되어 뺐어요.` : '', f.changed.length ? `${f.changed.join(' · ')} 금액이 바뀌었어요.` : ''].filter(Boolean).join(' '))
+      if (kind === 'bill') setStep('pick')
+    }
+    return moved
+  }
+  if (seen !== record) {
+    setSeen(record)
+    refresh(record)
+  }
 
   const list = lines[kind]
   const on = list.filter((l) => l.on && l.name.trim())
-  const known = on.map((l) => l.vat).filter(Boolean)
-  /** 이 종이의 부가세 — 고른 것 → 돈에 적어 둔 것(모두 같을 때) → 제안 조건 → 세금계산서 설정 → 지난번 */
-  const vatNow: BillVat | null = vat[kind] ?? (known.length && known.length === on.length && new Set(known).size === 1 ? known[0]! : null) ?? (kind === 'quote' ? termsVat(terms.quote) : null) ?? settings?.vat ?? lastVat()
+  /** 돈마다 적어 둔 부가세가 있는 줄 · 없는 줄 — 위에서 고르는 것은 없는 줄에만 */
+  const own = on.filter((l) => l.vat)
+  const need = on.length === 0 || own.length < on.length
+  const same = own.length > 0 && new Set(own.map((l) => l.vat)).size === 1 ? own[0].vat! : null
+  const said = kind === 'quote' ? readVatTerms(terms.quote) : null
+  /** 이 종이의 부가세 — 고른 것 → 돈에 적어 둔 것 → 제안 조건(또렷할 때만 · 이야기는 있는데 모르겠으면 비워 두고 묻는다) → 세금계산서 설정 → 지난번 */
+  const guess: BillVat | null = !need ? same : said?.vat ? said.vat : said?.talk ? null : (settings?.vat ?? lastVat())
+  const picked = vat[kind] ?? guess
+  // 부가세를 따로 받기로 한 돈이 섞였으면 '안 나눠요' 로는 종이가 맞지 않는다
+  const noneOff = own.some((l) => l.vat === 'excl')
+  const vatNow: BillVat | null = picked === 'none' && noneOff ? null : picked
   const noPrice = kind === 'bill' && on.some((l) => !l.won)
   const set = (id: string, patch: Partial<BillLine>) => setLines((c) => ({ ...c, [kind]: c[kind].map((l) => (l.id === id ? { ...l, ...patch } : l)) }))
   const add = () => {
@@ -119,7 +149,6 @@ export function BillSheet({
   }
   const pickVat = (v: BillVat) => {
     setVat((c) => ({ ...c, [kind]: v }))
-    setLines((c) => ({ ...c, [kind]: c[kind].map(({ vat: _was, ...l }) => l) }))
     try {
       localStorage.setItem(VAT_KEY, v)
     } catch {
@@ -127,15 +156,17 @@ export function BillSheet({
     }
   }
 
-  const p = brand.profile
+  // 다른 작업공간의 내 정보가 종이에 찍히지 않게 — 이 작업공간의 것을 읽은 뒤에만 쓴다
+  const mineReady = brand.loaded && brand.workspaceId === workspaceId
+  const p = mineReady ? brand.profile : NO_ME
   const [mine, setMine] = useState<Partial<Record<BrandKey, string>>>({})
-  const missing = brand.loaded ? MINE.filter((m) => !p[m.key]?.trim() && !(m.key === 'bank' && kind === 'quote')) : []
+  const missing = mineReady ? MINE.filter((m) => !p[m.key]?.trim() && !(m.key === 'bank' && kind === 'quote')) : []
   const me = { company: p.company || p.name, ceo: p.ceo, bizNo: p.bizNo, address: p.address, kind: p.bizKind, phone: p.phone, bank: p.bank.replace(/\D/g, '').length >= 6 ? p.bank : '' }
   const no = `${today.replace(/-/g, '')}-${new Date(at).toTimeString().slice(0, 5).replace(':', '')}`
   const doc = useMemo(
-    () => buildBill(record, { kind, no, on: today, until: until[kind], lines: list, vat: vatNow ?? 'none', terms: terms[kind] }, me),
+    () => buildBill(record, { kind, no, on: today, until: until[kind], lines: list, vat: vatNow ?? (need ? 'none' : 'incl'), terms: terms[kind] }, me),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- me 는 아래 값들로만 바뀐다
-    [record, kind, no, today, until, list, vatNow, terms, p],
+    [record, kind, no, today, until, list, vatNow, need, terms, p],
   )
   const svg = useMemo(() => billSvg(doc), [doc])
   const shown = useNotoSvg(svg)
@@ -160,9 +191,23 @@ export function BillSheet({
     if (viewing) return showToast(did)
     const saved = await editClient(workspaceId, record.id, (fresh) => withBillMade(fresh, doc, nowIso())).catch(() => null)
     if (saved) onSaved(saved)
-    const note = kind === 'quote' ? followNote(await ensureFollowTodo({ workspaceId, userId, clientId: record.id, key: OFFER_FOLLOW_KEY, day: today, content: (was) => offerFollowText(on.map((l) => l.name), was) }), '영업 제안 반응 확인') : kind === 'bill' ? ' — 보낸 뒤 [보냈어요] 를 눌러 주세요' : ''
-    showToast(`${did}${note}`)
+    const tail = kind === 'quote' ? followNote(await ensureQuoteFollow({ workspaceId, userId, clientId: record.id, today, names: on.map((l) => l.name) }), '영업 제안 반응 확인') : kind === 'bill' ? ' — 보낸 뒤 [보냈어요] 를 눌러 주세요' : ''
+    showToast(`${did}${tail}`)
   }
+  /** 종이로 넘어가기 전에 — 다른 기기에서 그 사이 입금 확인한 돈이 청구서에 남지 않게 */
+  const look = () =>
+    run(async () => {
+      setNote('')
+      if (kind === 'bill' && on.some((l) => l.feeId)) {
+        const now = await readClientNow(workspaceId, record.id).catch(() => null)
+        if (now && refresh(now)) {
+          setSeen(now)
+          onSaved(now)
+          return
+        }
+      }
+      setStep('paper')
+    })
   const print = () =>
     run(async () => {
       window.print()
@@ -211,7 +256,7 @@ export function BillSheet({
           <input type="checkbox" checked={l.on} disabled={!l.on && on.length >= BILL_LINES_MAX} onChange={() => set(l.id, { on: !l.on })} className="size-5 shrink-0 accent-brand-600" aria-label={`${l.name || '적는 중'} 넣기`} />
           <span className="min-w-0">
             <span className={`t-body block break-keep [overflow-wrap:anywhere] ${l.on ? 'font-semibold text-slate-900' : 'text-slate-600'}`}>{l.name || '직접 적기'}</span>
-            <span className="t-meta block break-keep text-slate-500">{[l.won ? `${l.every ? `${EVERY_WORD[l.every]} ` : ''}${l.won.toLocaleString('ko-KR')}원` : kind === 'quote' ? '금액 협의' : '금액을 적어 주세요', l.hint].filter(Boolean).join(' · ')}</span>
+            <span className="t-meta block break-keep text-slate-500">{[l.won ? `${l.every ? `${EVERY_WORD[l.every]} ` : ''}${l.won.toLocaleString('ko-KR')}원` : kind === 'quote' ? '금액 협의' : '금액을 적어 주세요', l.vat && VAT_SAID[l.vat], l.hint].filter(Boolean).join(' · ')}</span>
           </span>
         </label>
         <button type="button" aria-expanded={editing === l.id} onClick={() => setEditing(editing === l.id ? '' : l.id)} className="tap t-sub min-h-10 shrink-0 px-1 font-semibold text-slate-600 hover:underline" data-testid="bill-edit">
@@ -233,12 +278,12 @@ export function BillSheet({
     </li>
   )
 
-  const ready = on.length > 0 && !noPrice && vatNow !== null
+  const ready = on.length > 0 && !noPrice && !doc.dropped && (vatNow !== null || !need)
   const footer =
     step === 'pick' ? (
       <div className="flex justify-end">
-        <Button variant="primary" disabled={!ready} onClick={() => setStep('paper')} data-testid="bill-next">
-          {on.length === 0 ? '넣을 것을 고르세요' : noPrice ? '금액을 적어 주세요' : vatNow === null ? '부가세를 골라 주세요' : `${word} 보기`}
+        <Button variant="primary" disabled={!ready || busy} onClick={() => void look()} data-testid="bill-next">
+          {on.length === 0 ? '넣을 것을 고르세요' : noPrice ? '금액을 적어 주세요' : doc.dropped ? `${BILL_LINES_MAX}줄까지만 골라 주세요` : vatNow === null && need ? '부가세를 골라 주세요' : `${word} 보기`}
         </Button>
       </div>
     ) : (
@@ -246,20 +291,20 @@ export function BillSheet({
         <Button variant="secondary" disabled={busy} onClick={() => setStep('pick')} data-testid="bill-back">
           고치기
         </Button>
-        <Button variant="secondary" disabled={busy} onClick={() => void copy()} data-testid="bill-copy">
+        <Button variant="secondary" disabled={busy || !mineReady} onClick={() => void copy()} data-testid="bill-copy">
           <Copy aria-hidden="true" className="size-4" /> 글 복사
         </Button>
         {!phone && (
-          <Button variant="secondary" disabled={busy} onClick={() => void image()} data-testid="bill-image">
+          <Button variant="secondary" disabled={busy || !mineReady} onClick={() => void image()} data-testid="bill-image">
             <ImageDown aria-hidden="true" className="size-4" /> 그림 저장
           </Button>
         )}
         {phone ? (
-          <Button variant={done && kind === 'bill' ? 'secondary' : 'primary'} disabled={busy} onClick={() => void image()} data-testid="bill-image">
+          <Button variant={done && kind === 'bill' ? 'secondary' : 'primary'} disabled={busy || !mineReady} onClick={() => void image()} data-testid="bill-image">
             <ImageDown aria-hidden="true" className="size-4" /> 그림으로 보내기
           </Button>
         ) : (
-          <Button variant={done && kind === 'bill' ? 'secondary' : 'primary'} disabled={busy} onClick={() => void print()} data-testid="bill-print">
+          <Button variant={done && kind === 'bill' ? 'secondary' : 'primary'} disabled={busy || !mineReady} onClick={() => void print()} data-testid="bill-print">
             <Printer aria-hidden="true" className="size-4" /> 인쇄 · PDF
           </Button>
         )}
@@ -302,6 +347,11 @@ export function BillSheet({
                 </button>
               ))}
             </div>
+            {note && (
+              <p role="status" className="t-sub rounded-(--radius-control) border border-slate-200 bg-slate-50 px-3 py-2 break-keep text-slate-800" data-testid="bill-note-change">
+                {note} 다시 봐 주세요.
+              </p>
+            )}
             <div>
               {list.length === 1 && !list[0].name && <p className="t-sub break-keep text-slate-600">{kind === 'quote' ? '적어 둔 제안이 없어요 — 직접 적어 주세요.' : '안 받은 돈이 없어요 — 직접 적어도 돼요.'}</p>}
               <ul data-testid="bill-lines">{visible.map(row)}</ul>
@@ -318,16 +368,26 @@ export function BillSheet({
             </div>
             <div>
               <h3 className="t-card font-semibold text-slate-900">부가세</h3>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {VATS.map(([v, name]) => (
-                  <button key={v} type="button" aria-pressed={vatNow === v} onClick={() => pickVat(v)} className={chip(vatNow === v)} data-testid={`bill-vat-${v}`}>
-                    {vatNow === v && <span aria-hidden="true">✓&nbsp;</span>}
-                    {name}
+              {need && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {VATS.filter(([v]) => v !== 'none' || !noneOff).map(([v, name]) => (
+                    <button key={v} type="button" aria-pressed={vatNow === v} onClick={() => pickVat(v)} className={chip(vatNow === v)} data-testid={`bill-vat-${v}`}>
+                      {vatNow === v && <span aria-hidden="true">✓&nbsp;</span>}
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {own.length > 0 && (
+                <p className="t-sub mt-1.5 flex flex-wrap items-center gap-x-2 break-keep text-slate-600" data-testid="bill-vat-own">
+                  {need ? '부가세를 적어 둔 돈은 그대로 따라요.' : same ? `돈에 적어 둔 대로 — ${VAT_SAID[same]}` : '돈마다 적어 둔 대로 나눠 적어요.'}
+                  <button type="button" onClick={() => setLines((c) => ({ ...c, [kind]: c[kind].map(({ vat: _own, ...l }) => l) }))} className="tap min-h-10 font-semibold text-slate-700 hover:underline" data-testid="bill-vat-clear">
+                    모두 다시 고르기
                   </button>
-                ))}
-              </div>
+                </p>
+              )}
               <p className="t-sub mt-1.5 break-keep text-slate-600" data-testid="bill-sum">
-                {vatNow === null ? '하나를 골라 주세요.' : doc.sums.length ? `합계 ${total}` : VATS.find(([v]) => v === vatNow)?.[2]}
+                {vatNow === null && need ? (said?.talk ? '비용 조건에 부가세 이야기가 있어요 — 맞는 것을 골라 주세요.' : '하나를 골라 주세요.') : doc.sums.length ? `합계 ${total}` : VATS.find(([v]) => v === vatNow)?.[2]}
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -343,6 +403,15 @@ export function BillSheet({
           </div>
         ) : (
           <div className="flex flex-col gap-3" data-testid="bill-paper">
+            {!mineReady && (
+              <p role="status" className="t-sub flex flex-wrap items-center gap-x-2 break-keep text-slate-700" data-testid="bill-me-wait">
+                내 회사 정보를 읽는 중이에요 — 읽은 뒤에 뽑을 수 있어요.
+                <button type="button" onClick={() => void loadBrand(workspaceId).catch(() => showToast('아직 읽지 못했어요 — 인터넷을 확인하고 다시 눌러 주세요'))} className="tap min-h-10 font-semibold text-slate-800 hover:underline">
+                  다시 읽기
+                </button>
+              </p>
+            )}
+            {doc.vatTalk && <p className="t-sub break-keep text-rose-700">비용 조건에 부가세 이야기가 남아 있어요 — 종이의 금액과 맞는지 봐 주세요.</p>}
             {missing.length > 0 && !viewing && (
               <details className="rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2" open={missing.some((m) => m.key === 'bank' || m.key === 'company')}>
                 <summary className="sum-chev t-sub flex min-h-10 cursor-pointer items-center font-semibold break-keep text-slate-800" data-testid="bill-mine">
@@ -377,7 +446,7 @@ export function BillSheet({
                 </button>
               )}
               {phone && (
-                <button type="button" disabled={busy} onClick={() => void print()} className="tap t-sub min-h-10 font-semibold text-slate-700 hover:underline" data-testid="bill-print">
+                <button type="button" disabled={busy || !mineReady} onClick={() => void print()} className="tap t-sub min-h-10 font-semibold text-slate-700 hover:underline" data-testid="bill-print">
                   인쇄 · PDF
                 </button>
               )}

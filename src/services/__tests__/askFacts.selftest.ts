@@ -157,5 +157,17 @@ check('한쪽만 밀렸다 — 잘 내고 계신 쪽은 막지 않는다', saidA
 }
 check('칸 글 읽기', saidArrears('없다고 하심(1/5)')?.kind === 'none' && saidArrears('있다고 하심(1/5) — 부가세랑 건강보험')?.kind === 'both' && saidArrears('') === null)
 
+/* 칸에 적힌 글에서 어느 쪽이 밀렸나 — 사람이 켠 글도 */
+const SIDE: [string, string][] = [
+  ['부가세는 냈고 보험료가 밀렸어요', 'insurance'], ['세금은 다 냈는데 건보료가 두 달 밀렸어요', 'insurance'], ['세금 빼고 보험료만 밀렸어요', 'insurance'], ['보험료 빼고 다 냈어요', 'insurance'], ['세금 빼고 다 냈어요', 'tax'], ['연금 3개월 연체', 'insurance'],
+  ['국세 완납 지방세는 조금', 'unknown'], ['국세는 완납, 지방세는 조금', 'tax'], ['세금은 거의 다 냈어요', 'tax'], ['세금은 없는데 국민연금이 밀렸어요', 'insurance'], ['부가세랑 건강보험 둘 다 밀렸어요', 'both'], ['조금 밀렸어요', 'unknown'], ['보험료는 냈어요 부가세만 남았어요', 'tax'], ['세금하고 보험료 나눠 내고 있어요', 'both'],
+]
+const sideBad = SIDE.filter(([x, w]) => saidArrears(`있다고 하심(1/5) — ${x}`)?.kind !== w).map(([x]) => `${x} → ${saidArrears(`있다고 하심(1/5) — ${x}`)?.kind}`)
+check('어느 쪽이 밀렸는지', sideBad.length === 0, sideBad)
+/* '7, 8번은 없습니다 · 7~10 없음' */
+const KEYS: FactAskKey[] = ['biz', 'start', 'where', 'what', 'staff', 'sales', 'rights', 'tax', 'loan']
+const noOf = (reply: string) => readFactsReply(reply, { keys: KEYS }, rec(), T).picks.map((p) => `${p.no}:${p.value ? `${p.sure ? '' : '?'}${p.value}` : '-'}`).join(' / ')
+check('여러 번호에 한 번에 없다고', noOf('5. 12명\n6. 32억\n7, 8번은 없습니다') === '5:12명 / 6:3200000000|2026 / 7:없음 / 8:없다고 하심(1/5)' && noOf('5. 12명\n7~9 없음') === '5:12명 / 7:없음 / 8:없다고 하심(1/5) / 9:없다고 하심(1/5)' && noOf('5. 12명\n7번, 8번, 9번 다 없어요') === '5:12명 / 7:없음 / 8:없다고 하심(1/5) / 9:없다고 하심(1/5)', [noOf('5. 12명\n6. 32억\n7, 8번은 없습니다'), noOf('5. 12명\n7~9 없음'), noOf('5. 12명\n7번, 8번, 9번 다 없어요')])
+
 console.log(`askfacts: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

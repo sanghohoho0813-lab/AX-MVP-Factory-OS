@@ -141,6 +141,7 @@ check("F4a 업체 화면 '지금 할 것' 에 소개 부탁", (await flat(page.l
 await shot('rf-05-client')
 await go(`/ops/clients/${A[0]}`)
 await T_('client-more').click()
+await T_('more-tab-send').click()
 await T_('more-refer').click()
 await ready()
 check('F4b [더보기] 소개 부탁 → 창', (await T_('refer-text-ask').inputValue()).includes('정가람 대표님'))
