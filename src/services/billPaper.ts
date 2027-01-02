@@ -1,0 +1,413 @@
+/**
+ * D-1124 견적서 · 청구서 한 장 — 고객 회사에서 결제하기 전에 늘 달라고 하는 종이.
+ *
+ *  - 새로 적을 것이 거의 없게: 견적서는 제안한 일에서, 청구서는 아직 안 받은 돈에서, 공급자 칸은 내 정보에서 가져온다.
+ *  - 금액은 적힌 그대로. 부가세는 **사람이 고른 대로만** 나눈다(고르지 않으면 나누지 않고 금액만 — 짐작하지 않는다).
+ *  - 종이 모양은 그림 글(SVG) 한 벌 — 미리 보기 · 인쇄 · 그림 저장이 같은 종이다.
+ *  - 보내지 않는다(인쇄 · 그림으로 저장/넘기기 · 글 복사까지). 세금계산서가 아니다 — 세금계산서는 홈택스에서(`taxInvoice`).
+ * 규칙으로 만든 종이다(AI 아님).
+ */
+import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
+import { formatBusinessNumber } from '../lib/format'
+import { NOTO_SANS } from '../lib/notoFont'
+import { customerWho } from './customerWho'
+import { EVERY, EVERY_WORD, everyOfLine, type Every } from './feeEvery'
+import { feeSayName } from './feeParts'
+import { feeStateOf, fundingFactsOf, notDueYet, type FeeState } from './feeStatus'
+import { savedOffer } from './offerSheet'
+import { invoiceSplit } from './taxInvoice'
+
+export type BillKind = 'quote' | 'bill'
+/** 따로 받음 · 금액에 들어 있음 · 나누지 않음 */
+export type BillVat = 'excl' | 'incl' | 'none'
+export const BILL_WORD: Record<BillKind, string> = { quote: '견적서', bill: '청구서' }
+export const BILL_LINES_MAX = 10
+export const BILL_NAME_MAX = 40
+export const BILL_NOTE_MAX = 80
+export const BILL_TERMS_MAX = 120
+
+export interface BillLine {
+  id: string
+  name: string
+  note: string
+  /** 원 — 비우면 '협의'(견적서만) */
+  won: number | null
+  /** 몇 달에 한 번 받는 돈인가(0 = 한 번) */
+  every: Every | 0
+  /** 청구서 — 그 돈 */
+  feeId?: string
+  /** 그 돈에 따로 적어 둔 부가세 */
+  vat?: BillVat
+  /** 처음부터 켜 둘까 */
+  on: boolean
+  /** 화면에만 — '받을 날 1/10 · 3일 지남' */
+  hint?: string
+}
+
+/** 견적서에 넣을 것 — 적어 둔 제안에서(없으면 빈 목록 — 직접 적는다) */
+export function quoteLines(record: ClientOpsRecord): BillLine[] {
+  const offer = savedOffer(record)
+  if (offer?.lines?.length)
+    return offer.lines.slice(0, BILL_LINES_MAX).map((l, i) => ({ id: `q${i}`, name: l.name, note: l.scope ?? '', won: l.fee ? Math.round(l.fee * 10_000) : null, every: everyOfLine(l), on: !l.opt, ...(l.opt ? { hint: '원하시면 더 해 드릴 일' } : {}) }))
+  const p = record.sales?.proposal
+  const names = (p?.packages ?? []).map((n) => n.trim()).filter(Boolean)
+  // 상품표로 만든 제안은 합계만 안다 — 항목마다 금액을 나눠 지어내지 않고 한 줄로
+  return names.length ? [{ id: 'q0', name: names.join(' · ').slice(0, BILL_NAME_MAX), note: '', won: p!.feeManwon > 0 ? Math.round(p!.feeManwon * 10_000) : null, every: 0, on: true }] : []
+}
+/** 제안의 비용 조건 글에서 부가세 */
+export const termsVat = (terms: string | undefined): BillVat | null => {
+  const m = /부가(?:가치)?세\s*(별도|포함|따로)/.exec(terms ?? '')
+  return m ? (m[1] === '포함' ? 'incl' : 'excl') : null
+}
+
+const RANK: Record<FeeState, number> = { overdue: 0, claimable: 1, scheduled: 2, undated: 3, waiting: 4, received: 9 }
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+const daysTo = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+
+/** 청구서에 넣을 것 — 아직 안 받은 돈. 지났거나 2주 안인 것만 켠 채 */
+export function feeLines(record: ClientOpsRecord, today: string): BillLine[] {
+  const facts = fundingFactsOf(record.fundingApplications)
+  return record.fees
+    .flatMap((f): { f: FeeItem; state: FeeState; soon: boolean }[] => {
+      const state = feeStateOf(f, today, facts)
+      if (state === 'received' || !f.amount || f.amount <= 0) return []
+      return [{ f, state, soon: state === 'overdue' || state === 'claimable' || (state === 'scheduled' && !!f.dueDate && daysTo(today, f.dueDate) <= 14 && !notDueYet(f, facts, today)) }]
+    })
+    .sort((a, b) => Number(b.soon) - Number(a.soon) || RANK[a.state] - RANK[b.state] || (a.f.dueDate || '9').localeCompare(b.f.dueDate || '9'))
+    .map(({ f, state, soon }) => ({
+      id: f.id,
+      feeId: f.id,
+      name: (feeSayName(f.label) || '컨설팅 비용').slice(0, BILL_NAME_MAX),
+      note: '',
+      won: f.amount,
+      every: 0 as const,
+      ...(f.invoiceVat ? { vat: f.invoiceVat } : {}),
+      on: soon,
+      hint: f.dueDate ? `받을 날 ${md(f.dueDate)}${f.dueDate < today ? ` · ${daysTo(f.dueDate, today)}일 지남` : ''}` : state === 'claimable' ? '청구할 때' : state === 'waiting' ? '조건 대기' : '받을 날 미정',
+    }))
+}
+
+/* ------------------------------------------------------------------ */
+/* 종이                                                                  */
+/* ------------------------------------------------------------------ */
+
+export interface BillMe {
+  company: string
+  ceo: string
+  bizNo: string
+  address: string
+  kind: string
+  phone: string
+  bank: string
+}
+export interface BillInput {
+  kind: BillKind
+  no: string
+  /** 만든 날 */
+  on: string
+  /** 견적 유효 · 내실 날(없으면 '') */
+  until: string
+  lines: readonly BillLine[]
+  vat: BillVat
+  terms: string
+}
+export interface BillRow {
+  name: string
+  note: string
+  supply: number | null
+  tax: number | null
+  total: number | null
+}
+export interface BillSum {
+  every: Every | 0
+  supply: number
+  tax: number
+  total: number
+}
+export interface BillDoc {
+  kind: BillKind
+  title: string
+  no: string
+  on: string
+  to: string
+  /** 귀중(회사) · 귀하(사람) */
+  honor: string
+  toNo: string
+  rows: BillRow[]
+  sums: BillSum[]
+  /** 부가세를 나눠 적나 */
+  split: boolean
+  /** 금액을 안 적은 줄이 있나 */
+  open: boolean
+  until: string
+  terms: string
+  me: BillMe
+}
+
+const clip = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n).trim()
+
+export function buildBill(record: ClientOpsRecord, input: BillInput, me: BillMe): BillDoc {
+  const on = input.lines.filter((l) => l.on && clip(l.name, BILL_NAME_MAX)).slice(0, BILL_LINES_MAX)
+  const split = input.vat !== 'none' || on.some((l) => l.vat === 'excl' || l.vat === 'incl')
+  const rows: (BillRow & { every: Every | 0 })[] = on.map((l) => {
+    const vat = l.vat ?? input.vat
+    const won = l.won && l.won > 0 ? Math.round(l.won) : null
+    const s = won === null ? null : vat === 'none' ? { supply: won, tax: 0, total: won } : invoiceSplit(won, vat)
+    return { name: clip(l.name, BILL_NAME_MAX), note: clip(l.every ? [EVERY_WORD[l.every], l.note].filter(Boolean).join(' · ') : l.note, BILL_NOTE_MAX), supply: s?.supply ?? null, tax: s?.tax ?? null, total: s?.total ?? null, every: l.every }
+  })
+  const sums = ([0, ...EVERY] as (Every | 0)[]).flatMap((every): BillSum[] => {
+    const of = rows.filter((r) => r.every === every && r.total !== null)
+    return of.length ? [{ every, supply: of.reduce((n, r) => n + r.supply!, 0), tax: of.reduce((n, r) => n + r.tax!, 0), total: of.reduce((n, r) => n + r.total!, 0) }] : []
+  })
+  return {
+    kind: input.kind,
+    title: BILL_WORD[input.kind],
+    no: input.no,
+    on: input.on,
+    to: record.companyName.trim(),
+    honor: isPerson(record) ? '귀하' : '귀중',
+    toNo: record.businessNumber?.trim() ? formatBusinessNumber(record.businessNumber) : '',
+    rows,
+    sums,
+    split,
+    open: rows.some((r) => r.total === null),
+    until: input.until,
+    // 부가세는 표에서 이미 나눠 적었다 — '부가세 별도' 를 또 적으면 더 내야 하는 것처럼 읽힌다
+    terms: clip(split ? input.terms.replace(/[\s,·/(]*부가(?:가치)?세\s*(?:별도|포함|따로)(?:입니다)?\)?/g, '').replace(/^[\s,·/]+/, '') : input.terms, BILL_TERMS_MAX),
+    me,
+  }
+}
+
+const DIGIT = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구']
+const SMALL = ['', '십', '백', '천']
+const BIG = ['', '만', '억', '조']
+/** 3300000 → '삼백삼십만' — 종이의 금액은 글자로도(고쳐 적기 어렵게 '일' 도 쓴다) */
+export function wonKorean(n: number): string {
+  let left = Math.floor(Math.abs(n))
+  if (!left) return '영'
+  let out = ''
+  for (let g = 0; left > 0 && g < BIG.length; g += 1, left = Math.floor(left / 10_000)) {
+    const part = left % 10_000
+    if (!part) continue
+    let s = ''
+    for (let i = 3; i >= 0; i -= 1) {
+      const d = Math.floor(part / 10 ** i) % 10
+      if (d) s += DIGIT[d] + SMALL[i]
+    }
+    out = s + BIG[g] + out
+  }
+  return out
+}
+
+const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
+const ymd = (d: string) => `${d.slice(0, 4)}년 ${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`
+const vatTail = (d: BillDoc) => (d.split ? ' (부가세 포함)' : '')
+const sumName = (s: BillSum, many: boolean) => (s.every ? `${EVERY_WORD[s.every]} 합계` : many ? '한 번 내시는 합계' : '합계')
+const noTitle = (s: string) => s.replace(/\s*(?:대표(?:이사|님)?|사장(?:님)?|원장(?:님)?|이사(?:님)?)+\s*$/, '').replace(/\s/g, '')
+/** 회사가 아니라 사람 이름만 적힌 업체인가 — 이름이 담당자 이름과 같거나 '○○○ 대표' 꼴일 때만(두세 글자 상호를 사람으로 보지 않는다) */
+const isPerson = (r: ClientOpsRecord): boolean => {
+  const name = r.companyName.trim()
+  return /^[가-힣]{2,4}\s*(?:대표|사장)(?:님)?$/.test(name) || (/^[가-힣]{2,4}$/.test(name) && [r.contactName, r.representativeName ?? ''].some((n) => !!n.trim() && noTitle(n) === name))
+}
+
+/** 카톡 · 문자 글 — 종이와 같은 숫자 */
+export function billText(d: BillDoc, record: ClientOpsRecord, sender: string): string {
+  const many = d.sums.length > 1
+  return [
+    `안녕하세요, ${customerWho(record)}.${sender ? ` ${sender}입니다.` : ''}`,
+    d.kind === 'quote' ? '견적 내용을 보내 드립니다.' : '아래와 같이 청구드립니다.',
+    '',
+    ...d.rows.map((r, i) => `${i + 1}. ${r.name}${r.note ? `(${r.note})` : ''} — ${r.total === null ? '금액 협의' : won(r.supply!)}`),
+    ...d.sums.flatMap((s) => [...(d.split ? [`${many ? `${sumName(s, many)} ` : ''}부가세 ${won(s.tax)}`] : []), `${sumName(s, many)} ${won(s.total)}${vatTail(d)}`]),
+    '',
+    ...(d.until ? [d.kind === 'quote' ? `이 견적은 ${ymd(d.until)}까지 유효합니다.` : `${ymd(d.until)}까지 부탁드립니다.`] : []),
+    ...(d.terms ? [`비용 조건 — ${d.terms}`] : []),
+    ...(d.kind === 'bill' && d.me.bank ? [`입금 계좌: ${d.me.bank}`] : []),
+    '감사합니다.',
+  ].join('\n')
+}
+
+/* ------------------------------------------------------------------ */
+/* 그림 글(SVG) — A4                                                     */
+/* ------------------------------------------------------------------ */
+
+export const BILL_W = 794
+export const BILL_H = 1123
+const M = 52
+const INK = '#0f172a'
+const SUB = '#475569'
+const LINE = '#cbd5e1'
+const FILL = '#f8fafc'
+
+const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+/** 글자 폭 어림(노토 산스 — 한글 0.92 · 숫자 0.56 · 대문자 0.66 …) */
+export const textWidth = (s: string, size: number): number =>
+  [...s].reduce((n, c) => n + (/[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(c) ? 0.92 : /[A-Z%&@]/.test(c) ? 0.7 : /[a-z0-9]/.test(c) ? 0.57 : /[\s.,·:;'!|()\-/]/.test(c) ? 0.34 : 0.75), 0) * size
+/** 폭에 맞춰 줄 나누기 — 낱말에서, 낱말이 길면 글자에서 */
+export function wrapText(s: string, size: number, width: number, max: number): string[] {
+  const out: string[] = []
+  let cur = ''
+  const flush = () => {
+    if (cur) out.push(cur)
+    cur = ''
+  }
+  for (const word of s.split(/\s+/).filter(Boolean)) {
+    const next = cur ? `${cur} ${word}` : word
+    if (textWidth(next, size) <= width) {
+      cur = next
+      continue
+    }
+    flush()
+    for (const ch of word) {
+      if (textWidth(cur + ch, size) > width) flush()
+      cur += ch
+    }
+  }
+  flush()
+  if (out.length <= max) return out
+  const kept = out.slice(0, max)
+  while (textWidth(`${kept[max - 1]}…`, size) > width) kept[max - 1] = kept[max - 1].slice(0, -1)
+  kept[max - 1] += '…'
+  return kept
+}
+
+export function billSvg(d: BillDoc): string {
+  const el: string[] = []
+  const text = (x: number, y: number, s: string, o: { size?: number; bold?: boolean; fill?: string; anchor?: 'start' | 'middle' | 'end'; gap?: number } = {}) => {
+    if (s) el.push(`<text x="${x}" y="${y}" font-size="${o.size ?? 13}" font-weight="${o.bold ? 700 : 400}" fill="${o.fill ?? INK}" text-anchor="${o.anchor ?? 'start'}"${o.gap ? ` letter-spacing="${o.gap}"` : ''}>${esc(s)}</text>`)
+  }
+  const box = (x: number, y: number, w: number, h: number, fill = 'none') => el.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${LINE}"/>`)
+  const right = BILL_W - M
+  const full = right - M
+
+  text(BILL_W / 2, 92, [...d.title].join(' '), { size: 34, bold: true, anchor: 'middle', gap: 4 })
+
+  // 왼쪽 — 받는 곳 · 오른쪽 — 공급자
+  const party: [string, string][] = [
+    ['등록번호', d.me.bizNo],
+    ['상호', d.me.company],
+    ['대표', d.me.ceo ? `${d.me.ceo} (인)` : ''],
+    ['주소', d.me.address],
+    ['업태 · 종목', d.me.kind],
+    ['연락처', d.me.phone],
+  ]
+  const top = 132
+  const px = 402
+  const label = 84
+  let py = top
+  for (const [k, v] of party) {
+    if (!v.trim()) continue
+    const lines = wrapText(v, 13, right - px - label - 20, 2)
+    const h = 14 + lines.length * 18
+    box(px, py, label, h, FILL)
+    box(px + label, py, right - px - label, h)
+    text(px + label / 2, py + h / 2 + 4.5, k, { size: 12, fill: SUB, anchor: 'middle' })
+    lines.forEach((l, i) => text(px + label + 10, py + 20 + i * 18, l, { bold: k === '상호' }))
+    py += h
+  }
+  let ly = top + 16
+  const pair = (k: string, v: string) => {
+    if (!v) return
+    text(M, ly, k, { size: 12, fill: SUB })
+    text(M + 72, ly, v)
+    ly += 22
+  }
+  pair(d.kind === 'quote' ? '견적일' : '청구일', ymd(d.on))
+  pair('번호', d.no)
+  ly += 14
+  const name = wrapText(d.to, 19, px - M - 84, 2)
+  name.forEach((l, i) => {
+    text(M, ly + i * 26, l, { size: 19, bold: true })
+    if (i === name.length - 1) text(M + Math.min(textWidth(l, 19) + 12, px - M - 62), ly + i * 26, d.honor, { size: 15 })
+  })
+  ly += name.length * 26
+  if (d.toNo) {
+    text(M, ly, `사업자등록번호 ${d.toNo}`, { size: 12, fill: SUB })
+    ly += 22
+  }
+  text(M, ly + 6, d.kind === 'quote' ? '아래와 같이 견적합니다.' : '아래와 같이 청구합니다.', { size: 13 })
+  let y = Math.max(py, ly + 12) + 24
+
+  // 합계 — 글자와 숫자로
+  const many = d.sums.length > 1
+  if (d.sums.length) {
+    const h = 18 + d.sums.length * 30
+    box(M, y, full, h, FILL)
+    d.sums.forEach((s, i) => {
+      const at = y + 31 + i * 30
+      text(M + 14, at, sumName(s, many), { size: 13, fill: SUB })
+      text(M + (many ? 138 : 74), at, `일금 ${wonKorean(s.total)}원정`, { size: 16, bold: true })
+      text(right - 14, at, `${won(s.total)}${vatTail(d)}`, { size: 14, anchor: 'end' })
+    })
+    y += h + 18
+  }
+
+  // 표
+  const cols = d.split ? [{ k: '공급가액', w: 112 }, { k: '부가세', w: 96 }, { k: '합계', w: 116 }] : [{ k: '금액', w: 150 }]
+  const nameX = M + 40
+  const nameW = full - 40 - cols.reduce((n, c) => n + c.w, 0)
+  box(M, y, full, 32, FILL)
+  text(M + 20, y + 21, '번호', { size: 12, fill: SUB, anchor: 'middle' })
+  text(nameX + 12, y + 21, '내용', { size: 12, fill: SUB })
+  let cx = nameX + nameW
+  for (const c of cols) {
+    cx += c.w
+    text(cx - 12, y + 21, c.k, { size: 12, fill: SUB, anchor: 'end' })
+  }
+  const tableTop = y
+  y += 32
+  d.rows.forEach((r, i) => {
+    const names = wrapText(r.name, 14, nameW - 24, 2)
+    const notes = r.note ? wrapText(r.note, 12, nameW - 24, 2) : []
+    const h = 18 + names.length * 19 + notes.length * 17
+    box(M, y, full, h)
+    text(M + 20, y + 25, String(i + 1), { size: 12, fill: SUB, anchor: 'middle' })
+    names.forEach((l, k) => text(nameX + 12, y + 25 + k * 19, l, { size: 14, bold: true }))
+    notes.forEach((l, k) => text(nameX + 12, y + 25 + names.length * 19 + k * 17 - 1, l, { size: 12, fill: SUB }))
+    const vals = d.split ? [r.supply, r.tax, r.total] : [r.total]
+    let vx = nameX + nameW
+    vals.forEach((v, k) => {
+      vx += cols[k].w
+      if (v !== null) text(vx - 12, y + 25, v.toLocaleString('ko-KR'), { size: 13, bold: k === vals.length - 1, anchor: 'end' })
+      else if (k === vals.length - 1) text(vx - 12, y + 25, '협의', { size: 13, anchor: 'end' })
+    })
+    y += h
+  })
+  for (const s of d.sums) {
+    box(M, y, full, 34, FILL)
+    text(nameX + 12, y + 22, sumName(s, many), { size: 13, bold: true })
+    const vals = d.split ? [s.supply, s.tax, s.total] : [s.total]
+    let vx = nameX + nameW
+    vals.forEach((v, k) => {
+      vx += cols[k].w
+      text(vx - 12, y + 22, v.toLocaleString('ko-KR'), { size: 13, bold: true, anchor: 'end' })
+    })
+    y += 34
+  }
+  el.push(`<path d="M${nameX} ${tableTop}V${y}" stroke="${LINE}" fill="none"/>`)
+  let vx = nameX + nameW
+  for (const c of cols) {
+    el.push(`<path d="M${vx} ${tableTop}V${y}" stroke="${LINE}" fill="none"/>`)
+    vx += c.w
+  }
+  y += 30
+
+  // 아래 글
+  const foot: [string, string, boolean][] = [
+    [d.kind === 'quote' ? '유효 기간' : '내실 날', d.until ? `${ymd(d.until)}까지` : '', false],
+    ['비용 조건', d.terms, false],
+    ['입금 계좌', d.me.bank, true],
+    ['', d.open ? '금액이 협의로 적힌 것은 합계에 들어 있지 않습니다.' : '', false],
+  ]
+  for (const [k, v, bold] of foot) {
+    if (!v) continue
+    text(M, y, k, { size: 12, fill: SUB })
+    const lines = wrapText(v, 13, full - 82, 3)
+    lines.forEach((l, i) => text(M + (k ? 80 : 0), y + i * 19, l, { bold, fill: k ? INK : SUB }))
+    y += lines.length * 19 + 7
+  }
+  // 줄이 많아 한 장을 넘으면 통째로 줄인다(글자가 잘리지 않게)
+  const k = y > BILL_H - 40 ? (BILL_H - 40) / y : 1
+  const body = k < 1 ? `<g transform="translate(${(BILL_W * (1 - k)) / 2} 0) scale(${k.toFixed(4)})">${el.join('')}</g>` : el.join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${BILL_W}" height="${BILL_H}" viewBox="0 0 ${BILL_W} ${BILL_H}" font-family="${esc(NOTO_SANS)}"><rect width="${BILL_W}" height="${BILL_H}" fill="#ffffff"/>${body}</svg>`
+}

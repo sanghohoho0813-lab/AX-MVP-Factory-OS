@@ -388,6 +388,12 @@ function NoticeSheet({
                   {n.text}
                 </p>
               )}
+              {/* D-1124 고객 회사에서 종이를 달라고 하면 */}
+              {peek === n.key && n.kind === 'fee' && (
+                <Link to={`/ops/clients/${encodeURIComponent(n.clientId)}?bill=bill`} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline" data-testid="notice-bill">
+                  청구서 한 장으로 만들기
+                </Link>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="secondary" onClick={() => void copy(n)} data-testid="notice-copy">
                   {copied === n.key ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}

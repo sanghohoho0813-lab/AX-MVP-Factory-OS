@@ -68,6 +68,10 @@ export function useOfferSheet(o: {
         onHanded={async (names) =>
           followNote(await ensureFollowTodo({ workspaceId, userId, clientId: target.record.id, key: OFFER_FOLLOW_KEY, day: todayLocalDate(), content: (was) => offerFollowText(names, was) }), '영업 제안 반응 확인')
         }
+        onQuote={() => {
+          setTarget(null)
+          navigate(`/ops/clients/${encodeURIComponent(target.record.id)}?bill=quote`)
+        }}
         onContract={() => {
           setTarget(null)
           navigate(`/ops/clients/${encodeURIComponent(target.record.id)}?contract=1`)

@@ -1074,6 +1074,8 @@ function dutyStem(word: string): string {
   const w = word.replace(/야$/, '')
   if (/해$/.test(w)) return `${w.slice(0, -1)}하기`
   if (/봐$/.test(w)) return `${w.slice(0, -1)}보기`
+  // D-1124 '보내 줘야 돼 · 알려 줘야 해' → '보내 주기'(전에는 '보내 줘기')
+  if (/줘$/.test(w)) return `${w.slice(0, -1)}주기`
   if (/와$/.test(w)) return `${w.slice(0, -1)}오기`
   if (/써$/.test(w)) return `${w.slice(0, -1)}쓰기`
   if (/려$/.test(w)) return `${w.slice(0, -1)}리기`

@@ -297,9 +297,12 @@ export function OfferSheet({
   onSave,
   onHanded,
   onContract,
+  onQuote,
   onClose,
   toast,
 }: {
+  /** D-1124 같은 내용을 견적서 한 장으로 */
+  onQuote?: () => void
   record: ClientOpsRecord
   /** 앞서 내가 쓴 항목 · 금액을 이어 채우려고(없으면 이 업체 것만) */
   records: readonly ClientOpsRecord[]
@@ -689,6 +692,11 @@ export function OfferSheet({
                 <Button variant="secondary" size="sm" onClick={onContract} disabled={busy} data-testid="offer-contract">
                   계약 완료 창 열기
                 </Button>
+                {onQuote && (
+                  <Button variant="secondary" size="sm" onClick={onQuote} disabled={busy} data-testid="offer-quote" data-guide="fn-bill">
+                    견적서로 뽑기
+                  </Button>
+                )}
               </p>
             </>
           )}

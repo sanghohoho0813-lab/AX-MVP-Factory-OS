@@ -1,0 +1,399 @@
+/**
+ * D-1124 견적서 · 청구서 한 장 — 고르기(무엇을 · 얼마 · 부가세) → 종이(인쇄 · 그림으로 · 글 복사).
+ *
+ *  - 견적서는 제안한 일, 청구서는 아직 안 받은 돈이 미리 들어 있다. 내 정보에 빈 칸이 있으면 그 자리에서 한 번만 적는다.
+ *  - 부가세는 사람이 고른다(지난번에 고른 것을 먼저 켜 둔다) — 고르기 전에는 종이로 넘어가지 않는다.
+ *  - 보내는 것은 사람이다. 견적서를 뽑거나 복사하면 3일 뒤 '영업 제안 반응 확인' 한 줄(제안서와 같은 길), 청구서는 [보냈어요] 를 눌렀을 때만 입금 안내를 보낸 것으로 적는다.
+ */
+import { useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Copy, ImageDown, Plus, Printer } from 'lucide-react'
+import type { ClientOpsRecord } from '../../types/clientOps'
+import { useViewingPilot } from '../../auth/osAccess'
+import { nowIso } from '../../lib/appClock'
+import { copyText } from '../../lib/copyText'
+import { errorText } from '../../lib/errorText'
+import { canShareFile, saveFile, shareFile } from '../../lib/saveFile'
+import { svgSrc, svgToPng } from '../../lib/svgPng'
+import { useIsPhone } from '../../lib/useIsPhone'
+import { useNotoSvg } from '../../lib/useNotoSvg'
+import { BILL_H, BILL_LINES_MAX, BILL_NAME_MAX, BILL_NOTE_MAX, BILL_TERMS_MAX, BILL_W, BILL_WORD, billSvg, billText, buildBill, feeLines, quoteLines, termsVat, wonKorean, type BillKind, type BillLine, type BillVat } from '../../services/billPaper'
+import { billNotices, withBillMade } from '../../services/billSent'
+import { saveBrand, useBrandProfile, type BrandKey } from '../../services/brandProfile'
+import { addDaysLocal } from '../../services/clientOpsNextAction'
+import { editClient } from '../../services/clientOpsService'
+import { EVERY_WORD } from '../../services/feeEvery'
+import { markEachSent } from '../../services/noticeSend'
+import { savedOffer } from '../../services/offerSheet'
+import { ensureFollowTodo, followNote } from '../../services/pitchFollow'
+import { OFFER_FOLLOW_KEY, offerFollowText } from '../../services/pitchState'
+import { generateId } from '../../storage/localStore'
+import { useSenderLine } from '../layout/useCurrentUser'
+import { useInvoiceSettings } from '../money/useInvoiceSettings'
+import { Button } from '../ui/Button'
+import { DayInput } from '../ui/DayInput'
+import { Modal } from '../ui/Modal'
+import { WonInput } from '../ui/WonInput'
+import { useToast } from '../ui/toastContext'
+import { SmsButton } from './SmsButton'
+
+const field = 't-body min-h-11 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 text-slate-800 focus:border-brand-500 focus:outline-none'
+const VAT_KEY = 'axmvp.bill.vat'
+const VATS: readonly [BillVat, string, string][] = [
+  ['excl', '따로 받아요', '적은 금액에 10%를 더해요'],
+  ['incl', '금액에 들어 있어요', '적은 금액을 공급가액과 부가세로 나눠요'],
+  ['none', '안 나눠요', '부가세 칸 없이 금액만 적어요'],
+]
+const lastVat = (): BillVat | null => {
+  try {
+    const v = localStorage.getItem(VAT_KEY)
+    return v === 'excl' || v === 'incl' || v === 'none' ? v : null
+  } catch {
+    return null
+  }
+}
+/** 가져올 것이 없으면 적을 줄 하나를 펴 둔다 */
+const orBlank = (list: BillLine[]): BillLine[] => (list.length ? list : [{ id: generateId(), name: '', note: '', won: null, every: 0, on: true }])
+/** 사람이 직접 적는 줄(제안 · 받을 돈에서 온 것이 아님) */
+const byHand = (l: BillLine): boolean => !l.feeId && !/^q\d/.test(l.id)
+const blankId = (list: readonly BillLine[]): string => (list.length === 1 && !list[0].name ? list[0].id : '')
+/** 종이에 들어가는 내 정보 — 비어 있으면 그 자리에서 적는다 */
+const MINE: readonly { key: BrandKey; label: string; hint: string; bill?: true }[] = [
+  { key: 'company', label: '회사 이름', hint: '예: ○○경영컨설팅' },
+  { key: 'bizNo', label: '사업자등록번호', hint: '예: 123-45-67890' },
+  { key: 'ceo', label: '대표 이름', hint: '예: 홍길동' },
+  { key: 'address', label: '주소', hint: '사업자등록증의 주소' },
+  { key: 'phone', label: '연락처', hint: '예: 010-0000-0000' },
+  { key: 'bank', label: '받을 계좌', hint: '예: ○○은행 000-00-000000 홍길동' },
+]
+
+export function BillSheet({
+  record,
+  today,
+  workspaceId,
+  userId,
+  kind: first,
+  onSaved,
+  onClose,
+}: {
+  record: ClientOpsRecord
+  today: string
+  workspaceId: string | null
+  userId: string | null
+  /** 먼저 열 종이 — 없으면 받을 돈이 있으면 청구서, 아니면 견적서 */
+  kind?: BillKind
+  onSaved: (record: ClientOpsRecord) => void
+  onClose: () => void
+}) {
+  const { showToast } = useToast()
+  const viewing = useViewingPilot() !== null
+  const phone = useIsPhone()
+  const sender = useSenderLine()
+  const brand = useBrandProfile()
+  const [settings] = useInvoiceSettings(workspaceId, true)
+  const [busy, setBusy] = useState(false)
+  const [step, setStep] = useState<'pick' | 'paper'>('pick')
+  const [lines, setLines] = useState<Record<BillKind, BillLine[]>>(() => ({ quote: orBlank(quoteLines(record)), bill: orBlank(feeLines(record, today)) }))
+  const [kind, setKind] = useState<BillKind>(first ?? (lines.bill.some((l) => l.on && l.name) ? 'bill' : 'quote'))
+  const [editing, setEditing] = useState(() => blankId(lines[first ?? (lines.bill.some((l) => l.on && l.name) ? 'bill' : 'quote')]))
+  const offer = savedOffer(record)
+  const [terms, setTerms] = useState<Record<BillKind, string>>({ quote: offer?.terms ?? '', bill: '' })
+  const [until, setUntil] = useState<Record<BillKind, string>>(() => ({ quote: addDaysLocal(today, 30), bill: [...lines.bill].filter((l) => l.on).map((l) => record.fees.find((f) => f.id === l.feeId)?.dueDate ?? '').filter((d) => d >= today).sort()[0] ?? '' }))
+  const [vat, setVat] = useState<Partial<Record<BillKind, BillVat>>>({})
+  const [at] = useState(() => nowIso())
+  const [more, setMore] = useState(false)
+  const [done, setDone] = useState(false)
+  const [zoom, setZoom] = useState(false)
+
+  const list = lines[kind]
+  const on = list.filter((l) => l.on && l.name.trim())
+  const known = on.map((l) => l.vat).filter(Boolean)
+  /** 이 종이의 부가세 — 고른 것 → 돈에 적어 둔 것(모두 같을 때) → 제안 조건 → 세금계산서 설정 → 지난번 */
+  const vatNow: BillVat | null = vat[kind] ?? (known.length && known.length === on.length && new Set(known).size === 1 ? known[0]! : null) ?? (kind === 'quote' ? termsVat(terms.quote) : null) ?? settings?.vat ?? lastVat()
+  const noPrice = kind === 'bill' && on.some((l) => !l.won)
+  const set = (id: string, patch: Partial<BillLine>) => setLines((c) => ({ ...c, [kind]: c[kind].map((l) => (l.id === id ? { ...l, ...patch } : l)) }))
+  const add = () => {
+    const id = generateId()
+    setLines((c) => ({ ...c, [kind]: [...c[kind], { id, name: '', note: '', won: null, every: 0, on: true }] }))
+    setEditing(id)
+  }
+  const pickVat = (v: BillVat) => {
+    setVat((c) => ({ ...c, [kind]: v }))
+    setLines((c) => ({ ...c, [kind]: c[kind].map(({ vat: _was, ...l }) => l) }))
+    try {
+      localStorage.setItem(VAT_KEY, v)
+    } catch {
+      // 기억만 못 한다
+    }
+  }
+
+  const p = brand.profile
+  const [mine, setMine] = useState<Partial<Record<BrandKey, string>>>({})
+  const missing = brand.loaded ? MINE.filter((m) => !p[m.key]?.trim() && !(m.key === 'bank' && kind === 'quote')) : []
+  const me = { company: p.company || p.name, ceo: p.ceo, bizNo: p.bizNo, address: p.address, kind: p.bizKind, phone: p.phone, bank: p.bank.replace(/\D/g, '').length >= 6 ? p.bank : '' }
+  const no = `${today.replace(/-/g, '')}-${new Date(at).toTimeString().slice(0, 5).replace(':', '')}`
+  const doc = useMemo(
+    () => buildBill(record, { kind, no, on: today, until: until[kind], lines: list, vat: vatNow ?? 'none', terms: terms[kind] }, me),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- me 는 아래 값들로만 바뀐다
+    [record, kind, no, today, until, list, vatNow, terms, p],
+  )
+  const svg = useMemo(() => billSvg(doc), [doc])
+  const shown = useNotoSvg(svg)
+  const text = billText(doc, record, sender)
+  const word = BILL_WORD[kind]
+  const total = doc.sums.map((s) => `${s.every ? `${EVERY_WORD[s.every]} ` : ''}${s.total.toLocaleString('ko-KR')}원`).join(' · ')
+
+  const run = async (fn: () => Promise<void>) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await fn()
+    } catch (cause) {
+      showToast(errorText(cause, '하지 못했어요 — 다시 눌러 주세요'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  /** 뽑았다 — 활동 기록 한 줄(같은 종이는 한 번) · 견적서면 반응 확인 할 일 */
+  const made = async (did: string) => {
+    setDone(true)
+    if (viewing) return showToast(did)
+    const saved = await editClient(workspaceId, record.id, (fresh) => withBillMade(fresh, doc, nowIso())).catch(() => null)
+    if (saved) onSaved(saved)
+    const note = kind === 'quote' ? followNote(await ensureFollowTodo({ workspaceId, userId, clientId: record.id, key: OFFER_FOLLOW_KEY, day: today, content: (was) => offerFollowText(on.map((l) => l.name), was) }), '영업 제안 반응 확인') : kind === 'bill' ? ' — 보낸 뒤 [보냈어요] 를 눌러 주세요' : ''
+    showToast(`${did}${note}`)
+  }
+  const print = () =>
+    run(async () => {
+      window.print()
+      await made('인쇄 창을 열었어요')
+    })
+  const image = () =>
+    run(async () => {
+      const file = await svgToPng(svg, BILL_W, BILL_H, `${kind === 'quote' ? 'quote' : 'bill'}-${no}.png`)
+      if (phone && canShareFile(file)) {
+        if (await shareFile(file, '')) await made(`${word} 그림을 넘겼어요`)
+        return
+      }
+      saveFile(file)
+      await made(`${word} 그림을 저장했어요 — 카톡에 붙여 보내세요`)
+    })
+  const copy = () =>
+    run(async () => {
+      if (!(await copyText(text))) return showToast('복사하지 못했어요 — 다시 눌러 주세요')
+      await made('글을 복사했어요')
+    })
+  const sent = () =>
+    run(async () => {
+      const notices = billNotices(record, on.flatMap((l) => (l.feeId ? [l.feeId] : [])), today, sender, me.bank)
+      const r = notices.length ? await markEachSent(notices, { workspaceId, logOwner: userId ?? 'local', today, known: [record], logAs: { title: '청구서', text } }) : null
+      const saved = r?.saved.at(-1) ?? (await editClient(workspaceId, record.id, (fresh) => withBillMade(fresh, doc, nowIso(), true)))
+      onSaved(saved)
+      showToast('청구서를 보낸 것으로 적었어요', r ? { label: '되돌리기', onClick: () => void r.undo().then((back) => (back.at(-1) && onSaved(back.at(-1)!), showToast('되돌렸어요')), () => showToast('되돌리지 못했어요 — 다시 눌러 주세요')) } : undefined)
+      onClose()
+    })
+  const saveMine = () =>
+    run(async () => {
+      const next = { ...p }
+      for (const m of missing) if (mine[m.key]?.trim()) next[m.key] = mine[m.key]!.trim()
+      await saveBrand(workspaceId, next, p)
+      setMine({})
+      showToast('내 정보에 적었어요 — 다음부터는 저절로 들어가요')
+    })
+
+  const chip = (active: boolean) => `tap t-sub inline-flex min-h-10 items-center rounded-full border px-3.5 font-semibold break-keep ${active ? 'border-brand-600 text-brand-700' : 'border-slate-300 text-slate-700 hover:border-slate-400'}`
+  const visible = more || list.length <= 5 ? list : list.filter((l, i) => l.on || i < 5)
+  const row = (l: BillLine) => (
+    <li key={l.id} className="border-b border-slate-100 py-1.5 last:border-b-0" data-testid="bill-line" data-on={l.on ? '1' : '0'}>
+      {/* 직접 적는 줄은 적는 동안 적는 칸만 */}
+      <div className={!byHand(l) || editing !== l.id ? 'flex min-w-0 items-center gap-2.5' : 'hidden'}>
+        <label className="tap flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+          <input type="checkbox" checked={l.on} disabled={!l.on && on.length >= BILL_LINES_MAX} onChange={() => set(l.id, { on: !l.on })} className="size-5 shrink-0 accent-brand-600" aria-label={`${l.name || '적는 중'} 넣기`} />
+          <span className="min-w-0">
+            <span className={`t-body block break-keep [overflow-wrap:anywhere] ${l.on ? 'font-semibold text-slate-900' : 'text-slate-600'}`}>{l.name || '직접 적기'}</span>
+            <span className="t-meta block break-keep text-slate-500">{[l.won ? `${l.every ? `${EVERY_WORD[l.every]} ` : ''}${l.won.toLocaleString('ko-KR')}원` : kind === 'quote' ? '금액 협의' : '금액을 적어 주세요', l.hint].filter(Boolean).join(' · ')}</span>
+          </span>
+        </label>
+        <button type="button" aria-expanded={editing === l.id} onClick={() => setEditing(editing === l.id ? '' : l.id)} className="tap t-sub min-h-10 shrink-0 px-1 font-semibold text-slate-600 hover:underline" data-testid="bill-edit">
+          {editing === l.id ? '접기' : '고치기'}
+        </button>
+      </div>
+      {editing === l.id && (
+        <div className={`mt-1 mb-2 grid gap-2 sm:grid-cols-[1fr_12rem] ${byHand(l) ? '' : 'pl-7.5'}`}>
+          <input value={l.name} maxLength={BILL_NAME_MAX} onChange={(e) => set(l.id, { name: e.target.value })} placeholder="예: 벤처기업 확인 지원" aria-label="내용" className={field} data-testid="bill-name" />
+          <WonInput value={l.won} onValue={(won) => set(l.id, { won })} placeholder="금액" aria-label="금액" className={`${field} text-right`} data-testid="bill-won" />
+          <input value={l.note} maxLength={BILL_NOTE_MAX} onChange={(e) => set(l.id, { note: e.target.value })} placeholder="설명 한 줄 (안 적어도 돼요)" aria-label="설명" className={`${field} sm:col-span-2`} data-testid="bill-note" />
+          {byHand(l) && list.length > 1 && (
+            <button type="button" onClick={() => setLines((c) => ({ ...c, [kind]: c[kind].filter((x) => x.id !== l.id) }))} className="tap t-sub min-h-10 justify-self-start font-semibold text-slate-600 hover:underline" data-testid="bill-drop">
+              이 줄 지우기
+            </button>
+          )}
+        </div>
+      )}
+    </li>
+  )
+
+  const ready = on.length > 0 && !noPrice && vatNow !== null
+  const footer =
+    step === 'pick' ? (
+      <div className="flex justify-end">
+        <Button variant="primary" disabled={!ready} onClick={() => setStep('paper')} data-testid="bill-next">
+          {on.length === 0 ? '넣을 것을 고르세요' : noPrice ? '금액을 적어 주세요' : vatNow === null ? '부가세를 골라 주세요' : `${word} 보기`}
+        </Button>
+      </div>
+    ) : (
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" disabled={busy} onClick={() => setStep('pick')} data-testid="bill-back">
+          고치기
+        </Button>
+        <Button variant="secondary" disabled={busy} onClick={() => void copy()} data-testid="bill-copy">
+          <Copy aria-hidden="true" className="size-4" /> 글 복사
+        </Button>
+        {!phone && (
+          <Button variant="secondary" disabled={busy} onClick={() => void image()} data-testid="bill-image">
+            <ImageDown aria-hidden="true" className="size-4" /> 그림 저장
+          </Button>
+        )}
+        {phone ? (
+          <Button variant={done && kind === 'bill' ? 'secondary' : 'primary'} disabled={busy} onClick={() => void image()} data-testid="bill-image">
+            <ImageDown aria-hidden="true" className="size-4" /> 그림으로 보내기
+          </Button>
+        ) : (
+          <Button variant={done && kind === 'bill' ? 'secondary' : 'primary'} disabled={busy} onClick={() => void print()} data-testid="bill-print">
+            <Printer aria-hidden="true" className="size-4" /> 인쇄 · PDF
+          </Button>
+        )}
+        {kind === 'bill' && !viewing && (
+          <Button variant={done ? 'primary' : 'secondary'} disabled={busy} onClick={() => void sent()} data-testid="bill-sent">
+            보냈어요
+          </Button>
+        )}
+      </div>
+    )
+
+  return (
+    <>
+      <Modal
+        open
+        size="lg"
+        title={step === 'pick' ? '견적서 · 청구서' : `${record.companyName} ${word}`}
+        onClose={() => {
+          if (!busy) onClose()
+        }}
+        footer={footer}
+      >
+        {step === 'pick' ? (
+          <div className="flex flex-col gap-4" data-testid="bill-pick" data-kind={kind}>
+            <div role="group" aria-label="어떤 종이" className="grid grid-cols-2 rounded-(--radius-control) bg-slate-100 p-1">
+              {(['quote', 'bill'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={kind === k}
+                  onClick={() => {
+                    setKind(k)
+                    setEditing(blankId(lines[k]))
+                    setDone(false)
+                  }}
+                  className={`tap t-body min-h-10 rounded-[8px] font-semibold ${kind === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+                  data-testid={`bill-kind-${k}`}
+                >
+                  {BILL_WORD[k]}
+                </button>
+              ))}
+            </div>
+            <div>
+              {list.length === 1 && !list[0].name && <p className="t-sub break-keep text-slate-600">{kind === 'quote' ? '적어 둔 제안이 없어요 — 직접 적어 주세요.' : '안 받은 돈이 없어요 — 직접 적어도 돼요.'}</p>}
+              <ul data-testid="bill-lines">{visible.map(row)}</ul>
+              <div className="flex flex-wrap items-center gap-x-4">
+                <button type="button" onClick={add} disabled={on.length >= BILL_LINES_MAX || list.some((l) => !l.name)} className="tap t-sub inline-flex min-h-10 items-center gap-1 font-semibold text-brand-700 hover:underline disabled:text-slate-400" data-testid="bill-add">
+                  <Plus aria-hidden="true" className="size-4" /> 직접 적기
+                </button>
+                {visible.length < list.length && (
+                  <button type="button" onClick={() => setMore(true)} className="tap t-sub min-h-10 font-semibold text-slate-700 hover:underline" data-testid="bill-more">
+                    {list.length - visible.length}개 더 보기
+                  </button>
+                )}
+              </div>
+            </div>
+            <div>
+              <h3 className="t-card font-semibold text-slate-900">부가세</h3>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {VATS.map(([v, name]) => (
+                  <button key={v} type="button" aria-pressed={vatNow === v} onClick={() => pickVat(v)} className={chip(vatNow === v)} data-testid={`bill-vat-${v}`}>
+                    {vatNow === v && <span aria-hidden="true">✓&nbsp;</span>}
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <p className="t-sub mt-1.5 break-keep text-slate-600" data-testid="bill-sum">
+                {vatNow === null ? '하나를 골라 주세요.' : doc.sums.length ? `합계 ${total}` : VATS.find(([v]) => v === vatNow)?.[2]}
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="t-sub font-medium text-slate-700">{kind === 'quote' ? '언제까지 유효한가요' : '언제까지 내시면 되나요'}</span>
+                <DayInput value={until[kind]} clearable onDay={(d) => setUntil((c) => ({ ...c, [kind]: d }))} className={`${field} mt-1`} data-testid="bill-until" />
+              </label>
+              <label className="block">
+                <span className="t-sub font-medium text-slate-700">비용 조건 (안 적어도 돼요)</span>
+                <input value={terms[kind]} maxLength={BILL_TERMS_MAX} onChange={(e) => setTerms((c) => ({ ...c, [kind]: e.target.value }))} placeholder={kind === 'quote' ? '예: 계약할 때 절반 · 마칠 때 절반' : '예: 세금계산서는 입금 뒤 발행'} className={`${field} mt-1`} data-testid="bill-terms" />
+              </label>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3" data-testid="bill-paper">
+            {missing.length > 0 && !viewing && (
+              <details className="rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2" open={missing.some((m) => m.key === 'bank' || m.key === 'company')}>
+                <summary className="sum-chev t-sub flex min-h-10 cursor-pointer items-center font-semibold break-keep text-slate-800" data-testid="bill-mine">
+                  내 정보 {missing.length}칸이 비어 있어요 — 한 번만 적어 두세요
+                </summary>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {missing.map((m) => (
+                    <label key={m.key} className="block">
+                      <span className="t-sub text-slate-700">{m.label}</span>
+                      <input value={mine[m.key] ?? ''} onChange={(e) => setMine((c) => ({ ...c, [m.key]: e.target.value }))} placeholder={m.hint} className={`${field} mt-0.5`} data-testid={`bill-mine-${m.key}`} />
+                    </label>
+                  ))}
+                </div>
+                <div className="mt-2 flex justify-end">
+                  <Button variant="secondary" size="sm" disabled={busy || !missing.some((m) => mine[m.key]?.trim())} onClick={() => void saveMine()} data-testid="bill-mine-save">
+                    내 정보에 적기
+                  </Button>
+                </div>
+              </details>
+            )}
+            <p className="t-body font-semibold break-keep text-slate-900" data-testid="bill-total">
+              {doc.sums.length ? `합계 ${total}` : '금액 협의'}
+              {doc.sums.length === 1 && <span className="t-sub ml-1.5 font-normal text-slate-600">일금 {wonKorean(doc.sums[0].total)}원정</span>}
+            </p>
+            <div className={`rounded-(--radius-control) border border-slate-200 bg-white ${zoom ? 'overflow-x-auto' : 'overflow-hidden'}`}>
+              <img src={svgSrc(shown)} alt={`${word} — ${doc.to} · ${total || '금액 협의'}`} className={zoom ? 'max-w-none' : 'w-full'} style={zoom ? { width: BILL_W } : undefined} data-testid="bill-preview" />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4">
+              {phone && (
+                <button type="button" aria-pressed={zoom} onClick={() => setZoom((v) => !v)} className="tap t-sub min-h-10 font-semibold text-slate-700 hover:underline" data-testid="bill-zoom">
+                  {zoom ? '한눈에 보기' : '크게 보기'}
+                </button>
+              )}
+              {phone && (
+                <button type="button" disabled={busy} onClick={() => void print()} className="tap t-sub min-h-10 font-semibold text-slate-700 hover:underline" data-testid="bill-print">
+                  인쇄 · PDF
+                </button>
+              )}
+              <SmsButton phone={record.contactPhone} text={text} name={record.companyName} look="link" onOpen={() => void made('문자 앱에 글을 담았어요')} testId="bill-sms" />
+            </div>
+            <p className="t-sub break-keep text-slate-600">{kind === 'bill' ? '세금계산서는 아니에요 — 세금계산서는 홈택스에서 따로 발행해 주세요.' : '계약하면 이 금액이 계약 완료 창에 적힌 것과 같은지 봐 주세요.'}</p>
+          </div>
+        )}
+      </Modal>
+      {step === 'paper' &&
+        createPortal(
+          <div className="print-document print-solo hidden bg-white print:block" aria-hidden="true">
+            <img src={svgSrc(shown)} alt="" className="mx-auto block" style={{ width: '100%', maxHeight: '100vh', objectFit: 'contain' }} data-testid="bill-print-paper" />
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}

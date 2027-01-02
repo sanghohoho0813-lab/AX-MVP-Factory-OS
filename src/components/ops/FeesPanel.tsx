@@ -531,7 +531,10 @@ export function FeesPanel({
   today,
   onSaved,
   refund = null,
+  onBill,
 }: {
+  /** D-1124 견적서 · 청구서 한 장 */
+  onBill?: () => void
   record: ClientOpsRecord
   onChange: (next: ClientOpsRecord) => void | boolean | Promise<boolean>
   today: string
@@ -618,6 +621,11 @@ export function FeesPanel({
         {!empty && (
           <Button onClick={() => setPlanOpen(true)} data-testid="plan-open" title="계약금액 · 받은 돈 · 남은 돈을 한 번에">
             한 번에 적기
+          </Button>
+        )}
+        {!empty && onBill && (
+          <Button onClick={onBill} data-testid="fees-bill" data-guide="fn-bill" title="고객 회사에 드릴 견적서 · 청구서 한 장">
+            견적서 · 청구서
           </Button>
         )}
       </div>

@@ -1,4 +1,5 @@
 /** D-1059 고객에게 나가는 글 — 이름 칸에 같이 적은 우리끼리 메모 · 판정 말 · 예상 금액 · 틀린 날짜가 들어가지 않게 */
+import { billSvg, billText, buildBill, feeLines } from '../billPaper'
 import { normalizeClientOps } from '../clientOpsService'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { apptSayName, isOthersMeet, publicName, sayName, sayTerms, toolSayName } from '../sayName'
@@ -211,6 +212,14 @@ check('회사 이름과 함께', companyWho(rec()) === '한솔테크(주) 대표
   const day = nearForDay(near, '2027-01-20', '2027-01-18', [])[0]
   const t = day?.list.here[0] ? nearText(day.list.here[0], day.area, '2027-01-20', '2027-01-18', '이민수') : ''
   check('들러도 될지 여쭤볼 글 — 서류 이름만 · 다른 고객 이름 0', t.includes('남나래 대표님') && t.includes('재무제표(최근 3년)') && !t.includes('차명') && !t.includes('가온정밀') && !LEAK.test(t.replace(/\?/g, '')), t)
+}
+
+/* 견적서 · 청구서(D-1124) — 돈 이름에 적은 메모 · 수수료 · 며칠 지났는지가 종이와 글에 새지 않게 */
+{
+  const r = rec({ fees: [fee({ label: '성공보수 (김영업 20%)', dueDate: '2026-12-20', agentFee: 600_000, agentName: '김영업', note: '안 주면 세게' })] })
+  const doc = buildBill(r, { kind: 'bill', no: '1', on: T, until: '', lines: feeLines(r, T), vat: 'none', terms: '' }, { company: '미래', ceo: '이민수', bizNo: '', address: '', kind: '', phone: '', bank: '국민은행 1' })
+  const out = `${billText(doc, r, '이민수')}\n${billSvg(doc).replace(/<[^>]+>/g, ' ')}`
+  check('견적서 · 청구서 — 메모 · 수수료 · 지난 날 수 0', out.includes('성공보수') && !LEAK.test(out) && !/지남|20%/.test(out), out)
 }
 
 console.log(`고객 글 이름: ${pass} 통과 · ${fail} 실패`)

@@ -434,6 +434,19 @@ try {
   await T('meeting-offer').click()
   await T('offer-sheet').waitFor()
   check('제안10 다시 열면 저장된 종이부터', (await T('offer-sheet').getAttribute('data-step')) === '4')
+  // D-1124 경리 담당이 견적서를 달라고 하면 — 같은 항목 · 금액으로 · 반응 확인 할 일은 그대로 한 줄 · 그 회사 정보 줄에 우리(대표) 것이 섞이지 않는다
+  await T('offer-quote').click()
+  await T('bill-pick').waitFor({ timeout: 8000 })
+  const bl = await page.getByTestId('bill-line').evaluateAll((els) => els.map((e) => `${e.dataset.on}|${e.innerText.replace(/\s+/g, ' ')}`))
+  await T('bill-vat-excl').click()
+  await T('bill-next').click()
+  await T('bill-preview').waitFor({ timeout: 8000 })
+  const bsvg = decodeURIComponent((await T('bill-preview').getAttribute('src')) ?? '')
+  await T('bill-copy').click()
+  await page.waitForTimeout(1500)
+  await shot('o5-quote')
+  const act = rec("coalesce((select count(*)::text from jsonb_array_elements(coalesce(payload->'activity','[]'::jsonb)) a where a->>'text' like '견적서%'),'0')")
+  check('제안10-1 [견적서로 뽑기] — 제안한 일 · 금액 그대로 · 부가세 나눔 · 할 일은 한 줄 그대로 · 활동 기록 한 줄 · 대표 회사 정보 0', bl.length === 2 && bl[1].includes('취업규칙 정비') && /3,850,000원/.test(bsvg) && /두레정밀\(주\)/.test(bsvg) && !/미래AI랩|미래에이아이랩/.test(bsvg) && jr('pitch:offer').length === 1 && act.trim() === '1' && (await page.evaluate(() => window.__copied ?? '')).includes('견적 내용을 보내 드립니다'), { bl, act, n: jr('pitch:offer').length, c: await page.evaluate(() => window.__copied ?? '') })
   await page.keyboard.press('Escape')
 
   // 3. 3일 뒤 — 오늘 할 일에서 반응

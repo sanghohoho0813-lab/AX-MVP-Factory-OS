@@ -44,7 +44,7 @@ import {
   FileText,
   Sparkles,
 } from 'lucide-react'
-import { FileArchive, FlaskConical, FolderOpen, Handshake, HardDrive, Link2, ListChecks, ListTree, MessageCircleQuestion, PenLine, ShieldCheck } from 'lucide-react'
+import { FileArchive, FlaskConical, FolderOpen, Handshake, HardDrive, Link2, ListChecks, ListTree, MessageCircleQuestion, PenLine, ReceiptText, ShieldCheck } from 'lucide-react'
 import { usePilotMarketingScreens } from '../config/pilotMarketing'
 import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard'
@@ -176,6 +176,7 @@ const loadBulkSheet = () => import('../components/ops/BulkDocUploadSheet')
 const DocResortSheet = lazy(() => import('../components/ops/DocResortSheet').then((m) => ({ default: m.DocResortSheet })))
 const DocTransferSheet = lazy(() => import('../components/ops/DocTransferSheet').then((m) => ({ default: m.DocTransferSheet })))
 const BulkDocUploadSheet = lazy(() => loadBulkSheet().then((m) => ({ default: m.BulkDocUploadSheet })))
+const BillSheet = lazy(() => import('../components/ops/BillSheet').then((m) => ({ default: m.BillSheet })))
 const FinSheet = lazy(() => import('../components/ops/FinSheet').then((m) => ({ default: m.FinSheet })))
 const KeepSheet = lazy(() => import('../components/ops/KeepSheet').then((m) => ({ default: m.KeepSheet })))
 const HandedSheet = lazy(() => import('../components/ops/HandedSheet').then((m) => ({ default: m.HandedSheet })))
@@ -238,6 +239,7 @@ import { formatKrw } from '../lib/format'
 // D-713 펼칠 때만 불러온다(AI 비서 기록 읽기 부품)
 const ClientAiWork = lazy(() => import('../components/assistant/ClientAiWork').then((m) => ({ default: m.ClientAiWork })))
 import { ClientSalesCard } from '../components/sales/ClientSalesCard'
+import type { BillKind } from '../services/billPaper'
 import { useAskFacts } from '../components/ops/useAskFacts'
 import { blankFactCount } from '../services/blankFacts'
 import { useOfferSheet } from '../components/sales/useOfferSheet'
@@ -745,6 +747,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   }, [handedParam, recordName])
   // D-1110 인증 · 특허 이어 가기 — 확인할 것 · 미팅 준비 · 더보기 · 말로(?keep=1)가 같은 창
   const [keepOpen, setKeepOpen] = useState(false)
+  // D-1124 견적서 · 청구서 한 장 — 수금 탭 · 더보기 · 제안서 · 보낼 안내 · 말로(?bill=quote|bill|1)가 같은 창
+  const [billOpen, setBillOpen] = useState<{ kind?: BillKind } | null>(null)
+  const billParam = searchParams.get('bill')
+  useEffect(() => {
+    if (!billParam || !recordName) return
+    setBillOpen({ kind: billParam === 'quote' || billParam === 'bill' ? billParam : undefined })
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('bill')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [billParam, recordName])
   // D-1123 모르는 회사 정보 여쭙기 — 더보기 · 회사 기본 정보 · 먼저 제안할 것 · 오늘 · 확인할 것 · 말로(?facts=1)가 같은 창
   const askFacts = useAskFacts({ workspaceId, userId, today, onSaved: adoptSaved, onPicks: () => setTab('smart') })
   const factsParam = searchParams.get('facts') === '1'
@@ -3144,7 +3162,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
 
       {tab === 'consulting' && <Suspense fallback={<TabWait />}><ClientConsultingTab record={record} workspaceId={workspaceId} /></Suspense>}
 
-      {tab === 'fees' && <Suspense fallback={<TabWait />}><FeesPanel key={refundAsk ? `refund:${refundAsk.at}` : 'fees'} record={record} onChange={commit} today={today} onSaved={adoptSaved} refund={refundAsk} /></Suspense>}
+      {tab === 'fees' && <Suspense fallback={<TabWait />}><FeesPanel key={refundAsk ? `refund:${refundAsk.at}` : 'fees'} record={record} onChange={commit} today={today} onSaved={adoptSaved} refund={refundAsk} onBill={() => setBillOpen({})} /></Suspense>}
 
       {tab === 'ai' && (
         <Suspense fallback={<p className="t-sub text-slate-500">AI 전략실을 여는 중…</p>}>
@@ -3192,6 +3210,11 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       {kakao.sheet}
       {offerSheet.sheet}
       {askFacts.sheet}
+      {billOpen && (
+        <Suspense fallback={null}>
+          <BillSheet record={record} today={today} workspaceId={workspaceId} userId={userId} kind={billOpen.kind} onSaved={adoptSaved} onClose={() => setBillOpen(null)} />
+        </Suspense>
+      )}
       {finOpen && (
         <Suspense fallback={null}>
           <FinSheet
@@ -3402,6 +3425,20 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                   인증 · 특허 이어 가기
                 </Button>
               )}
+              {/* D-1124 견적서 · 청구서 한 장 */}
+              <Button
+                variant="ghost"
+                className={MORE_ROW}
+                data-testid="more-bill"
+                data-guide="fn-bill"
+                onClick={() => {
+                  setMoreOpen(false)
+                  setBillOpen({})
+                }}
+              >
+                <ReceiptText aria-hidden="true" className="size-4" />
+                견적서 · 청구서
+              </Button>
               {/* D-1123 아직 모르는 회사 정보를 번호로 한 번에 여쭙고, 답장을 붙여 넣으면 칸이 채워진다 */}
               {askFacts.enabled && (
                 <Button
