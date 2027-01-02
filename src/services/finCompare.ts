@@ -12,7 +12,7 @@ import type { OutboundNotice } from './outbound'
 import { finLabel, finNoticeKey } from './finLight'
 import { josa } from '../lib/josa'
 import { settleMonthOf } from './fiscalMonth'
-import { peerFits, peerNote, peerPick, peerTable, type PeerTable } from './peers'
+import { peerFits, peerNote, peerOf, peerPick, type PeerTable } from './peers'
 import { coverageOf, equityOf, finIsRecent, finYearsOf, type FinKey, type FinYear } from './finYears'
 
 export interface FinRow {
@@ -202,17 +202,17 @@ export function finSay(record: ClientOpsRecord, today: string): string[] {
   const s = buildFinSheet(record)
   if (!s || !finIsRecent(s.years[s.years.length - 1].year, today) || !s.lines.length) return []
   const [a, b] = s.years.slice(-2)
-  const peer = peerSay(record, s.years[s.years.length - 1], s.years[s.years.length - 2])
+  const peer = peerSay(record, [...s.years].reverse())
   // 여섯 줄까지 — 같은 업종 줄이 들어가면 여쭤볼 것을 하나로
   return [`대표님, ${b.year}년 결산을 ${a.year}년과 견주어 봤습니다.`, ...s.lines.slice(0, 3), ...peer, ...s.asks.slice(0, 2 - peer.length).map((x) => `여쭤볼 것 — ${x}`)]
 }
 
 /** D-1117 대본 한 줄 — 같은 업종 중소기업의 영업이익률 · 부채비율. 업종을 정하지 못했으면 없음 */
-function peerSay(record: ClientOpsRecord, cur: FinYear, prev: FinYear): string[] {
+function peerSay(record: ClientOpsRecord, years: readonly FinYear[]): string[] {
   const { code } = peerPick(record)
-  const t = code && peerFits(record) ? peerTable(code, cur, prev) : null
+  const t = peerFits(record) ? peerOf(code, years) : null
   const two = t?.lines.filter((l) => l.key === 'margin' || l.key === 'debt') ?? []
-  return t && two.length ? [`${t.peer.label} 중소기업 전체로 보면 ${two.map((l) => `${josa(l.label, '은/는')} ${l.peer}`).join(', ')}이고, 대표님 회사는 ${two.map((l) => l.mine).join(', ')}입니다(한국은행, ${t.peer.year}년).`] : []
+  return t && two.length ? [`${t.peer.code === 'ALL' ? '' : `${t.peer.label} `}중소기업 전체로 보면 ${two.map((l) => `${josa(l.label, '은/는')} ${l.peer}`).join(', ')}이고, 대표님 회사는 ${two.map((l) => l.mine).join(', ')}입니다(한국은행, ${t.peer.year}년).`] : []
 }
 
 export interface FinShift {
@@ -266,7 +266,7 @@ export function finKakao(s: FinSheet, who: string, sender: string, peer: PeerTab
     `[${a} → ${b}]`,
     ...main.map(row),
     // D-1117 같은 업종 중소기업의 숫자 — 나란히 놓기만 한다
-    ...(peer ? ['', `[같은 업종 중소기업과 나란히 — ${peer.peer.label}]`, ...peer.lines.map((l) => `- ${l.label}: 우리 회사 ${l.mine} · 같은 업종 ${l.peer}`)] : []),
+    ...(peer ? ['', peer.peer.code === 'ALL' ? '[중소기업 전체와 나란히]' : `[같은 업종 중소기업과 나란히 — ${peer.peer.label}]`, ...peer.lines.map((l) => `- ${l.label}: 우리 회사 ${l.mine} · ${peer.peer.code === 'ALL' ? '중소기업 전체' : '같은 업종'} ${l.peer}`)] : []),
     ...(s.lines.length ? ['', '[달라진 것]', ...s.lines.map((l) => `- ${l}`)] : []),
     ...(s.asks.length ? ['', '[만나서 여쭤볼 것]', ...s.asks.map((l) => `- ${l}`)] : []),
     '',

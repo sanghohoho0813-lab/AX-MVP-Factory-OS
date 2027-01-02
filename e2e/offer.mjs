@@ -114,6 +114,7 @@ await page.waitForTimeout(800)
 const mover = page.getByLabel(/제안정밀.*(단계|옮기)/).first()
 if ((await mover.count()) > 0) {
   await mover.selectOption('hold')
+  await page.getByTestId('stop-skip').click() // D-1118 왜 멈췄는지 — 건너뛰기
   await page.waitForTimeout(700)
   const held = await journal('pitch:offer')
   await page.getByRole('button', { name: '되돌리기' }).click()

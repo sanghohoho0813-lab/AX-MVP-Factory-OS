@@ -1105,6 +1105,8 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await pdlg.locator('button', { hasText: '스레드 글 · 올림 11/20' }).first().click()
   await page.waitForURL(/\/marketing\/threads/)
   await page.getByTestId('thr-body').waitFor({ timeout: 10000 }).catch(() => {})
+  // 칸이 먼저 그려지고 글은 보관함을 읽은 뒤에 들어온다
+  await page.waitForFunction(() => (document.querySelector('[data-testid="thr-body"]')?.value ?? '').length > 0, null, { timeout: 8000 }).catch(() => {})
   check('X2 누르면 스레드 화면 글 칸에 그 글', ((await page.getByTestId('thr-body').inputValue().catch(() => '')) || '').includes('결산 전에 먼저 정리'))
   await page.keyboard.press('Control+k')
   const ldlg = page.getByRole('dialog', { name: '빠른 이동 검색' })

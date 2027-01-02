@@ -9,13 +9,14 @@
  *  - 다음 약속 · 앞으로 할 일이 잡혀 있으면 올리지 않는다 · 두 번 연락해도 답이 없으면 멈춘다.
  * 보내는 것은 사람이다(외부 발송 0). 규칙 글이다(AI 아님). 새 표 · 새 칸 0.
  */
-import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
+import { SALES_STAGE_LABEL, contractStageOf, type ClientOpsRecord } from '../types/clientOps'
 import type { JournalEntry } from '../types/bridge'
 import { localDateOf } from '../lib/appClock'
 import { APPT_DONE_KEY } from './apptDue'
 import { contactRead, type ContactRead } from './contactLine'
 import { josa } from '../lib/josa'
-import { pickedTopics, topicsIn } from './askedTopics'
+import { byText } from '../lib/askPicks'
+import { pickedSay, topicsIn } from './askedTopics'
 import { customerWho } from './customerWho'
 import { openRequests } from './docRequests'
 import { greetedOn, isGreetKey, isGreetLog } from './greetMark'
@@ -26,6 +27,7 @@ import { offerSent } from './pitchState'
 import { OFFER_CHANGED } from './proposalRecord'
 import { salesStageOf } from './salesPipeline'
 import { scenarioAnswer, type QuestionKey } from './scenarioAnswers'
+import { stopShort } from './stopWhy'
 
 export type AgainWhy = 'planned' | 'late' | 'offer' | 'hello' | 'talk' | 'hold' | 'lost' | 'never'
 
@@ -112,6 +114,23 @@ export function journalTouch(entries: readonly JournalEntry[], today: string): M
       const met = metOf(j)
       if (met && met.on <= today) (cur.meets ??= []).push(met)
     }
+    out.set(j.clientId, cur)
+  }
+  return out
+}
+
+/** D-1118 업체마다 처음 연락한 날(건 것 · 보낸 것 · 이야기한 것) · 만난 적이 있나 — 업무 일기에서 */
+export function journalTouchDays(entries: readonly JournalEntry[], today: string): Map<string, { first: string; met: boolean }> {
+  const out = new Map<string, { first: string; met: boolean }>()
+  for (const j of entries) {
+    if (!j.clientId || j.serviceKey === 'personal') continue
+    const todo = j.entryType === 'follow_up' || !!j.dueDate
+    if (todo && !j.completed) continue
+    const cur = out.get(j.clientId) ?? { first: '', met: false }
+    const day = j.completed && j.completedAt ? dayOf(j.completedAt) : dayOf(j.entryDate)
+    const read: ContactRead = (j.serviceKey ?? '') === APPT_DONE_KEY ? 'talked' : contactRead(j.content.split('\n')[0], { todo, call: j.entryType === 'call' })
+    if (day && day <= today && read && (!cur.first || day < cur.first)) cur.first = day
+    if (!cur.met && metOf(j)) cur.met = true
     out.set(j.clientId, cur)
   }
   return out
@@ -208,7 +227,7 @@ function saidOf(record: ClientOpsRecord): { screen: string; plan: string; asked:
   const plans = yes(record, PLAIN)
   const left = leftWords(record)
   // 신청한 분이 직접 적은 말일 때만 — 내가 적은 고민을 '물어보신 것' 이라고 하지 않는다
-  const asked = left?.label === '남긴 말' ? [...topicsIn(left.text), ...pickedTopics(record.sales?.asked)].filter((t) => ASKED_OK.has(t)) : []
+  const asked = left?.label === '남긴 말' ? [...topicsIn(left.text).filter((t) => ASKED_OK.has(t)), ...pickedSay(record.sales?.asked)] : []
   const all = [...plans, ...yes(record, QUIET)]
   return { screen: all.slice(0, 3).join(' · '), plan: plans[0] ?? '', asked: asked[0] ?? '' }
 }
@@ -218,6 +237,9 @@ function saidOf(record: ClientOpsRecord): { screen: string; plan: string; asked:
 /* ------------------------------------------------------------------ */
 
 const CLOSE = '편하신 때 10분쯤 통화 괜찮으실까요? 지금이 어려우시면 언제쯤 다시 연락드리면 좋을지만 알려 주세요. 감사합니다.'
+
+/** 신청할 때 '문자 먼저' 를 고른 분께는 통화를 청하지 않는다 */
+const CLOSE_TEXT = '궁금하신 점은 편하게 답장 주세요. 지금이 어려우시면 언제쯤 다시 연락드리면 좋을지만 알려 주세요. 감사합니다.'
 
 /** 상담을 먼저 신청한 분인가 — 상담 링크로 직접 신청했거나, 유입 경로에 신청 · 문의라고 적어 둔 곳 */
 export const appliedFirst = (record: ClientOpsRecord): boolean => cameByLink(record) || /신청|상담\s*링크|문의/.test(record.sales?.source ?? '')
@@ -245,7 +267,7 @@ export function againText(why: AgainWhy, record: ClientOpsRecord, sender: string
   const { plan, asked } = saidOf(record)
   const tries = o.tries
   const me = sender.trim()
-  return [`안녕하세요, ${customerWho(record)}.${me ? ` ${me}입니다.` : ''}`, `${tries > 0 ? '한 번 더 연락드립니다. ' : ''}${bodyOf(why, record, { plan, asked, ...o })}`, CLOSE].join('\n')
+  return [`안녕하세요, ${customerWho(record)}.${me ? ` ${me}입니다.` : ''}`, `${tries > 0 ? '한 번 더 연락드립니다. ' : ''}${bodyOf(why, record, { plan, asked, ...o })}`, byText(record.sales?.asked?.call ?? '') ? CLOSE_TEXT : CLOSE].join('\n')
 }
 
 /* ------------------------------------------------------------------ */
@@ -259,10 +281,13 @@ const offerName = (record: ClientOpsRecord): string => {
   return names.length ? `${names[0].slice(0, 16)}${names.length > 1 ? ` 외 ${names.length - 1}` : ''} ` : ''
 }
 
+/** D-1118 남겨 둔 까닭 — 내 화면 줄에만(고객에게 보낼 글에는 넣지 않는다) */
+const stopped = (record: ClientOpsRecord): string => (record.sales?.stopWhy?.picks.length ? `(${record.sales.stopWhy.picks.map(stopShort).join(' · ')})` : '')
+
 function titleOf(why: AgainWhy, days: number, record: ClientOpsRecord, last: string): string {
   switch (why) {
     case 'planned':
-      return days > 0 ? `다시 연락하기로 한 날 · ${days}일 지남` : '오늘 다시 연락하기로 한 날'
+      return `${days > 0 ? `다시 연락하기로 한 날 · ${days}일 지남` : '오늘 다시 연락하기로 한 날'}${stopped(record) && PARKED.has(salesStageOf(record)) ? ` · ${SALES_STAGE_LABEL[salesStageOf(record)]}${stopped(record)}` : ''}`
     case 'late':
       return `상담 신청한 지 ${days}일 · 아직 연락 전`
     case 'offer':
@@ -270,9 +295,9 @@ function titleOf(why: AgainWhy, days: number, record: ClientOpsRecord, last: str
     case 'hello':
       return `첫 인사 보낸 지 ${days}일 · 그 뒤 연락 없음`
     case 'hold':
-      return last ? `보류 · 마지막 연락 ${days}일 전` : `보류한 지 ${days}일 · 연락 기록 없음`
+      return last ? `보류${stopped(record)} · 마지막 연락 ${days}일 전` : `보류한 지 ${days}일${stopped(record)} · 연락 기록 없음`
     case 'lost':
-      return last ? `마지막 연락 ${days}일 전 · 이탈` : `이탈한 지 ${days}일 · 연락 기록 없음`
+      return last ? `마지막 연락 ${days}일 전 · 이탈${stopped(record)}` : `이탈한 지 ${days}일${stopped(record)} · 연락 기록 없음`
     case 'never':
       return `등록한 지 ${days}일 · 연락 기록 없음`
     default:

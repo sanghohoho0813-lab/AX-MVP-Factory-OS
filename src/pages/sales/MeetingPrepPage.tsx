@@ -84,6 +84,7 @@ import { josa, particle } from '../../lib/josa'
 import { SALES_SIMPLE } from '../../config/salesSimple'
 import { FromPostLine } from '../../components/sales/FromPostLine'
 import { FromLine, LeftWordsLine } from '../../components/sales/LeftWordsLine'
+import { StopWhyLine } from '../../components/sales/StopWhyLine'
 import { freshFinYear } from '../../services/finLight'
 import { referIndex, referredBy } from '../../services/referral'
 import { customerWho } from '../../services/customerWho'
@@ -987,6 +988,8 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                 {record.sales && <FromLine from={referredBy(record, referIndex(records))?.label} />}
                 <FromPostLine code={record.sales?.postCode} workspaceId={workspaceId} />
                 <LeftWordsLine record={record} />
+                {/* D-1118 지난번에 왜 멈췄는지 — 같은 이야기로 다시 멈추지 않게 */}
+                {!care && <StopWhyLine record={record} />}
                 {/* D-508 이 업체 맞춤 추천 판정 그대로 만든 말하기 대본(미팅 순서 · 제안마다 '고객에게 이렇게 말하세요') */}
                 {care ? null : customer ? (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

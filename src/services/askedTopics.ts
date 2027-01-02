@@ -73,6 +73,8 @@ export function topicsIn(text: string): string[] {
 
 /** D-1116 상담 신청에서 눌러 준 것 → 영업 주제. 어느 제도인지 모르는 것(지원사업 · 인증 · 특허)은 누른 이름 그대로 — 벤처인증이라고 짐작하지 않는다 */
 const PICKED: Record<string, string> = { '사업 자금 · 대출': '정책자금', '직원 채용 지원금': '고용지원금', 세금: '절세' }
+/** 고객에게 보낼 글에 쓸 이름 — 눌러 주신 말 그대로(정책자금 · 고용지원금이라고 말씀하신 것이 아니다). 세금처럼 남이 보면 안 될 수 있는 것은 쓰지 않는다 */
+export const pickedSay = (asked: AskPicks | undefined): string[] => (asked?.topics ?? []).filter((t) => t !== ASK_UNSURE && t !== '세금')
 export const pickedTopics = (asked: AskPicks | undefined): string[] => (asked?.topics ?? []).filter((t) => t !== ASK_UNSURE).map((t) => PICKED[t] ?? t)
 
 /** 이 업체가 물어본 것 — 남긴 말 · 대표 고민 · 신청할 때 눌러 준 것 + 들은 사정('있다' 고 답한 것만) */

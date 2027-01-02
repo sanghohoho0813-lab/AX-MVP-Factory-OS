@@ -23,7 +23,7 @@ import { cameByLink, HELLO_NEXT_ACTION } from './leftWords'
 import { phoneDigits as digits } from './clientTwin'
 import { salesStageOf } from './salesPipeline'
 import { referCode } from '../lib/referTag'
-import { pickLine } from '../lib/askPicks'
+import { joinPicks, pickLine } from '../lib/askPicks'
 
 const nameOf = (r: Pick<ClientOpsRecord, 'companyName'>) => r.companyName.trim() || '(이름 없음)'
 
@@ -132,7 +132,10 @@ function gatherSales(keep: ClientOpsRecord, from: ClientOpsRecord): SalesInfo | 
       ? { ...(b.referCode ? { referCode: b.referCode } : {}), ...(b.referSaid ? { referSaid: b.referSaid } : {}), referIn: b.referIn ?? { at: from.createdAt, lead: referCode(from.id) } }
       : {}),
     ...(pre && !a.postCode && b.postCode ? { postCode: b.postCode } : {}),
-    ...(pre && !a.asked && b.asked ? { asked: b.asked } : {}),
+    // D-1116 둘 다 눌러 주셨으면 나중에 신청한 쪽이 먼저(안 누른 칸은 앞의 것)
+    ...(pre && b.asked ? { asked: (from.createdAt > keep.createdAt ? joinPicks(a.asked, b.asked) : joinPicks(b.asked, a.asked)) ?? b.asked } : {}),
+    // D-1118 지난번에 멈춘 까닭 — 남는 쪽에 없을 때만
+    ...(!a.stopWhy && b.stopWhy ? { stopWhy: b.stopWhy } : {}),
     concern: pre ? a.concern.trim() || b.concern : a.concern,
     interests: [...new Set([...a.interests, ...b.interests])],
     expectedFee: a.expectedFee ?? b.expectedFee,

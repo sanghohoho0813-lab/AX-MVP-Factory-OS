@@ -322,12 +322,25 @@ const applied = (id: string, extra: Record<string, unknown> = {}): ClientOpsReco
   const text = (p: Partial<AskPicks>) => outboundNotices([came(sent({ picks: { topics: [], biz: '', staff: '', call: '', ...p } }))], TODAY)[0].text
   check("K10 '문자 먼저' 는 전화하겠다고 하지 않는다 · '잘 모르겠어요' 는 무엇이 맞는지부터 · 점심때 · 저녁", /문자가 편하다고 하셔서/.test(text({ call: '문자 먼저' })) && !/전화/.test(text({ call: '문자 먼저' })) && /무엇이 맞는지부터 함께 살펴보겠습니다/.test(text({ topics: ['잘 모르겠어요'] })) && /점심때가 편하다고/.test(text({ call: '점심때' })) && /저녁이 편하다고/.test(text({ call: '저녁' })))
   const [plain] = outboundNotices([applied('c1')], TODAY)
-  check('K11 누르지 않은 신청의 첫 인사는 예전 그대로', /통화 편하신 시간을 알려 주시면 그때 연락드리겠습니다/.test(plain.text) && !/고르신/.test(plain.text) && !plain.title.includes('전화는'))
+  check('K11 누르지 않은 신청의 첫 인사는 예전 그대로(전화 부탁)', /통화 편하신 시간을 알려 주시면 그때 연락드리겠습니다/.test(plain.text) && !/고르신/.test(plain.text) && !plain.title.includes('전화는'))
   check('K12 미팅 준비 — 고른 주제가 앞 질문으로 · 지원사업 · 특허는 이름 그대로(벤처인증이라고 짐작하지 않는다)', ['정책자금', '고용지원금'].every((t) => askedTopics(r).includes(t)) && askedTopics(only).join() === '절세' && askedTopics(came(sent({ picks: { ...all, topics: ['인증 · 특허', '정부 지원사업'] } }))).join() === '정부 지원사업,인증 · 특허' && askedCategories(askedTopics(r)).includes('자금조달') && toEngineItem(r).keywords?.includes('정책자금') === true)
   check('K13 직원 수 칸 · 회사 형태 칸에 옮겨 적지 않는다(몇 명쯤이라고 고른 것)', !r.employeeCount && !(r as { businessType?: string }).businessType, [r.employeeCount])
   const quiet = came(sent({ picks: all }), { nextAction: '', nextActionDueDate: '', createdAt: `${day(-40)}T03:00:00.000Z`, activity: [{ id: 'a1', at: `${day(-40)}T03:00:00.000Z`, kind: 'sales', text: '상담 신청 링크로 직접 신청 — 잠재고객 등록 · 상담 링크' }] })
   const re = recontactNow(quiet, TODAY, '김은혜', undefined, false)
-  check('K14 다시 연락할 때도 그때 고른 것으로', !!re && /정책자금/.test(re.text), re?.text)
+  check('K14 다시 연락할 때도 그때 고른 말 그대로(정책자금이라고 말씀하신 것이 아니다)', !!re && /사업 자금 · 대출 이야기로 상담 신청해 주신/.test(re.text) && !/정책자금/.test(re.text) && /통화 괜찮으실까요/.test(re.text), re?.text)
+  const quietOf = (p: Partial<AskPicks>) => recontactNow(came(sent({ picks: { topics: [], biz: '', staff: '', call: '', ...p } }), { nextAction: '', nextActionDueDate: '', createdAt: `${day(-40)}T03:00:00.000Z`, activity: quiet.activity }), TODAY, '김은혜', undefined, false)?.text ?? ''
+  check("K14-1 '문자 먼저' 를 고른 분께는 다시 연락할 때도 통화를 청하지 않는다 · 세금 이야기는 글에 꺼내지 않는다", !/통화/.test(quietOf({ call: '문자 먼저' })) && /답장 주세요/.test(quietOf({ call: '문자 먼저' })) && !/세금|절세/.test(quietOf({ topics: ['세금'] })), [quietOf({ call: '문자 먼저' }), quietOf({ topics: ['세금'] })])
+  const mail = outboundNotices([came(sent({ picks: { ...all } }), { contactPhone: '', contactEmail: 'a@b.kr' })], TODAY)[0]
+  check('K14-2 번호를 안 남긴 분께 전화드리겠다고 하지 않는다', !/전화|통화/.test(mail.text) && !/전화는/.test(mail.title) && /답장 주세요/.test(mail.text), [mail.title, mail.text])
+  const TAG = (p: Partial<AskPicks>) => pickTag({ topics: [], biz: '', staff: '', call: '', ...p })
+  const re1 = came(`${TAG(all)}${SAID} · 1/3 다시 보낸 글: ${TAG({ topics: ['세금'], call: '저녁' })}내일도 괜찮아요`)
+  const re2 = came(`${SAID} · 1/3 다시 보낸 글: ${TAG({ call: '저녁' })}`)
+  const re3 = came(`${TAG({ call: '저녁' })} · 1/3 다시 보낸 글: ${TAG({ biz: '개인사업자', staff: '직원 1~4명' })}`)
+  check('K14-3 다시 신청하며 또 누르면 칸마다 합친다(안 누른 칸은 앞의 것) · 답만 다시 보낸 빈 꼬리는 글에 남지 않는다',
+    JSON.stringify(re1.sales?.asked) === JSON.stringify({ topics: ['사업 자금 · 대출', '직원 채용 지원금', '세금'], biz: '법인', staff: '직원 5~9명', call: '저녁' }) && re1.sales?.concern === `${SAID} · 1/3 다시 보낸 글: 내일도 괜찮아요` && re2.sales?.concern === SAID && re2.sales.asked?.call === '저녁' && re3.sales?.concern === '' && re3.sales.asked?.biz === '개인사업자' && re3.sales.asked.call === '저녁',
+    [re1.sales, re2.sales, re3.sales])
+  const later = normalizeClientOps(JSON.parse(JSON.stringify({ ...re1, sales: { ...re1.sales, concern: `${re1.sales?.concern} · 1/4 다시 보낸 글: ${TAG({ biz: '개인사업자' })}` } })) as never)
+  check('K14-4 이미 읽어 둔 답 위에 또 실려 와도 합친다 — 회사 형태를 바꾸면 앞서 고른 직원 수는 물러난다', later.sales?.asked?.biz === '개인사업자' && later.sales.asked.staff === '' && later.sales.asked.topics.length === 3 && !later.sales.concern.includes('눌러 주신'), later.sales)
   const old = normalizeClientOps({ id: 'old', companyName: '새봄푸드', contactPhone: '010-9000-1111', status: 'waiting', sales: { stage: 'lead', source: '지인', concern: '', stageHistory: [] } } as never)
   check('K15 두 기록을 하나로 모아도 남는다 · 옮기는 것에 보임', JSON.stringify(gatheredRecord(old, r, AT).sales?.asked) === JSON.stringify(all) && gatherSummary(old, r, 0).some((x) => x.includes('직원 5~9명')), gatherSummary(old, r, 0))
   const store = (() => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } })()

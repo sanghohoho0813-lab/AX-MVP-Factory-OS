@@ -85,7 +85,8 @@ export function stageOutcome(cmd: StageCommand, record: ClientOpsRecord, at: str
       title: `${name} — 영업 단계를 '${SALES_STAGE_LABEL[to]}'${josa(SALES_STAGE_LABEL[to], '으로/로').slice(SALES_STAGE_LABEL[to].length)} 옮겼어요`,
       rows: [{ label: '영업 단계', value: `${SALES_STAGE_LABEL[from]} → ${SALES_STAGE_LABEL[to]}`, strong: true }],
       ...(closed ? { notes: ['이 업체의 다음 약속은 닫았어요(활동 기록에 남아요)'] } : {}),
-      links: [BOARD, { label: '업체 화면 열기', path: clientPath(record.id) }],
+      // D-1118 이탈 · 보류로 옮겼으면 왜인지 적는 길도
+      links: [...(to === 'hold' || to === 'lost' ? [{ label: '왜인지 적어 두기', path: `${clientPath(record.id)}?stop=1` }] : []), BOARD, { label: '업체 화면 열기', path: clientPath(record.id) }],
     },
   }
 }

@@ -11,6 +11,7 @@ import { FileText, KanbanSquare, Presentation } from 'lucide-react'
 import { Disclosure } from '../ui/primitives'
 import { Button } from '../ui/Button'
 import { daysInStage, isProspect, salesMoveBlocked, salesStageOf, stageReached, withSalesInfo, withSalesStage } from '../../services/salesPipeline'
+import { StopWhyLine } from './StopWhyLine'
 import { SALES_INTERESTS, SALES_SOURCES } from '../../content/salesCatalog'
 import { formatKrwCompact } from '../../lib/format'
 import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, type ClientOpsRecord, type SalesStage } from '../../types/clientOps'
@@ -41,6 +42,7 @@ export function ClientSalesCard({
   onSave,
   onContract,
   onOffer,
+  onWhy,
   introducer = '',
 }: {
   record: ClientOpsRecord
@@ -50,6 +52,8 @@ export function ClientSalesCard({
   onContract?: () => void
   /** D-1012 구독 계정 — 제안서 한 장 */
   onOffer?: () => void
+  /** D-1118 안 된 까닭 적기 · 고치기(이탈 · 보류일 때만) */
+  onWhy?: () => void
   /** D-1023 소개해 주신 우리 고객 — '정가람 대표님 (가람정밀)' */
   introducer?: string
 }) {
@@ -152,6 +156,7 @@ export function ClientSalesCard({
             </span>
           </div>
 
+          <StopWhyLine record={record} onWhy={onWhy} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label className="block text-[0.875rem] text-slate-500">
               유입 경로

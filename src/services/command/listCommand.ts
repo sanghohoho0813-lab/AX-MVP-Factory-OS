@@ -18,9 +18,10 @@ import { STAGE_WORDS } from './clientEdit'
 import { namedSpan } from './moneyCompare'
 import { keepTopic } from './keepWords'
 import type { KeepKind } from '../keepRights'
+import type { LookKey } from '../salesLook'
 import { SERVICES } from '../../content/clientOpsCatalog'
 
-export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep'
+export type ListKey = 'look' | 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep'
 /** D-885 서류로 여러 업체 묻기 — 만료(지난 · 곧 · 이번 달 · 다음 달 · 다시 받아야) · 그 서류를 받은/없는 업체 · 서류를 다 받은 업체 */
 export type DocQuery = 'expired' | 'soon' | 'month' | 'nextMonth' | 'renew' | 'have' | 'lack' | 'allIn' | 'recent'
 /** D-887 받은 날로 서류 묻기의 기간 */
@@ -61,6 +62,9 @@ export interface ListAsk {
   keepKinds?: KeepKind[]
   /** key = keep — '인증 · 확인서' 라고만 했으면 서류함의 다른 인증 · 확인서도 */
   keepRest?: boolean
+  /** key = look — 영업 돌아보기의 기간(D-1118 · 짚은 기간이면 range) */
+  look?: LookKey
+  lookLabel?: string
   /** key = stage */
   stage?: SalesStage
   /** D-952 key = stage — 그 단계에 오래(영업 보드 '오래 머묾' 과 같은 날 수) 머문 곳만 */
@@ -553,9 +557,24 @@ function comingSpan(t: string, today: string): { from: string; to: string; label
   return { from, to, label: `${year === 1 ? '내년 ' : ''}${s.label.replace(/^(?:재?작년|20\d\d년)\s*/, '')}` }
 }
 
+/** D-1118 영업 돌아보기를 묻는 말 — 지난 일을 물은 말만('왜 계약이 안 됐지' · '이탈 까닭 알려 줘' · '어디서 온 고객이 계약 많이 했어'). '어떻게 하면 계약이 잘 될까' 같은 조언은 대화로 */
+const LOOK_TIME = '(?:(?:우리|내|요즘|최근|지난|이번|올해|금년|작년|재작년|지금까지|전체|석\\s*달|3개월|1년|일\\s*년|(?:\\d{1,2}|지난|이번|저번)\\s*(?:월|달|분기)|[상하]반기)(?:에는|에|의|은|는|간|동안)?\\s*)*'
+const LOOK_WHAT =
+  '(?:영업\\s*(?:돌아보기|되돌아보기|성적표?)|(?:계약률|계약\\s*전환율|전환율|계약\\s*성사율|성사율)|(?:영업|계약|고객)?(?:이|가|은|는|을)?\\s*왜\\s*(?:계약(?:이|을)?\\s*)?안\\s*(?:됐|된|되었|했)|(?:계약\\s*)?(?:안\\s*된|이탈한?|보류한?|놓친|떠난)\\s*(?:고객|업체|곳)?(?:들)?(?:의)?\\s*(?:까닭|이유)|(?:어디서|어디로|어떤\\s*경로로|어느\\s*경로로|뭐\\s*보고|무엇을\\s*보고)\\s*온\\s*(?:고객|분|업체|곳|사람)(?:들)?(?:이|가|은|는)?\\s*(?:제일|가장|더)?\\s*(?:많이\\s*)?계약)'
+const LOOK_Q = new RegExp(`^${LOOK_TIME}${LOOK_WHAT}`)
+function lookAsk(t: string, today: string): ListAsk | null {
+  if (!LOOK_Q.test(t) || /(?:어떻게|방법|늘리|올리|높이|하면|려면|써\s*줘|적어|열어|화면|들어가)/.test(t)) return null
+  if (/지금까지|전체/.test(t)) return { key: 'look', look: 'all', heard: '영업 돌아보기' }
+  if (/1\s*년|일\s*년/.test(t)) return { key: 'look', look: 'year', heard: '영업 돌아보기' }
+  const span = today && !/석\s*달|3개월/.test(t) ? (namedSpan(t, today) ?? (/올해|금년/.test(t) ? { from: `${today.slice(0, 4)}-01-01`, to: today, label: '올해' } : /이번\s*달/.test(t) ? { from: `${today.slice(0, 7)}-01`, to: today, label: '이번 달' } : null)) : null
+  return { key: 'look', look: 'q', ...(span ? { range: { from: span.from, to: span.to }, lookLabel: span.label } : {}), heard: '영업 돌아보기' }
+}
+
 export function listAsk(text: string, today = ''): ListAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 5 || t.length > 50) return null
+  const look = lookAsk(t, today)
+  if (look) return look
   // D-951 '글 보고 온 고객 몇 명이야 · 이번 달 문의 몇 건이야' — 업체를 등록한 날 · 유입 경로로(마케팅 화면 '글을 보고 온 곳' 과 같은 값 · 아래 SPAN_NOT 이 '글 · 문의' 를 막기 전에)
   const inq = inquiryAsk(t, today)
   if (inq) return inq

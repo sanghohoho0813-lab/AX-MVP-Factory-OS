@@ -63,6 +63,7 @@ import {
   canUploadFiles,
   listClients,
   onClientSaveNews,
+  editClient,
   saveClient,
   ClientSaveConflictError,
   askClientConflict,
@@ -242,6 +243,7 @@ import { SALES_SIMPLE } from '../config/salesSimple'
 import { isProspect, salesStageOf, withSalesStage } from '../services/salesPipeline'
 import { leftToast, leftWhat, leftWorkOf, withLeftDropped } from '../services/leftClient'
 import { askLeftTodos, justLeft } from '../services/leftTodos'
+import { justParked, useStopWhy } from '../components/sales/useStopWhy'
 import { ContractCard } from '../components/ops/ContractCard'
 import { ContractStageMenu } from '../components/ops/ContractStageMenu'
 import { InlineConfirm } from '../components/ui/InlineConfirm'
@@ -933,6 +935,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
 
   // D-627 고객 플랫폼 연결 여부 칩은 머리에서 뺐다(고객 플랫폼 탭이 그대로 보여 준다) — 헤더용으로 따로 읽지 않는다
 
+  const askStopRef = useRef<ReturnType<typeof useStopWhy>['ask'] | null>(null)
   const commit = useCallback(
     (next: ClientOpsRecord, /** 칸에 바로 적는 글 — 저장이 안 돼도 화면에서 걷어 내지 않는다 */ typed = false): Promise<boolean> => {
       const before = latestRef.current
@@ -945,7 +948,10 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           if (!ok) return
           void settleOfferFollow(workspaceId, before, next)
           void settleApplyPrep(workspaceId, before, next).then((did) => did && setJournalTick((n) => n + 1)) // D-1065 접수한 공고의 '신청 준비' 할 일
-          if (justLeft(before, next)) void askLeftTodos(workspaceId, next.id, showToast, () => setJournalTick((n) => n + 1)) // D-1061 보관 · 이탈 · 종료한 곳의 남은 할 일
+          const leftTodos = () => { if (justLeft(before, next)) void askLeftTodos(workspaceId, next.id, showToast, () => setJournalTick((n) => n + 1)) }
+          // D-1118 이탈 · 보류로 옮겼으면 왜인지 먼저 한 번(보관 · 종료에는 묻지 않는다)
+          if (justParked(before, next)) askStopRef.current?.(next, { after: leftTodos })
+          else leftTodos() // D-1061 보관 · 이탈 · 종료한 곳의 남은 할 일
         })
         return run
       }
@@ -1018,6 +1024,33 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     [showToast, load, workspaceId],
   )
   commitRef.current = commit
+  // D-1118 이탈 · 보류로 옮기면 왜인지 — 저장은 이 화면의 저장 길로(그 사이 적던 글을 덮지 않게)
+  const stopWhy = useStopWhy({
+    showToast,
+    save: async (id, edit) => {
+      const now = latestRef.current
+      if (!now || now.id !== id) return editClient(workspaceId, id, edit)
+      const next = edit(now)
+      if (next !== now && !(await commit(next))) throw new Error('')
+      return latestRef.current ?? next
+    },
+  })
+  askStopRef.current = stopWhy.ask
+  // 말로 이탈 · 보류로 옮긴 뒤 · 다른 화면의 '왜 안 됐는지 적기' — 들어온 그때 한 번(주소 값은 바로 지운다)
+  const stopParam = searchParams.get('stop') === '1'
+  const { ask: askStop } = stopWhy
+  useEffect(() => {
+    if (!stopParam || !record?.companyName) return
+    if (latestRef.current) askStop(latestRef.current, { force: true })
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('stop')
+        return next
+      },
+      { replace: true },
+    )
+  }, [stopParam, record?.companyName, askStop, setSearchParams])
 
   // D-1025 서버를 다시 못 읽은 채면 — 연결되는 대로(또는 8초마다) 저절로 맞추고, 남겨 둔 글을 저장한다. 그 전에 나가려 하면 한 번 묻는다
   useEffect(() => {
@@ -1954,7 +1987,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           </Suspense>
         )}
 
-        <ClientSalesCard record={record} introducer={introducer?.client ? introducer.label : ''} onSave={commit} onContract={openClose} onOffer={offerEnabled ? () => openOffer(latestRef.current ?? record) : undefined} />
+        <ClientSalesCard record={record} onWhy={() => latestRef.current && stopWhy.ask(latestRef.current, { force: true })} introducer={introducer?.client ? introducer.label : ''} onSave={commit} onContract={openClose} onOffer={offerEnabled ? () => openOffer(latestRef.current ?? record) : undefined} />
 
         {/* D-124: 계약 전(잠재고객)이고 적힌 계약 정보도 없으면 빈 계약 카드를 띄우지 않는다 — 계약은 영업 카드의 '계약 완료' 에서 */}
         {(!isProspect(record) || hasContractInfo(record)) && (
@@ -3099,6 +3132,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       )}
 
       {appt.sheet}
+      {stopWhy.sheet}
       {goOut.sheet}
       {kakao.sheet}
       {offerSheet.sheet}

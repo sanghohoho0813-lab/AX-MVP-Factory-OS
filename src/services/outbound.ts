@@ -205,16 +205,19 @@ function greet(record: ClientOpsRecord, sender: string): string {
  * 그 할 일이 그대로 남아 있고(아직 연락 전) 14일이 안 지났으면 한 번만 — [보냈어요] 뒤에는 다시 안 뜬다(할 일은 사람이 끝낸다).
  */
 /** D-1116 신청할 때 눌러 준 것 → 첫 인사 두 줄. 그분이 고른 것만 말한다(되는지 · 금액은 말하지 않는다) */
-function helloLines(asked: AskPicks | undefined): string[] {
+function helloLines(asked: AskPicks | undefined, phone: string): string[] {
   const topics = (asked?.topics ?? []).filter((t) => t !== ASK_UNSURE)
-  const call = asked?.call ?? ''
+  // 번호를 안 남긴 분께 '전화드리겠습니다' 라고 하지 않는다
+  const call = phone ? (asked?.call ?? '') : ''
   return [
     topics.length ? `고르신 ${topics.map((t) => `'${t}'`).join(', ')} 이야기를 준비해서 연락드리겠습니다.` : asked?.topics.length ? '무엇이 맞는지부터 함께 살펴보겠습니다.' : '',
     byText(call)
       ? '문자가 편하다고 하셔서 이렇게 먼저 인사드립니다. 궁금하신 점은 편하게 답장 주세요. 감사합니다.'
       : call
         ? `전화는 ${josa(call, '이/가')} 편하다고 하셔서 그때 드리겠습니다. 다른 때가 좋으시면 편하게 알려 주세요. 감사합니다.`
-        : '통화 편하신 시간을 알려 주시면 그때 연락드리겠습니다. 감사합니다.',
+        : phone
+          ? '통화 편하신 시간을 알려 주시면 그때 연락드리겠습니다. 감사합니다.'
+          : '궁금하신 점은 편하게 답장 주세요. 감사합니다.',
   ].filter(Boolean)
 }
 
@@ -231,11 +234,11 @@ function helloNotice(record: ClientOpsRecord, today: string, sender: string): Ou
     kind: 'hello',
     clientId: record.id,
     companyName: record.companyName || '(이름 없음)',
-    title: `새 상담 신청 · ${waited === 0 ? '오늘 들어옴' : `${waited}일째 연락 전`}${record.sales?.asked?.call ? ` · ${callWord(record.sales.asked.call)}` : ''}`,
+    title: `새 상담 신청 · ${waited === 0 ? '오늘 들어옴' : `${waited}일째 연락 전`}${record.sales?.asked?.call && record.contactPhone ? ` · ${callWord(record.sales.asked.call)}` : ''}`,
     text: [
       greet(record, sender),
-      '상담 신청해 주셔서 감사합니다. 남겨 주신 내용 잘 확인했습니다.',
-      ...helloLines(record.sales?.asked),
+      record.sales?.concern?.trim() || record.sales?.asked ? '상담 신청해 주셔서 감사합니다. 남겨 주신 내용 잘 확인했습니다.' : '상담 신청해 주셔서 감사합니다.',
+      ...helloLines(record.sales?.asked, (record.contactPhone ?? '').trim()),
     ].join('\n'),
     said: leftWords(record),
     ...(record.sales?.postCode ? { postCode: record.sales.postCode } : {}),

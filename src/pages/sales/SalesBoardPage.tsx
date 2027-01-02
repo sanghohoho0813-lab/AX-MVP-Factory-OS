@@ -40,6 +40,7 @@ import { journalTouch, recontacts as recontactsOf } from '../../services/reconta
 import { listJournal } from '../../services/journalService'
 import type { JournalEntry } from '../../types/bridge'
 import { AgainList } from '../../components/sales/AgainList'
+import { justParked, useStopWhy } from '../../components/sales/useStopWhy'
 import { settleOfferFollow } from '../../services/pitchFollow'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
@@ -94,6 +95,7 @@ import { useClientSaveNews } from '../../services/clientSaveNews'
 // D-1055 계약 창은 열 때 받는다
 const ContractCloseSheet = lazy(() => import('../../components/sales/ContractCloseSheet').then((m) => ({ default: m.ContractCloseSheet })))
 
+const SalesLook = lazy(() => import('../../components/sales/SalesLook').then((m) => ({ default: m.SalesLook })))
 const CardIntake = lazy(() => import('../../components/sales/CardIntake').then((m) => ({ default: m.CardIntake })))
 
 const PICK_KEY = 'axmvp.sales.board.stage'
@@ -449,16 +451,41 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
   const lookingAt = useViewingPilot()
   const senderLine = useSenderLine()
   const [leadJournal, setLeadJournal] = useState<JournalEntry[] | null>(null)
+  const [journalMissed, setJournalMissed] = useState(false)
+  const [journalTry, setJournalTry] = useState(0)
   useEffect(() => {
     let alive = true
     listJournal(workspaceId).then(
-      (rows) => alive && setLeadJournal(rows),
-      () => undefined,
+      (rows) => alive && (setLeadJournal(rows), setJournalMissed(false)),
+      () => alive && setJournalMissed(true),
     )
     return () => {
       alive = false
     }
-  }, [workspaceId])
+  }, [workspaceId, journalTry])
+  // D-1118 영업 돌아보기 — ?look=1 로도 연다(말 · 안내 글). 대표가 팀장 화면을 볼 때는 그 일기를 못 읽어 만난 곳을 셀 수 없으니 두지 않는다
+  const [lookOpen, setLookOpen] = useState(false)
+  const [againShow, setAgainShow] = useState(0)
+  useEffect(() => {
+    const look = searchParams.get('look') === '1'
+    const again = searchParams.get('again') === '1'
+    if (!look && !again) return
+    if (look && lookingAt === null) setLookOpen(true)
+    if (again) setAgainShow((n) => n + 1)
+    setSearchParams((p) => { const n = new URLSearchParams(p); n.delete('look'); n.delete('again'); return n }, { replace: true })
+  }, [searchParams, setSearchParams, lookingAt])
+  const againRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (againShow > 0) againRef.current?.scrollIntoView({ block: 'center' })
+  }, [againShow])
+  const stop = useStopWhy({
+    showToast,
+    save: async (id, edit) => {
+      const saved = await editClient(workspaceId, id, (now) => { const next = edit(now); return next === now ? null : next })
+      setRecords((list) => list.map((r) => (r.id === saved.id ? saved : r)))
+      return saved
+    },
+  })
   const recontacts = useMemo(() => (leadJournal && lookingAt === null ? recontactsOf(records, today, senderLine, journalTouch(leadJournal, today)) : []), [records, today, leadJournal, lookingAt, senderLine])
   const assistBuild = useCallback(async () => (await import('../../services/aiAssist/builders')).salesBundle(records, today, risks), [records, today, risks])
   // UIX-1(D-548) AI 도우미는 머리 단추 하나(일정 · 고객 관리와 같게) — 꾸미기에서 'AI 도우미'(sales-board:assist)를 숨기면 단추도 숨는다
@@ -497,6 +524,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
   }
 
   const [book] = useState(() => savedBook<ClientOpsRecord>())
+  const ask = stop.ask
   const move = useCallback(
     async (record: ClientOpsRecord, stage: SalesStage, direct = false) => {
       if (stage === 'contracted' && !direct && salesStageOf(record) !== 'contracted') {
@@ -536,13 +564,27 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
           }
         }
         const left = leftToast(next)
-        showToast(
-          stage === 'contracted' && record.status === 'waiting'
-            ? `${record.companyName} — 계약 완료. 고객 관리에서 계약 고객으로 넘어갔습니다.`
-            : `${record.companyName} — ${SALES_STAGE_LABEL[stage]}${left ? ` · ${left}` : ''}`,
-          { label: '되돌리기', onClick: () => void undo() },
-        )
-        if (justLeft(record, next)) void askLeftTodos(workspaceId, next.id, showToast) // D-1061 이탈로 옮긴 곳의 남은 할 일
+        const told = () =>
+          showToast(
+            stage === 'contracted' && record.status === 'waiting'
+              ? `${record.companyName} — 계약 완료. 고객 관리에서 계약 고객으로 넘어갔습니다.`
+              : `${record.companyName} — ${SALES_STAGE_LABEL[stage]}${left ? ` · ${left}` : ''}`,
+            { label: '되돌리기', onClick: () => void undo() },
+          )
+        const leftTodos = () => { if (justLeft(record, next)) void askLeftTodos(workspaceId, next.id, showToast) } // D-1061 이탈로 옮긴 곳의 남은 할 일
+        // D-1118 이탈 · 보류 — 왜인지 먼저 한 번 묻고(건너뛸 수 있다), 창을 닫은 뒤에 알린다(휴대폰에서 알림 띠가 창의 단추를 덮지 않게 · 창 안에도 [잘못 옮겼어요] 가 있다)
+        if (justParked(record, next))
+          ask(saved, {
+            onUndo: () => void undo(),
+            after: (kept) => {
+              if (!kept) told()
+              leftTodos()
+            },
+          })
+        else {
+          told()
+          leftTodos()
+        }
       } catch (cause) {
         // D-1025 저장이 안 됐으면 카드도 옮기기 전 칸으로 — 다시 읽기까지 실패하면 옮겨진 것처럼 남았다
         //   (연달아 옮긴 것이 모두 실패하면 마지막으로 저장된 칸으로)
@@ -552,7 +594,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
         void load()
       }
     },
-    [showToast, load, today, records, workspaceId, book],
+    [showToast, load, today, records, workspaceId, book, ask],
   )
 
   // NX-2 업체는 만들어졌는데 영업 칸 저장만 실패했을 때 — 창 · 적은 내용은 그대로 두고, 다시 누르면 그 업체로 다시 저장(업체를 또 만들지 않음)
@@ -743,6 +785,11 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
           <SummaryChip testId="sales-kpi-won" icon={CalendarCheck} label="이번 달 계약" value={`${stats.wonThisMonth}곳`} urgency={stats.wonThisMonth > 0 ? 'brand' : 'neutral'} hint="계약 완료로 옮긴 곳" />
           {/* D-627 칩은 셋까지 — 멈춘 곳이 있을 때만 넷째 칩 */}
           {stats.stale > 0 && <SummaryChip testId="sales-kpi-stale" icon={Hourglass} label={`${SALES_STALE_DAYS}일 넘게 멈춤`} value={`${stats.stale}곳`} urgency={stats.stale > 0 ? 'warning' : 'neutral'} hint={`보류·이탈 ${stats.parked}곳은 따로`} />}
+          {lookingAt === null && records.length > 0 && (
+            <button type="button" onClick={() => setLookOpen(true)} data-testid="sales-look-open" data-guide="fn-sales-look" className="tap t-sub min-h-10 shrink-0 px-1 font-semibold whitespace-nowrap text-brand-700 hover:underline">
+              돌아보기 ›
+            </button>
+          )}
         </section>
         </ArrangeItem>
         {!phone && (
@@ -817,9 +864,9 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
               </Disclosure>
             )}
             {recontacts.length > 0 && (
-              <Disclosure title="다시 연락할 곳" hint={`${recontacts.length}곳 · 상담 · 제안 뒤 조용한 곳`} badge={<Badge>{recontacts.length}</Badge>}>
+              <div ref={againRef}><Disclosure key={againShow} defaultOpen={againShow > 0} title="다시 연락할 곳" hint={`${recontacts.length}곳 · 상담 · 제안 뒤 조용한 곳`} badge={<Badge>{recontacts.length}</Badge>}>
                 <AgainList items={recontacts} today={today} workspaceId={workspaceId} onOpen={open} onSaved={(r) => setRecords((rs) => rs.map((x) => (x.id === r.id ? r : x)))} />
-              </Disclosure>
+              </Disclosure></div>
             )}
           </div>
         )}
@@ -943,6 +990,21 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
           />
         </Suspense>
       )}
+      {lookOpen && (
+        <Suspense fallback={null}>
+          <SalesLook
+            records={records}
+            journal={leadJournal ?? (journalMissed ? 'missed' : null)}
+            today={today}
+            again={recontacts.length}
+            onOpen={(r) => { setLookOpen(false); open(r) }}
+            onWhy={(r) => stop.ask(r, { force: true })}
+            onRetry={() => setJournalTry((n) => n + 1)}
+            onClose={() => setLookOpen(false)}
+          />
+        </Suspense>
+      )}
+      {stop.sheet}
       {closing && (
         <Suspense fallback={null}><ContractCloseSheet
           record={closing.record}

@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'sales-look',
+    date: '2027-01-02',
+    title: '왜 안 됐는지 한 번 눌러 두면 모여서 보여요',
+    how: '영업 보드에서 보류나 이탈로 옮기면 까닭을 한 번 누르는 창이 떠요(건너뛰어도 돼요). [돌아보기] 를 누르면 새로 온 분 가운데 몇 곳이 계약했는지, 어디서 온 분이 계약했는지, 어디서 왜 멈췄는지가 한 장으로 보여요.',
+    path: '/sales/board?look=1',
+    cta: '영업 돌아보기 열기',
+  },
+  {
     id: 'ask-picks',
     date: '2027-01-02',
     title: '상담 신청이 준비할 것과 같이 와요',
@@ -99,14 +107,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '신고 45일 전부터 오늘 화면에 ‘세금 신고 전 확인’ 이 떠요. 직원이 늘었거나 창업한 지 얼마 안 된 고객만 모아, 담당 세무사께 그대로 전할 글을 한 분씩 보내요.',
     path: '/?greet=tax',
     cta: '세금 신고 전 확인 열기',
-  },
-  {
-    id: 'track-record',
-    date: '2027-01-01',
-    title: '지금까지 함께한 결과를 제안서에 넣어요',
-    how: '제안서의 비용 칸 아래 ‘함께한 결과 넣기’ 를 누르면 내 업체 기록에서 선정 · 입금 · 마친 일을 세어 보여 줘요. 고른 것만 들어가고 회사 이름은 나가지 않아요. 내 정보 ‘확인된 사실’ 에도 한 번에 넣을 수 있어요.',
-    path: '/me?open=me',
-    cta: '내 정보 열기',
   },
 ]
 

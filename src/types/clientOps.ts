@@ -789,6 +789,8 @@ export interface SalesInfo {
   postCode?: string
   /** D-1116 상담 신청 화면에서 눌러서 답한 것(무엇이 궁금한지 · 어떤 회사인지 · 언제 전화가 좋은지) — 회사 정보 칸에 옮겨 적지 않는다 */
   asked?: import('../lib/askPicks').AskPicks
+  /** D-1118 이탈 · 보류로 옮길 때 남긴 까닭(가장 최근 것 하나) — 다시 진행해도 지우지 않는다 · 내 화면에만 */
+  stopWhy?: import('../services/stopWhy').StopNote
   /** 관심사 (절세 · 가업승계 · 가지급금 …) */
   interests: string[]
   /** 대표의 고민 한 줄 */

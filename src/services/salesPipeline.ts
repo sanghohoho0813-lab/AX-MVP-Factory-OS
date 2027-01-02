@@ -6,7 +6,7 @@
  */
 
 import { isPostCode, readPostTag } from '../lib/postTag'
-import { cleanPicks, readPickTag } from '../lib/askPicks'
+import { cleanPicks, joinPicks, readPickTag } from '../lib/askPicks'
 import { INTAKE_DEFAULT_SOURCE, isReferCode, readReferTag } from '../lib/referTag'
 import {
   SALES_FLOW_STAGES,
@@ -27,6 +27,7 @@ import {
 import { withActivity } from './clientOpsActivity'
 import { localDateOf } from '../lib/appClock'
 import { normalizeOfferYear } from './offerYearShape'
+import { cleanStop, stopText, type StopWhy } from './stopWhy'
 
 /** 단계 이력은 이만큼만 남긴다 */
 const HISTORY_LIMIT = 60
@@ -145,7 +146,8 @@ export function normalizeSales(v: unknown): SalesInfo | null {
   const postCode = isPostCode(s.postCode) ? s.postCode : post.code
   // D-1116 눌러서 답한 것 — 같은 길로 실려 온 한 줄을 떼어 따로 둔다
   const pick = readPickTag(post.text)
-  const asked = pick.picks ?? cleanPicks(s.asked)
+  const asked = joinPicks(cleanPicks(s.asked), pick.picks)
+  const stopWhy = cleanStop(s.stopWhy)
   const referrer = str(s.referrer).trim() || refer.name
   const referSaid = refer.name || str(s.referSaid).trim()
   const cameIn = s.referIn && typeof s.referIn === 'object' ? (s.referIn as Record<string, unknown>) : null
@@ -159,6 +161,7 @@ export function normalizeSales(v: unknown): SalesInfo | null {
     interests: Array.isArray(s.interests) ? [...new Set(s.interests.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()))] : [],
     ...(postCode ? { postCode } : {}),
     ...(asked ? { asked } : {}),
+    ...(stopWhy ? { stopWhy } : {}),
     concern: pick.text,
     expectedFee: fee,
     history,
@@ -211,6 +214,21 @@ export function withClosingRound(record: ClientOpsRecord, n: number, at: string 
   if (closingRoundOf(record) === v && record.sales?.closingRound !== undefined) return record
   const base = record.sales ?? emptySales(salesStageOf(record), at)
   return withActivity({ ...record, sales: { ...base, closingRound: v } }, 'sales', `클로징 차수 — ${v}차`, null, at)
+}
+
+/**
+ * D-1118 왜 멈췄는지 남기기 — 이탈 · 보류로 둔 곳만. 같은 것이면 그대로.
+ * 보류에서 '언제 다시' 를 고르면 그날이 '다음 약속' 이 된다(그날 '보낼 안내' 에 다시 연락할 글이 뜬다). 적어 둔 다음 약속은 덮지 않는다.
+ */
+export function withStopWhy(record: ClientOpsRecord, input: { picks: readonly StopWhy[]; note: string; again?: string }, at: string = new Date().toISOString()): ClientOpsRecord {
+  const stage = salesStageOf(record)
+  if (!record.sales || (stage !== 'hold' && stage !== 'lost')) return record
+  const stop = cleanStop({ picks: input.picks, note: input.note, at })
+  const had = record.sales.stopWhy
+  let next = record
+  if (stop && stopText(stop) !== stopText(had)) next = withActivity({ ...record, sales: { ...record.sales, stopWhy: stop } }, 'sales', `${SALES_STAGE_LABEL[stage]} 까닭 — ${stopText(stop)}`, null, at)
+  const due = /^20\d{2}-\d{2}-\d{2}$/.test(input.again ?? '') && stage === 'hold' && !next.nextAction.trim() && !next.nextActionDueDate ? input.again! : ''
+  return due ? withActivity({ ...next, nextAction: '다시 연락드리기', nextActionDueDate: due }, 'profile', `다음 할 일 · 다시 연락드리기 · ${due}`, null, at) : next
 }
 
 /** 업체 하나의 영업 단계 이름 — 클로징이면 고른 차수로('4차 클로징') */

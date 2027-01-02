@@ -484,6 +484,14 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     effect: '오래 멈춰 있는 곳이 먼저 눈에 띄어 놓치지 않아요.',
     next: '칸마다 다음에 할 말을 권해 줘요.',
   },
+  'fn-sales-look': {
+    label: '영업 돌아보기',
+    menu: 'sales',
+    what: '새로 온 분 가운데 몇 곳을 만나고 제안하고 계약했는지, 어디서 온 분이 계약했는지, 어디서 왜 멈췄는지를 한 장으로 세어 보여 줘요.',
+    why: '안 된 곳이 ‘이탈’ 로만 남으면 무엇을 고쳐야 할지 알 수 없어서 있어요.',
+    effect: '보류나 이탈로 옮길 때 까닭을 한 번 눌러 두면 모여서 보이고, 다시 연락하거나 미팅을 준비할 때 그 까닭이 같이 떠요. 나만 봐요.',
+    next: '계약한 분들이 처음에 무엇을 물으셨는지도 같이 모아 줘요.',
+  },
   'fn-sales-tab-meeting': {
     label: '미팅 준비',
     menu: 'sales',

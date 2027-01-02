@@ -35,6 +35,7 @@ import { SALES_STALE_DAYS } from '../../content/salesCatalog'
 import { INSIGHT_TONE_LABEL } from '../insightLabels'
 import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow, salesStageOf, signedInMonth } from '../salesPipeline'
 import { journalTouch, recontacts } from '../recontact'
+import { lookTitle, salesLook, sourceLine } from '../salesLook'
 import { journalReview, reviewPeriod } from '../journalReview'
 import type { JournalEntry } from '../../types/bridge'
 import { josa } from '../../lib/josa'
@@ -497,6 +498,31 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
     const res = listResult(ask, rows, what, { label: '오늘 화면에서 챙기기', path: '/' }, '', ask.care === 'renewal' ? '재계약을 챙길 업체가 지금은 없어요 — 끝나는 날 30일 전부터 보여요' : '지금 따로 챙길 계약 고객이 없어요', ask.care ? '업체' : '계약 고객')
     // '챙길 고객' 이 오늘 연락할 곳(보낼 안내)을 뜻할 수도 있어 그 판으로 가는 길도 같이
     return { ...res, links: [...res.links, { label: '보낼 안내 판 열기', path: '/?notices=1' }], notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), "오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록이에요(규칙 계산)"] }
+  }
+  if (ask.key === 'look') {
+    const open = { label: '영업 돌아보기 열기', path: '/sales/board?look=1' }
+    // 만난 곳 · 첫 연락은 업무 일기에서 센다 — 못 읽었으면 지어내지 않는다
+    if (!journal) return { kind: 'client-list', ok: false, title: '업무 일기를 읽지 못해 지금은 셀 수 없어요 — 잠시 뒤 다시 물어봐 주세요', heard: [ask.heard], rows: [], links: [open], aiText: '' }
+    const l = salesLook(records, journal, ask.look ?? 'q', today, ask.range ? { ...ask.range, label: ask.lookLabel ?? '' } : undefined)
+    const rows: CommandRow[] = l.came
+      ? [
+          { label: '새로 옴 → 계약', value: `새로 온 ${l.came}곳 · 만난 ${l.met}곳 · 제안한 ${l.offered}곳 · 계약 ${l.signed}곳`, strong: true },
+          ...l.sources.slice(0, 3).map((s) => ({ label: s.name, value: sourceLine(s) })),
+          ...l.stops.filter((s) => s.list.length).map((s) => ({ label: `멈춘 곳 · ${s.label}`, value: `${s.list.length}곳` })),
+          ...(l.whys.length ? [{ label: '왜 안 됐나', value: l.whys.slice(0, 3).map((w) => `${w.label} ${w.list.length}곳`).join(' · ') }] : []),
+        ]
+      : []
+    const title = lookTitle(l)
+    return {
+      kind: 'client-list',
+      ok: true,
+      title,
+      heard: [ask.heard],
+      rows,
+      notes: [...(l.came ? ['그때 새로 온 곳이 지금 어디까지 갔는지 센 것이에요'] : []), ...(l.blank.length ? [`까닭을 안 적은 곳이 ${l.blank.length}곳 있어요 — 돌아보기에서 눌러 둘 수 있어요`] : []), ...(l.skipped ? [`처음부터 계약 고객으로 적은 곳 ${l.skipped}곳은 뺐어요`] : [])],
+      links: [open],
+      aiText: [`영업 돌아보기(규칙 계산 · 그대로): ${title}`, ...rows.map((r) => `- ${r.label}: ${r.value}`), ...(l.tip ? [`- ${l.tip.text}`] : [])].join('\n'),
+    }
   }
   // D-785 영업 현황 — 영업 보드 칸마다 몇 곳 · 진행 중 · 이번 달 계약
   const g = groupBySalesStage([...live])

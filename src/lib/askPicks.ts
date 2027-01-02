@@ -50,6 +50,13 @@ export function toggleTopic(list: readonly string[], t: string): string[] {
   return t === ASK_UNSURE ? [t] : [...list.filter((x) => x !== ASK_UNSURE), t]
 }
 
+/** 다시 신청하며 또 누른 것 — 나중에 누른 칸이 먼저, 안 누른 칸은 앞서 누른 그대로(저녁만 다시 눌렀다고 무엇이 궁금한지가 사라지지 않게) */
+export function joinPicks(before: AskPicks | null | undefined, after: AskPicks | null | undefined): AskPicks | null {
+  if (!before || !after) return after ?? before ?? null
+  const biz = after.biz || before.biz
+  return cleanPicks({ topics: [...before.topics, ...after.topics], biz, staff: after.staff || (biz === before.biz ? before.staff : ''), call: after.call || before.call })
+}
+
 const HEAD = '(눌러 주신 답: '
 /** 신청 글 맨 앞에 붙일 한 줄 — 누른 것이 없으면 '' */
 export function pickTag(raw: AskPicks): string {
@@ -71,16 +78,16 @@ function parsePicks(inner: string): AskPicks | null {
   return cleanPicks(p)
 }
 
-/** 실려 온 글 → 표시를 뗀 글 · 누른 답(다시 보낸 글에 또 실려 오면 나중 것) */
+/** 실려 온 글 → 표시를 뗀 글 · 누른 답(다시 보낸 글에 또 실려 오면 칸마다 합친다 — 답만 다시 보낸 것은 글 자리가 비니 꼬리도 뗀다) */
 export function readPickTag(text: string): { text: string; picks: AskPicks | null } {
   let picks: AskPicks | null = null
   const out = text.replace(/\(눌러 주신 답: ([^()]{1,160})\)\s*/g, (whole, inner: string) => {
     const got = parsePicks(inner)
     if (!got) return whole
-    picks = got
+    picks = joinPicks(picks, got)
     return ''
   })
-  return { text: picks ? out : text, picks }
+  return { text: picks ? out.replace(/(?:^\s*(?:·\s*)?|\s+·\s+)\d{1,2}\/\d{1,2} 다시 보낸 글:\s*(?=\s·\s+\d{1,2}\/\d{1,2} 다시 보낸 글:|$)/g, '').replace(/^\s*·\s*(?=\d{1,2}\/\d{1,2} 다시 보낸 글:)/, '').trim() : text, picks }
 }
 
 /** 화면에 보일 한 줄 — '사업 자금 · 대출, 직원 채용 지원금 / 법인 · 직원 5~9명 / 전화는 오후' */

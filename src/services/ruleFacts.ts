@@ -377,7 +377,7 @@ const corpRate = (): string => {
 const MUCH = /얼마|몇\s*(?:%|퍼센트|프로|이야|이에요)|율|구간|최고|공제|세금/
 const TOPICS: readonly Topic[] = [
   // D-1117 업종 평균 비율 — 한국은행 공식 표
-  { re: /비율|이익률|마진|이자\s*보상|증가율|성장률/, get: (q) => { const line = peerFactLine(q); return line ? facts('같은 업종 중소기업의 비율', line, PEER_SOURCE, PEER_CHECKED_ON, PEER_URL, 1) : [] } },
+  { re: /비율|이익률|마진|이자\s*보상|증가율|성장률/, get: (q) => { const line = peerFactLine(q); return line ? facts('업종별 중소기업 비율', line, PEER_SOURCE, PEER_CHECKED_ON, PEER_URL, 1) : [] } },
   { re: any(SUBSIDY), pro: true, get: (q, today) => (staffPay(q) ? [] : each(SUBSIDY.filter(([re]) => re.test(q)), ([, id], max) => subsidyFacts(id, today, max))) },
   { re: /(?:권고\s*사직|감원|해고|구조\s*조정|내보낸|내보냈|자른|잘랐).{0,40}(?:지원금|장려금)|(?:지원금|장려금).{0,40}(?:권고\s*사직|감원|해고|내보)/, pro: true, get: (_, today) => (overYear(today) ? [] : layoffFacts()) },
   { re: any(STAFF_WORD), get: (q) => (STAFF_SURE.test(q) || (STAFF_TALK.test(q) && !any(SUBSIDY).test(q) && !OTHER_ASK.test(q)) ? staffFacts(q) : []) },

@@ -243,11 +243,13 @@ for (const mobile of [true, false]) {
   const pick = () => page.locator(`select[aria-label="${B[1]} 영업 단계"]`).filter({ visible: true }).first()
   await go('/sales/board')
   await pick().selectOption('hold')
+  await page.getByTestId('stop-skip').click() // D-1118 왜 멈췄는지 — 건너뛰기
   await page.waitForTimeout(900)
   check(`${tag} M8d 보류(잠깐 멈춤)에는 묻지 않는다`, (await page.getByRole('button', { name: '정리하기' }).count()) === 0 && (await one(B[0])).sales.stage === 'hold')
   await edit(B[0], { sales: { ...(await one(B[0])).sales, stage: 'm1' } })
   await go('/sales/board')
   await pick().selectOption('lost')
+  await page.getByTestId('stop-skip').click()
   await page.getByRole('button', { name: '정리하기' }).waitFor({ timeout: 5000 }).catch(() => {})
   check(`${tag} M8e 이탈로 옮기면 묻는다 · 단계 되돌리기도 같이`, (await page.getByRole('button', { name: '정리하기' }).count()) === 1 && (await page.getByRole('button', { name: '되돌리기' }).count()) === 1, await toast())
   await shot(`fix-${tag}-8-lost`)

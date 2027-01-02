@@ -83,11 +83,12 @@ export interface Peer {
 
 export const PEER_CODES: readonly (readonly [string, string])[] = ROWS.map(([code, label]) => [code, label] as const)
 
-/** 그 업종의 숫자 — 그 해가 표에 없으면 가장 새것 */
+/** 그 업종의 숫자 — 그 해가 표에 없으면 가장 가까운 해(아직 안 나온 해면 가장 새것 · 표보다 앞이면 가장 옛것) */
 export function peerRow(code: string, year?: number): Peer | null {
   const r = ROWS.find(([c]) => c === code)
   if (!r) return null
-  const at = Math.max(0, PEER_YEARS.findIndex((y) => y === year))
+  const oldest = PEER_YEARS[PEER_YEARS.length - 1]
+  const at = year !== undefined && year < oldest ? PEER_YEARS.length - 1 : Math.max(0, PEER_YEARS.findIndex((y) => y === year))
   const [, label, n, margin, debt, cover, growth] = r
   return { code, label, n, year: PEER_YEARS[at], margin: margin[at], debt: debt[at] > 0 ? debt[at] : null, growth: growth[at], cover: cover[at] > 0 ? cover[at] / 100 : null }
 }
@@ -106,19 +107,19 @@ const OF_KIND: Partial<Record<BizKind, string>> = {
 const MAKES: readonly (readonly [string, RegExp])[] = [
   ['C10', /식품(?!\s*(?:기계|가공\s*기|포장|위생|용기))|식료품|김치|떡류|빵류|제과|제빵|과자|면류|국수|두부|장류|육류|육가공|도축|수산물?\s*가공|냉동식품|도시락|조미료|건강기능식품|인삼|홍삼|사료|곡물|정미|커피\s*(?:가공|로스팅)|밀키트/],
   ['C11', /음료|생수|탁주|막걸리|약주|맥주|소주|증류주|전통주/],
-  ['C13', /(?:^|[^소생성])섬유(?!\s*기계)|직물|원단|방적|염색(?!\s*기계)|자수|침구|이불|커튼|부직포|천막|카[펫페]트?/],
+  ['C13', /(?:^|[^소생성학])섬유(?!\s*기계)|직물|(?:^|[^죽피\s]\s?)원단|방적|염색(?!\s*기계)|자수|침구|이불|커튼|부직포|천막|카[펫페]트?/],
   ['C14', /의류|의복|봉제|양말|속옷|작업복|근무복|유니폼|한복|모자(?:\s|$|제)/],
-  ['C15', /가방|핸드백|지갑|구두|신발|피혁\s*제품|가죽\s*제품/],
+  ['C15', /가방|핸드백|지갑|구두|신발|피혁\s*제품|가죽(?:\s*(?:제품|원단))?/],
   ['C16', /제재목?업?$|합판|목재|목제품|나무\s*제품|파렛트|팔레트/],
-  ['C17', /골판지|종이|지류|판지|제지|펄프|벽지/],
-  ['C18', /인쇄(?!\s*회로|용|\s*기계|\s*잉크)|제책|제본/],
-  ['C20', /화장품|도료|페인트|접착제|세제|비누|치약|비료|농약|합성\s*(?:수지(?!\s*(?:선|제품|용기|성형))|고무|섬유)|재생\s*섬유|잉크|화학\s*(?:제품|물질)|계면\s*활성제/],
+  ['C17', /골판지(?:\s*(?:상자|박스))?|종이(?:\s*(?:상자|박스|컵|봉투|용기))?|지류|판지|제지|펄프|벽지/],
+  ['C18', /인쇄(?:물|업)?(?!\s*회로|용|\s*기계|\s*잉크)|제책|제본/],
+  ['C20', /화장품|화학\s*섬유|도료|페인트|접착제|세제|비누|치약|비료|농약|합성\s*(?:수지(?!\s*(?:선|제품|용기|성형))|고무|섬유)|재생\s*섬유|잉크|화학\s*(?:제품|물질)|계면\s*활성제/],
   ['C21', /의약품|제약|한약|의약외품|백신/],
   ['C22', /플라스틱(?!\s*(?:금형|성형기|기계|소재|물질))|(?:^|[^성])고무(?!\s*(?:금형|성형기))|사출\s*(?:성형)?(?!\s*(?:금형|기계|기$|성형기))|압출\s*성형|합성\s*수지\s*(?:제품|용기|성형)|비닐|필름\s*제조|PET\s*용기|발포/i],
   ['C23', /유리(?!\s*섬유\s*강화)|도자기|타일|벽돌|시멘트|레미콘|콘크리트|석재|석제품|아스콘|인조\s*대리석|연마재/],
   ['C24', /제철|제강|압연|주물|주조(?!\s*기계)|제련|강재|강관|비철금속/],
   ['C25', /금속\s*(?:가공|제품|구조물|단조|프레스|열처리|창호|캔)|판금|절곡|절삭\s*가공|CNC\s*가공|선반\s*가공|밀링|도금|열처리|철\s*구조물?|철구\s*조물?|철물|볼트|너트|스프링|수공구|샷시|새시|알루미늄\s*창호|보일러(?!\s*(?:설치|시공))/i],
-  ['C26', /전자\s*부품|반도체(?!\s*(?:장비|제조|설비|기계|검사|부품|공정))|인쇄\s*회로|PCB|SMT|디스플레이(?!\s*(?:장비|제조|설비|기계))|컴퓨터|통신\s*장비|통신\s*기기|방송\s*장비|음향\s*기기|CCTV|모니터/i],
+  ['C26', /전자\s*부품|반도체(?!\s*(?:장비|제조|설비|기계|검사|부품|공정))|인쇄\s*회로(?:\s*기판)?|PCB|SMT|디스플레이(?!\s*(?:장비|제조|설비|기계))|컴퓨터|통신\s*장비|통신\s*기기|방송\s*장비|음향\s*기기|CCTV|모니터/i],
   ['C27', /의료\s*(?:기기|기구|용구|용\s*(?:기기|가구))|치과\s*(?:기공|재료|기기)|임플란트|안경|측정\s*(?:기기|장비|기)|계측\s*(?:기기|장비|기)|광학(?!\s*매체)|렌즈|시계/],
   ['C28', /전기\s*(?:장비|기기|제품)|배전반|변압기|전동기|발전기|전선|케이블|배터리|이차\s*전지(?!\s*(?:장비|설비|제조\s*(?:장비|설비)))|건전지|조명|LED|전구|가전|개폐기|차단기/i],
   ['C29', /(?:산업용|공작|포장|건설|농업용?|식품|섬유|인쇄|화학|일반|특수\s*목적용?|반도체|디스플레이|제조용|가공용|자동화|물류)\s*(?:제조용?\s*)?(?:기계|장비|설비|로봇)|금형|펌프|밸브|압축기|컨베이어|크레인|승강기|엘리베이터|냉동기|공조기|공기\s*조화|집진기|베어링|감속기|열교환기|소화기/],
@@ -127,24 +128,34 @@ const MAKES: readonly (readonly [string, RegExp])[] = [
   ['C32', /가구(?!\s*(?:부품|도매|소매))|침대|매트리스|소파|싱크대/],
   ['C33', /귀금속|장신구|주얼리|악기|완구|장난감|운동\s*기구|운동\s*용품|간판|광고물|현수막|문구|사무\s*용품|가발/],
 ]
-export const __makesOf = (text: string): string => makesOf(text)
 /** 끝이 기계 · 장비면 무엇을 만드는 기계인지는 꾸미는 말일 뿐이다('식품 가공 기계' 는 식료품이 아니다) */
 const MACHINE = /(?:기계|장비|기기|설비|성형기|로봇)\s*(?:부품)?\s*(?:제조|제작|생산)?\s*업?$/
-const REPAIR = /(?:기계|장비|기기|설비)\S*\s*(?:및\s*\S+\s*)?(?:수리|정비)/
-const makesOf = (text: string): string => {
+const REPAIR = /(?:기계|장비|기기|설비|펌프|모터|전동기|보일러|선박|항공기)\S*\s*(?:및\s*\S+\s*)?(?:수리|정비)/
+/** 만드는 것 이름 뒤에 붙어도 되는 말 — 그 밖의 말이 남으면 앞 낱말은 꾸미는 말이다('화장품 용기 · 안경 케이스 · 음료용 캔' 은 화장품 · 안경 · 음료가 아니다) */
+const TAIL = /^(?:\s|\([^)]*\)|제품|완제품|제조|제작|생산|가공|조립|도급|임가공|부품|부분품|관련|전문|및|기타|등|외|류|업|,|·|\/)*$/
+const endsWith = (re: RegExp, part: string): boolean => {
+  const m = [...part.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`))].at(-1)
+  return !!m && TAIL.test(part.slice((m.index ?? 0) + m[0].length))
+}
+/** 만드는 것 이름 → 스물네 갈래. 우리말은 끝 낱말이 무엇인지를 말한다 — 끝이 또렷하지 않으면 제조업 전체로 본다 */
+export const makesOf = (text: string): string => {
   const hit = new Set<string>()
   // 한 이름 안에 쉼표가 든 것('섬유, 의복 및 가죽 가공 기계') — 끝이 기계면 앞의 것도 그 기계가 다루는 것
   const oneMachine = / 및 [^·,]*(?:기계|장비|기기|성형기)\s*(?:제조|제작)?\s*업?$/.test(text)
-  for (const part of text.split(/\s*[·,/]\s*/).filter(Boolean)) {
+  let odd = false
+  for (const part of text.split(/\s*(?:[·,/]|\s및\s)\s*/).filter((x) => x && !TAIL.test(x))) {
     if (REPAIR.test(part)) {
       hit.add('C34')
       continue
     }
     const machine = oneMachine || MACHINE.test(part)
-    for (const [c, re] of MAKES) if (re.test(part) && (!machine || ['C26', 'C27', 'C28', 'C29'].includes(c))) hit.add(c)
+    const got = MAKES.filter(([c, re]) => endsWith(re, part) && (!machine || ['C26', 'C27', 'C28', 'C29'].includes(c))).map(([c]) => c)
+    for (const c of got) hit.add(c)
+    // 하나라도 못 읽은 것이 있으면 나머지 하나로 정하지 않는다
+    if (!got.length) odd = true
   }
   const [one, more] = [...hit]
-  return one && !more ? one : 'C10-34'
+  return one && !more && !odd ? one : 'C10-34'
 }
 
 export interface PeerPick {
@@ -156,12 +167,22 @@ export interface PeerPick {
   options: string[]
 }
 
-/** 이 회사를 어느 업종과 견줄까 — 골라 둔 것 → 등록증 글. 두 가지 일이 적혀 있으면 정하지 않는다 */
+/** 통계에 따로 없거나 한 갈래로 말할 수 없는 일 — 비슷한 업종의 숫자를 대신 보이지 않는다 */
+const NO_PEER = /연구\s*개발|어업|양식|수산(?!물)|임업|조경수|벌목|어린이집|유치원|놀이방|프랜차이즈|가맹\s*(?:본사|본부|사업)|유지\s*보수/
+/** 빌려주는 것이 장비 · 물건 — 업태가 '부동산업 및 임대업' 이어도 부동산이 아니다 */
+const RENTS = /(?:장비|기계|차량|자동차|비품|가구|가전|정수기|의류|텐트|집기|공구|지게차|크레인|굴삭기|컴퓨터|복합기)\S*\s*(?:임대|대여|렌탈|렌트)/
+
+/** 이 회사를 어느 업종과 견줄까 — 골라 둔 것 → 등록증 글. 두 가지 일이 적혀 있거나, 그 가운데 통계에 없는 일이 섞여 있으면 정하지 않는다 */
 export function peerPick(record: ClientOpsRecord): PeerPick {
   const text = [usableFactValue(record, 'businessCategory'), usableFactValue(record, 'businessItem'), record.industry ?? '']
-  const options = [...new Set(bizKindsOf(...text).flatMap((k) => (k === 'manufacturing' ? [makesOf(text.slice(1).filter(Boolean).join(' · '))] : OF_KIND[k] ? [OF_KIND[k]] : [])))]
+  const all = text.filter(Boolean).join(' · ')
+  const kinds = bizKindsOf(...text)
+  const codes = kinds.map((k) => (k === 'manufacturing' ? makesOf(text.slice(1).filter(Boolean).join(' · ')) : (OF_KIND[k] ?? '')))
+  if (codes.includes('L68') && RENTS.test(all)) codes.push('N74-76')
+  const options = [...new Set(codes.filter(Boolean))]
+  const sure = options.length === 1 && !codes.includes('') && !NO_PEER.test(all)
   const mine = record.peerCode && ROWS.some(([c]) => c === record.peerCode) ? record.peerCode : ''
-  return { code: mine || (options.length === 1 ? options[0] : ''), chosen: !!mine, options }
+  return { code: mine || (sure ? options[0] : ''), chosen: !!mine, options }
 }
 
 /* ── 나란히 놓기 ── */
@@ -180,12 +201,16 @@ export interface PeerTable {
   lines: PeerLine[]
 }
 
-const pct = (v: number): string => `${(Math.round(v * 10) / 10).toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+const pct = (v: number): string => `${(Math.round(v * 10) / 10 || 0).toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
 const pct0 = (v: number): string => `${Math.round(v).toLocaleString('ko-KR')}%`
 const times = (v: number): string => `${(Math.round(v * 10) / 10).toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}배`
 
-/** 개인사업자인가 — 이 통계는 법인만 세었다 */
-export const peerFits = (record: ClientOpsRecord): boolean => clientFacts(record, new Date()).businessType !== 'individual'
+/** 자본이 거의 없거나 이자가 아주 적으면 값이 끝없이 커진다 — 그만큼은 '넘음' 으로 */
+const DEBT_MAX = 1000
+const COVER_MAX = 100
+
+/** 법인인가 — 이 통계는 법인만 세었다. 모르면 견주지 않는다 */
+export const peerFits = (record: ClientOpsRecord): boolean => clientFacts(record, new Date()).businessType === 'corporation'
 
 /** 결산 한 해(+ 앞 해)를 같은 업종과 — 견줄 숫자가 없으면 null. 열두 달이 아닌 해 · 부가세 증명처럼 이익을 모르는 해는 그 칸만 뺀다 */
 export function peerTable(code: string, cur: FinYear | undefined, prev?: FinYear): PeerTable | null {
@@ -195,12 +220,21 @@ export function peerTable(code: string, cur: FinYear | undefined, prev?: FinYear
   const lines: PeerLine[] = []
   if (v.operatingProfit !== undefined && v.revenue !== undefined && v.revenue > 0) lines.push({ key: 'margin', label: '영업이익률', mine: pct((v.operatingProfit / v.revenue) * 100), peer: pct(peer.margin) })
   const equity = equityOf(v)
-  if (peer.debt !== null && equity !== null && equity > 0 && v.totalLiabilities !== undefined) lines.push({ key: 'debt', label: '부채비율', mine: pct0((v.totalLiabilities / equity) * 100), peer: pct0(peer.debt) })
+  if (peer.debt !== null && equity !== null && equity > 0 && v.totalLiabilities !== undefined) lines.push({ key: 'debt', label: '부채비율', mine: (v.totalLiabilities / equity) * 100 > DEBT_MAX ? `${DEBT_MAX.toLocaleString('ko-KR')}% 넘음` : pct0((v.totalLiabilities / equity) * 100), peer: pct0(peer.debt) })
   if (!cur.months && prev && !prev.months && prev.year === cur.year - 1 && prev.values.revenue && prev.values.revenue > 0 && v.revenue !== undefined) lines.push({ key: 'growth', label: '매출 증가율', mine: pct(((v.revenue - prev.values.revenue) / prev.values.revenue) * 100), peer: pct(peer.growth) })
   const cover = coverageOf(cur)
-  if (peer.cover !== null && cover !== null && v.operatingProfit !== undefined && v.operatingProfit > 0) lines.push({ key: 'cover', label: '영업이익 ÷ 이자', mine: times(cover), peer: times(peer.cover) })
+  if (peer.cover !== null && cover !== null && v.operatingProfit !== undefined && v.operatingProfit > 0) lines.push({ key: 'cover', label: '영업이익 ÷ 이자', mine: cover > COVER_MAX ? `${COVER_MAX}배 넘음` : times(cover), peer: times(peer.cover) })
   // 매출 증가율 하나만으로는 '어디쯤인지' 가 아니다
   return lines.some((l) => l.key !== 'growth') ? { peer, year: cur.year, lines } : null
+}
+
+/** 결산 줄들 가운데 견줄 수 있는 가장 새 해 — 올해 것이 부가세 증명뿐이면 재무제표가 있는 그 앞 해로 */
+export function peerOf(code: string, years: readonly FinYear[]): PeerTable | null {
+  for (let i = 0; i < years.length; i += 1) {
+    const t = code ? peerTable(code, years[i], years[i + 1]) : null
+    if (t) return t
+  }
+  return null
 }
 
 /** 종이 · 글 아래 적는 말 */
@@ -209,21 +243,59 @@ export const peerNote = (t: PeerTable): string =>
 
 /* ── 묻는 말 ── */
 
-const ASK_RATIO = /부채\s*비율|영업\s*이익\s*률|이익률|마진|이자\s*보상|매출\s*(?:증가율|성장률)/
-const ASK_PEER = /업종|업계|동종|평균|보통|다른\s*(?:회사|업체|곳)|비슷한\s*(?:회사|업체)|중소기업/
-/** '제조업 평균 부채비율이 얼마야 · 식당은 이익률이 보통 몇 %' — 물은 업종의 공식 숫자 한 줄(D-1114 의 '확인한 기준'). 업종을 못 읽으면 전체 중소기업 */
+const ASK_RATIO = /부채\s*비율|영업\s*이익\s*률|이익률|마진(?:율)?|이자\s*보상|매출\s*(?:증가율|성장률)/
+const ASK_PEER = /업종|업계|평균|보통|중소기업/
+/** 이 표로 답할 수 없는 물음 — 대출 · 자격 기준, 다른 이익률, 법인 · 중소기업이 아닌 곳, 줄 세우기, 내 상품의 값 매기기 */
+const ASK_NOT =
+  /대출|융자|은행|보증|신보|기보|심사|한도|자격|요건|조건|기준이|받으려면|되려면|중진공|소진공|공단|벤처|이노비즈|메인비즈|인증|입찰|신용|개인\s*사업자|소상공인|대기업|중견|상장|순\s*이익|총\s*이익|세전|EBITDA|(?:가장|제일)\s|순위|원가|붙이|남기려|동종|같은\s*업종|우리\s*업종|비슷한/i
+/** 물음에서 업종이 아닌 말 */
+const ASK_FILL = /^(?:업종|업계|평균|보통|얼마|몇|중소|알려|말해|찾아|궁금|정도|어느|어떻게|되|돼|나오|나와|프로|퍼센트|요즘|최근|작년|지난해|올해|대략|대표|회사|업체|기업|공장|쪽|전체|국내|한국|우리나라|비교|차이|견주|\d)/
+const codesIn = (words: readonly string[]): { codes: string[]; odd: boolean } => {
+  const codes = new Set<string>()
+  let odd = false
+  for (const w of words) {
+    const kinds = bizKindsOf(w)
+    if (!kinds.length && !ASK_FILL.test(w)) odd = true
+    for (const k of kinds) {
+      const c = k === 'manufacturing' ? makesOf(w) : (OF_KIND[k] ?? '')
+      if (c) codes.add(c)
+      else odd = true
+    }
+  }
+  return { codes: [...codes], odd }
+}
+/**
+ * '제조업 평균 부채비율이 얼마야 · 식당은 이익률이 보통 몇 %' — 물은 업종의 공식 숫자(D-1114 의 '확인한 기준').
+ * 업종을 못 읽었으면 전체 숫자로 대신하지 않는다 — 전체는 '중소기업 평균' 이라고 물었을 때만. 대출 · 자격 기준을 묻는 말에는 붙이지 않는다.
+ */
 export function peerFactLine(question: string): string {
   const q = question.replace(/\s+/g, ' ')
-  if (!ASK_RATIO.test(q) || !ASK_PEER.test(q)) return ''
-  const words = q.replace(ASK_RATIO, ' ').split(/[\s,?.!]+/).map((w) => w.replace(/(?:이랑|하고|에서|에선|에는|으로|들은|들의|들|은|는|이|가|의|도|을|를|과|와|쪽|업체|회사)$/, '')).filter((w) => w.length >= 2 && !/^(?:업종|업계|동종|평균|보통|얼마|중소기업|우리|대표님?)/.test(w))
-  const read = [...new Set(words.flatMap((w) => bizKindsOf(w).flatMap((k) => (k === 'manufacturing' ? [makesOf(w)] : OF_KIND[k] ? [OF_KIND[k]] : []))))]
-  // '금속가공 공장' — '공장' 은 제조업이라는 말일 뿐
-  const codes = read.length > 1 ? read.filter((c) => c !== 'C10-34') : read
-  // '자동차부품 · 식품 제조' 처럼 만드는 것만 말한 것
-  const made = /제조|만드는|공장/.test(q) && (!codes.length || codes[0] === 'C10-34') ? makesOf(words.join(' ')) : ''
-  const code = made || (codes.length === 1 ? codes[0] : codes.length ? '' : 'ALL')
-  const r = code ? peerRow(code) : null
-  if (!r) return ''
-  const name = code === 'ALL' ? '중소기업 전체(업종을 가리지 않음)' : `${r.label} 중소기업`
-  return `${name} ${r.n.toLocaleString('ko-KR')}곳을 합쳐 셈한 비율(법인만 · ${r.year}년): 영업이익률 ${pct(r.margin)} · ${r.debt === null ? '' : `부채비율 ${pct0(r.debt)} · `}${r.cover === null ? '' : `이자보상배율 ${times(r.cover)} · `}매출 증가율 ${pct(r.growth)}. 회사 하나하나의 평균이 아니고 중앙값도 아니다`
+  if (!ASK_RATIO.test(q) || !ASK_PEER.test(q) || ASK_NOT.test(q)) return ''
+  const named = /(20\d\d)\s*년/.exec(q)?.[1]
+  const year = named ? Number(named) : undefined
+  if (year !== undefined && !PEER_YEARS.includes(year as never)) return ''
+  const words = q
+    .replace(ASK_RATIO, ' ')
+    .split(/[\s,?.!~]+/)
+    .map((w) => w.replace(/(?:이랑|하고|에서|에선|에는|으로|들은|들의|들|랑|은|는|이|가|의|도|을|를|과|와|쪽)$/, '').replace(/(?:업체|회사|공장|기업)$/, ''))
+    .filter((w) => w.length >= 2)
+  const { codes: read, odd } = codesIn(words)
+  // '금속가공 공장 · 자동차부품 제조업' — 좁힌 갈래가 있으면 '제조업' 은 그것을 말한 것
+  let codes = read.some((c) => /^C(?!10-34)/.test(c)) ? read.filter((c) => c !== 'C10-34') : read
+  if (/제조|만드는|공장/.test(q) && (!codes.length || codes.join() === 'C10-34')) {
+    const made = makesOf(words.filter((w) => !ASK_FILL.test(w) && !/^제조업?$|^만드는$/.test(w)).join(' '))
+    if (made !== 'C10-34' || !odd) codes = [made]
+    else codes = []
+  }
+  if (!codes.length && !odd && /중소\s*기업/.test(q)) codes = ['ALL']
+  if (!codes.length || codes.length > 2) return ''
+  return codes
+    .map((code) => peerRow(code, year))
+    .filter((r): r is Peer => !!r)
+    .map((r) => {
+      const name = r.code === 'ALL' ? '중소기업 전체(업종을 가리지 않음)' : `${r.label} 중소기업`
+      return `${name} ${r.n.toLocaleString('ko-KR')}곳을 합쳐 셈한 비율(법인만 · ${r.year}년): 영업이익률 ${pct(r.margin)} · ${r.debt === null ? '' : `부채비율 ${pct0(r.debt)} · `}${r.cover === null ? '' : `이자보상배율 ${times(r.cover)} · `}매출 증가율 ${pct(r.growth)}`
+    })
+    .concat('회사 하나하나의 평균이나 중앙값이 아니고, 대출 · 자격을 정하는 기준도 아니다')
+    .join('. ')
 }

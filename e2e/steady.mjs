@@ -220,6 +220,7 @@ for (const [w, mob] of [[1440, false], [390, true]]) {
     await page.waitForTimeout(300)
   }
   await page.locator('select[aria-label="미래바이오랩 영업 단계"]:visible').first().selectOption('lost')
+  await page.getByTestId('stop-skip').click() // D-1118 왜 안 됐는지 — 건너뛰기
   await page.waitForTimeout(500)
   const undoBtn = page.getByTestId('toast-action')
   check(`영업 단계: 옮기면 '되돌리기' 가 뜬다 ${tag}`, (await undoBtn.count()) >= 1 && ((await undoBtn.first().innerText()) ?? '').includes('되돌리기'))

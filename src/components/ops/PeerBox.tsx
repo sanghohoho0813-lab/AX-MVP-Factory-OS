@@ -21,7 +21,7 @@ export function PeerRows({ t, paper }: { t: PeerTable; paper?: boolean }) {
             우리 회사 <span className="block font-normal sm:inline">{t.year}년</span>
           </th>
           <th scope="col" className="py-1.5 pl-3 text-right font-semibold">
-            같은 업종 <span className="block font-normal sm:inline">{t.peer.year}년</span>
+            {t.peer.code === 'ALL' ? '중소기업 전체' : '같은 업종'} <span className="block font-normal sm:inline">{t.peer.year}년</span>
           </th>
         </tr>
       </thead>
@@ -41,13 +41,13 @@ export function PeerRows({ t, paper }: { t: PeerTable; paper?: boolean }) {
 }
 
 export function PeerBox({ pick, table, busy, onPick, on, onToggle }: { pick: PeerPick; table: PeerTable | null; busy: boolean; onPick: (code: string) => void; on?: boolean; onToggle?: () => void }) {
-  const asked = pick.options.length > 1 && !pick.chosen
+  const asked = pick.options.length > 0 && !pick.code
   return (
     <section className="flex flex-col gap-2" data-testid="peer-box" data-code={pick.code}>
-      <h3 className="t-card font-semibold text-slate-900">같은 업종 중소기업과 나란히</h3>
+      <h3 className="t-card font-semibold text-slate-900">{pick.code === 'ALL' ? '중소기업 전체와 나란히' : '같은 업종 중소기업과 나란히'}</h3>
       {asked && (
         <div className="flex flex-col gap-1.5" data-testid="peer-ask">
-          <p className="t-sub break-keep text-slate-700">하시는 일이 여럿이에요 — 매출이 가장 큰 쪽을 골라 주세요.</p>
+          <p className="t-sub break-keep text-slate-700">어느 업종과 견줄까요? 매출이 가장 큰 일로 골라 주세요.</p>
           <div className="flex flex-wrap gap-1.5">
             {pick.options.map((c) => (
               <button key={c} type="button" disabled={busy} onClick={() => onPick(c)} className="tap t-sub min-h-10 rounded-full border border-slate-300 bg-white px-3.5 font-semibold text-slate-800 hover:bg-slate-50" data-testid="peer-option" data-code={c}>
