@@ -1488,7 +1488,7 @@ try {
     check("제안년3 계약 창 '일정에 들어가요' → 달력 그 날을 누르면 챙겨 드리기로 한 일", /제안서에 적은 '앞으로 1년' \d+개는 저장하면 일정에 들어가요/.test(note) && /법인세 신고 전에 빠진 것 확인/.test(cal), { on: filing?.on, note: note.slice(0, 300), cal: cal.slice(0, 600) })
     // 석 달마다 뵙기로 적어 드린 고객 — 계약하고 85일이 지나면 오늘 '안부 챙길 계약 고객' 에
     const kept = rec('cw-m1', 'payload')
-    sql(`update public.operations_clients set payload = jsonb_set(payload, '{contract,signedAt}', '"${back(85)}"'), updated_at = now() where id='cw-m1'`)
+    sql(`update public.operations_clients set payload = jsonb_set(jsonb_set(payload, '{contract,signedAt}', '"${back(85)}"'), '{sales,proposal,yearFrom}', '"${back(85)}"'), updated_at = now() where id='cw-m1'`)
     await go('/')
     const care = page.locator('[data-testid="care-row"][data-client="cw-m1"]')
     if (!(await care.count())) await page.getByText(/안부 챙길/).first().click().catch(() => {})
@@ -1499,7 +1499,7 @@ try {
     await care.first().getByRole('button', { name: '안부 카톡' }).click().catch(() => {})
     await page.waitForTimeout(300)
     const cm = await page.evaluate(() => window.__copied ?? '')
-    check("제안년4 석 달마다 뵙기로 한 고객 — 85일째 오늘 화면에 · 카톡 글은 '편하신 때 30분'", /석 달마다 뵙기로 했어요 — 계약 \d+\/\d+ 뒤 85일째 만난 기록 없음/.test(ct) && /석 달에 한 번 뵙고/.test(cm) && /편하신 때 30분/.test(cm), { ct, cm })
+    check("제안년4 석 달마다 뵙기로 한 고객 — 85일째 오늘 화면에 · 카톡 글은 '편하신 때 30분'", /석 달마다 뵙기로 했어요 — 약속한 \d+\/\d+ 뒤 85일째 만난 기록 없음/.test(ct) && /석 달에 한 번 뵙고/.test(cm) && /편하신 때 30분/.test(cm), { ct, cm })
     sql(`update public.operations_clients set payload = '${kept.replace(/'/g, "''")}'::jsonb, updated_at = now() where id='cw-m1'`)
     await go('/ops/clients/cw-m1?tab=fees')
     const tab = await flat(T('monthly-block').first())

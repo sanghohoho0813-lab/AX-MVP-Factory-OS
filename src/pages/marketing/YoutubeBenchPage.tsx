@@ -117,6 +117,7 @@ import { brandPicks, briefCores } from '../../services/marketing/brandAngle'
 
 import { readBrandChoice, withoutDisabled, writeBrandChoice } from '../../services/marketing/hotPicks'
 import { weekRequests, weekSetup, weekStart } from '../../services/marketing/weekPlan'
+import { afterTopicRules } from '../../services/marketing/topicFacts'
 import { openWeekSync, startWeekAi, subscribeWeek, weekSaved, weekSync, weekVersion } from '../../services/marketing/weekRun'
 import { Peek, PeekProvider } from './radar/EvidencePeek'
 import { ChannelManager } from './radar/ChannelManager'
@@ -380,7 +381,8 @@ function RadarPage({ workspaceId }: { workspaceId: string | null }) {
   }, [weekSyncNow.state, weekSyncNow.idea]) // eslint-disable-line react-hooks/exhaustive-deps
   /** 첫 화면 단추 → 1주일치(AI 를 부를 수 있으면 두 번 눌러 확인한 뒤 여섯 갈래를 바로) */
   const openWeek = (startAi: boolean) => {
-    if (startAi && mkAi && !readOnly && weekPlanSetup.pairs.length) startWeekAi(weekStart(today), weekPlanSetup.pairs.map((p) => p.label), weekRequests(weekPlanSetup, brief, today), { ws: workspaceId })
+    const labels = weekPlanSetup.pairs.map((p) => p.label)
+    if (startAi && mkAi && !readOnly && labels.length) void afterTopicRules(labels, today, () => startWeekAi(weekStart(today), labels, weekRequests(weekPlanSetup, brief, today), { ws: workspaceId }))
     const next = new URLSearchParams(params)
     next.delete('view')
     next.delete('pack')

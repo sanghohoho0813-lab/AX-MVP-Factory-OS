@@ -11,6 +11,8 @@ const day = (ymd: string): string => `${Number(ymd.slice(0, 4))}.${Number(ymd.sl
 export function BasisLine({ basis, testId = 'ai-basis' }: { basis?: readonly RuleSource[]; testId?: string }) {
   const [open, setOpen] = useState(false)
   if (!Array.isArray(basis) || basis.length === 0) return null
+  // 올해 기준을 확인하지 못한 참고는 '확인해 둔 기준' 으로 세지 않는다
+  const sure = basis.filter((b) => !b.soft).length
   return (
     <div className="w-full min-w-0" data-testid={testId} data-count={basis.length}>
       <button
@@ -21,7 +23,7 @@ export function BasisLine({ basis, testId = 'ai-basis' }: { basis?: readonly Rul
         data-testid={`${testId}-open`}
       >
         <ScrollText aria-hidden="true" className="size-3.5 shrink-0 text-slate-500" />
-        <span className="min-w-0 break-keep">확인해 둔 기준 {basis.length}건을 같이 봤어요</span>
+        <span className="min-w-0 break-keep">{sure > 0 ? `확인해 둔 기준 ${sure}건을 같이 봤어요` : '올해 기준은 아직 확인 전이에요'}</span>
         <ChevronDown aria-hidden="true" className={`size-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open ? (
@@ -35,7 +37,7 @@ export function BasisLine({ basis, testId = 'ai-basis' }: { basis?: readonly Rul
               ) : (
                 b.name
               )}
-              {b.on ? <span className="text-slate-500"> · {day(b.on)} 확인</span> : null}
+              {b.on ? <span className="text-slate-500"> · {day(b.on)} 확인</span> : b.soft ? <span className="text-slate-500"> · 참고</span> : null}
             </li>
           ))}
           <li className="break-keep text-slate-500">다른 숫자는 AI 가 아는 범위예요. 고객에게 말하기 전에 확인해 주세요.</li>

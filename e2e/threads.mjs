@@ -526,6 +526,27 @@ await page.keyboard.press('Escape')
 // 다음 시험에 남지 않게 기본 모델로
 await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/ai.*choice|choice.*ai/i.test(k)) localStorage.removeItem(k) })
 
+/* ---------------- D-1115 주제에 걸린 확인한 기준 — 한 줄로 알리고 · AI 사실 칸에 같이 ---------------- */
+await page.evaluate(() => localStorage.removeItem('mirae.threads.draft.v1'))
+await open(page)
+await page.getByTestId('thr-qs-topic').fill('이노비즈 인증 받아 둔 회사가 놓치는 것')
+await page.getByTestId('thr-qs-asked').filter({ hasText: '확인해 둔 기준도 글에 써요' }).waitFor({ timeout: 8000 }).catch(() => {})
+{
+  const line = (await page.getByTestId('thr-qs-asked').count()) ? await page.getByTestId('thr-qs-asked').innerText() : ''
+  await shot(page, 'pc-rule-line', false)
+  const before = llm.length
+  await page.getByTestId('thr-qs-ai').click()
+  await page.waitForTimeout(450)
+  await page.getByTestId('thr-qs-ai').click()
+  await page.getByTestId('thr-ai-drafts').waitFor({ timeout: 20000 })
+  const sent = llm.slice(before).map((x) => x.user).join('\n')
+  check('D1115 이노비즈 주제 — 어느 기준을 쓰는지 한 줄 · AI 사실 칸에 유효기간과 다시 신청할 날', /확인해 둔 기준도 글에 써요 — /.test(line) && /이노비즈 확인서: 유효기간 3년/.test(sent) && /90일 전/.test(sent), { line, sent: sent.slice(0, 900) })
+  await page.getByTestId('thr-new').click().catch(() => {})
+  await page.getByTestId('thr-qs-topic').fill('사장님이 아침에 하는 일')
+  await page.waitForTimeout(700)
+  check('D1115 상관없는 주제에는 그 줄이 없다', !/확인해 둔 기준/.test((await page.getByTestId('thr-qs-asked').count()) ? await page.getByTestId('thr-qs-asked').innerText() : ''))
+}
+
 check('R2 PC — JS 오류 0', errors.length === 0, errors)
 
 /* ---------------- D-364 한 단계씩 — 글이 없으면 2단계는 한 줄([모두 펼치기] 를 지운 처음 그대로) ---------------- */

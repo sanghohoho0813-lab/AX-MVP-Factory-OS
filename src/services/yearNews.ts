@@ -336,7 +336,12 @@ export function newsForWriting(topic: string, today: string): string {
 }
 
 /** AI 에 같이 보낼 한 줄 — 서버가 줄마다 300자에서 자르므로 숫자를 앞에 */
-export const newsFactLines = (n: NewsFact): string => `${NEWS_YEAR}년 기준(공식 문서로 확인 — 이 숫자로 답한다): ${n.lines.join(' / ')} [${newsSource(n)}]`.slice(0, 300)
+export function newsFactLines(n: NewsFact): string {
+  const body = `${NEWS_YEAR}년 ${n.name} 기준(공식 문서로 확인 · 이 숫자로): ${n.lines.join(' / ')}`
+  // 한 줄 300자 — 넘치면 숫자가 아니라 문서 이름을 줄인다
+  const doc = ` [${newsSource(n).split(' · ')[0]}]`
+  return body.length + doc.length < 300 ? body + doc : body.slice(0, 299)
+}
 
 /* ------------------------------------------------------------------ */
 /* ③ 묻는 말                                                            */
@@ -344,14 +349,15 @@ export const newsFactLines = (n: NewsFact): string => `${NEWS_YEAR}년 기준(�
 
 const WORDS: Readonly<Record<NewsId, RegExp>> = {
   aijob: /청년\s*(?:AI|에이아이|인공지능)|(?:AI|에이아이|인공지능)\s*(?:첫\s*)?일자리|청년\s*첫\s*일자리/i,
-  minwage: /최저\s*(?:임금|시급)/,
+  minwage: /최저\s*(?:임금|시급|월급)/,
   duru: /두루누리/,
-  insure: /4대\s*보험|사대\s*보험|국민\s*연금|고용\s*보험|장기\s*요양|건강\s*보험|실업\s*급여/,
-  freelance: /프리랜서|원천\s*(?:징수|세)|3\.3\s*(?:%|퍼센트|프로)|2\.2\s*(?:%|퍼센트|프로)/,
+  insure: /건보료|4대\s*보험|사대\s*보험|국민\s*연금|고용\s*보험|장기\s*요양|건강\s*보험|실업\s*급여/,
+  // '원천징수' 만으로는 누구에게 주는 돈인지 모른다 — 직원 월급 · 배당 · 이자 · 퇴직금 · 한 번뿐인 강의는 2.2% 가 아니다
+  freelance: /프리랜서|(?:3\.3|2\.2)\s*(?:%|퍼센트|프로)|^(?!.*(?:직원|근로|월급|급여|상여|알바|아르바이트|일용|배당|이자|빌린|퇴직|기타\s*소득|일회성|한\s*번|상금|경품|임대|신고|납부|언제|기한|며칠|매달|매월|영수증)).*원천\s*(?:징수|세)/,
   kosme: /중진공|중소기업\s*정책\s*자금/,
   semas: /소상공인\s*(?:정책\s*)?자금|소진공/,
   childcare: /육아\s*휴직/,
-  startup: /창업\s*(?:세액\s*)?감면/,
+  startup: /창업\s*(?:세액\s*)?감면|창감(?![가-힣])/,
   succession: /(?:가업\s*)?승계/,
   treasury: /자기\s*주식|자사주/,
   support: /정부\s*지원\s*사업|지원\s*사업\s*(?:일정|달력|언제)|창업\s*패키지|도약\s*패키지/,

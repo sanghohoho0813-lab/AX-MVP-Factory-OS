@@ -76,6 +76,8 @@ export interface ContractCloseDraft {
   endsAt?: string
   /** D-1012 제안서에서 채웠을 때 알려 줄 것 — 뺀 항목 · 나눠 받기로 한 조건 · 추가 계약 */
   notes?: string[]
+  /** D-1113 제안서에 적은 '앞으로 1년' 가운데 아직 안 지난 날 수 — 안내는 yearNote(매달 줄을 빼면 글이 바뀐다) */
+  yearDays?: number
   /** D-1012 추가 계약이면 받을 날을 세는 첫날(오늘) — 처음 계약일에서 세면 지난 날이 된다 */
   dueFrom?: string
   /**
@@ -234,7 +236,6 @@ export function contractCloseDraft(
         signedBefore ? `추가 계약이에요 — 계약일은 처음 계약한 날(${signedBefore}) 그대로 두었고, 받을 돈은 있던 것에 더해져요.` : '',
         waiting.length ? `지난번에 아직 안 받은 잔금이 있어요 — ${feeWords(waiting)}. 수금 탭에서 받을 때가 됐는지 먼저 확인하세요.` : '',
         skipped.length ? `이미 받을 돈에 있어 뺐어요 — ${skipped.join(' · ')}` : '',
-        days ? `제안서에 적은 '앞으로 1년' ${days}개는 저장하면 일정에 들어가요.` : '',
         terms ? `제안서 비용 조건 — ${terms}${half ? '. 그대로 계약금 · 잔금으로 나눠 두었어요.' : /절반|나눠|나누|분할|잔금|중도금/.test(terms) ? '. 받을 날이 다른 돈은 줄을 나누고, 저장한 뒤 수금 탭에서 날을 고치세요.' : ''}` : '',
       ].filter(Boolean)
     : []
@@ -256,6 +257,7 @@ export function contractCloseDraft(
     ...(half ? { half: true, whole: lines } : {}),
     ...(skipped.length ? { skipped } : {}),
     ...(notes.length ? { notes } : {}),
+    ...(days ? { yearDays: days } : {}),
     ...(signedBefore ? { dueFrom: opts.today } : {}),
     ...(pre ? {} : { more: true }),
   }
@@ -268,6 +270,14 @@ function newId(prefix: string): string {
 /** 계약 기간을 골랐으면 끝나는 날, 아니면 있던 끝나는 날('' = 모름) */
 export function closeEndsAt(d: Pick<ContractCloseDraft, 'termYears' | 'dueFrom' | 'signedAt'>, had: string | undefined): string {
   return (d.termYears ? endAfterYears(d.dueFrom || d.signedAt, d.termYears) : '') || had || ''
+}
+
+/** D-1113 제안서의 '앞으로 1년' 이 이 계약으로 일정에 들어가나 — 창의 줄을 고칠 때마다 다시 읽는다 */
+export function yearNote(d: Pick<ContractCloseDraft, 'lines' | 'yearDays'>): string {
+  if (!d.yearDays) return ''
+  return d.lines.some((l) => l.monthly)
+    ? `제안서에 적은 '앞으로 1년' ${d.yearDays}개는 저장하면 일정에 들어가요.`
+    : `매달 받는 일을 빼서, 제안서에 적은 '앞으로 1년' ${d.yearDays}개는 일정에 넣지 않아요.`
 }
 
 /** D-1019 계약 완료 창의 '매달' 줄 → 언제부터 몇 번 받나. 금액이나 받는 날을 아직 안 골랐으면 null(저장하지 않는다) */
@@ -402,7 +412,7 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
   if (next.sales?.proposal) next = { ...next, sales: { ...next.sales, proposal: { ...next.sales.proposal, status: '계약 완료', at: localDateOf(at) } } }
   // D-1113 '앞으로 1년' 은 매달 받는 일을 그대로 계약했을 때만 약속이다 · 되돌리거나 끝낸 계약의 약속은 새 계약에서 되살아나지 않는다
   const fresh = contractStageOf(record.status) !== 'signed' || record.sales?.stage === 'lost'
-  next = withYearPromise(next, { from: d.more ? localDateOf(at) : signedAt, monthly: d.lines.some((l) => l.monthly), fresh, current: fresh || record.sales?.proposal?.status !== '계약 완료' })
+  next = withYearPromise(next, { from: d.more ? localDateOf(at) : signedAt, on: d.lines.flatMap((l) => (l.monthly ? [l.monthly.id] : [])), fresh, current: fresh || record.sales?.proposal?.status !== '계약 완료', was: record.sales?.proposal?.status === '계약 완료' ? record.sales.proposal : undefined })
   const start = contractStartOf(record, next, added.map((f) => f.id), monthlyPlans.map((p) => p.id), localDateOf(at))
   return start ? { ...next, contract: { ...next.contract, start } } : next
 }

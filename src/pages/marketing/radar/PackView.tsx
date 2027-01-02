@@ -16,6 +16,7 @@ import { Fold, HintTip } from '../../../components/ui/fold'
 import { packBundle } from '../../../services/aiAssist/marketingBuilders'
 import { todayLocalDate } from '../../../lib/appClock'
 import { otherDeviceNote } from '../../../services/marketing/keyedSync'
+import { afterTopicRules } from '../../../services/marketing/topicFacts'
 import { packAiVersion, packCloudFailed, packRun, packSaved, startPackAi, subscribePackAi, type PartState } from '../../../services/marketing/packAi'
 import { ModelPicker } from '../../../components/ai/ModelPicker'
 import type { ChannelBrief } from '../../../services/marketing/radarStore'
@@ -87,7 +88,8 @@ export function PackView({
   const running = Object.values(parts).includes('running')
   const canAi = ownerAi && !readOnly
   const runAi = () => {
-    if (canAi) startPackAi(source.key, packBundle({ today: todayLocalDate(), pack: rule, brief }).context, rule.headline)
+    const day = todayLocalDate()
+    if (canAi) void afterTopicRules([`${rule.topic} ${source.topic}`], day, () => startPackAi(source.key, packBundle({ today: day, pack: rule, brief }).context, rule.headline))
   }
 
   // D-253 대표 "들어가면 바로 AI 로 써지게 말고 내가 눌렀을 때만" — 열 때 저절로 부르지 않는다. 모델을 고르고 [AI로 다 쓰기] 를 눌러야.

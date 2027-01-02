@@ -20,7 +20,7 @@ import { HOLE, PACK_AVOID, aiSections, customSource, makePack, type PackBlock, t
 import { WEEK_STORE_KEY } from './weekRunFlag'
 import { axShown, isMarketingCustomer, noAxText } from './persona'
 import { consultLint } from './consultRules'
-import { newsForWriting } from '../yearNews'
+import { topicFacts } from './topicFacts'
 import { fixLines, scoreFromCounts, scorePost } from './postScore'
 import type { ChannelBrief } from './radarStore'
 import { formatsFor, lintShort, parseShortDrafts, shortsContext, type ShortDraft, type ShortPlatform } from './shorts'
@@ -262,7 +262,7 @@ export function weekRequests(setup: WeekSetup, brief: ChannelBrief, today: strin
     const slots = SHORT_SLOTS.filter((s) => s.part === part)
     const s0 = slots[0]
     const p = pr(s0.topic)
-    const ctx = shortsContext({ platform: s0.platform, aim: 'reach', format: formatsFor(s0.platform, 'reach')[0]?.key ?? '', topic: p.label, facts: newsForWriting(p.label, today), recent: [], today })
+    const ctx = shortsContext({ platform: s0.platform, aim: 'reach', format: formatsFor(s0.platform, 'reach')[0]?.key ?? '', topic: p.label, facts: topicFacts(p.label, today), recent: [], today })
     ctx.sections = [
       ...ctx.sections,
       briefSection(brief),
@@ -281,7 +281,7 @@ export function weekRequests(setup: WeekSetup, brief: ChannelBrief, today: strin
   for (const part of ['th0', 'th1', 'th2'] as const) {
     const slots = slotsOf(part)
     const p = pr(slots[0].topic)
-    const ctx = threadsContext({ goal: slots[0].goal, template: slots[0].template, topic: p.label, tag: tagOf(p.core.topic), facts: newsForWriting(p.label, today), reference: '', recent: [], today })
+    const ctx = threadsContext({ goal: slots[0].goal, template: slots[0].template, topic: p.label, tag: tagOf(p.core.topic), facts: topicFacts(p.label, today), reference: '', recent: [], today })
     const first = ctx.sections[0]?.rows[0]
     if (first) {
       first.목표 = slots.map((s, i) => `${i + 1}번 ${s.day ? dayLabel(start, s.day) : '예비'} ${s.aim} — ${GOALS.find((g) => g.key === s.goal)?.hint ?? ''}`).join(' / ')
@@ -457,7 +457,7 @@ export function buildWeek(setup: WeekSetup, brief: ChannelBrief, today: string, 
   const shorts: WeekShort[] = SHORT_SLOTS.map((slot) => {
     const got = saved?.[slot.part]?.[slot.idx]
     const draft = got ?? ruleShort(sec(slot.topic, 'shorts'), slot.platform === 'reels' ? 1 : slot.idx, slot.platform)
-    const lint = lintWeekShort(draft, slot.platform, newsForWriting(name(slot.topic), today))
+    const lint = lintWeekShort(draft, slot.platform, topicFacts(name(slot.topic), today))
     return { slot, topic: name(slot.topic), draft, ai: !!got, lint, at: got ? slot.idx : -1 }
   })
 
@@ -469,7 +469,7 @@ export function buildWeek(setup: WeekSetup, brief: ChannelBrief, today: string, 
       const got = placed[i]
       const tp = templateOf(slot.template)
       const draft: ThreadDraft = got ?? { firstLine: '', template: slot.template, body: tp ? skeletonDraft(tp, name(slot.topic)) : '', ending: '', selfComment: '', checks: [] }
-      const lint = lintWeekThread(draft, slot.template, newsForWriting(name(slot.topic), today))
+      const lint = lintWeekThread(draft, slot.template, topicFacts(name(slot.topic), today))
       threads.push({ slot, topic: name(slot.topic), draft, ai: !!got, lint, at: got ? (saved?.[part] ?? []).indexOf(got) : -1 })
     })
   }
@@ -517,14 +517,14 @@ export function weekFixRequests(w: WeekView, brief: ChannelBrief, today: string)
   for (const s of w.shorts) {
     if (s.slot.n === 0 || !s.ai || s.at < 0 || s.lint.pass) continue
     const body = s.draft.caption.trim() ? `${s.draft.script}\n\n설명 글: ${s.draft.caption.trim()}` : s.draft.script
-    const ctx = shortsContext({ platform: s.slot.platform, aim: 'reach', format: formatsFor(s.slot.platform, 'reach')[0]?.key ?? '', topic: s.topic, facts: newsForWriting(s.topic, today), recent: [], today })
-    out.push({ facts: newsForWriting(s.topic, today), key: `${s.slot.part}:${s.at}`, part: s.slot.part, at: s.at, kind: 'short', assistId: 'shorts.write', page: 'shorts', context: withWriteExtras(ctx, { brief, revise: { body, fixes: s.lint.fixes } }), before: s.lint.score, label: `${s.slot.platform === 'reels' ? '릴스' : '쇼츠'} ${'①②③'[s.slot.n - 1] ?? ''}`.trim(), platform: s.slot.platform })
+    const ctx = shortsContext({ platform: s.slot.platform, aim: 'reach', format: formatsFor(s.slot.platform, 'reach')[0]?.key ?? '', topic: s.topic, facts: topicFacts(s.topic, today), recent: [], today })
+    out.push({ facts: topicFacts(s.topic, today), key: `${s.slot.part}:${s.at}`, part: s.slot.part, at: s.at, kind: 'short', assistId: 'shorts.write', page: 'shorts', context: withWriteExtras(ctx, { brief, revise: { body, fixes: s.lint.fixes } }), before: s.lint.score, label: `${s.slot.platform === 'reels' ? '릴스' : '쇼츠'} ${'①②③'[s.slot.n - 1] ?? ''}`.trim(), platform: s.slot.platform })
   }
   for (const x of w.threads) {
     if (x.slot.day === 0 || !x.ai || x.at < 0 || x.lint.pass) continue
     const tpl = (x.draft.template || x.slot.template) as ThreadTemplateKey
-    const ctx = threadsContext({ goal: x.slot.goal, template: tpl, topic: x.topic, tag: tagOf(x.topic), facts: newsForWriting(x.topic, today), reference: '', recent: [], today })
-    out.push({ facts: newsForWriting(x.topic, today), key: `${x.slot.part}:${x.at}`, part: x.slot.part, at: x.at, kind: 'thread', assistId: 'threads.write', page: 'threads', context: withWriteExtras(ctx, { brief, revise: { body: x.draft.body, fixes: x.lint.fixes } }), before: x.lint.score, label: `스레드 ${'월화수목금토일'[x.slot.day - 1] ?? ''}`.trim(), template: tpl })
+    const ctx = threadsContext({ goal: x.slot.goal, template: tpl, topic: x.topic, tag: tagOf(x.topic), facts: topicFacts(x.topic, today), reference: '', recent: [], today })
+    out.push({ facts: topicFacts(x.topic, today), key: `${x.slot.part}:${x.at}`, part: x.slot.part, at: x.at, kind: 'thread', assistId: 'threads.write', page: 'threads', context: withWriteExtras(ctx, { brief, revise: { body: x.draft.body, fixes: x.lint.fixes } }), before: x.lint.score, label: `스레드 ${'월화수목금토일'[x.slot.day - 1] ?? ''}`.trim(), template: tpl })
   }
   return out
 }

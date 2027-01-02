@@ -863,6 +863,8 @@ export interface SalesProposal {
   year?: OfferYearRow[]
   /** D-1113 위 '앞으로 1년' 을 챙겨 드리기로 계약한 날(매달 받는 일을 그대로 계약했을 때만) — 없으면 약속이 아니다 */
   yearFrom?: string
+  /** D-1113 그 약속이 걸린 매달 받는 돈의 묶음 — 그 돈을 그만 받으면 약속도 끝난다 */
+  yearOn?: string[]
 }
 
 /** D-1113 '앞으로 1년' 한 줄 */

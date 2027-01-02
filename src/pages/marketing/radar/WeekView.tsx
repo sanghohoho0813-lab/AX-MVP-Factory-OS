@@ -21,6 +21,7 @@ import { makePack, withAi, type ContentPack } from '../../../services/marketing/
 import { templateOf } from '../../../services/marketing/threads'
 import { PLATFORMS } from '../../../services/marketing/shorts'
 import { LONG_DAY, WEEK_PARTS, buildWeek, dayLabel, weekCalendar, weekFixRequests, weekLintSummary, weekRequests, weekStart, weekText, type LintSum, type WeekSetup, type WeekShort, type WeekThread } from '../../../services/marketing/weekPlan'
+import { afterTopicRules, loadTopicRules } from '../../../services/marketing/topicFacts'
 import { markWeekSeen, startWeekAi, startWeekFix, stopWeekAi, subscribeWeek, weekFix, weekRun, weekSaved, weekSync, weekVersion, type WeekPartState, weekLive } from '../../../services/marketing/weekRun'
 import { weekItemId, withEditedPosts } from '../../../services/marketing/weekCollect'
 import { ownReply } from '../../../services/marketing/endingUse'
@@ -101,16 +102,26 @@ export function WeekView({
   const rowsKey = Object.values(run.parts).includes('running') || sync.state === 'saving' || sync.state === 'error' ? '' : `${start}|${saved?.at ?? ''}|${sync.state}`
   /** 직접 고친 글 대신 AI 글을 보겠다고 누른 줄 */
   const [rawIds, setRawIds] = useState<ReadonlySet<string>>(NO_IDS)
+  const labels = setup.pairs.map((p) => p.label)
+  // D-1115 주제에 걸린 확인한 기준 — 받은 뒤에 점검을 다시 잰다(AI 가 받은 숫자를 '사실 목록에 없는 숫자' 라고 하지 않게)
+  const [ruleAt, setRuleAt] = useState(0)
+  const about = [...labels, ...(saved?.topics ?? [])].join('\n')
+  useEffect(() => {
+    let alive = true
+    void loadTopicRules(about.split('\n'), today).then((got) => alive && got && setRuleAt((n) => n + 1))
+    return () => {
+      alive = false
+    }
+  }, [about, today])
   const built = useMemo(() => {
     const w = buildWeek(setup, brief, today, saved)
     return rows.key && rows.key === rowsKey ? withEditedPosts(ws ?? null, w, saved, rows.threads, rows.shorts, rawIds) : { week: w, edited: NO_IDS }
-  }, [setup, brief, today, saved, ws, rows, rowsKey, rawIds])
+  }, [setup, brief, today, saved, ws, rows, rowsKey, rawIds, ruleAt]) // eslint-disable-line react-hooks/exhaustive-deps
   const week = useMemo(() => {
     const w = built.week
     // D-1047 '본인 댓글' 이 비어 있으면 연락 받는 길 — 글마다 다른 주소(글 보관함에 모이는 글과 같은 id)
     return { ...w, threads: w.threads.map((x) => ({ ...x, draft: { ...x.draft, selfComment: ownReply(x.draft.selfComment, ending, weekItemId(ws ?? null, w.start, `t${x.slot.day}`)) } })) }
   }, [built, ending, ws])
-  const labels = setup.pairs.map((p) => p.label)
   const lint = useMemo(() => weekLintSummary(week), [week])
   const cal = useMemo(() => weekCalendar(week), [week])
   const running = Object.values(run.parts).includes('running')
@@ -145,7 +156,7 @@ export function WeekView({
   const [toolsOpen, setToolsOpen] = useState(() => fix.state === 'running' || fix.state === 'done')
 
   const runAi = () => {
-    if (canAi) startWeekAi(start, labels, weekRequests(setup, brief, today), { ws })
+    if (canAi) void afterTopicRules(labels, today, () => startWeekAi(start, labels, weekRequests(setup, brief, today), { ws }))
   }
   const runFix = () => {
     if (canFix) startWeekFix(start, fixReqs, { ws })

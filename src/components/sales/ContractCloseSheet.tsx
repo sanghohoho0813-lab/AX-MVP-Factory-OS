@@ -13,7 +13,7 @@ import { WonInput } from '../ui/WonInput'
 import { formatKrw } from '../../lib/format'
 import { forgetDraft, keepDraft, keptDraft } from '../../lib/useSessionDraft'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
-import { fundedFrom, isFundedLine, isGrantLine, isSuccessLine, monthlyPlanOf, type ContractCloseDraft } from '../../services/salesContract'
+import { yearNote, fundedFrom, isFundedLine, isGrantLine, isSuccessLine, monthlyPlanOf, type ContractCloseDraft } from '../../services/salesContract'
 import { dayWord, dueIn, newMonthlyId } from '../../services/monthlyFee'
 import { fundingFactsOf } from '../../services/feeStatus'
 import { todayLocalDate } from '../../lib/appClock'
@@ -266,7 +266,7 @@ export function ContractCloseSheet({
 
         <fieldset className="flex flex-col gap-2">
           <legend className="t-sub font-medium text-slate-700">받을 돈 (수금 항목)</legend>
-          {(d.notes ?? []).map((n) => (
+          {[...(d.notes ?? []), yearNote(d)].filter(Boolean).map((n) => (
             <p key={n} className="t-sub mt-1 break-keep text-slate-600 [overflow-wrap:anywhere]" data-testid="contract-close-note">
               {n}
             </p>

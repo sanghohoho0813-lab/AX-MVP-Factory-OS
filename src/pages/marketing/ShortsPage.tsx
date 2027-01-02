@@ -753,7 +753,7 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
             </Fold>
           </>
         }
-        hooks={<FirstLineMaker testPrefix="sht" channel="shorts" topic={draft.topic} facts={draft.facts} aiOk={aiOk} onUse={applyFirstLine} />}
+        hooks={<FirstLineMaker testPrefix="sht" channel="shorts" topic={draft.topic} facts={factsSent} aiOk={aiOk} onUse={applyFirstLine} />}
       >
         {/* D-680 주제 · 사실에 내 고객 이름이 있으면 AI 로 쓰기 전에 짚는다(대본 칸이 열려 있으면 그 옆 규칙 검사 위에) */}
         {!editorOpen && cases.guard('start')}

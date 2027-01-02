@@ -600,6 +600,10 @@ async function recoverRun(first: AssistError, body: PostBody, signal?: AbortSign
 
 /** '그럼 언제까지야 · 금액은?' — 앞 물음을 이어받는 짧은 말 */
 const CARRY = /^(?:그럼|그러면|그건|그거|그것|그때|이건|이거|거기|아까|방금|더\s|또\s|왜|얼마|언제|누가|어디|몇|금액|조건|서류|기한|대상|신청|한도|금리|기간)/
+/** '이노비즈는? · 청년은?' — 무엇을 묻는지는 앞 말에 있다 */
+const SHORT_ASK = /^.{1,14}(?:은|는)(?:요)?\s*[?？]*$/
+/** 고객이 읽을 글을 써 달라는 말 · 쓴 글을 고쳐 달라는 말 */
+const WRITE_ASK = /(?:써|적어|작성해|만들어|고쳐|다듬어|바꿔|줄여)\s*(?:줘|주|봐|달라)|(?:문자|카톡|스레드|릴스|블로그|대본|안내문|글)\s*(?:초안|써|하나|로)|(?:더\s*)?(?:짧게|길게|쉽게|부드럽게)/
 /** 바로 앞에 사람이 물은 말(이 대화 안) — 대화마다 칸 모양이 둘이다 */
 function askedBefore(context: AssistContext): string {
   const rows = context.sections?.find((x) => x.name === '앞선 대화')?.rows ?? []
@@ -616,14 +620,14 @@ function askedBefore(context: AssistContext): string {
  */
 async function withRuleFacts(context: AssistContext, ask: string): Promise<{ context: AssistContext; basis: RuleSource[] }> {
   const said = ask.trim()
-  const before = said.length <= 30 && CARRY.test(said) ? askedBefore(context) : ''
+  const before = said.length <= 30 && (CARRY.test(said) || SHORT_ASK.test(said)) ? askedBefore(context) : ''
   if (!said || !RULE_WORDS.test(`${before} ${said}`)) return { context, basis: [] }
   try {
-    const [{ factsAsked, ruleSources, RULE_FACTS_TAIL }, { todayLocalDate }] = await Promise.all([import('../ruleFacts'), import('../../lib/appClock')])
+    const [{ factsAsked, ruleSources, RULE_FACTS_TAIL, RULE_FACTS_TAIL_WRITE }, { todayLocalDate }] = await Promise.all([import('../ruleFacts'), import('../../lib/appClock')])
     const opts = { basic: isCustomerAudience() }
-    let list = factsAsked(said, todayLocalDate(), opts)
-    if (!list.length && before) list = factsAsked(`${before} ${said}`, todayLocalDate(), opts)
-    return list.length ? { context: { ...context, facts: [...list.map((f) => f.line), RULE_FACTS_TAIL, ...(context.facts ?? [])] }, basis: ruleSources(list) } : { context, basis: [] }
+    // 이어 물은 말은 앞 물음과 함께 읽는다 — '대체인력 지원금 얼마야' → '그럼 30인 이상은?' 이 직원 수 의무로 읽히지 않게
+    const list = factsAsked(before ? `${before.replace(/[?？.]*$/, '')}? ${said}` : said, todayLocalDate(), opts)
+    return list.length ? { context: { ...context, facts: [...list.map((f) => f.line), WRITE_ASK.test(said) ? RULE_FACTS_TAIL_WRITE : RULE_FACTS_TAIL, ...(context.facts ?? [])] }, basis: ruleSources(list) } : { context, basis: [] }
   } catch {
     return { context, basis: [] }
   }

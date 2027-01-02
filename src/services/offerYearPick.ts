@@ -6,6 +6,7 @@
  */
 import type { ClientOpsRecord, OfferYearRow } from '../types/clientOps'
 import { isKeepDayOf, keepDays } from './keepRights'
+import { settleKind } from './offerYear'
 import { RHYTHMS, isRhythm, sortYear } from './offerYearShape'
 import { openDoc } from './openDoc'
 import { planTitle, sayable } from './renewOffer'
@@ -58,8 +59,10 @@ export function offerYearBest(rows: readonly OfferYearChoice[]): OfferYearChoice
 /** 저장해 둔 줄 가운데 지금 일정표와 날이 달라진 것 — 결산월을 나중에 알았거나 기한이 바뀐 것. 고객에게는 저장한 날이 나간다 */
 export function movedRows(picked: readonly OfferYearRow[], choices: readonly OfferYearChoice[]): { was: OfferYearRow; now: OfferYearRow }[] {
   return picked.flatMap((was) => {
-    const c = isRhythm(was) ? undefined : choices.find((x) => x.key === was.key)
-    if (!c || c.on === was.on) return []
+    const kind = settleKind(was.key)
+    // 결산월을 나중에 알면 열쇠까지 바뀐다(3월 주주총회 → 9월 주주총회) — 달이 같으면 해가 바뀐 것일 뿐이다
+    const c = isRhythm(was) ? undefined : (choices.find((x) => x.key === was.key) ?? (kind ? choices.find((x) => settleKind(x.key) === kind && x.on.slice(5, 7) !== was.on.slice(5, 7)) : undefined))
+    if (!c || c.on === was.on || (kind && c.on.slice(0, 4) !== was.on.slice(0, 4) && c.on.slice(5, 7) === was.on.slice(5, 7))) return []
     const { unsure: _, ...now } = c
     return [{ was, now }]
   })

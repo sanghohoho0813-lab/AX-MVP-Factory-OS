@@ -70,6 +70,11 @@ function mergeValue(base: unknown, mine: unknown, theirs: unknown, path: string,
     out.push({ path, mine, theirs })
     return theirs
   }
+  // D-1113 한쪽은 이 제안으로 계약했고 한쪽은 제안을 새로 적었다 — 계약하지 않은 일이 '계약 완료' 로 섞이지 않게 통째로 고른다
+  if (path === 'sales.proposal' && isObj(mine) && isObj(theirs) && (mine.status === '계약 완료') !== (theirs.status === '계약 완료') && !sameValue(mine.lines, theirs.lines)) {
+    out.push({ path, mine, theirs })
+    return theirs
+  }
   // 서류 칸에 서로 다른 파일을 넣었으면 칸째로 한쪽 — 이쪽 파일에 저쪽 발급일이 섞이지 않게
   if (isObj(mine) && isObj(theirs) && mine.storagePath && theirs.storagePath && mine.storagePath !== theirs.storagePath) {
     out.push({ path, mine, theirs })

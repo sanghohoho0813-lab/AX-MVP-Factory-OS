@@ -497,7 +497,10 @@ function Ee(e) {
 		...a.length ? { voices: a } : {},
 		...o.length ? { results: o } : {},
 		...s.length ? { year: s } : {},
-		...s.length && /^\d{4}-\d{2}-\d{2}$/.test(N(e.yearFrom)) ? { yearFrom: N(e.yearFrom) } : {}
+		...s.length && /^\d{4}-\d{2}-\d{2}$/.test(N(e.yearFrom)) ? {
+			yearFrom: N(e.yearFrom),
+			...Array.isArray(e.yearOn) && e.yearOn.length ? { yearOn: Ce(e.yearOn) } : {}
+		} : {}
 	};
 }
 function De(e) {

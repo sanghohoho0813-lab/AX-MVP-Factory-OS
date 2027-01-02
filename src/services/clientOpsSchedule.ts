@@ -325,7 +325,7 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
   //   '했다' 는 기록이 없는 약속이라 지나면 회색(늦은 일로 쌓지 않는다) · 달만 아는 것은 그 달 첫 평일
   for (const r of promisedDays(record, today)) {
     if (!/^\d{4}-\d{2}(-\d{2})?$/.test(r.on) || r.key.startsWith('ev:')) continue
-    const date = promiseDate(r.on, today)
+    const date = promiseDate(r.on, today, r.key)
     out.push({
       id: `${record.id}:promise:${r.key}`,
       date,

@@ -96,7 +96,7 @@ function normalizeProposal(p: Record<string, unknown>): SalesProposal {
     ...(voices.length ? { voices } : {}),
     ...(results.length ? { results } : {}),
     ...(year.length ? { year } : {}),
-    ...(year.length && /^\d{4}-\d{2}-\d{2}$/.test(str(p.yearFrom)) ? { yearFrom: str(p.yearFrom) } : {}),
+    ...(year.length && /^\d{4}-\d{2}-\d{2}$/.test(str(p.yearFrom)) ? { yearFrom: str(p.yearFrom), ...(Array.isArray(p.yearOn) && p.yearOn.length ? { yearOn: strList(p.yearOn) } : {}) } : {}),
   }
 }
 

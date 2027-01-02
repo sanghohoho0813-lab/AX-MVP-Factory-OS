@@ -14,6 +14,7 @@ import { linkedVideo, perfOf } from '../marketing/myPerformance'
 import { PACK_SECTIONS, packRules, type ContentPack } from '../marketing/contentPack'
 import { customerProfileLines, isMarketingCustomer } from '../marketing/persona'
 import { newsForWriting } from '../yearNews'
+import { topicRule } from '../marketing/topicFacts'
 import { ANGLES, RISKY_WORDS, aiRequestFacts, aiRequestText, briefSlots } from '../contentStudio'
 import type { ContentProfile, ProfileSource } from '../contentStudio'
 
@@ -201,7 +202,7 @@ export function packBundle(i: { today: string; pack: ContentPack; brief?: Channe
         briefSection(brief),
         { name: `규칙 초안 뼈대(${PACK_SECTIONS.length - 1}칸 — 이 순서 · 칸 이름을 살려 다듬기)`, rows: outline },
       ],
-      facts: [...newsForWriting(`${p.topic} ${s.topic}`, i.today).split('\n').filter(Boolean).map((l) => `올해 기준 — ${l}`), ...profileLines()],
+      facts: [...newsForWriting(`${p.topic} ${s.topic}`, i.today).split('\n').filter(Boolean).map((l) => `올해 기준 — ${l}`), ...(topicRule(`${p.topic} ${s.topic}`, i.today)?.text ?? '').split('\n').filter(Boolean).map((l) => `확인한 기준 — ${l}`.slice(0, 300)), ...profileLines()],
       rules: [...packRules()],
     },
   }

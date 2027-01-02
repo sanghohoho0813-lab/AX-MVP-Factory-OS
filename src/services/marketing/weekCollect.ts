@@ -7,7 +7,7 @@
  *  - 예비(쇼츠 다른 버전 · 스레드 예비 둘)는 1주일치 화면에만 둔다.
  */
 import { listRows, saveRow } from '../moduleData'
-import { newsForWriting } from '../yearNews'
+import { topicFacts } from './topicFacts'
 import { todayLocalDate } from '../../lib/appClock'
 import { DEFAULT_BRIEF, listIdeas, normalizeIdea, saveIdea, type ContentIdea } from './radarStore'
 import { listShortPosts, normalizeShortPost, saveShortPost, type ShortPost } from './shorts'
@@ -163,7 +163,7 @@ export function withEditedPosts(ws: string | null, w: WeekView, saved: WeekSaved
     edited.add(id)
     if (raw.has(id)) return x
     const draft = { ...x.draft, body: now.body, selfComment: now.selfComment, template: now.template || x.draft.template }
-    return { ...x, draft, lint: lintWeekThread(draft, (now.template || x.slot.template) as ThreadTemplateKey, newsForWriting(x.topic, todayLocalDate())), at: -1 }
+    return { ...x, draft, lint: lintWeekThread(draft, (now.template || x.slot.template) as ThreadTemplateKey, topicFacts(x.topic, todayLocalDate())), at: -1 }
   })
   const nextShorts = w.shorts.map((x) => {
     const id = weekItemId(ws, w.start, `s${x.slot.n}`)
@@ -173,7 +173,7 @@ export function withEditedPosts(ws: string | null, w: WeekView, saved: WeekSaved
     edited.add(id)
     if (raw.has(id)) return x
     const draft = { ...x.draft, script: now.script, caption: now.caption, hashtags: now.hashtags }
-    return { ...x, draft, lint: lintWeekShort(draft, x.slot.platform, newsForWriting(x.topic, todayLocalDate())), at: -1 }
+    return { ...x, draft, lint: lintWeekShort(draft, x.slot.platform, topicFacts(x.topic, todayLocalDate())), at: -1 }
   })
   return { week: { ...w, threads: nextThreads, shorts: nextShorts }, edited }
 }

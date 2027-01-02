@@ -868,6 +868,9 @@ function asNotice(x: SeasonProgram): GrantNotice {
   }
 }
 
+/** 접수(공고)가 이미 지났나 — 날짜를 모르는 사업은 지났다고 하지 않는다 */
+export const seasonOver = (x: Pick<SeasonProgram, 'to' | 'month' | 'monthTo'>, today: string): boolean => (x.to ? today > x.to : !!x.month && today.slice(0, 7) > (x.monthTo || x.month))
+
 /** D-1114 그 사업을 물었을 때 AI 에 같이 보내는 한 줄 — 표에 적힌 것만(금액이 아직이면 아직이라고) */
 export function seasonLine(x: SeasonProgram): string {
   const md = (d: string): string => `${Number(d.slice(0, 4))}년 ${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`

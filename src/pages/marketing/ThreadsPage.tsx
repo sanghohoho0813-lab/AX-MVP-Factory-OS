@@ -924,7 +924,7 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
             </Fold>
           </>
         }
-        hooks={<FirstLineMaker testPrefix="thr" channel="threads" topic={draft.topic} facts={draft.facts} aiOk={aiOk} onUse={applyFirstLine} />}
+        hooks={<FirstLineMaker testPrefix="thr" channel="threads" topic={draft.topic} facts={factsSent} aiOk={aiOk} onUse={applyFirstLine} />}
         request={aiOk ? { value: request, onChange: setRequest, placeholder: '예: 50대 사장님께 말하듯 · 사례 하나 넣어서 · 댓글 받는 질문으로 끝내기' } : undefined}
         reference={
           <details className="py-0.5" data-testid="thr-ref-box">

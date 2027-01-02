@@ -13,11 +13,12 @@ import { normalizeClientOps } from '../clientOpsService'
 import { buildMeetCare } from '../meetCare'
 import { buildMonthNews, NOW_YM } from '../monthNews'
 import { buildOfferDoc, offerKakao, savedOffer, withOfferSheet, type OfferInput } from '../offerSheet'
-import { offerYearDoc, promisedDays, yearWhen } from '../offerYear'
+import { mergeClientEdits } from '../clientMerge'
+import { offerYearDoc, promiseDate, promisedDays, yearWhen } from '../offerYear'
 import { OFFER_YEAR_MAX, RHYTHMS, normalizeOfferYear } from '../offerYearShape'
 import { movedRows, offerYearBest, offerYearChoices } from '../offerYearPick'
-import { withoutMonthlyFrom } from '../monthlyFee'
-import { contractCloseDraft, withContractClose, type ContractCloseDraft } from '../salesContract'
+import { monthlySeries, withMonthly, withoutMonthlyFrom } from '../monthlyFee'
+import { contractCloseDraft, withContractClose, yearNote, type ContractCloseDraft } from '../salesContract'
 import { renewNext } from '../renewOffer'
 import { withSalesStage } from '../salesPipeline'
 import { buildYearPlan } from '../yearPlan'
@@ -97,7 +98,7 @@ ok(normalizeOfferYear(Array.from({ length: 20 }, (_, i) => ({ key: `k${i}`, on: 
 const promise = (r: ClientOpsRecord, day = T) => buildClientSchedule(r, day).filter((e) => e.id.includes(':promise:'))
 ok(promisedDays(saved, T).length === 0 && promise(saved).length === 0, '제안만 한 것은 약속이 아니다')
 const draft = contractCloseDraft(saved, { today: T })
-ok((draft.notes ?? []).some((n) => /'앞으로 1년' \d+개는 저장하면 일정에 들어가요/.test(n)) && !(contractCloseDraft(round(withOfferSheet(r0, input({ year, lines: [{ name: '정책자금 준비', scope: '', fee: 300 }] }), '2027-01-04T03:00:00.000Z')), { today: T }).notes ?? []).some((n) => /앞으로 1년/.test(n)), '계약 창 한 줄 — 매달 받는 일로 제안했을 때만', draft.notes)
+ok(/'앞으로 1년' \d+개는 저장하면 일정에 들어가요/.test(yearNote(draft)) && yearNote(contractCloseDraft(round(withOfferSheet(r0, input({ year, lines: [{ name: '정책자금 준비', scope: '', fee: 300 }] }), '2027-01-04T03:00:00.000Z')), { today: T })) === '', '계약 창 한 줄 — 매달 받는 일로 제안했을 때만', yearNote(draft))
 /** 창에서 매달 받는 날을 고르고 저장(25일) — drop 이면 매달 줄을 뺀 채 */
 const close = (r: ClientOpsRecord, day: string, over: Partial<ContractCloseDraft> = {}, drop = false): ClientOpsRecord => {
   const d = contractCloseDraft(r, { today: day })
@@ -236,6 +237,80 @@ const ONE = [{ name: '벤처인증', scope: '', fee: 300 }]
   // ⑬ 달만 아는 일은 그 달이 끝날 때까지 할 일이다
   const at = (day: string) => promise(signed, day).find((x) => /^결산 전 점검/.test(x.title))
   ok(at('2027-11-10')?.date === '2027-11-30' && !at('2027-11-10')?.done && at('2027-12-02')?.done === true, '11월 중순에도 끝난 것으로 보이지 않는다', [at('2027-11-10'), at('2027-12-02')])
+}
+
+{
+  // 독립 검토(1/2) ⑧⑨⑩⑪ — 약속은 그 일로 받는 매달 돈을 따라간다
+  const MON = (d: Record<string, unknown>) => ({ ...d, lines: (d.lines as { monthly?: { day: number } }[]).map((l) => (l.monthly ? { ...l, monthly: { ...l.monthly, day: 10 } } : l)) })
+  const sheet = (r: ClientOpsRecord, day: string, mod: (d: Record<string, unknown>) => Record<string, unknown> = (d) => d) => round(withContractClose(r, mod({ ...contractCloseDraft(r, { today: day }) }) as never, `${day}T05:00:00.000Z`))
+  const sent = offer(r0, '2027-01-04', { year })
+  const a = sheet(sent, '2027-01-05', MON)
+  const n = promisedDays(a, '2027-01-06').length
+  ok(n === year.length, '계약 창을 그대로 저장 — 약속 그대로', [n, year.length])
+  const undo = (r: ClientOpsRecord, day: string) => { const m = withSalesStage(r, 'closing', `${day}T01:00:00.000Z`); return round({ ...m, status: 'waiting' as const }) }
+  const back = undo(a, '2027-02-01')
+  const again = sheet(back, '2027-02-03')
+  ok(again.status === 'active' && promisedDays(again, '2027-02-04').length === promisedDays(a, '2027-02-04').length && promisedDays(again, '2027-02-04')[0]?.from === '2027-02-03', '되돌렸다 같은 제안으로 다시 저장 — 매달 돈이 이어지면 약속도', promisedDays(again, '2027-02-04').length)
+  // 되돌리고 돈까지 뺀 뒤 단계만 옮기고 다른 일의 매달 돈을 넣음 → 옛 약속은 되살아나지 않는다
+  const bare0 = round({ ...back, fees: [] })
+  const stage = round(withSalesStage(bare0, 'contracted', '2027-05-01T01:00:00.000Z'))
+  const book = { id: 'm_x', name: '기장료', amount: 100_000, day: 25, first: '2027-05', count: 12 }
+  ok(promisedDays(round(withMonthly(stage, book)), '2027-05-02').length === 0, '다른 일의 매달 돈으로 옛 약속이 되살아나지 않는다')
+  // 자문은 그만 받고 기장료만 남음
+  const both = round(withMonthly(a, { ...book, first: '2027-02' }))
+  const adv = monthlySeries(both, '2027-04-01').find((s) => s.name !== '기장료')!.id
+  const stop = round(withoutMonthlyFrom(both, adv, '2027-05'))
+  ok(promisedDays(stop, '2027-04-20').length > 0 && promisedDays(stop, '2027-05-02').length === 0, '그만둔 일의 약속은 그 일과 함께 끝난다', promisedDays(stop, '2027-05-02'))
+  const re = round(withMonthly(stop, { id: 'm_n', name: '경영 자문', amount: 400_000, day: 10, first: '2027-05', count: 9 }))
+  ok(promisedDays(re, '2027-05-02').length > 0, '같은 일을 금액만 바꿔 새로 받으면 이어진다')
+  // 이름을 고쳐 계약해도 그 묶음을 따라간다
+  const named = sheet(sent, '2027-01-05', (d) => ({ ...MON(d), lines: (MON(d).lines as { label: string }[]).map((l) => ({ ...l, label: '월 고문료' })) }))
+  ok(promisedDays(named, '2027-01-06').length === year.length, '창에서 이름을 고쳐도', monthlySeries(named, '2027-01-06').map((s) => s.name))
+  // 창을 거치지 않은 계약 — 단계만 옮기고 나중에 매달 돈을 넣음 · 수금 계획으로 계약
+  const only = round(withSalesStage(sent, 'contracted', '2027-01-05T01:00:00.000Z'))
+  ok(promisedDays(only, '2027-01-06').length === 0, '아직 매달 받는 돈이 없으면 약속으로 세지 않는다')
+  const later = round(withMonthly(only, { id: 'm_l', name: '자문료', amount: 500_000, day: 10, first: '2027-01', count: 12 }))
+  ok(promisedDays(later, '2027-01-06').length === year.length && promisedDays(later, '2027-01-06')[0].from === '2027-01-05', '단계만 옮긴 뒤 매달 돈을 넣으면 약속도', promisedDays(later, '2027-01-06').length)
+  ok(promisedDays(round({ ...later, sales: { ...later.sales!, proposal: { ...later.sales!.proposal!, at: '2027-03-02' } } }), '2027-03-03').length === 0, '계약한 뒤 새로 쓴 제안은 아직 약속이 아니다')
+  // 창 안내는 매달 줄을 따라 바뀐다
+  const d = contractCloseDraft(sent, { today: '2027-01-05' })
+  ok(/일정에 들어가요/.test(yearNote(d)) && /일정에 넣지 않아요/.test(yearNote({ ...d, lines: d.lines.filter((l) => !l.monthly) })) && yearNote({ lines: [] }) === '', '창 안내', yearNote(d))
+  // ⑫ 두 기기 — 한쪽은 계약, 한쪽은 옛 판에서 제안을 새로 적음
+  const other = round(withOfferSheet(sent, input({ lines: ONE }), '2027-01-05T06:00:00.000Z'))
+  const m1 = mergeClientEdits(sent, other, a)
+  const p1 = round(m1.merged).sales!.proposal!
+  ok(m1.conflicts.some((c) => c.path === 'sales.proposal') && p1.status === '계약 완료' && p1.lines?.[0].name === '경영 자문', '계약하지 않은 일이 계약 완료로 섞이지 않는다 — 어느 쪽인지 묻는다', [p1.status, p1.lines])
+}
+{
+  // ⑤ 계약한 뒤 결산월을 알았다 — 그 회사의 달로
+  const blind = rec({ customFields: [] })
+  const rows = (bare(offerYearChoices(blind, '2027-01-04', true)) as typeof best).filter((r) => !r.key.startsWith('yd:vat'))
+  const c = close(offer(blind, '2027-01-04', { year: rows }), '2027-01-05')
+  const c6 = round({ ...c, customFields: [{ ...SETTLE[0], value: '6월' }] } as never)
+  const at = (r: ClientOpsRecord, re: RegExp) => promisedDays(r, '2027-01-06').find((x) => re.test(x.text))?.on ?? ''
+  ok(at(c, /주주총회/) === '2027-03' && at(c6, /주주총회/) === '2027-09' && at(c6, /법인세 신고/).startsWith('2027-09') && at(c6, /중간예납/) === '2027-03-02' && at(c6, /새 재무제표/) === '2027-10' && at(c6, /결산 전 점검/) === '2027-05', '6월 결산 — 총회 9월 · 신고 9월 · 새 재무제표 10월 · 결산 전 점검 5월', promisedDays(c6, '2027-01-06').map((x) => `${x.on} ${x.text}`))
+  const c12 = round({ ...c, customFields: [{ ...SETTLE[0], value: '12월' }] } as never)
+  ok(promisedDays(c12, '2027-01-06').map((x) => x.on).join() === promisedDays(c, '2027-01-06').map((x) => x.on).join(), '12월 결산이면 그대로')
+  ok(promisedDays(c12, '2027-06-01').map((x) => x.on).join() === promisedDays(c, '2027-06-01').map((x) => x.on).join(), '지난 날이 내년 것으로 바뀌지 않는다', promisedDays(c12, '2027-06-01').map((x) => x.on))
+  const news = (r: ClientOpsRecord, day: string) => buildMonthNews(r, [], day, day.slice(0, 7)).lines.filter((l) => l.id.startsWith('promise:')).map((l) => l.text).join(' / ')
+  ok(/주주총회/.test(news(c, '2027-02-26')) && !/주주총회/.test(news(c6, '2027-02-26')) && /주주총회.*9월/.test(news(c6, '2027-08-27')), '월간 알림도 그 달에', [news(c6, '2027-02-26'), news(c6, '2027-08-27')])
+  // 보내기 전이면 '날짜가 바뀌었어요' 로 모두 알린다
+  const moved = movedRows(rows, offerYearChoices(rec({ customFields: [{ ...SETTLE[0], value: '6월' }] }), '2027-01-05', true)).map((m) => `${m.was.on}→${m.now.on} ${m.was.text}`)
+  ok(['주주총회', '법인세 신고', '새 재무제표', '결산 전 점검'].every((w) => moved.some((x) => x.includes(w))), '바뀐 줄을 빠짐없이', moved)
+  ok(movedRows(rows, offerYearChoices(blind, '2027-05-02', true)).length === 0, '해가 바뀐 같은 달은 바뀐 것이 아니다', movedRows(rows, offerYearChoices(blind, '2027-05-02', true)))
+}
+{
+  // ⑬ 달만 아는 신고는 그 달의 신고 마지막 날까지
+  for (const [on, day, key, want] of [['2027-04', '2027-04-10', 'yd:vat2:2027', '2027-04-26'], ['2027-07', '2027-07-05', 'yd:vat3:2027', '2027-07-26'], ['2027-01', '2027-01-06', 'yd:vat1:2027', '2027-01-25'], ['2027-03', '2027-03-10', 'yd:filing', '2027-03-31'], ['2027-03', '2027-03-10', 'yd:meet:2027', '2027-03-31']] as const)
+    ok(promiseDate(on, day, key) === want, `${key} ${day}`, promiseDate(on, day, key))
+}
+{
+  // ⑭ 누구를 만났나
+  let n = 0
+  const memo = (content: string) => ({ id: `q${(n += 1)}`, clientId: 'c1', entryDate: '2027-04-01', entryType: 'memo', content, dueDate: '', completed: false, completedAt: '', serviceKey: '', pinned: false, createdAt: '2027-04-01T03:00:00.000Z', updatedAt: '' }) as unknown as JournalEntry
+  const saw = (t: string) => { const m = metOf(memo(t)); return !!m && metThem(m.name) }
+  for (const t of ['대표님 만나서 가지급금 이야기', '대표님 만나고 옴', '대표님 모시고 신보 방문', '대표님과 은행 미팅', '대표님과 점심 식사', '오늘 공장 방문해서 대표님 뵘', '대표님 미팅 — 은행 이야기', '대표님 만나서 다음 주 미팅하기로 함', '세무사님 모시고 대표님 미팅', '2차 미팅 진행함', '대표님과 식사하며 상담']) ok(saw(t), `만남 — ${t}`)
+  for (const t of ['다음 주 미팅하기로 함', '1/12 방문하기로 했어요', '상담 전화 드림', '상담 전화', '방문했는데 안 계심', '미팅 취소됨', '미팅 날짜 잡음', '신보 방문', '세무사 미팅 진행함', '거래처 대표님과 미팅', '대표님 만나서 드릴 자료 준비', '미팅 자료 보냄', '방문 예정', '대표님과 통화']) ok(!saw(t), `만남이 아니다 — ${t}`)
 }
 
 console.log(`\noffer-year: ${pass} pass / ${fail} fail`)
