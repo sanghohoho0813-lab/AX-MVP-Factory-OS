@@ -21,6 +21,7 @@
  * 나중에 알림톡을 열면 같은 목록 · 같은 문구가 자동 발송으로 바뀐다(템플릿이 이 글).
  * 규칙 글이다 — AI 가 쓰지 않는다. 수수료(영업자 몫) · 업무 일기 · 내부 메모는 문구에 넣지 않는다.
  */
+import { selfDocAt } from './docPaths'
 import { contractStageOf, type ClientOpsRecord, type SentTrace } from '../types/clientOps'
 import { WAITING_TOO_LONG_DAYS, serviceCallName } from '../content/clientOpsCatalog'
 import { localDateOf, nowDate, todayLocalDate } from '../lib/appClock'
@@ -125,6 +126,8 @@ export interface OutboundNotice {
   postCode?: string
   /** D-1023 보내기 전에 사람이 볼 것(이름만 같은 소개한 분) — 화면에만 */
   doubt?: string
+  /** D-1131 귀띔한 것을 바로잡는 곳(요청한 서류) — 화면에만 */
+  fix?: string
   /** D-1070 한 통으로 묶을 때 쓰는 이 안내의 조각(머리말 · 인사와 끝인사를 뺀 줄) — 있는 안내만 묶을 수 있다 */
   piece?: NoticePiece
   /** D-1107 이 안내의 까닭이 된 말('1/13에 들은 말 — “…”') — 보내기 전에 사람이 견줘 보게 화면에만 */
@@ -421,7 +424,8 @@ function docsNotices(record: ClientOpsRecord, today: string, sender: string, ski
   if (!ripe.length) return []
   // 한 요청을 다시 부탁할 때면 곧 때가 되는 다른 요청도 같은 통에(사흘 뒤 또 한 통 나가지 않게)
   const list = waiting.filter((x) => x.p.waitingDays >= DOCS_NUDGE_DAYS && x.p.waitingDays >= restOf(x) - DOCS_NUDGE_DAYS)
-  const body = resendText(record, list.length === 1 ? list[0].req : list.map((x) => x.req), today)
+  const asked = list.length === 1 ? list[0].req : list.map((x) => x.req)
+  const body = resendText(record, asked, today)
   if (!body) return []
   // 다시 요청 글의 첫 줄(인사)만 이 목록의 인사로 — 본문 · 서류 목록 · 끝인사는 서류함 [다시 요청] 과 글자까지 같다
   const lines = body.split('\n')
@@ -429,6 +433,9 @@ function docsNotices(record: ClientOpsRecord, today: string, sender: string, ski
   // 처음 부탁한 날부터 — 다시 부탁할 때마다 '14일째' 로 돌아가면 석 달째 안 온 것을 모른다(D-1130)
   const waited = Math.max(...list.map((x) => daysBetween(x.first, today)))
   const count = new Set(list.flatMap((x) => x.p.pending.map((v) => v.item.label))).size
+  // D-1131 여러 안내를 한 통으로 묶을 때는 사무소에 보낼 글을 빼고(편지 속의 편지가 되지 않게)
+  const plain = resendText(record, asked, today, undefined, false).split('\n')
+  const mine = [...new Set(list.flatMap((x) => x.p.pending.map((v) => v.item.label)))].filter((l) => selfDocAt(l))
   const long = list.some((x) => !!x.req.resentAt && longAsked(DOCS_NUDGE_DAYS, x.first, x.req.resentAt, today))
   return [
     {
@@ -438,10 +445,10 @@ function docsNotices(record: ClientOpsRecord, today: string, sender: string, ski
       companyName: record.companyName || '(이름 없음)',
       title: `서류 ${count}가지 · ${waited}일째 안 옴`,
       text: lines.join('\n'),
-      piece: { head: '서류', lines: bodyOf(lines) },
+      piece: { head: '서류', lines: bodyOf(plain) },
       phone: record.contactPhone ?? '',
       mark: { type: 'resend', reqId: list[0].req.id, ...(list.length > 1 ? { more: list.slice(1).map((x) => x.req.id) } : {}) },
-      ...(long ? { doubt: CALL_HINT } : {}),
+      ...(long || mine.length ? { doubt: [long ? CALL_HINT : '', mine.length ? `${josa(mine[0], '은/는')} 대표님께 부탁하지 않아도 돼요 — ${selfDocAt(mine[0])}에서 누구나 뗄 수 있어요` : ''].filter(Boolean).join(' · '), fix: `/ops/clients/${encodeURIComponent(record.id)}?tab=docs` } : {}),
       // 오래 기다린 것이 위 — rank 3 안에서 기다린 날로 한 번 더 줄 세운다
       rank: 3 - Math.min(waited, 99) / 100,
     },

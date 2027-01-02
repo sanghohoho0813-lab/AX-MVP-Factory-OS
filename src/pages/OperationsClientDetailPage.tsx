@@ -208,8 +208,10 @@ const TabWait = () => <p role="status" className="t-sub py-6 text-center text-sl
 const SalesJourneyCard = lazy(() => import('../components/sales/SalesJourneyCard').then((m) => ({ default: m.SalesJourneyCard })))
 import { factNoteFor, readFact, withFactValue, withProfileFieldEdit, withProfileFieldTyped } from '../services/customerFacts'
 import { todoDraftKept, TodoComposer } from '../components/journal/TodoBoard'
-import { createJournalEntry, listJournal, updateJournalEntry } from '../services/journalService'
-import { dueMd, pendingDocKeys, recordRequestSent, resendText, todoStillWaiting, uploadDocsForRequest, withRequestResentLogged } from '../services/docRequests'
+import { createJournalEntry, listJournal, listJournalFor, updateJournalEntry } from '../services/journalService'
+import { dueMd, pendingDocKeys, recordRequestSent, requestLinesOf, resendText, selfTaken, todoStillWaiting, uploadDocsForRequest, withItemOff, withRequestResentLogged } from '../services/docRequests'
+import { selfDocAt, withTaxOffice, withoutAsked } from '../services/docPaths'
+import { DocPathRow } from '../components/ops/DocPathRow'
 import { hintFromLink, openHint, sameHint, withUploadHint, withUploadLine } from '../services/uploadHint'
 import { ClientNowPill, ClientNowSheets } from '../components/ops/ClientNowRow'
 import { journalTouch } from '../services/recontact'
@@ -369,7 +371,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const [notFound, setNotFound] = useState(false)
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [openCards, setOpenCards] = useState<Record<string, boolean>>({})
-  const [message, setMessage] = useState<{ title: string; description: string; text: string; /** D-1082 지난해 서류 부탁 — 오늘 창과 같은 한 철에 한 번 */ yearDocs?: GreetSeason; /** D-512 '아직 안 온 것 다시 요청' 문구 — 새 요청이 아니라 그 요청에 '다시 보냄' */ resendId?: string } | null>(null)
+  const [message, setMessage] = useState<{ title: string; description: string; text: string; /** D-1082 지난해 서류 부탁 — 오늘 창과 같은 한 철에 한 번 */ yearDocs?: GreetSeason; /** D-512 '아직 안 온 것 다시 요청' 문구 — 새 요청이 아니라 그 요청에 '다시 보냄' */ resendId?: string; /** D-1131 대표님께 부탁하지 않고 내가 뗄 서류 */ mine?: string[]; /** D-1131 세무사무소에 보낼 글 붙이기(안 정했으면 다시 부탁할 때만) */ office?: boolean } | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   // D-479 서류 읽기 창 · 서류 분석은 첫 화면에서 빼고, 화면이 뜬 뒤 조용히 받아 둔다(누를 때 기다리지 않게)
   useEffect(() => {
@@ -1310,7 +1312,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   /** D-1051 지우는 업체의 남은 할 일은 끝낸 것으로 — 업체만 사라지고 '○○ 서류 받기' 가 오늘 화면에 이름 없이 남았다. 못 지웠으면 다시 연다 */
   const deleteWithTodos = async () => {
     if (!record) return
-    const { listJournalFor, setTodosDone } = await import('../services/journalService')
+    const { setTodosDone } = await import('../services/journalService')
     const open = (await listJournalFor(workspaceId, record.id).catch(() => [])).filter((e) => (e.entryType === 'follow_up' || !!e.dueDate) && !e.completed)
     const done = open.length ? await setTodosDone(workspaceId, open.map((e) => e.id), true) : []
     try {
@@ -1548,7 +1550,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   }
 
   /** 요청을 보냈다 — 3일 뒤 '받았는지 확인' 할 일 + 서류함 '요청함'(services/docRequests recordRequestSent 한 길). 링크 판 · 미팅 메모는 dedupe */
-  const sendRequest = (title: string, text: string, dedupe: boolean, due = addDaysLocal(today, 3)): Promise<string | false> =>
+  const sendRequest = (title: string, text: string, dedupe: boolean, due = addDaysLocal(today, 3), self?: readonly string[]): Promise<string | false> =>
     recordRequestSent({
       title,
       text,
@@ -1560,15 +1562,33 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       current: () => current() ?? record,
       commit,
       createTodo: (content, due) => createJournalEntry(workspaceId, userId, { entryType: 'follow_up', entryDate: today, content, clientId: record.id, dueDate: due }),
+      self,
     })
+  /** D-1131 내가 떼기로 한 서류 — 내 할 일 한 줄(같은 줄이 열려 있으면 그대로) */
+  const selfTodo = async (label: string): Promise<void> => {
+    const content = `${label} 떼기 — ${selfDocAt(label) || '발급처'}`
+    try {
+      const open = (await listJournalFor(workspaceId, record.id)).some((e) => !e.completed && e.entryType === 'follow_up' && e.content === content)
+      if (!open) await createJournalEntry(workspaceId, userId, { entryType: 'follow_up', entryDate: today, content, clientId: record.id, dueDate: today })
+      showToast(`${label} — 내 할 일에 넣었어요`)
+    } catch {
+      showToast('할 일은 넣지 못했어요 — 업무 일기에 직접 적어 주세요.')
+    }
+  }
 
   const oldDocs = contractStageOf(record.status) === 'signed' && !record.archivedAt && !askedIn(record, docSeason(today)) ? yearDocsOf(record, today) : []
   /** 새 요청 문구인가(다시 요청 문구는 resendText 가 주소를 이미 붙인다) */
   const isRequestMessage = Boolean(message && /요청/.test(message.title) && !message.resendId)
   /** 열린 올리기 링크가 있으면 요청 문구 끝에 주소 한 줄 */
-  const messageText = message ? (isRequestMessage ? withUploadLine(message.text, record, today) : message.text) : ''
+  // 지난번에 내가 떼기로 한 것은 새 글에서도 처음부터 뺀다
+  const taken = message && isRequestMessage ? selfTaken(record).filter((l) => requestLinesOf(message.text).some((x) => x.label === l)) : []
+  const askMine = [...new Set([...taken, ...(message?.mine ?? [])])]
+  const askText = message ? withoutAsked(message.text, askMine) : ''
+  const askLabels = message && (isRequestMessage || message.resendId) ? requestLinesOf(askText).map((l) => l.label) : []
+  const askOffice = message?.office ?? !!message?.resendId
+  const messageText = message ? ((t) => (askOffice ? withTaxOffice(t, record.companyName, askLabels) : t))(isRequestMessage ? withUploadLine(askText, record, today) : askText) : ''
   /** 링크가 아직 없으면 문구 창에서 바로 만들어 붙인다 — 문구의 서류 가운데 서류함 칸이 있는 것으로 · 14일 */
-  const linkDocs = isRequestMessage && message && upl.state && workspaceId && !openHint(record, today) ? uploadDocsForRequest(record, message.text) : []
+  const linkDocs = isRequestMessage && message && upl.state && workspaceId && !openHint(record, today) ? uploadDocsForRequest(record, askText) : []
   const linkTool = linkDocs.length
     ? {
         label: '올리기 링크 붙이기',
@@ -2594,7 +2614,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             setMessage({
               title: '아직 안 온 서류 다시 요청',
               description: '지난번 부탁한 것 중 아직 안 온 것만 모았습니다. 보낸 뒤 [다시 보냈어요] 를 누르면 기다린 날을 새로 셉니다.',
-              text: resendText(record, req, today),
+              text: resendText(record, req, today, undefined, false),
               resendId: req.id,
             })
           }
@@ -2606,6 +2626,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               el?.focus({ preventScroll: true })
             })
           }}
+          onSelf={selfTodo}
           onFinish={async (req) => {
             // 날을 달리 말씀해 나뉜 줄이 아직 기다리면 확인 할 일은 남긴다
             if (!req.todoId || todoStillWaiting(record, req, todayLocalDate())) return
@@ -3894,6 +3915,18 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           to={{ phone: record.contactPhone, name: record.companyName }}
           onClose={() => setMessage(null)}
           tool={linkTool}
+          extra={
+            <DocPathRow
+              labels={askLabels}
+              mine={askMine}
+              office={askOffice}
+              onOffice={(office) => setMessage((m) => m && { ...m, office })}
+              onMine={(label) => {
+                setMessage((m) => m && { ...m, mine: [...(m.mine ?? []), label] })
+                void selfTodo(label)
+              }}
+            />
+          }
           followUp={(() => {
             // D-512 '아직 안 온 것 다시 요청' 문구 — 새 요청 · 새 할 일을 만들지 않고 그 요청에 '다시 보낸 날' 만 적는다(기다린 날을 새로 셈)
             const resendId = message.resendId
@@ -3903,7 +3936,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 doneLabel: '다시 보냄으로 적음',
                 run: async () => {
                   const base = latestRef.current ?? record
-                  const ok = await commit(withRequestResentLogged(base, resendId, today))
+                  const own = (message.mine ?? []).reduce((r, label) => withItemOff(r, resendId, label, 'self', today), base)
+                  const ok = await commit(withRequestResentLogged(own, resendId, today))
                   return ok ? '서류함 ‘요청한 서류’ 에 다시 보낸 날로 적었어요' : false
                 },
               }
@@ -3923,7 +3957,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             if (!isRequestMessage || !requestFollowUpText(messageText)) return undefined
             return {
               label: '보냈어요 · 3일 뒤 받았는지 확인',
-              run: () => sendRequest(message.title, messageText, false),
+              run: () => sendRequest(message.title, messageText, false, undefined, message.mine),
             }
           })()}
         />

@@ -155,6 +155,8 @@ MIRAE AI LAB OS × Customer Platform.
   목표를 말한 말은 회사 정보를 고치지 않는다(`router planNamed` — '직원 두 명 더' 가 직원 수를 덮었다) · 이룬 날을 모르면 비워 둔다(날을 지어내지 않는다 · 읽는 곳은 `goalsDoneIn · goalsUnsure`).
   **무슨 일로 벌었나(D-1129)** — 받은 돈을 일마다 나누는 셈은 `services/workLook.ts` 한 곳(창 `components/money/WorkLookSheet` · `?look=1`) — 무슨 일의 돈인지 모르면 나누지 않는다(`MIXED · BANKED` · 수금 줄의 '무슨 일의 돈' 이 답이다) · 이어서 하신 일은 두 곳이 넘을 때만 · '맞는 곳' 이라고 하지 않는다 · 내 화면에만 · 말은 `command/earnWords.ts` — 고치면 `earnCases.ts` 에 그 말을 먼저.
   **챙길 것이 한 날에 몰리지 않게(D-1130)** — 되풀이해 묻는 것은 달이 아니라 **답한 날부터** 센다(`nudgeRest noNextQuiet`) · 기다린 날은 처음 부탁한 날부터 · 새로 되풀이해 묻는 것을 만들면 업체 수십 곳이 같은 날 되살아나지 않는지 본다.
+  **서류 받는 길(D-1131)** — 세무사무소가 떼어 줄 수 있는 서류 · 누구나 뗄 수 있는 서류는 `services/docPaths.ts` 한 곳(이름으로만 · 조문을 읽은 것만 — 지금은 법인 등기뿐) — 요청 줄의 `off`('self' 내가 떼기로 · 'skip' 안 받기로)는 세지도 재촉하지도 않는다: 기다리는 서류를 읽는 곳은 `requestProgress(…).pending` 으로(줄을 바로 세지 않는다) ·
+  사무소에 보낼 글은 다시 부탁할 때부터 붙고, 여러 안내를 한 통으로 묶는 조각(`piece`)에는 넣지 않는다.
   **견적서 · 청구서(D-1124)** — 종이의 숫자 · 글은 `services/billPaper.ts` 한 곳(그림 · 인쇄 · 카톡 글이 같이 읽는다 · 창 `components/ops/BillSheet` · `?bill=quote|bill`), 그림 만들기는 `lib/svgPng.ts`(이 기기에서만) — 한 번 내는 돈과 매달 · 해마다 내는 돈의 합계를 섞지 않는다 · 비운 금액은 '협의' · 며칠 지났는지 · 메모는 종이에 없다 ·
   세금계산서라고 부르지 않는다 · 견적서를 뽑으면 제안서와 같은 반응 확인 할 일(`OFFER_FOLLOW_KEY`) · 청구서 [보냈어요] 는 그 돈의 입금 안내를 보낸 것으로(`billSent.ts billNotices` → `markEachSent`) · 돈 이름을 종이에 실을 때는 `feeSayName`.
   지난 제안(계약 완료)의 금액은 견적으로 내밀지 않는다 · 종이의 합계와 [보냈어요] 가 적는 돈은 늘 같은 줄이다(줄이 넘치면 막는다) · 종이로 넘어갈 때 지금 기록과 견준다(`freshLines`) · 부가세 말은 또렷할 때만 읽는다(`readVatTerms`) · 이 읽기를 고치면 `test:bill` 에 그 글을 먼저.

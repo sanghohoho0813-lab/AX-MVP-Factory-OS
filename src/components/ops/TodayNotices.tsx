@@ -366,6 +366,11 @@ function NoticeSheet({
               {n.doubt && (
                 <p className="t-sub break-keep text-slate-700 [overflow-wrap:anywhere]" data-testid="notice-doubt">
                   {n.doubt}
+                  {n.fix && (
+                    <Link to={n.fix} onClick={onClose} className="tap ml-1 inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline" data-testid="notice-fix">
+                      요청한 서류 보기 ›
+                    </Link>
+                  )}
                 </p>
               )}
               {/* D-1014 무엇을 물었는지 보고 전화 · 인사한다 */}

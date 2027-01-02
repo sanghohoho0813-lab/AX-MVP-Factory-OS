@@ -1,5 +1,5 @@
 import { SmsButton } from './SmsButton'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CalendarCheck, Check, ClipboardCopy, Link2, Phone, X } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { WonInput } from '../ui/WonInput'
@@ -114,11 +114,14 @@ export function MessageModal({
   followUp,
   tool,
   to,
+  extra,
 }: {
   title: string
   description: string
   text: string
   onClose: () => void
+  /** D-1131 글을 바꾸는 칸(세무사무소에 보낼 글 · 내가 뗄 서류) — 글 바로 아래 */
+  extra?: ReactNode
   /** D-1049 받는 분 — 휴대폰이면 [문자로 열기] */
   to?: { phone: string | null | undefined; name: string }
   /** D-656 문구를 바꾸는 도구 하나(예: 올리기 링크 붙이기) — run 이 끝나면 부모가 text 를 새로 준다. 성공하면 보일 글 · 실패면 false */
@@ -199,6 +202,8 @@ export function MessageModal({
             className="w-full resize-none rounded-(--radius-control) border border-slate-200 bg-slate-50 px-3 py-3 font-mono text-[0.9375rem] leading-relaxed text-slate-800"
           />
         </div>
+        {/* 보낸 뒤에는 글을 바꾸지 않는다 — 적어 둔 요청과 달라진다 */}
+        {!follow.done && extra}
         {/* D-656 요청 문구에 올리기 주소 붙이기 — 붙인 뒤에는 한 줄 알림만 남는다(단추는 부모가 거둔다) */}
         {(tool || tooling.done) && (
           <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 px-5 py-3" data-testid="message-tool-row">

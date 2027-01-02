@@ -935,7 +935,11 @@ function Jt(e) {
 			label: t(e.label, 80),
 			where: t(e.where, 160),
 			...e.had === !0 ? { had: !0 } : {},
-			...typeof e.doneAt == "string" && qt.test(e.doneAt) ? { doneAt: e.doneAt } : {}
+			...typeof e.doneAt == "string" && qt.test(e.doneAt) ? { doneAt: e.doneAt } : {},
+			...typeof e.offAt == "string" && qt.test(e.offAt) ? {
+				offAt: e.offAt,
+				off: e.off === "self" ? "self" : "skip"
+			} : {}
 		})).filter((e) => e.label) : [];
 		i.length && n.push({
 			id: e.id.slice(0, 60),

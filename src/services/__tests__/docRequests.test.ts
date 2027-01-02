@@ -9,9 +9,12 @@
 import { normalizeClientOps, withCustomDocument, withDocument } from '../clientOpsService'
 import { buildDocumentRequestMessage } from '../clientOpsMessages'
 import { requestMessage } from '../recoRequest'
+import { outboundNotices } from '../outbound'
+import { selfDocAt, taxOfficeDoc, withTaxOffice, withoutAsked } from '../docPaths'
 import { policyApplyMessage } from '../policyApply'
 import { requestFollowUpText } from '../recoFollowUp'
 import {
+  awaitedNames,
   closedRequests,
   DOC_REQUEST_KEEP_CLOSED,
   itemView,
@@ -22,12 +25,16 @@ import {
   pendingDocKeys,
   requestLinesOf,
   requestProgress,
+  requestSentText,
   requestSummary,
   resendText,
+  sameOpenRequest,
+  selfTaken,
   slotsFor,
   todoRequestProgress,
   withDocRequest,
   withItemDone,
+  withItemOff,
   withRequestClosed,
   withRequestResent,
 } from '../docRequests'
@@ -296,6 +303,43 @@ check('R3c 업체 기록에 붙음 · 끝내지 않은 요청 1', openRequests(r
   const old = Array.from({ length: 12 }, (_, i) => req(i, i % 2 === 0))
   check('P4 예전 기록 12개(반은 끝냄) → 12개 · 순서 그대로', JSON.stringify((normalizeDocRequests(old).docRequests ?? []).map((r) => r.id)) === JSON.stringify(old.map((r) => r.id)))
   check('P5 pruneDocRequests 는 순서를 바꾸지 않는다', JSON.stringify(pruneDocRequests([req(3), req(2, true), req(1)]).map((r) => r.id)) === JSON.stringify(['r3', 'r2', 'r1']))
+}
+
+/* ── D-1131 받는 길 바꾸기 ── */
+{
+  const today = '2027-01-06'
+  const ask = ['안녕하세요, 김대표 대표님.', '', '아래 4가지를 부탁드립니다.', '', '1. 법인 등기사항전부증명서', '   - 인터넷등기소', '2. 표준재무제표증명(최근 3년)', '   - 홈택스', '3. 4대보험 가입자 명부', '4. 주주명부', '', '사진이나 PDF로 보내 주셔도 됩니다. 감사합니다.'].join('\n')
+  check('O1 세무사무소 서류 가리기', ['표준재무제표증명(최근 3년)', '부가가치세 과세표준증명', '국세 납세증명서', '4대보험 완납증명서', '급여대장', '원천징수이행상황신고서'].every(taxOfficeDoc) && !['지방세 납세증명서', '사업자등록증', '주주명부', '대표자 신분증 사본', '법인 등기사항전부증명서', '임대차계약서'].some(taxOfficeDoc))
+  check('O2 누구나 뗄 수 있는 것은 법인 등기만', selfDocAt('법인 등기사항전부증명서') === '인터넷등기소' && selfDocAt('법인등기부등본') !== '' && ['법인 인감증명서', '사업장 건물 등기사항증명서', '사업자등록증', '등기권리증'].every((l) => selfDocAt(l) === ''))
+  const cut = withoutAsked(ask, ['법인 등기사항전부증명서'])
+  check('O3 글에서 빼면 번호 · 가지 수가 맞고 그 밑의 발급처도 빠진다', cut.includes('아래 3가지를') && cut.includes('1. 표준재무제표증명(최근 3년)\n   - 홈택스\n2. 4대보험') && !/등기/.test(cut) && requestLinesOf(cut).length === 3, cut)
+  check('O4 다 빠지면 그대로 · 모르는 이름도 그대로', withoutAsked(ask, requestLinesOf(ask).map((l) => l.label)) === ask && withoutAsked(ask, ['없는 서류']) === ask)
+  const two = withTaxOffice(cut, '(주)한솔테크', requestLinesOf(cut).map((l) => l.label))
+  check('O5 사무소에 보낼 글은 끝인사 앞 · 해당하는 서류만 · 요청 줄로 읽히지 않는다', /세무사무소나 노무사무소에 맡기신/.test(two) && two.includes('안녕하세요, (주)한솔테크입니다. 아래 서류를 파일로 부탁드립니다.\n· 표준재무제표증명(최근 3년)\n· 4대보험 가입자 명부\n\n사진이나') && !two.includes('· 주주명부') && requestLinesOf(two).length === 3, two)
+  check('O6 두 번 붙이지 않는다 · 해당하는 서류가 없으면 그대로', withTaxOffice(two, 'x', ['재무제표']) === two && withTaxOffice(ask, 'x', ['주주명부']) === ask)
+
+  const rec = normalizeClientOps({ id: 'o1', companyName: '(주)한솔테크', representativeName: '김대표', status: 'active' } as Partial<ClientOpsRecord>)
+  const req = newDocRequest(rec, { id: 'r1', title: '서류 요청', text: cut, today: '2026-12-20', nowIso: '2026-12-20T01:00:00.000Z', self: ['법인 등기사항전부증명서'] })!
+  const r1 = withDocRequest(rec, req)
+  const p1 = requestProgress(r1, r1.docRequests![0], today)
+  check('O7 내가 떼기로 한 것은 세지도 재촉하지도 않는다', p1.items.length === 4 && p1.total === 3 && p1.pending.length === 3 && !/등기/.test(resendText(r1, r1.docRequests![0], today)) && !requestSentText(req).includes('등기'), p1)
+  check('O8 그 서류를 다른 글에서 다시 부탁하지 않는다', awaitedNames(r1, ['법인등기부등본', '정관']).join() === '법인등기부등본', awaitedNames(r1, ['법인등기부등본', '정관']))
+  const back = normalizeClientOps(JSON.parse(JSON.stringify(r1)) as Partial<ClientOpsRecord>)
+  check('O8b 떼기로 한 것은 다음 글에서도 빠진다 · 들어오면 아니다', selfTaken(r1).join() === '법인 등기사항전부증명서' && selfTaken(withDocument(r1, 'corporateRegistry', { received: true, uploadedAt: '2027-01-05T01:00:00.000Z' } as never)).length === 0 && sameOpenRequest(r1, requestLinesOf(cut).map((l) => l.label))?.id === 'r1')
+  check('O9 저장해도 그대로', back.docRequests![0].items.filter((x) => x.off === 'self' && x.offAt === '2026-12-20').length === 1)
+  const skip = ['4대보험 가입자 명부', '주주명부'].reduce((r, l) => withItemOff(r, 'r1', l, 'skip', today), r1)
+  check('O10 안 받아도 되는 것을 빼면 남은 것만 · 그 서류는 나중에 다시 부탁할 수 있다', requestProgress(skip, skip.docRequests![0], today).pending.length === 1 && awaitedNames(skip, ['주주명부']).length === 0 && !/주주명부/.test(resendText(skip, skip.docRequests![0], today)))
+  const none = withItemOff(skip, 'r1', '표준재무제표증명(최근 3년)', 'skip', today)
+  check('O11 모두 빼면 0/0 이라고 하지 않는다', requestProgress(none, none.docRequests![0], today).done && requestSummary(none, today) === null && resendText(none, none.docRequests![0], today) === '')
+  check('O12 다시 부탁하기로 되돌린다', requestProgress(withItemOff(none, 'r1', '주주명부', null, today), withItemOff(none, 'r1', '주주명부', null, today).docRequests![0], today).pending.length === 1)
+  const came = withDocument(r1, 'corporateRegistry', { received: true, uploadedAt: '2027-01-05T01:00:00.000Z' } as never)
+  check('O13 떼어 온 서류가 들어오면 받은 것으로 센다', requestProgress(came, came.docRequests![0], today).got === 1 && requestProgress(came, came.docRequests![0], today).total === 4)
+  // 등기부를 부탁해 둔 채 나흘 — 나에게만 '부탁하지 않아도 돼요' 귀띔 · 고객 글에는 없다
+  const asked = withDocRequest(rec, newDocRequest(rec, { id: 'r2', title: '서류 요청', text: ask, today: '2027-01-02', nowIso: '2027-01-02T01:00:00.000Z' })!)
+  const note = outboundNotices([asked], today).find((x) => x.kind === 'docs')
+  check('O15 재촉할 때 — 등기부는 내가 뗄 수 있다고 나에게만', !!note && /법인 등기사항전부증명서는 대표님께 부탁하지 않아도 돼요 — 인터넷등기소/.test(note.doubt ?? '') && note.fix === '/ops/clients/o1?tab=docs' && !/부탁하지 않아도/.test(note.text) && /보내실 글/.test(note.text) && !(note.piece?.lines ?? []).some((l) => /보내실 글/.test(l)), note)
+  check('O16 떼기로 한 뒤에는 귀띔도 없다', !outboundNotices([withItemOff(asked, 'r2', '법인 등기사항전부증명서', 'self', today)], today).find((x) => x.kind === 'docs')?.doubt)
+  check('O14 묶어 보낼 때는 사무소 글을 뺀다', resendText(r1, r1.docRequests![0], today, undefined, false).includes('사진이나') && !/보내실 글/.test(resendText(r1, r1.docRequests![0], today, undefined, false)) && /보내실 글/.test(resendText(r1, r1.docRequests![0], today)))
 }
 
 console.log(`\ndocRequests: ${passed} passed, ${failed} failed`)

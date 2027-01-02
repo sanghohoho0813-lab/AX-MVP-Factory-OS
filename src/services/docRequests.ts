@@ -9,6 +9,7 @@
  *  - 저장은 업체 기록(payload) 안의 선택 칸 하나(docRequests) — DB 변경 없음. 할 일은 예전처럼 업무 일기(D-314).
  *  - '받음' 판단은 규칙(서류 칸 이름 짝)이다 — AI 아님. 확실하지 않은 줄은 사람이 체크한다. 칸을 지우거나 덮지 않는다.
  */
+import { selfDocAt, taxOfficeLines } from './docPaths'
 import { notOurs } from './docOwner'
 import { sayName } from './sayName'
 import { customerWho } from './customerWho'
@@ -142,7 +143,7 @@ const stampOf = (state: { uploadedAt?: string; updatedAt: string | null } | unde
 /** [보냈어요] 한 번 → 요청 기록(줄이 없으면 null) */
 export function newDocRequest(
   record: Pick<ClientOpsRecord, 'customDocuments' | 'documents'>,
-  input: { id: string; title: string; text: string; today: string; nowIso: string; todoId?: string; dueOn?: string },
+  input: { id: string; title: string; text: string; today: string; nowIso: string; todoId?: string; dueOn?: string; /** D-1131 대표님께 부탁하지 않고 내가 떼기로 한 것 */ self?: readonly string[] },
 ): DocRequest | null {
   const lines = requestLinesOf(input.text)
   if (!lines.length) return null
@@ -151,6 +152,7 @@ export function newDocRequest(
     const had = l.renew || keys.some((k) => record.documents[k]?.received && !notOurs(record.documents[k]?.note))
     return { label: l.label, where: l.where, ...(had ? { had: true } : {}) }
   })
+  for (const label of input.self ?? []) if (!items.some((x) => x.label === label)) items.push({ label: label.slice(0, 80), where: selfDocAt(label), ...(slotsFor(record, label).some((k) => record.documents[k]?.received) ? { had: true } : {}), offAt: input.today, off: 'self' })
   return {
     id: input.id,
     sentAt: input.today,
@@ -174,6 +176,8 @@ export interface ItemView {
   byDoc: boolean
   /** 받은 날이 확실하다 — 파일이 올라온 날이거나 사람이 [받았어요] 한 날(칸만 체크한 것은 고친 날이 섞여 확실하지 않다 · D-666) */
   sure: boolean
+  /** D-1131 고객께 더 부탁하지 않는다 — 내가 떼기로 했거나 이 서류 없이 진행 */
+  off?: 'self' | 'skip'
 }
 
 export function itemView(record: Pick<ClientOpsRecord, 'customDocuments' | 'documents'>, req: DocRequest, item: DocRequestItem): ItemView {
@@ -188,7 +192,8 @@ export function itemView(record: Pick<ClientOpsRecord, 'customDocuments' | 'docu
     return { item, got: true, gotAt: at || req.sentAt, keys, byDoc: true, sure: Boolean(record.documents[hit]?.uploadedAt) }
   }
   if (item.doneAt) return { item, got: true, gotAt: item.doneAt, keys, byDoc: false, sure: true }
-  return { item, got: false, gotAt: '', keys, byDoc: false, sure: false }
+  // D-1131 더 부탁하지 않기로 한 줄 — 받으면(위) 받은 것으로 센다
+  return { item, got: false, gotAt: '', keys, byDoc: false, sure: false, ...(item.offAt ? { off: item.off ?? ('skip' as const) } : {}) }
 }
 
 export interface RequestProgress {
@@ -213,16 +218,17 @@ const dayDiff = (from: string, to: string): number => {
 
 export function requestProgress(record: Pick<ClientOpsRecord, 'customDocuments' | 'documents'>, req: DocRequest, today: string): RequestProgress {
   const items = req.items.map((it) => itemView(record, req, it))
-  const got = items.filter((x) => x.got).length
+  const asked = items.filter((x) => !x.off)
+  const got = asked.filter((x) => x.got).length
   return {
     req,
     items,
-    total: items.length,
+    total: asked.length,
     got,
-    done: items.length > 0 && got === items.length,
+    done: items.length > 0 && got === asked.length,
     waitingDays: dayDiff(req.resentAt ?? req.dueOn ?? req.sentAt, today),
     due: !req.resentAt && req.dueOn && today <= req.dueOn ? req.dueOn : '',
-    pending: items.filter((x) => !x.got),
+    pending: asked.filter((x) => !x.got),
   }
 }
 
@@ -245,7 +251,8 @@ const sameName = (a: string, b: string): boolean => bare(a) !== '' && bare(a) ==
 export function awaitedNames(record: Partial<Pick<ClientOpsRecord, 'docRequests' | 'customDocuments' | 'documents'>>, names: readonly string[]): string[] {
   if (!record.docRequests?.length || !record.documents) return []
   const rec = { docRequests: record.docRequests, documents: record.documents, customDocuments: record.customDocuments ?? [] }
-  const waiting = openRequests(rec).flatMap((r) => requestProgress(rec, r, '').pending)
+  // D-1131 내가 떼기로 한 것도 — 그 서류를 다른 글에서 대표님께 다시 부탁하지 않는다
+  const waiting = openRequests(rec).flatMap((r) => requestProgress(rec, r, '').items.filter((v) => !v.got && v.off !== 'skip'))
   const asked = (n: string): boolean => {
     const keys = slotsFor(rec, n)
     return waiting.some((w) => sameName(w.item.label, n) || w.keys.some((k) => keys.includes(k)))
@@ -275,6 +282,8 @@ export function requestSummary(record: ClientOpsRecord, today: string): { got: n
   const ps = open.map((r) => requestProgress(record, r, today))
   const total = ps.reduce((s, p) => s + p.total, 0)
   const got = ps.reduce((s, p) => s + p.got, 0)
+  // D-1131 모두 내가 떼거나 안 받기로 한 요청 — '0/0 받음' 이라고 하지 않는다
+  if (!total) return null
   const waiting = ps.filter((p) => !p.done)
   const waitingDays = waiting.length ? Math.max(...waiting.map((p) => p.waitingDays)) : 0
   // 기다리는 요청이 모두 '주시기로 한 날' 전이면 가장 이른 날
@@ -361,6 +370,27 @@ export function withItemDone(record: ClientOpsRecord, id: string, label: string,
   }))
 }
 
+const askedCount = (r: DocRequest): number => r.items.filter((i) => !i.offAt).length
+
+/** D-1131 내가 떼기로 해 두고 아직 안 들어온 것 — 새로 부탁하는 글에서도 처음부터 뺀다 */
+export function selfTaken(record: ClientOpsRecord): string[] {
+  return [...new Set(openRequests(record).flatMap((r) => requestProgress(record, r, '').items.filter((v) => !v.got && v.off === 'self').map((v) => v.item.label)))]
+}
+
+/** D-1131 이 줄은 더 부탁하지 않는다 — 'self' 내가 직접 떼기로 · 'skip' 이 서류 없이 진행 · null 은 다시 부탁하기로 */
+export function withItemOff(record: ClientOpsRecord, id: string, label: string, off: 'self' | 'skip' | null, today: string): ClientOpsRecord {
+  return replace(record, id, (r) => ({
+    ...r,
+    items: r.items.map((it) => {
+      if (it.label !== label) return it
+      const { offAt: _at, off: _why, ...rest } = it
+      void _at
+      void _why
+      return off ? { ...rest, offAt: today, off } : rest
+    }),
+  }))
+}
+
 export function withRequestClosed(record: ClientOpsRecord, id: string, today: string): ClientOpsRecord {
   return replace(record, id, (r) => ({ ...r, closedAt: today }))
 }
@@ -380,7 +410,7 @@ export function withRequestDue(record: ClientOpsRecord, id: string, dueOn: strin
 
 /** D-669 활동 기록 한 줄 — 무엇을 부탁했나(두 가지까지 · 나머지는 수로) */
 export function requestSentText(req: Pick<DocRequest, 'items'>): string {
-  const names = req.items.map((i) => i.label)
+  const names = req.items.filter((i) => !i.offAt).map((i) => i.label)
   return `서류 요청 보냄 — ${names.slice(0, 2).join(' · ')}${names.length > 2 ? ` 외 ${names.length - 2}가지` : ''}`
 }
 
@@ -403,6 +433,8 @@ export function resendText(
   asked: DocRequest | readonly DocRequest[],
   today: string,
   origin?: string,
+  /** D-1131 세무사무소에 그대로 보낼 글 — 두 번째 부탁부터(여러 안내를 한 통으로 묶을 때는 빼고) */
+  office = true,
 ): string {
   const reqs = (Array.isArray(asked) ? asked : [asked]) as readonly DocRequest[]
   const once = new Set<string>()
@@ -430,6 +462,8 @@ export function resendText(
     body,
     // D-656 열린 올리기 링크가 있으면 주소 한 줄 — 서류함 [다시 요청] · 오늘 '보낼 안내' 가 같은 글
     ...uploadHintLines(record, today, origin),
+    // D-1131 부탁드렸는데 안 온 것이면 받는 길을 하나 더 — 대표님이 세무사무소에 그대로 전할 글
+    ...(office ? taxOfficeLines(record.companyName, pending.map((v) => sayName(v.item.label) || v.item.label)) : []),
     '',
     '사진이나 PDF로 보내 주셔도 됩니다. 감사합니다.',
   ].join('\n')
@@ -455,6 +489,8 @@ export async function recordRequestSent(opts: {
   commit: (next: ClientOpsRecord) => Promise<boolean>
   /** 할 일(업무 일기) 한 줄 만들기 */
   createTodo: (content: string, due: string) => Promise<{ id: string }>
+  /** D-1131 대표님께 부탁하지 않고 내가 떼기로 한 것(글에서는 이미 뺐다) */
+  self?: readonly string[]
 }): Promise<string | false> {
   // 할 일 한 줄은 예전 그대로(D-314 requestFollowUpText) — 줄이 없으면 요청이 아니다
   const follow = requestFollowUpText(opts.text)
@@ -477,7 +513,7 @@ export async function recordRequestSent(opts: {
   // D-512 무엇을 · 언제 부탁했는지 업체에 남긴다 — 서류가 들어오면 그 줄이 저절로 받음(서류함 · 고객 관리 · 오늘 할 일)
   // D-1016 업체 기록이 먼저 — 예전에는 할 일부터 만들어, 저장이 안 돼 다시 누르면 같은 할 일이 두 줄이 됐다
   const base = opts.current()
-  const req = newDocRequest(base, { id: opts.newId, title: opts.title, text: opts.text, today: opts.today, nowIso: opts.nowIso })
+  const req = newDocRequest(base, { id: opts.newId, title: opts.title, text: opts.text, today: opts.today, nowIso: opts.nowIso, self: opts.self })
   // D-669 업체 활동 기록에도 한 줄 — 부탁 → 받음 → 받았다고 알림이 한 목록에서 이어진다
   const kept = req ? await opts.commit(withActivity(withDocRequest(base, req), 'notice', requestSentText(req), null, opts.nowIso)) : false
   if (req && !kept) return false
@@ -486,11 +522,11 @@ export async function recordRequestSent(opts: {
     todo = await opts.createTodo(follow, opts.due)
   } catch (cause) {
     if (!req) throw cause
-    return `서류함에 '요청함' 으로 남겼어요(${req.items.length}가지) — 3일 뒤 확인할 할 일은 넣지 못했어요`
+    return `서류함에 '요청함' 으로 남겼어요(${askedCount(req)}가지) — 3일 뒤 확인할 할 일은 넣지 못했어요`
   }
   // 그 할 일이 받은 서류 수를 같이 보이게 잇는다(못 이어도 요청 · 할 일은 남아 있다)
   if (req) await opts.commit(replace(opts.current(), req.id, (r) => ({ ...r, todoId: todo.id }))).catch(() => false)
-  return `할 일에 넣었어요 · 기한 ${opts.due.slice(5).replace('-', '/')} — 오늘 · 일정에 떠요${kept ? ` · 서류함에 '요청함' 으로 남겼어요(${req?.items.length ?? 0}가지)` : ''}`
+  return `할 일에 넣었어요 · 기한 ${opts.due.slice(5).replace('-', '/')} — 오늘 · 일정에 떠요${kept ? ` · 서류함에 '요청함' 으로 남겼어요(${req ? askedCount(req) : 0}가지)` : ''}`
 }
 
 /** D-656 요청 문구의 줄 → 올리기 링크에 넣을 서류(서류함 칸이 있는 줄만 · 한 칸에 한 번). 칸이 없는 줄은 고객이 '그 밖의 서류' 로 올린다 */
@@ -531,7 +567,7 @@ export function sameOpenRequest(record: Pick<ClientOpsRecord, 'docRequests'> & P
     return have.length === want.length && have.every((l, i) => l === want[i])
   }
   const open = openRequests(record)
-  const whole = open.find((r) => same(r.items.map((i) => i.label)))
+  const whole = open.find((r) => same(r.items.filter((i) => !i.offAt).map((i) => i.label)))
   if (whole) return whole
   // D-1038 일부를 받은 뒤 남은 것만 다시 부탁하는 문구도 같은 요청이다
   const { documents, customDocuments } = record
@@ -562,6 +598,7 @@ export function normalizeDocRequests(value: unknown): { docRequests?: DocRequest
             where: str(x.where, 160),
             ...(x.had === true ? { had: true } : {}),
             ...(typeof x.doneAt === 'string' && DAY.test(x.doneAt) ? { doneAt: x.doneAt } : {}),
+            ...(typeof x.offAt === 'string' && DAY.test(x.offAt) ? { offAt: x.offAt, off: x.off === 'self' ? ('self' as const) : ('skip' as const) } : {}),
           }))
           .filter((x) => x.label)
       : []

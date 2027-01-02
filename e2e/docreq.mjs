@@ -19,6 +19,7 @@ import { chromium } from 'playwright'
 import { seedScript } from './seed.mjs'
 
 const BASE = process.argv[2] ?? 'http://localhost:4390'
+const SHOTS = process.argv[3] ?? ''
 let pass = 0
 let fail = 0
 const check = (n, c, d) => {
@@ -364,6 +365,83 @@ check('D12 JS 오류 0', errs.length === 0, errs.slice(0, 3))
   const kept = await p.evaluate(() => (JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((x) => x.id === 'cli_hansol')?.docRequests ?? []).length)
   check('P2 (D-532) 한 줄 [받았어요] 로 저장 → 새로 고쳐도 기록 13개 그대로', kept === 13, kept)
   check('P3 JS 오류 0', e5.length === 0, e5)
+  await c.close()
+}
+
+/* ---------------- D-1131 받는 길 바꾸기(사무소에 보낼 글 · 내가 뗄 서류 · 안 받아도 되는 서류) ---------------- */
+for (const [w, h] of [[1440, 900], [390, 844]]) {
+  const c = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, timezoneId: 'Asia/Seoul', ...(w < 500 ? { isMobile: true, hasTouch: true } : {}) })
+  const p = await c.newPage()
+  const e6 = []
+  p.on('pageerror', (e) => e6.push(String(e)))
+  const shot = async (n) => SHOTS && p.screenshot({ path: `${SHOTS}/${n}-${w}.png` })
+  await p.clock.install({ time: new Date('2027-01-06T10:00:00+09:00') })
+  await p.goto(BASE + '/', { waitUntil: 'domcontentloaded' })
+  await p.evaluate(seedScript())
+  await p.evaluate(() => {
+    const key = 'axmvp.v1.operations_clients'
+    const list = JSON.parse(localStorage.getItem(key) ?? '[]')
+    localStorage.setItem(key, JSON.stringify(list.map((x) => (x.id === 'cli_hansol' ? { ...x, documents: { customdoc_vat: { received: true, issuedAt: '2026-08-01' } }, customDocuments: [{ id: 'cv', key: 'customdoc_vat', label: '부가가치세 과세표준증명', validMonths: 3, sensitive: false }] } : x))))
+  })
+  const db = () => p.evaluate(() => ({ c: JSON.parse(localStorage.getItem('axmvp.v1.operations_clients')).find((x) => x.id === 'cli_hansol'), j: JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries')) }))
+  const over = () => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  await p.goto(DETAIL, { waitUntil: 'networkidle' })
+  await p.getByTestId('client-more').click()
+  await p.getByTestId('more-tab-send').click()
+  await p.getByTestId('more-doc-request').click()
+  const d = p.getByRole('dialog', { name: '서류 요청 문구' })
+  await d.waitFor()
+  const t = () => d.locator('textarea').inputValue()
+  const cnt = (x) => (x.match(/^\d+\.\s/gm) ?? []).length
+  const t0 = await t()
+  const corp = (t0.match(/^\d+\.\s+(법인[^\n]*등기[^\n]*)$/m) ?? [])[1] ?? ''
+  await shot('w1')
+  check(`W1 (${w}) 처음 부탁하는 글에는 사무소 글이 꺼진 채 · 법인 등기는 [내가 뗄게요]`, corp !== '' && !/보내실 글/.test(t0) && !(await d.getByTestId('doc-office').isChecked()) && (await d.getByTestId('doc-self').count()) === 1 && /상업등기법 제15조/.test(await d.getByTestId('doc-self').innerText()), { corp, t0: t0.slice(0, 300) })
+  await d.getByTestId('doc-self-take').click()
+  await d.getByTestId('doc-self-done').waitFor()
+  const t1 = await t()
+  check(`W2 (${w}) 누르면 글에서 빠지고 번호가 이어진다 · 내 할 일 한 줄`, cnt(t1) === cnt(t0) - 1 && !t1.includes('등기') && new RegExp(`^${cnt(t1)}\\. `, 'm').test(t1), t1.slice(0, 400))
+  await p.waitForTimeout(300)
+  check(`W2b (${w}) 내 할 일 — 떼기 · 오늘`, (await db()).j.filter((x) => /떼기 — 인터넷등기소/.test(x.content) && x.clientId === 'cli_hansol' && x.dueDate === '2027-01-06').length === 1)
+  await d.getByTestId('doc-office').check()
+  const t2 = await t()
+  await shot('w2')
+  check(`W3 (${w}) 켜면 세무사무소에 보내실 글이 끝인사 앞에 · 요청 줄 수는 그대로`, /\[세무사무소에 보내실 글\]\n안녕하세요, .*한솔테크.*입니다\. 아래 서류를 파일로 부탁드립니다\.\n· /.test(t2) && cnt(t2) === cnt(t1) && /감사합니다\.\s*$/.test(t2), t2)
+  check(`W3b (${w}) 창 넘침 0 · 단추 40px`, (await over()) <= 0 && (await d.locator('button:visible').evaluateAll((els) => els.filter((e) => e.getAttribute('aria-label') !== '닫기' || e.getBoundingClientRect().height < 800).every((e) => e.getBoundingClientRect().height >= 36))))
+  await d.getByTestId('message-followup').click()
+  await d.getByTestId('message-followup-done').waitFor()
+  check(`W4 (${w}) 보낸 뒤에는 글을 바꾸는 칸이 없다`, (await d.getByTestId('doc-path').count()) === 0)
+  await d.getByRole('button', { name: '닫기' }).last().click()
+  const row6 = p.getByTestId('doc-req-row').first()
+  await row6.waitFor()
+  await row6.getByTestId('doc-req-list-toggle').click()
+  const selfRow = row6.getByTestId('doc-req-item').filter({ hasText: '내가 떼기로 함' })
+  check(`W5 (${w}) 서류함 — 내가 떼기로 한 줄은 세지 않는다`, (await row6.getByTestId('doc-req-count').innerText()) === `0/${cnt(t1)} 받음` && (await selfRow.count()) === 1, await row6.innerText())
+  await row6.getByTestId('doc-req-item-skip').last().click()
+  await p.waitForTimeout(300)
+  check(`W6 (${w}) [안 받아도 돼요] → 하나 줄고 되돌릴 수 있다`, (await row6.getByTestId('doc-req-count').innerText()) === `0/${cnt(t1) - 1} 받음` && (await row6.getByTestId('doc-req-item').filter({ hasText: '안 받기로 함' }).count()) === 1)
+  await shot('w6')
+  await row6.getByTestId('doc-req-item').filter({ hasText: '안 받기로 함' }).getByTestId('doc-req-item-again').click()
+  await p.waitForTimeout(300)
+  check(`W6b (${w}) [다시 부탁하기] → 그대로`, (await row6.getByTestId('doc-req-count').innerText()) === `0/${cnt(t1)} 받음`)
+  await row6.getByTestId('doc-req-resend').click()
+  const d2 = p.getByRole('dialog', { name: '아직 안 온 서류 다시 요청' })
+  await d2.waitFor()
+  const t3 = await d2.locator('textarea').inputValue()
+  check(`W7 (${w}) 다시 부탁할 때는 사무소 글이 켜진 채 · 끌 수 있다`, /보내실 글/.test(t3) && !t3.includes('등기') && (await d2.getByTestId('doc-office').isChecked()), t3)
+  await d2.getByTestId('doc-office').uncheck()
+  check(`W7b (${w}) 끄면 빠진다`, !/보내실 글/.test(await d2.locator('textarea').inputValue()))
+  await d2.getByRole('button', { name: '닫기' }).last().click()
+  // 열흘 뒤 '보낼 안내' — 재촉 글에 사무소 글
+  await p.clock.setFixedTime(new Date('2027-01-16T10:00:00+09:00'))
+  await p.goto(BASE + '/ops/clients/cli_hansol?notices=1', { waitUntil: 'networkidle' })
+  await p.getByRole('button', { name: '문구 보기' }).first().click()
+  await p.waitForTimeout(300)
+  const letters = await p.evaluate(() => [...document.querySelectorAll('[role=dialog] textarea, [role=dialog] pre')].map((e) => e.value ?? e.textContent).join('\n'))
+  const body = await p.evaluate(() => document.body.innerText)
+  await shot('w8')
+  check(`W8a (${w}) 열흘 뒤 재촉 글 — 내가 떼기로 한 것은 없고 사무소에 보내실 글이 같이`, /보내실 글/.test(letters + body) && !/\d\.\s*법인등기/.test(letters + body), (letters || body).slice(0, 600))
+  check(`W8 (${w}) JS 오류 0 · 넘침 0`, e6.length === 0 && (await over()) <= 0, { e6, body: body.slice(0, 200) })
   await c.close()
 }
 

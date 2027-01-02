@@ -1266,6 +1266,9 @@ export interface DocRequestItem {
   had?: boolean
   /** 칸이 없는 줄을 사람이 [받았어요] 한 날 */
   doneAt?: string
+  /** D-1131 더 부탁하지 않기로 한 날 — 'self' 는 내가 직접 떼기로 · 'skip' 은 이 서류 없이 진행 */
+  offAt?: string
+  off?: 'self' | 'skip'
 }
 
 /** D-512 요청 문구를 보낸 한 번 — 업체 기록에 남아 서류함 · 고객 관리 · 오늘 할 일이 같이 본다 */

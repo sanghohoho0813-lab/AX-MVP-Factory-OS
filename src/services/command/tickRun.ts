@@ -175,6 +175,8 @@ export function docTargets(cmd: Pick<DocTick, 'spoken' | 'all'>, record: ClientO
     for (const v of p.items) {
       if (!cmd.all && !named(v.item.label, v.keys)) continue
       for (const k of v.keys) covered.add(k)
+      // D-1131 '다 받았어' 는 부탁해 둔 것만 — 내가 떼기로 했거나 안 받기로 한 것까지 받았다고 적지 않는다
+      if (cmd.all && v.off) continue
       if (v.got) {
         if (!cmd.all) already.push(v.item.label)
         continue
