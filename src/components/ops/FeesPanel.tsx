@@ -15,7 +15,7 @@ import { canSplit, withPartialFee } from '../../services/partialFee'
 import { useMoneyWords } from './useMoneyWords'
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, ChevronDown, Pencil, Plus, Repeat, Undo2 } from 'lucide-react'
+import { Check, ChevronDown, FileText, Pencil, Plus, Repeat, Undo2 } from 'lucide-react'
 import { withInvoice } from '../../services/taxInvoice'
 import { ClientInvoiceLine } from '../money/InvoiceLine'
 import { InvoiceDay } from '../money/InvoiceDay'
@@ -624,8 +624,10 @@ export function FeesPanel({
           </Button>
         )}
         {!empty && onBill && (
-          <Button onClick={onBill} data-testid="fees-bill" data-guide="fn-bill" title="고객 회사에 드릴 견적서 · 청구서 한 장">
-            견적서 · 청구서
+          // D-627 글자 수 한도 — PC 는 짧은 이름, 휴대폰은 그림만(이름은 [더보기] › 제안 · 돈 에 그대로)
+          <Button onClick={onBill} data-testid="fees-bill" data-guide="fn-bill" title="고객 회사에 드릴 견적서 · 청구서 한 장" aria-label="견적서 · 청구서">
+            <FileText aria-hidden="true" className="size-4 sm:hidden" />
+            <span className="hidden sm:inline">청구서</span>
           </Button>
         )}
       </div>

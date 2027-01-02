@@ -7350,8 +7350,9 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   const off = want.filter(([q, w]) => say(q) !== w || say(q, true) !== w).map(([q, w]) => `${q} → ${say(q)} · 고객 ${say(q, true)} (기대 ${w})`)
   check("D-1030 '이번 달 얼마 받았어 · 못 받은 돈 있어 · 밀린 돈 있어' 는 내 기록의 돈 한 장 · '내 계좌 등록' 은 받을 계좌 칸으로(구독 계정도 같게)", off.length === 0, off.join(' / '))
-  check("D-1030 '○○ 견적서 만들어 줘' = 제안서와 같은 창(구독 계정은 제안서 한 장 · 대표는 상품 · 제안) · '견적서 보내야 돼' 는 할 일 그대로",
-    say('한솔테크 견적서 만들어 줘', true) === 'open:/ops/clients/c3?offer=1' && say('한솔테크 견적서 만들어 줘') === 'open:/sales/proposal?client=c3' && say('한솔테크 견적서 보내야 돼', true) === 'todo',
+  // D-1124 견적서는 이제 제 종이가 있다 — 제안서 창이 아니라 견적서 창으로(제안서는 그대로)
+  check("D-1124 '○○ 견적서 만들어 줘' = 견적서 한 장(구독 계정도 같게) · '제안서 만들어 줘' 는 예전 그대로 · '견적서 보내야 돼' 는 할 일 그대로",
+    say('한솔테크 견적서 만들어 줘', true) === 'open:/ops/clients/c3?bill=quote' && say('한솔테크 견적서 만들어 줘') === 'open:/ops/clients/c3?bill=quote' && say('한솔테크 제안서 만들어 줘', true) === 'open:/ops/clients/c3?offer=1' && say('한솔테크 견적서 보내야 돼', true) === 'todo',
     [say('한솔테크 견적서 만들어 줘', true), say('한솔테크 견적서 만들어 줘'), say('한솔테크 견적서 보내야 돼', true)])
   const not = ['정책자금 얼마 받았어', '월급 얼마 받았어', '컨설팅비 얼마 받아', '못 받은 서류 있어', '고객 계좌번호 적어 줘', '한솔테크 계좌번호 적어 줘 123-456-78901', '계좌 등록하지 마']
   const wrong = not.filter((q) => /^money|^open:\/me/.test(say(q, true))).map((q) => `${q} → ${say(q, true)}`)
