@@ -404,11 +404,32 @@ export const timesAsked = (r: Pick<DocRequest, 'again' | 'resentAt'>): number =>
  */
 export const STUCK_TIMES = 4
 export const stuckKey = (r: Pick<DocRequest, 'id' | 'again' | 'resentAt'>): string => `doc:stuck:${r.id}@${timesAsked(r)}`
-export const isStuck = (record: Pick<ClientOpsRecord, 'decided'>, r: Pick<DocRequest, 'id' | 'again' | 'resentAt'>): boolean => timesAsked(r) >= STUCK_TIMES && !record.decided?.[stuckKey(r)]
+export const isStuck = (record: Pick<ClientOpsRecord, 'decided' | 'customDocuments' | 'documents'>, r: DocRequest): boolean =>
+  timesAsked(r) >= STUCK_TIMES &&
+  !record.decided?.[stuckKey(r)] &&
+  // 마지막으로 부탁드린 뒤에 하나라도 보내 주셨으면 안 오는 것이 아니다
+  !requestProgress(record, r, '').items.some((x) => x.got && !!x.gotAt && x.gotAt >= (r.resentAt ?? ''))
 
-export function withRequestResent(record: ClientOpsRecord, id: string, today: string): ClientOpsRecord {
-  // D-1133 몇 번째인지 — 같은 날 두 번 누른 것은 한 번
-  return replace(record, id, (r) => ({ ...r, resentAt: today, again: r.resentAt === today ? Math.max(1, timesAsked(r)) : timesAsked(r) + 1 }))
+/**
+ * 다시 부탁한 날을 적는다.
+ *  - 'again' 재촉 — 몇 번째인지 하나 더(같은 날 두 번 누른 것은 한 번)
+ *  - 'answered' '받았어요 · 남은 것은 …' — 답을 주신 분이라 처음부터 다시 센다
+ *  - 'keep' 계약 첫 안내 · 한 일 알리기처럼 다른 글에 한 줄 적은 것 — 횟수는 그대로
+ */
+export function withRequestResent(record: ClientOpsRecord, id: string, today: string, how: 'again' | 'answered' | 'keep' = 'again'): ClientOpsRecord {
+  return replace(record, id, (r) => ({ ...r, resentAt: today, again: how === 'answered' ? 0 : how === 'keep' ? timesAsked(r) : r.resentAt === today ? Math.max(1, timesAsked(r)) : timesAsked(r) + 1 }))
+}
+
+/** 되돌릴 때 쓸 그 전 값 — '2027-01-05|2' */
+export const resentTrace = (r: Pick<DocRequest, 'again' | 'resentAt'>): string => (r.resentAt ? `${r.resentAt}|${timesAsked(r)}` : '')
+/** resentTrace 로 적어 둔 값으로 되돌린다 — 횟수를 적기 전의 기록('2027-01-05')은 하나만 뺀다 */
+export function withResentBack(r: DocRequest, was: string): DocRequest {
+  const { resentAt: _at, again: _n, ...rest } = r
+  void _at
+  void _n
+  if (!was) return rest
+  const [day, n] = was.split('|')
+  return { ...rest, resentAt: day, again: n === undefined ? Math.max(0, timesAsked(r) - 1) : Number(n) || 0 }
 }
 
 /** D-1016 부탁해 둔 서류를 '언제까지 주시겠다' 고 새로 말씀하셨다 — 그날까지는 독촉하지 않는다(다시 부탁한 날보다 새 약속이 먼저) */
@@ -635,7 +656,7 @@ export function normalizeDocRequests(value: unknown): { docRequests?: DocRequest
       items,
       ...(typeof v.todoId === 'string' && v.todoId ? { todoId: v.todoId.slice(0, 80) } : {}),
       ...(typeof v.resentAt === 'string' && DAY.test(v.resentAt) ? { resentAt: v.resentAt } : {}),
-      ...(typeof v.again === 'number' && Number.isInteger(v.again) && v.again > 0 ? { again: Math.min(99, v.again) } : {}),
+      ...(typeof v.again === 'number' && Number.isInteger(v.again) && v.again >= 0 ? { again: Math.min(99, v.again) } : {}),
       ...(typeof v.closedAt === 'string' && DAY.test(v.closedAt) ? { closedAt: v.closedAt } : {}),
       ...(typeof v.dueOn === 'string' && DAY.test(v.dueOn) ? { dueOn: v.dueOn } : {}),
     })

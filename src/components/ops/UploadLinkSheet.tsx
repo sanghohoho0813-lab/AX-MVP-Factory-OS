@@ -17,7 +17,7 @@ import { useToast } from '../ui/toastContext'
 import { copyText } from '../../lib/copyText'
 import { allDocumentMetas } from '../../services/clientOpsDocuments'
 import { collectMissingDocuments } from '../../services/clientOpsMessages'
-import { docInHand, dueMd, linkDocGot, pendingDocKeys, requestLinesOf, requestProgress, sameOpenRequest } from '../../services/docRequests'
+import { docInHand, dueMd, linkDocGot, pendingDocKeys, requestLinesOf, requestProgress, sameOpenRequest, timesAsked } from '../../services/docRequests'
 import { documentFileUrl, normalizeClientOps, readClientNow } from '../../services/clientOpsService'
 import { withUploadSummary } from '../../services/docUploadLog'
 import type { PlacedUpload } from '../../services/uploadLinkAccept'
@@ -393,7 +393,6 @@ function ReadyView({
   const came = useMemo(() => new Set(state.files.map((f) => f.docKey).filter(Boolean)), [state.files])
   const need = useMemo(() => left.filter((d) => !came.has(d.key)), [left, came])
   const allGot = link.docs.length > 0 && left.length === 0
-  const message = uploadRequestText({ who: record, link: { ...link, docs: need } })
   /** 받을 서류를 골라 둔 링크만 '요청한 서류' 로 잇는다(그 밖의 서류만 받는 링크는 셀 줄이 없다) */
   const canMark = Boolean(onSent && need.length && !link.expired)
   /** D-665 이 문구로 이미 부탁해 둔 열린 요청 — 판을 다시 열어도(다음 날 · 다른 기기) 처음처럼 보이지 않게 */
@@ -403,6 +402,9 @@ function ReadyView({
     const req = sameOpenRequest(record, labels(link.docs)) ?? sameOpenRequest(record, labels(need))
     return req ? requestProgress(record, req, today) : null
   }, [record, link, need, today])
+  // 오늘 처음 보낸 글을 다시 여는 것은 두 번째가 아니다
+  const again = asked && asked.req.sentAt !== today ? timesAsked(asked.req) + (asked.req.resentAt === today ? 0 : 1) : 0
+  const message = uploadRequestText({ who: record, link: { ...link, docs: need }, again })
 
   /** D-1016 링크를 먼저 만들고 나중에 서류를 부탁했다 — 대표님 화면 · 문구에 그 서류가 없다 */
   const lacking = useMemo(() => {

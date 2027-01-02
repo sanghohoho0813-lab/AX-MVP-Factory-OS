@@ -966,6 +966,14 @@ try {
     const jr = sql(`select coalesce(string_agg(entry_type || ':' || content, ' | '), '') from public.ops_journal_entries where client_id='${id}'`)
     check("첫주5 저장 — 방문 약속 → '1차 미팅 예정' · 기록은 '첫 통화 — 했어요'(통화)", after.stage === 'm1sched' && /방문|미팅/.test(after.next) && /call:첫 통화 — 했어요/.test(jr) && !/연락드리기 — 했어요/.test(jr), { stage: after.stage, next: after.next, jr })
 
+    // D-1134 통화를 마치고 바로 드릴 글 — 잡은 날이 그대로 · 구독 고객 자기 이름으로
+    const letter = await T('met-letter-text').inputValue({ timeout: 8000 }).catch(() => '')
+    await shot('f3b-met-letter')
+    check('첫주5-2 저장하자마자 드릴 글 — 통화 감사 · 다음에 뵐 날 · 적은 말 0', letter.includes('통화로 말씀 나눠 주셔서 감사합니다') && /\[다음에 뵐 날\]/.test(letter) && /오후 2시/.test(letter) && letter.includes('강하람님') && !letter.includes('12명') && !letter.includes('미래AI랩'), letter)
+    await T('met-letter-later').click().catch(() => {})
+    await page.waitForTimeout(200)
+    check('첫주5-3 [나중에] 를 누르면 기록은 그대로', rec(id, `payload->'notices'`).includes('met:') === false)
+
     // 4. 업체 화면 · 미팅 준비
     await go(`/ops/clients/${id}`)
     await shot('f4-client')

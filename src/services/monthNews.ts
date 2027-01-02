@@ -22,7 +22,7 @@ import { localDateOf } from '../lib/appClock'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { documentsWithExpiry } from './clientOpsAlerts'
 import { addDaysLocal, splitNextTime } from './clientOpsNextAction'
-import { openRequests, requestProgress } from './docRequests'
+import { isStuck, openRequests, requestProgress } from './docRequests'
 import { APPT_DONE_KEY } from './apptDue'
 import { isCallAppt, isMeetingAppt, isPlainMeet } from './apptKind'
 import { buildClientSchedule } from './clientOpsSchedule'
@@ -482,7 +482,9 @@ export function buildMonthNews(
   // D-1133 이 회사에 곧 오는 신고일 — 일이 조용한 달에도 지난달과 같은 글이 되지 않게(모르는 회사는 없음 · 제안서에 이미 적은 날은 위의 줄이 말한다)
   if (!live)
     for (const d of careDates(record, addDaysLocal(today, 3), until))
-      if (!lines.some((l) => l.id.startsWith('promise:') && l.text.includes(d.name))) add(`year:${d.id}`, 'next', `${d.name} (${md(d.date)}까지) — ${d.id.startsWith('mid') ? '내실 것이 있는지 확인' : '신고에 쓸 자료 챙겨 두시기'}`)
+      // 안부 글로 며칠 전에 이미 말씀드린 날은 되풀이하지 않는다
+      if ((record.care?.said?.[`day:${d.id}`] ?? '') < addDaysLocal(today, -40) && !lines.some((l) => l.id.startsWith('promise:') && l.text.includes(d.name)))
+        add(`year:${d.id}`, 'next', `${d.name} (${md(d.date)}까지) — ${d.short}`, d.unsure ? { on: false, why: d.unsure } : {})
   // 확인서 · 인증서만 — 한 달짜리 납세증명서까지 넣으면 달마다 '새로 발급' 이 줄줄이 나간다
   for (const { meta, view } of documentsWithExpiry(record, today)) if (CERT_DOC.test(meta.label) && ahead(view.expiresOn)) add(`exp:${meta.key}`, 'next', `${plainDoc(meta.label)} 갱신 (유효기간 ${md(view.expiresOn)}까지)`, openDoc(plainDoc(meta.label)) ? {} : { on: false, why: '고객이 봐도 되는 서류면 켜세요' })
 
@@ -495,10 +497,13 @@ export function buildMonthNews(
   const asks = openRequests(record)
     .map((req) => {
       const p = requestProgress(record, req, today)
-      return { id: req.id, due: p.due, names: p.pending.map((x) => x.item.label) }
+      return { id: req.id, due: p.due, stuck: isStuck(record, req), names: p.pending.map((x) => x.item.label) }
     })
     .filter((a) => a.names.length)
-  const now = asks.filter((a) => !a.due)
+  // D-1133 네 번 넘게 부탁한 서류는 여기서도 저절로 또 부탁하지 않는다 — 확인할 것에서 어떻게 할지 정한다
+  const now = asks.filter((a) => !a.due && !a.stuck)
+  const stuck = asks.filter((a) => !a.due && a.stuck)
+  if (stuck.length) add('ask:stuck', 'ask', `보내 주실 서류 — ${nameList([...new Set(stuck.flatMap((a) => a.names))], 5)}`, { on: false, why: '여러 번 부탁한 서류예요 — 전화로 여쭤보셨으면 그대로 두고, 한 번 더 적으려면 켜세요', resend: stuck.map((a) => a.id) })
   if (now.length) add('ask:docs', 'ask', `보내 주실 서류 — ${nameList([...new Set(now.flatMap((a) => a.names))], 5)}`, { resend: now.map((a) => a.id) })
   for (const a of asks.filter((x) => x.due)) add(`ask:due:${a.id}`, 'ask', `${md(a.due)}까지 주시기로 하신 서류 — ${nameList([...new Set(a.names)], 5)}`)
   if (waiting.length) add('ask:reply', 'ask', `${waiting.slice(0, 3).map((w) => w.name).join(' · ')} — 여쭤본 내용 회신`, { told: replied })
@@ -525,7 +530,8 @@ export const NEWS_TITLE: Record<Exclude<NewsGroup, 'did'>, string> = { doing: '�
 export const newsTitle = (group: NewsGroup, ym: string, older = false): string => (group === 'did' ? (isNowNews(ym) ? '그동안 한 일' : older ? '지난 소식 뒤에 한 일' : `${monthWord(ym)}에 한 일`) : NEWS_TITLE[group])
 /** D-1133 지난달 글을 보낸 뒤 월말까지 한 일이 섞여 있나 — '8월에 한 일 · 마무리 (7/28)' 이라고 적지 않게 */
 export const newsOlder = (lines: readonly Pick<NewsLine, 'group' | 'text'>[], ym: string): boolean =>
-  !isNowNews(ym) && lines.some((l) => l.group === 'did' && [...l.text.matchAll(/(\d{1,2})\/\d{1,2}/g)].some((m) => Number(m[1]) !== Number(ym.slice(5, 7))))
+  // '결과 1/20 발표 예정' 은 앞날이다 — 지난달에 한 일(바로 앞 달의 날)이 있을 때만
+  !isNowNews(ym) && lines.some((l) => l.group === 'did' && [...l.text.replace(/결과 \d{1,2}\/\d{1,2} 발표 예정/g, '').matchAll(/(\d{1,2})\/\d{1,2}/g)].some((m) => Number(m[1]) === Number(addYm(ym, -1).slice(5, 7))))
 
 /** 켠 줄 → 묶음 */
 export function newsSections(lines: readonly Pick<NewsLine, 'group' | 'text'>[], ym: string): { group: NewsGroup; title: string; lines: string[] }[] {

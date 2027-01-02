@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarRange, Check, ChevronRight, Copy, FileText, RefreshCcw } from 'lucide-react'
 import { contractStageOf, type ClientOpsRecord } from '../../types/clientOps'
-import { careContactUntil, careLeftText, careMessage, careSayFor, careSnoozeUntil, withCareContactFor, withCareSnooze, type CareItem } from '../../services/clientCare'
+import { careAgainOn, careLeftText, careMessage, careSayFor, careSnoozeUntil, withCareContactFor, withCareSnooze, type CareItem } from '../../services/clientCare'
 import { renewSentOn, renewShort, savedRenew } from '../../services/renewOffer'
 import { editClient } from '../../services/clientOpsService'
 import type { SubsidyBook } from '../../services/subsidyIncome'
@@ -75,6 +75,7 @@ export function CareRow({
       <RefreshCcw aria-hidden="true" className="size-4" /> 재계약했어요
     </Button>
   )
+  const again = renewal ? careAgainOn(rec, it, today) : ''
   const contactedButton = (
     <Button
       size="sm"
@@ -83,8 +84,8 @@ export function CareRow({
       disabled={busy}
       onClick={() =>
         void save(
-          (r) => withCareContactFor(r, it, today),
-          renewal ? `${it.companyName} — 연락한 것으로 적었습니다. ${mdWord(careContactUntil(withCareContactFor(rec, it, today), it, today))}에 다시 보여 드려요` : `${it.companyName} — 오늘 연락한 것으로 적었습니다`,
+          (r) => withCareContactFor(r, it, today, undefined, subsidy.books.get(it.clientId)),
+          renewal ? `${it.companyName} — 연락한 것으로 적었습니다. ${again ? `${mdWord(again)}에 다시 보여 드려요` : '같은 일로는 더 띄우지 않아요'}` : `${it.companyName} — 오늘 연락한 것으로 적었습니다`,
         )
       }
     >

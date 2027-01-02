@@ -152,15 +152,18 @@ export function linkUntil(iso: string, now: Date = nowDate()): string {
 }
 
 /** 카톡으로 보낼 문구 — 받을 서류 · 기한 · 주소. 대표 회사 이름(OS) 없이 */
-export function uploadRequestText(input: { who?: WhoRecord; link: Pick<UploadLinkInfo, 'slug' | 'docs' | 'expiresAt'>; origin?: string }): string {
+export function uploadRequestText(input: { who?: WhoRecord; link: Pick<UploadLinkInfo, 'slug' | 'docs' | 'expiresAt'>; origin?: string; /** D-1133 이 서류를 벌써 부탁드렸나 — 두 번째부터는 같은 글로 시작하지 않는다 */ again?: number }): string {
   const who = customerWho(input.who ?? {})
   const until = linkUntil(input.link.expiresAt)
   const docs = input.link.docs.map((d, i) => `${i + 1}. ${sayName(d.label) || d.label}`)
   return [
     `안녕하세요, ${who}.`,
     '',
-    '아래 주소를 누르시면 휴대폰으로 바로 서류를 올리실 수 있어요(로그인 · 앱 설치 없음).',
-    '사진으로 찍어 올리셔도 괜찮습니다.',
+    ...((input.again ?? 0) >= 2
+      ? ['부탁드린 서류는 준비되는 것부터 하나씩 보내 주셔도 됩니다. 아래 주소를 누르시면 휴대폰으로 바로 올리실 수 있어요.', '찾기 어려우신 서류가 있으시면 말씀해 주세요. 어디서 떼는지 알려 드리겠습니다.']
+      : input.again
+        ? ['지난번에 부탁드린 서류는 아래 주소를 누르시면 휴대폰으로 바로 올리실 수 있어요(로그인 · 앱 설치 없음).', '사진으로 찍어 올리셔도 괜찮습니다.']
+        : ['아래 주소를 누르시면 휴대폰으로 바로 서류를 올리실 수 있어요(로그인 · 앱 설치 없음).', '사진으로 찍어 올리셔도 괜찮습니다.']),
     ...(docs.length ? ['', '올려 주실 서류', ...docs] : []),
     '',
     uploadUrl(input.link.slug, input.origin),

@@ -230,8 +230,10 @@ export function withDatedPromises(record: ClientOpsRecord, docs: readonly Promis
     if (moved.length) {
       const gone = new Set(moved.flatMap((d) => byDue.get(d) ?? []))
       // '받았는지 확인' 할 일은 나뉜 줄이 같이 쓴다 — 마지막 서류까지 받아야 끝난다
-      const { resentAt: _again, ...base } = r
-      void _again
+      // 새로 날을 말씀하셨으니 다시 부탁한 날 · 횟수는 처음부터
+      const { resentAt: _at, again: _n, ...base } = r
+      void _at
+      void _n
       next = {
         ...next,
         docRequests: (next.docRequests ?? []).flatMap((x) =>

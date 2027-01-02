@@ -159,6 +159,8 @@ MIRAE AI LAB OS × Customer Platform.
   사무소에 보낼 글은 다시 부탁할 때부터 붙고, 여러 안내를 한 통으로 묶는 조각(`piece`)에는 넣지 않는다.
   **같은 글을 두 번 보내지 않는다(D-1133)** — 안부에 담을 것은 `services/careSay.ts` 한 곳(그 회사에 지금 전할 것 하나 · 말한 것은 `care.said`), 몇 번째 연락인지는 `careTimes · docRequests timesAsked` 로 — 되풀이해 보내는 글을 새로 만들면 **두 번째 · 세 번째 글**도 같이 쓰고, 몇 번 뒤에는 글 대신 어떻게 할지 묻는다(`isStuck` — 네 번 부탁한 서류) ·
   신고일을 글에 적으면 `careDates` 로(결산월 · 부가세 여부를 모르는 회사에는 말하지 않는다 · 쓰는 사람이 세무사일 수도 있어 '신고를 맡으신 곳') · 고치면 `test:caresay`.
+  **만난 뒤 한 통(D-1134)** — 약속을 '했어요' 로 닫으면 드릴 글은 `services/metLetter.ts` 한 곳(창 `components/ops/MetLetterSheet` — `useApptResult` 안 · 안내 `met:<만난 날>` · 사흘까지) — 감사 인사 + 그 만남에서 보내 주시기로 한 서류 + 다음에 뵐 날만(금액 · 반응 · 적은 말 0) ·
+  같은 날 다른 글과 겹치면 이 글이 대신한다(내일 약속 안내 · 다시 부탁할 서류) · 서류를 다시 부탁한 횟수(`withRequestResent`)는 재촉만 센다 — '받았어요' 는 처음부터, 다른 글에 한 줄 적은 것은 그대로 · 고객 글에 부가세를 말하려면 `careDates`(안 낼 수 있는 업종은 신고한 자취가 있을 때만) · 고치면 `test:metletter` · `test:caresay`.
   **1주일치 글의 주제(D-1132)** — 구독 고객 · 팀장은 내 고객이 물은 것 · 내 분야에서(`services/marketing/weekTopics.ts autoWeekTopics` · 아는 것이 없으면 예전 고정 주제) · 대표 계정은 예전 차례 그대로 · 직접 고른 주제는 그 주에만(`RadarPrefs.weekPick`) · AI 를 고르지 않은 계정의 주제를 시장의 다른 주제와 묶지 않는다 · 저절로 쓰기 시작하는 곳의 올해 소식은 그 분야 것만(`newsTopics(…, true)`).
   **견적서 · 청구서(D-1124)** — 종이의 숫자 · 글은 `services/billPaper.ts` 한 곳(그림 · 인쇄 · 카톡 글이 같이 읽는다 · 창 `components/ops/BillSheet` · `?bill=quote|bill`), 그림 만들기는 `lib/svgPng.ts`(이 기기에서만) — 한 번 내는 돈과 매달 · 해마다 내는 돈의 합계를 섞지 않는다 · 비운 금액은 '협의' · 며칠 지났는지 · 메모는 종이에 없다 ·
   세금계산서라고 부르지 않는다 · 견적서를 뽑으면 제안서와 같은 반응 확인 할 일(`OFFER_FOLLOW_KEY`) · 청구서 [보냈어요] 는 그 돈의 입금 안내를 보낸 것으로(`billSent.ts billNotices` → `markEachSent`) · 돈 이름을 종이에 실을 때는 `feeSayName`.
@@ -577,6 +579,7 @@ npm run qa:yeardocs -- http://localhost:4390      # 지난해 서류 부탁(D-10
 npm run qa:doctransfer                           # 잘못 온 서류를 맞는 업체로(D-1083 · 클라우드 흉내 — 이름이 다른 서류 · 옮기기 · 끊겨도 두 벌 · 잃어버림 0 · 그 서류가 넣은 숫자 정리 · 되돌리기)
 npm run qa:reread                                # 업체 · 일기를 다시 다 받지 않는지(D-1085 · 클라우드 흉내 — 고친 줄만 · 다른 기기에서 지운 줄 · 작업공간 바꾸기 · 받은 바이트)
 npm run qa:tidy -- http://localhost:4390          # 오래 쓴 분의 '오늘'(D-1086 — 한 달 넘게 밀린 것 한 줄 → 골라서 끝내기 · 오늘로 · 되돌리기 · 반응 확인 할 일은 빼고 · 긴 목록 앞부분 · 390/1440)
+npm run qa:metletter -- http://localhost:4390     # 만난 뒤 한 통(D-1134 — 약속 결과 [했어요] 저장 → 바로 드릴 글(감사 · 서류 언제까지 · 다음에 뵐 날) → 고쳐 복사 · 문자로 열기 → [보냈어요] · 되돌리기 · [나중에] 면 '보낼 안내' 에 사흘 · 옮김 · 취소 · 세무사 미팅에는 0 · 저장 실패 · 세 번 미루면 저절로 안 뜸 · 말로 · 390/1440)
 npm run qa:caresay -- http://localhost:4390       # 같은 글을 두 번 보내지 않는다(D-1133 — 오늘 안부 줄 '이번 글에는 — …' → 복사 → [연락했어요] → 한 달 뒤 다른 이야기 · 재계약 둘째 · 셋째 글 · 네 번 부탁한 서류는 확인할 것에서 '계속 기다릴까요?' → [안 받기로] · [더 기다릴게요] · 390/1440)
 npm run qa:card · qa:partleft · qa:go · qa:greet · qa:taxpack · qa:postleads · qa:secondmonth · qa:refund · qa:fix · qa:steps · qa:gate · qa:progress · qa:review -- http://localhost:4390   # D-1037 명함 · D-1039 일부 받은 돈 · D-1043 약속 나서기 · D-1044 인사 · D-1046 세무사 자료 · D-1047 글마다 신청 주소 · D-1048 두 번째 달 · D-1050 돌려준 돈 · D-1051 바로잡기 · D-1052 업무 순서 · D-1053 처음 받는 양 · D-1054 진행 상황 · D-1058 후기(하나씩 돌린다)
 npm run qa:firstweek                             # 구독 고객 첫 주(D-1014 ~ D-1016 · 진짜 DB · qa:custwalk 의 한 묶음만 — 상담 신청에 남긴 말 → 오늘 '첫 인사' · 문구 · 업체 화면 · 미팅 준비 → 통화에서 잡은 방문 '1차 미팅 예정' 으로 · 말로 넣은 미팅 → 다음 약속 → 미팅 기록 [메모 정리하기] → 다음 약속 · 요청한 서류(언제까지) · 회사 숫자 한 번에 → 받은 안내 · 390) — 문장 읽기 표는 test:all 의 test:talkappt · test:firstcall · pg_ctlcluster 16 main start 먼저

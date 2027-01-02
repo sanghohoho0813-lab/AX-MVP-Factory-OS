@@ -58,6 +58,7 @@ import { isRetryable, rejectReasonText, retryHits } from './grants/grantRetry'
 import { applyAsks, withApplyAnswer, type ApplyAnswer } from './grants/applyFollow'
 import { customerWho } from './customerWho'
 import { keepAsks, keepCoversDoc } from './keepRights'
+import { waitingUploads } from './uploadWaiting'
 import { isStuck, openRequests, requestProgress, stuckKey, timesAsked, withItemOff } from './docRequests'
 import { askFactsText, factsWaiting } from './askFacts'
 import { expertCall, handedAsks, withHandedAsked } from './handed'
@@ -189,7 +190,7 @@ export type DecisionTouch = ReadonlyMap<string, ContactTouch> | null
 export function buildDecisions(record: ClientOpsRecord, today: string, notices: readonly GrantNotice[], usable: (key: string) => boolean = () => true, touch: DecisionTouch = null): Decision[] {
   // D-1107 일을 마친 고객에게도 채용 계획 안내는 나간다 — 그래서 그 물음만은 여기서도 묻는다(떠난 곳은 planAsks 가 뺀다)
   const closed = contractStageOf(record.status) === 'closed'
-  if (record.archivedAt !== null || (closed && !planAsks(record, today).length && !keepAsks(record, today).length && !handedAsks(record, today).length)) return []
+  if (record.archivedAt !== null || (closed && !planAsks(record, today).length && !keepAsks(record, today).length && !handedAsks(record, today).length && !openRequests(record).some((r) => isStuck(record, r)))) return []
   const answered = record.decided ?? {}
   const out: Decision[] = []
   const base = { clientId: record.id, clientName: record.companyName }
@@ -726,7 +727,8 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   // 5h) D-1133 네 번 부탁해도 안 온 서류 — 같은 글을 또 보내는 대신 어떻게 할지
   for (const req of openRequests(record).filter((r) => isStuck(record, r)).slice(0, 2)) {
     const p = requestProgress(record, req, today)
-    if (!p.pending.length) continue
+    // 올리신 서류를 우리가 아직 안 넣었거나 · 주시기로 한 날이 남았거나 · 부탁드린 지 사흘이 안 됐으면 아직 묻지 않는다
+    if (!p.pending.length || p.due || p.waitingDays < 3 || waitingUploads(record.id) > 0) continue
     const names = p.pending.map((x) => x.item.label)
     push({
       id: stuckKey(req),
@@ -943,7 +945,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     }
   }
 
-  return (closed ? out.filter((d) => d.kind === 'hire' || d.kind === 'handed' || d.effect.type === 'keep') : out).sort((a, b) => a.rank - b.rank)
+  return (closed ? out.filter((d) => d.kind === 'hire' || d.kind === 'handed' || d.effect.type === 'keep' || d.effect.type === 'doc-stuck') : out).sort((a, b) => a.rank - b.rank)
 }
 
 /** D-303: 주주 관계 고르기(대표 본인 · 가족 · 임원 · 법인) — '관계 없음' 은 [아니에요] */

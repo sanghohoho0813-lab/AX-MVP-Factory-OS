@@ -275,6 +275,8 @@ export function seedScript() {
     localStorage.setItem('axmvp.fold.all', 'open');
     // D-552 모듈 첫 화면 = 대화창 — 예전 화면을 보는 시험들은 '바로 화면' 으로(대화창 자체는 qa:modchat 이 본다)
     localStorage.setItem('axmvp.chatfirst.v1', JSON.stringify({ all: 'direct' }));
+    // 만난 뒤 드릴 글 창은 저절로 안 뜨게(그 창은 qa:metletter 가 본다)
+    localStorage.setItem('axmvp.metLetter.later', '3');
   `
 }
 

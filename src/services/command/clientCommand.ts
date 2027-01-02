@@ -78,6 +78,8 @@ const TEXT_FREE = /(감사|축하|사과|거절|견적|제안서|소개|홍보|�
 /** 말한 낱말 → 안내 종류(보낼 문구 D-773 · 말로 [보냈어요] D-797 이 같이 쓴다) */
 export const TEXT_KINDS: readonly [NoticeKind[], RegExp, string][] = [
   [['apply'], /신청\s*(?:하는\s*)?(?:날|일)\s*(?:안내|알림|문자|문구|카톡)|접수일?\s*(?:안내|문자|문구|카톡)/, '신청하는 날 안내'],
+  // D-1134 '○○ 만난 뒤 글 줘 · 미팅 후 문자' — '미팅 안내' 보다 먼저
+  [['met'], /(?:만난|미팅|방문|상담|통화)\s*(?:한\s*)?(?:뒤|후|다음)에?\s*(?:보낼\s*)?(?:글|문자|문구|인사|카톡)/, '만난 뒤 인사'],
   [['meet'], /약속|미팅|방문|상담\s*(?:일정|안내)|일정\s*안내/, '약속 안내'],
   [['docs', 'got'], /서류/, '서류'],
   [['fee'], /입금|잔금|계약금|성공\s*보수|수금|미수|청구|돈/, '입금 안내'],
@@ -187,7 +189,7 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   // D-943 '○○ 뭐 받아야 돼 · ○○ 받을 거 뭐야 · 받을 거 있어' — 그 업체에서 받을 것(덜 받은 서류 · 받을 돈) 두 줄 · 서류 · 돈 · 모듈을 말한 것은 아래 그 칸이 · 조언('뭐 받으면 좋을까')은 대화로
   if (/(?:(?:뭐|뭘)\s*(?:더\s*)?받아야|받을\s*(?:거|것|게)\s*(?:이|가|은|는)?\s*(?:뭐|있|남))/.test(t) && !/좋/.test(t) && !TALKY.test(t) && !/(메모|기록해|일정에|할\s*일|서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|돈|잔금|계약금)/.test(t) && !intentsOf(t).length) return { kind: 'info', clientId, fields: ['docs', 'money'], heard: `${name} 받을 것` }
   // D-773 보낼 문구 — 정해진 안내(약속 · 서류 · 입금 · 첫 인사)나 '보낼 문구' 를 달라는 말만(새로 써야 하는 글은 AI 가)
-  if (TEXT_WORD.test(t) && TEXT_DO.test(t) && !TEXT_FREE.test(t) && !/메모|기록해|일정에|할\s*일/.test(t)) {
+  if ((TEXT_WORD.test(t) || /(?:뒤|후)에?\s*보낼\s*글/.test(t)) && TEXT_DO.test(t) && !TEXT_FREE.test(t) && !/메모|기록해|일정에|할\s*일/.test(t)) {
     const hit = TEXT_KINDS.filter(([, re]) => re.test(t))
     if (hit.length || /보낼|보내|안내/.test(t)) return { kind: 'text', clientId, kinds: [...new Set(hit.flatMap(([k]) => k))], heard: `${name} ${hit.length ? hit.map(([, , w]) => w).join(' · ') : '보낼'} 문구` }
   }

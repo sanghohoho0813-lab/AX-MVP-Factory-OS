@@ -18,10 +18,13 @@ import { splitNextTime } from '../../services/clientOpsNextAction'
 import { lastMissId } from '../../services/missed'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { ApptInput, ApptOutcome, ApptRef } from '../../services/apptResult'
+import type { OutboundNotice } from '../../services/outbound'
+import { metLaterQuiet } from './metLater'
 
 const LEFT_TEXT = "약속은 되돌렸어요 — 업무 일기의 '했어요' 줄은 남아 있어요. 필요 없으면 업무 일기에서 지워 주세요"
 
 const ApptResultSheet = lazy(() => import('./ApptResultSheet').then((m) => ({ default: m.ApptResultSheet })))
+const MetLetterSheet = lazy(() => import('./MetLetterSheet').then((m) => ({ default: m.MetLetterSheet })))
 
 /**
  * 닫았다 다시 열어도 적던 말이 남게(약속이 바뀌면 새로).
@@ -85,6 +88,19 @@ export function useApptResult(o: {
   const sender = useSenderLine()
   const [target, setTarget] = useState<{ record: ClientOpsRecord; seen: ApptRef; outcome: ApptOutcome | null; to?: { date?: string; time?: string }; why?: string } | null>(null)
 
+  // D-1134 저장한 뒤 바로 드릴 글 — 낼 것이 없거나(다른 분과의 약속) 세 번 이어서 미룬 분께는 띄우지 않는다
+  const [letter, setLetter] = useState<{ record: ClientOpsRecord; notice: OutboundNotice } | null>(null)
+  const offerLetter = async (record: ClientOpsRecord) => {
+    if (metLaterQuiet()) return
+    try {
+      const { metNotice } = await import('../../services/outbound')
+      const notice = metNotice(record, today, sender)
+      if (notice) setLetter({ record, notice })
+    } catch {
+      // 글을 못 만들어도 결과는 저장됐다 — '보낼 안내' 에서 볼 수 있다
+    }
+  }
+
   const open = useCallback(
     (clientId: string, opts?: { outcome?: ApptOutcome; to?: { date?: string; time?: string } }) => {
       if (!enabled) {
@@ -129,6 +145,7 @@ export function useApptResult(o: {
       if (input.outcome === 'done') onJournal?.()
       const undo = async () => {
         const back = await res.undo()
+        setLetter(null)
         onClientSaved(back.record)
         onJournal?.()
         return back.journalLeft
@@ -147,6 +164,7 @@ export function useApptResult(o: {
           )
         },
       })
+      if (input.outcome === 'done') void offerLetter(res.record)
       return true
     } catch (cause) {
       showToast(errorText(cause, '결과를 저장하지 못했어요 — 적은 말은 그대로예요. 다시 눌러 주세요'))
@@ -181,6 +199,10 @@ export function useApptResult(o: {
         }}
         onClose={() => setTarget(null)}
       />
+    </Suspense>
+  ) : letter ? (
+    <Suspense fallback={null}>
+      <MetLetterSheet record={letter.record} notice={letter.notice} workspaceId={workspaceId} me={userId ?? ''} today={today} onSaved={onClientSaved} onClose={() => setLetter(null)} />
     </Suspense>
   ) : null
 

@@ -949,7 +949,7 @@ function Jt(e) {
 			items: i,
 			...typeof e.todoId == "string" && e.todoId ? { todoId: e.todoId.slice(0, 80) } : {},
 			...typeof e.resentAt == "string" && qt.test(e.resentAt) ? { resentAt: e.resentAt } : {},
-			...typeof e.again == "number" && Number.isInteger(e.again) && e.again > 0 ? { again: Math.min(99, e.again) } : {},
+			...typeof e.again == "number" && Number.isInteger(e.again) && e.again >= 0 ? { again: Math.min(99, e.again) } : {},
 			...typeof e.closedAt == "string" && qt.test(e.closedAt) ? { closedAt: e.closedAt } : {},
 			...typeof e.dueOn == "string" && qt.test(e.dueOn) ? { dueOn: e.dueOn } : {}
 		});
@@ -978,7 +978,7 @@ function Zt(e) {
 function Qt(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) return {};
 	let t = {};
-	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff|officer|keep|facts|late):[^\s]{1,120}$/.test(n) || typeof r != "string" || !Yt.test(r) || (t[n] = r);
+	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff|officer|keep|facts|late|met):[^\s]{1,120}$/.test(n) || typeof r != "string" || !Yt.test(r) || (t[n] = r);
 	return Object.keys(t).length ? { notices: t } : {};
 }
 //#endregion

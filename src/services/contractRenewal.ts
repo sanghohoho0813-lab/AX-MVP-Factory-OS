@@ -144,7 +144,8 @@ export function withRenewal(record: ClientOpsRecord, newEnd: string, today: stri
   const next: ClientOpsRecord = {
     ...record,
     contract: { ...record.contract, endsAt: newEnd, termFrom },
-    care: { lastContactAt: today },
+    // D-1133 이미 말씀드린 것은 그대로 — 지우면 지난달 안부와 같은 글이 또 나간다
+    care: { lastContactAt: today, ...(record.care?.said ? { said: record.care.said } : {}) },
   }
   return withActivity(next, 'contract', `재계약 — ${termFrom} ~ ${newEnd}`, null, at)
 }

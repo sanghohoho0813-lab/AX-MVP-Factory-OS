@@ -227,6 +227,10 @@ const ASKED_OK = new Set(['고용지원금', '정책자금', '연구소', '벤�
 
 const yes = (record: ClientOpsRecord, list: readonly [QuestionKey, string][]): string[] => list.filter(([q]) => scenarioAnswer(record, q) === 'yes').map(([, label]) => label)
 
+/** D-1134 그날부터 들은 계획 가운데 고객 글에 써도 되는 것('청년 채용 · 설비 투자') */
+export const plansSaid = (record: ClientOpsRecord, since: string): string[] =>
+  PLAIN.filter(([q]) => scenarioAnswer(record, q) === 'yes' && dayOf(record.decided?.[`scn.${q}`]?.at) >= since).map(([, label]) => label)
+
 function saidOf(record: ClientOpsRecord): { screen: string; plan: string; asked: string } {
   const plans = yes(record, PLAIN)
   const left = leftWords(record)

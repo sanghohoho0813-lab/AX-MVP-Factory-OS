@@ -29,7 +29,7 @@ import { APPT_DONE_KEY, minutesNow } from './apptDue'
 import { meetClock } from './notify/notifyPlan'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
 import { leftAs, withoutLeft } from './leftClient'
-import { isStuck, openRequests, requestProgress, resendText, timesAsked, todoStillWaiting, withRequestClosed, withRequestResent } from './docRequests'
+import { isStuck, openRequests, requestProgress, resendText, resentTrace, todoStillWaiting, withRequestClosed, withRequestResent, withResentBack } from './docRequests'
 import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
@@ -47,7 +47,7 @@ import type { JournalEntry } from '../types/bridge'
 import { startSentOn } from './contractStart'
 import { typedPlaceOf } from './apptKind'
 import { feeFamily, feeSayName, feeToldOn, lastPartPaid } from './feeParts'
-import { lateFeeAsk, wonShortText } from './feeAsk'
+import { feeNudge, lateFeeAsk, wonShortText } from './feeAsk'
 import { startBody, startParts } from './startNotice'
 import { waitingUploads } from './uploadWaiting'
 import { FUND_ORG, fundDayWindow, fundSayName } from './fundDay'
@@ -58,10 +58,11 @@ import { officerLetter } from './officerLetter'
 import { keepLetter } from './keepRights'
 import { staffLetter, staffWaited } from './staffSteps'
 import { lateLetter } from './workPromise'
+import { MET_DAYS, lastMet, metLetter, promisedAt } from './metLetter'
 import { josa } from '../lib/josa'
 import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS } from './noticeShape'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply' | 'fin' | 'renew' | 'hire' | 'staff' | 'officer' | 'keep' | 'facts' | 'late'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review' | 'apply' | 'fin' | 'renew' | 'hire' | 'staff' | 'officer' | 'keep' | 'facts' | 'late' | 'met'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -88,6 +89,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   keep: '인증 · 특허 이어 가기',
   facts: '회사 정보 여쭙기',
   late: '일정이 늦어질 때',
+  met: '만난 뒤 인사',
 }
 
 export interface OutboundNotice {
@@ -412,14 +414,17 @@ function askedFrom(record: ClientOpsRecord, req: NonNullable<ClientOpsRecord['do
 function docsNotices(record: ClientOpsRecord, today: string, sender: string, skip: ReadonlySet<string>): OutboundNotice[] {
   // D-1073 이미 올리셨는데 우리가 아직 칸에 안 넣었다 — '도착하지 않아 다시 부탁' 이라고 보내지 않는다(오늘 '받은 서류' 줄이 먼저)
   if (waitingUploads(record.id) > 0) return []
+  // D-1134 만난 뒤 인사를 드린 지 사흘 안이면 재촉하지 않는다(그 글에서 서류를 말씀드렸다)
+  if (metSentWithin(record, today, DOCS_NUDGE_DAYS)) return []
   // D-666 '받았어요' 안내가 남은 서류를 같이 부탁한다 — 같은 요청을 두 줄로 띄우지 않는다
-  const waiting = openRequests(record)
-    // D-1133 네 번 부탁해도 안 온 것은 확인할 것에서 어떻게 할지 정한 뒤에
-    .filter((req) => !skip.has(req.id) && !isStuck(record, req))
+  const open = openRequests(record)
+    .filter((req) => !skip.has(req.id))
     .map((req) => ({ req, p: requestProgress(record, req, today), first: askedFrom(record, req) }))
     .filter((x) => x.p.pending.length > 0)
   // D-1103 다른 요청을 다시 부탁드린 지 사흘 안이거나 오늘 새로 부탁드렸으면 또 재촉하지 않는다 — 며칠 뒤 한 통으로
-  if (waiting.some((x) => (x.req.resentAt ? daysBetween(x.req.resentAt, today) < DOCS_NUDGE_DAYS : x.req.sentAt === today))) return []
+  if (open.some((x) => (x.req.resentAt ? daysBetween(x.req.resentAt, today) < DOCS_NUDGE_DAYS : x.req.sentAt === today))) return []
+  // D-1133 네 번 부탁해도 안 온 것은 확인할 것에서 어떻게 할지 정한 뒤에(쉬는 날은 위에서 같이 셌다)
+  const waiting = open.filter((x) => !isStuck(record, x.req))
   const restOf = (x: (typeof waiting)[number]) => (x.req.resentAt ? nudgeRest(DOCS_NUDGE_DAYS, x.first, x.req.resentAt, DOCS_REST_MAX) : DOCS_NUDGE_DAYS)
   const ripe = waiting.filter((x) => x.p.waitingDays >= restOf(x))
   if (!ripe.length) return []
@@ -488,10 +493,13 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
         ? `말씀드린 조건(${sayTerms(fee.conditionText)})이 되어`
         : '말씀드린 조건이 되어'
   const again = !!sentAt
+  const times = feeTimes(record, id, again)
   const title = again ? `${label}${money} · 청구한 지 ${daysBetween(sentAt as string, today)}일 · 입금 전` : `${label}${money} · 청구할 때`
   const thanks = got ? `${friendlyDate(got.on)} 보내 주신 ${wonShortText(got.amount)}은 잘 확인했습니다. ` : ''
   const ask = got && again
     ? `${thanks}${label}${money} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
+    : times >= 2
+    ? `말씀드린 ${label}${money} 건으로 연락드립니다. ${feeNudge(times)}`
     : again
     ? `${friendlyDate(sentAt as string)} 청구드린 ${label}${money} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
     : `${thanks}${why} ${label}${money} 청구드립니다. 편하실 때 입금 부탁드립니다. 이미 보내셨다면 이 메시지는 넘기셔도 됩니다.`
@@ -515,12 +523,16 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
       ready,
       again,
       long: again && longAsked(FEE_QUIET_DAYS, metAt, sentAt, today),
+      times,
     },
   }
 }
 
+/** D-1133 이 돈을 몇 번 안내했나 — 활동 기록의 [보냈어요] 로 센다(되돌린 것은 없다). 기록이 밀려 나갔어도 보낸 날이 있으면 한 번 */
+const feeTimes = (record: ClientOpsRecord, id: string, told: boolean, after = ''): number => (told ? Math.max(1, record.activity.filter((a) => a.sent && a.sent.on > after && a.sent.notices?.some(([k]) => k === id)).length) : 0)
+
 /** D-1033 받을 돈 안내 하나 — 같은 업체에 둘이 넘으면 한 통으로 묶을 때 쓸 조각을 같이 들고 다닌다(화면 · 저장에는 안 나간다) */
-type FeeNotice = OutboundNotice & { part: { /** '잔금 200만원' */ name: string; amount: number | null; /** 고객 글의 한 줄 */ say: string; /** 우리 화면의 때 — '예정일 3일 지남' */ when: string; /** D-1103 이 돈만으로도 오늘 보낼 때인가(아니면 다른 돈이 나갈 때 같이) */ ready: boolean; /** 이미 한 번 말씀드린 돈 */ again: boolean; /** 여러 번 말씀드렸다 — 전화를 권한다 */ long: boolean } }
+type FeeNotice = OutboundNotice & { part: { /** '잔금 200만원' */ name: string; amount: number | null; /** 고객 글의 한 줄 */ say: string; /** 우리 화면의 때 — '예정일 3일 지남' */ when: string; /** D-1103 이 돈만으로도 오늘 보낼 때인가(아니면 다른 돈이 나갈 때 같이) */ ready: boolean; /** 이미 한 번 말씀드린 돈 */ again: boolean; /** 여러 번 말씀드렸다 — 전화를 권한다 */ long: boolean; /** D-1133 몇 번 말씀드렸나 */ times: number } }
 
 /** 묶은 글에서는 어느 일의 돈인지도 — '맡겨 주신 일' 이 두 줄이면 고객이 가르지 못한다(이름에 이미 있으면 그대로) */
 function partWhy(fee: ClientOpsRecord['fees'][number], label: string, why: string): string {
@@ -554,17 +566,27 @@ function oneFeeLetter(record: ClientOpsRecord, list: readonly FeeNotice[], sende
   const ids = sorted.flatMap((n) => (n.mark.type === 'notice' ? [n.mark.id] : []))
   const total = sorted.every((n) => n.part.amount !== null) ? sorted.reduce((sum, n) => sum + (n.part.amount ?? 0), 0) : null
   const claims = sorted.every((n) => n.kindWord)
+  // D-1133 모두 이미 말씀드린 돈이면 처음 글을 되풀이하지 않는다 · 새로 부탁드릴 돈이 섞이면 처음 글에 한마디만
+  const least = Math.min(...sorted.map((n) => n.part.times))
+  const most = Math.max(...sorted.map((n) => n.part.times))
+  const open =
+    least >= 1
+      ? `${['지난번에 안내드린 입금 건으로 다시 연락드립니다.', '말씀드린 입금 건으로 다시 여쭙니다.', '전에 안내드린 입금 건으로 연락드립니다.'][(least - 1) % 3]} 모두 ${sorted.length}건입니다.`
+      : most >= 1
+        ? `지난번에 안내드린 것과 이번에 부탁드릴 것을 함께 안내드립니다. 모두 ${sorted.length}건입니다.`
+        : `입금 부탁드릴 것이 ${sorted.length}건 있어 한 번에 안내드립니다.`
+  const close = least >= 2 ? feeNudge(least) : least === 1 ? '사정이 있으시면 언제쯤 가능하실지만 알려 주셔도 괜찮습니다. 이미 보내셨다면 바로 확인하겠습니다.' : '혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.'
   return [
     {
       ...plain(first),
       title: `받을 돈 ${sorted.length}건${total ? ` ${wonShortText(total)}` : ''} · ${first.part.when}`,
       text: [
         greet(record, sender),
-        `입금 부탁드릴 것이 ${sorted.length}건 있어 한 번에 안내드립니다.`,
+        open,
         ...sorted.map((n) => `- ${n.part.name}: ${n.part.say}`),
         ...(total ? [`모두 ${wonShortText(total)}입니다.`] : []),
         ...accountLine(bank),
-        '혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.',
+        close,
         '감사합니다.',
       ].join('\n'),
       piece: piece(sorted, total ?? 0),
@@ -870,11 +892,13 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
     let title: string
     let ask: string
     const long = !!since && !!sentAt && longAsked(FEE_QUIET_DAYS, since, sentAt, today)
+    // 받을 날이 지난 뒤에 여쭌 것만 센다(미리 · 당일 안내는 재촉이 아니다)
+    const times = feeTimes(record, id, since !== '', fee.dueDate)
     const when = state === 'overdue' ? `예정일 ${-left}일 지남` : left === 0 ? '오늘 입금 예정' : `${left === 1 ? '내일' : `${left}일 뒤`} 입금 예정`
     const say = state === 'overdue' ? (owed.count > 1 ? '아직 확인되지 않았습니다' : `${dayText} 입금 예정이었으나 아직 확인되지 않았습니다`) : left === 0 ? `오늘 ${dayText} 입금 예정입니다` : `입금 예정일은 ${dayText}입니다`
     if (state === 'overdue') {
       title = `${label}${money} · 예정일 ${-left}일 지남`
-      ask = lateFeeAsk(label, amount, owed.count > 1 ? '' : fee.dueDate, since !== '', long)
+      ask = lateFeeAsk(label, amount, owed.count > 1 ? '' : fee.dueDate, times)
     } else if (left === 0) {
       title = `${label}${money} · 오늘 입금 예정`
       ask = `오늘(${dayText})은 ${label}${money} 입금 예정일입니다. 이미 보내셨다면 이 메시지는 넘기셔도 됩니다.`
@@ -893,7 +917,7 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
       mark: { type: 'notice', id },
       // 지난 돈(2) → 오늘(4) → 곧(5) · 지난 돈은 오래 지난 것이 위
       rank: state === 'overdue' ? 2 - Math.min(-left, 99) / 100 : left === 0 ? 4 : 5,
-      part: { name: `${label}${money}`, amount, say, when, ready, again: !!sentAt, long },
+      part: { name: `${label}${money}`, amount, say, when, ready, again: !!sentAt, long, times },
     })
   }
   // D-1103 돈마다 따로 이레를 세면 계약금 · 중도금이 밀린 분께 사나흘마다 한 통씩 나간다 — 다시 재촉하는 것은 업체마다 이레에 한 통
@@ -979,7 +1003,9 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
       const by = referredBy(c, (index ??= referIndex(among)))
       out.push({ ...hello, same: twin ? { id: twin.id, name: twin.companyName || '(이름 없음)' } : null, ...(by ? { from: by.label } : {}) })
     }
-    const meet = meetNotice(c, today, sender)
+    // D-1134 만난 뒤 한 통이 내일 약속까지 말하면 약속 안내는 그 글에 맡긴다
+    const met = metNotice(c, today, sender)
+    const meet = met?.mark.type === 'notice' && met.mark.more?.ids.length ? null : meetNotice(c, today, sender)
     if (meet) out.push(meet)
     // 올리셨는데 아직 안 넣은 서류가 있으면 '받았어요 · 남은 서류는 …' 도 다 넣은 뒤에(이미 올리신 것을 또 부탁하지 않게)
     const unplaced = waitingUploads(c.id) > 0
@@ -988,6 +1014,12 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     const gotReqs = new Set(got.flatMap((g) => (g.mark.type === 'notice' ? [g.mark.resendReqId ?? '', ...(g.mark.more?.resend ?? [])] : [])).filter(Boolean))
     // D-1028 계약하고 처음 보내는 글 — 같은 돈 · 같은 서류를 말하는 안내는 그 글에 맡긴다(한 업체에 두 통 0)
     const start = startNotice(c, today, sender, bank, got.length > 0)
+    if (met && !start) {
+      out.push(met)
+      // 그 만남에서 말씀하신 서류 · 이 글이 다시 부탁한 서류는 따로 재촉하지 않는다
+      for (const r of promisedAt(c, lastMet(c, today)?.on ?? '')) gotReqs.add(r.id)
+      if (met.mark.type === 'notice') for (const id of met.mark.more?.resend ?? []) gotReqs.add(id)
+    }
     if (start) {
       out.push(start.notice)
       for (const id of start.reqs) gotReqs.add(id)
@@ -998,11 +1030,14 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     if (!leftAs(c)) out.push(...fundDayNotices(c, today, sender), ...afterNotices(c, today, sender))
     // D-1107 뽑기 전에 챙기실 것 — 계획이 여럿이어도 한 통
     const hire = leftAs(c) ? null : hireNotice(c, today, sender)
-    if (hire) out.push({ ...hire, ...laterSaid(journal, c.id, hire.since ?? '', today) })
+    // D-1134 만난 뒤 글이 나가는 사흘 동안은 급하지 않은 안내를 미룬다(만나고 온 날 세 통이 한꺼번에 가지 않게) — 이레 안에 뽑으시는 분은 그대로
+    const calm = !!met || metSentWithin(c, today, 3)
+    if (hire && !(calm && hire.rank > 2)) out.push({ ...hire, ...laterSaid(journal, c.id, hire.since ?? '', today) })
     const done = doneNotice(c, today, sender)
-    if (done) out.push(done)
+    // 완료 안내는 열나흘만 뜨므로 곧 사라질 것은 미루지 않는다
+    if (done && !(calm && done.mark.type === 'notice' && daysBetween(done.mark.id.slice(5, 15), today) < DONE_NOTICE_DAYS - 4)) out.push(done)
     // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다
-    const reply = got.length || docs.length || start || unplaced ? null : replyNotice(c, today, sender)
+    const reply = got.length || docs.length || start || unplaced || calm ? null : replyNotice(c, today, sender)
     if (reply) out.push(reply)
     // D-1126 계약할 때 잡은 날보다 늦어지면 — 고객이 묻기 전에. 첫 안내를 보내는 날 · 떠난 곳에는 띄우지 않는다
     const late = start || leftAs(c) ? null : lateNotice(c, today, sender)
@@ -1015,7 +1050,7 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     if (keep && (keep.urgent || !out.some((n) => n.clientId === c.id))) out.push(keep.notice)
     // D-1108 직원 수가 문턱을 넘었으면 — 급한 일이 아니라, 같은 날 다른 안내가 없는 업체에(한 분께 글이 몰리지 않게). 밀린 돈 안내처럼 내내 떠 있는 글이 있으면 두 주 뒤부터는 같이 띄운다
     const crossed = leftAs(c) ? null : staffNotice(c, today, sender)
-    if (crossed && (!out.some((n) => n.clientId === c.id) || staffWaited(c, today))) out.push(crossed)
+    if (crossed && !calm && (!out.some((n) => n.clientId === c.id) || staffWaited(c, today))) out.push(crossed)
   }
   // D-1023 소개해 주신 분께 고맙다는 인사
   const thanks = thanksNotices(among, today, sender)
@@ -1053,7 +1088,10 @@ export function withNoticeSent(
   const { mark } = notice
   const trace: SentTrace = { on: today }
   let next = record
-  const resentOf = (reqId: string) => (record.docRequests ?? []).find((q) => q.id === reqId)?.resentAt ?? ''
+  const resentOf = (reqId: string) => {
+    const q = (record.docRequests ?? []).find((x) => x.id === reqId)
+    return q ? resentTrace(q) : ''
+  }
   if (mark.type === 'notice') {
     const ids = [mark.id, ...(mark.more?.ids ?? [])]
     trace.notices = ids.map((id) => [id, record.notices?.[id] ?? ''])
@@ -1061,7 +1099,8 @@ export function withNoticeSent(
     // D-666 '받았어요' 글에 남은 서류를 같이 부탁했다 — 그 요청의 기다린 날도 오늘부터
     const resend = [mark.resendReqId, ...(mark.more?.resend ?? [])].filter((x): x is string => !!x)
     if (resend.length) trace.resent = resend.map((id) => [id, resentOf(id)])
-    for (const reqId of resend) next = withRequestResent(next, reqId, today)
+    // 받았다고 알린 글이면 답을 주신 분 · 만난 뒤 글은 다시 부탁한 것 · 첫 안내와 한 일 알리기는 한 줄 적은 것
+    for (const reqId of resend) next = withRequestResent(next, reqId, today, notice.kind === 'got' ? 'answered' : notice.kind === 'met' ? 'again' : 'keep')
     // D-668 다 받았다고 알렸다 — 그 요청은 끝(서류함 [끝내기] 와 같은 기록). 되돌리면 다시 열린다
     const close = [mark.closeReqId, ...(mark.more?.close ?? [])].filter((x): x is string => !!x)
     if (close.length) trace.closed = close
@@ -1113,13 +1152,7 @@ export function withNoticeUnsent(latest: ClientOpsRecord, entryId: string, known
       ...r,
       docRequests: (r.docRequests ?? []).map((q) => {
         let next = q
-        if (was.has(q.id) && q.resentAt === t.on) {
-          const { resentAt: _was, again: _n, ...rest } = next
-          void _was
-          const n = timesAsked(q) - 1
-          void _n
-          next = was.get(q.id) ? { ...rest, resentAt: was.get(q.id), ...(n > 0 ? { again: n } : {}) } : rest
-        }
+        if (was.has(q.id) && q.resentAt === t.on) next = withResentBack(next, was.get(q.id) ?? '')
         if (closed.has(q.id) && q.closedAt === t.on) {
           const { closedAt: _done, ...rest } = next
           void _done
@@ -1187,6 +1220,37 @@ function lateNotice(record: ClientOpsRecord, today: string, sender: string): Out
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id: l.id },
     rank: 3.4,
+  }
+}
+
+/** 만난 뒤 글을 며칠 안에 드렸나 */
+const metSentWithin = (record: ClientOpsRecord, today: string, days: number): boolean =>
+  Object.entries(record.notices ?? {}).some(([k, sent]) => k.startsWith('met:') && DAY.test(sent) && daysBetween(sent, today) >= 0 && daysBetween(sent, today) < days)
+
+/** D-1134 만난 뒤 한 통(services/metLetter) — 보류 · 이탈로 옮긴 곳에는 내지 않는다 */
+export function metNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
+  if (record.archivedAt || leftAs(record) || (contractStageOf(record.status) === 'pre' && (record.sales?.stage === 'hold' || record.sales?.stage === 'lost'))) return null
+  const met = lastMet(record, today)
+  if (!met || daysBetween(met.on, today) > MET_DAYS) return null
+  // 전에 부탁한 서류를 오늘 다시 부탁할 때면 이 글에 같이(그 요청은 '다시 부탁한 날' 로 적힌다)
+  const mine = new Set(promisedAt(record, met.on).map((r) => r.id))
+  const again = docsNotices(record, today, sender, mine).flatMap((n) => (n.mark.type === 'resend' ? [n.mark.reqId, ...(n.mark.more ?? [])] : []))
+  const older = openRequests(record)
+    .filter((r) => again.includes(r.id))
+    .flatMap((r) => requestProgress(record, r, today).pending.map((x) => sayName(x.item.label) || x.item.label))
+  const l = metLetter(record, today, [...new Set(older)], waitingUploads(record.id) > 0)
+  if (!l) return null
+  return {
+    key: `${record.id}|${l.id}`,
+    kind: 'met',
+    clientId: record.id,
+    companyName: record.companyName || '(이름 없음)',
+    title: l.title,
+    text: [greet(record, sender), ...l.lines, '', '궁금하신 점은 편하게 말씀해 주세요. 감사합니다.'].join('\n'),
+    phone: record.contactPhone ?? '',
+    mark: { type: 'notice', id: l.id, ...(l.told.length || again.length ? { more: { ids: l.told, resend: again, close: [] } } : {}) },
+    // 오늘 약속(0) 다음 · 내일 약속(1) 앞
+    rank: 0.5,
   }
 }
 

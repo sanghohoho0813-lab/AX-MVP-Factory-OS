@@ -49,18 +49,40 @@ export interface CareSay {
   ask: boolean
 }
 
+/**
+ * 부가세를 안 내는 것을 팔거나 빌려 주는 곳일 수 있는 업종 말 — 정육 · 과일 · 채소 · 쌀 · 책 · 꽃 · 주택 임대.
+ * 1년 일정표(내 화면)는 '확인' 으로 적어도 되지만, 고객 글에 '부가세 신고가 있습니다' 라고 쓰려면 신고한 자취가 있어야 한다.
+ */
+const MAYBE_FREE =
+  /정육|축산|육류|우육|돈육|계육|과일|청과|채소|야채|농산|농수산|수산|생선|어류|활어|선어|패류|해조|건어물|계란|달걀|미곡|양곡|곡물|곡류|잡곡|(?:^|[^가-힣])쌀(?!국수|빵|과자)|김치|두부|우유|화훼|꽃|원예|묘목|조경수|도서|서적|서점|(?:^|[^가-힣])책(?!상|장|꽂이)|신문|잡지|연탄|주택\s*(?:임대|관리)|(?:토지|부동산).{0,8}임대|임대업?\s*(?:\(|·|,)?\s*(?:주택|토지|부동산)|병원|의원|치과|한의|요양|학원|교습|교육|어린이집|유치원|보험|은행(?!나무)|금융|대부|출판|농업|어업|양식|장례|산후|복지|보육|간병|여객|버스|택시|도축|식자재|식료품|반찬/
+/** 차려 파는 곳은 과세다('정육식당 · 쌀국수집') */
+const EAT_IN = /음식|식당|주점|카페|레스토랑|커피/
+
+export interface CareDate {
+  id: string
+  date: string
+  name: string
+  /** 안부 글의 한 줄 */
+  text: string
+  /** 월간 알림의 짧은 말 */
+  short: string
+  /** 꼭 있는 신고인지 모르면 그 까닭 — 월간 알림에서는 꺼 둔 채 */
+  unsure: string
+}
+
 /** 이 회사의 해마다 오는 날(세무서에 내는 것) — 모르는 것 · '확인' 인 것은 뺀다 */
-export function careDates(record: ClientOpsRecord, from: string, until: string): { id: string; date: string; name: string; text: string }[] {
+export function careDates(record: ClientOpsRecord, from: string, until: string): CareDate[] {
   const type = businessTypeOf(record)
   if (type !== 'individual' && type !== 'corporation') return []
   const trace = vatTraceOf(record)
   const born = usableFactValue(record, 'establishedAt')
   const settle = type === 'corporation' ? settleMonthOf(record) : null
+  const workWords = `${record.industry ?? ''} ${record.businessCategory ?? ''} ${record.businessItem ?? ''}`.trim()
   const rows: YearDate[] = yearDatesOf(
     {
       type,
       companyName: record.companyName,
-      industry: `${record.industry ?? ''} ${record.businessCategory ?? ''} ${record.businessItem ?? ''}`.trim(),
+      industry: workWords,
       establishedAt: born,
       vatSeen: trace.seen,
       vatFreeSeen: trace.exempt,
@@ -68,25 +90,37 @@ export function careDates(record: ClientOpsRecord, from: string, until: string):
     },
     from,
     nextYm(until),
-  ).filter((d) => d.office && !d.approx && DAY.test(d.date))
-  const out = rows.map((d) => {
+  ).filter((d) => d.office && !d.approx && DAY.test(d.date) && (trace.seen || !d.id.startsWith('vat') || !MAYBE_FREE.test(workWords) || EAT_IN.test(workWords)))
+  const out: CareDate[] = rows.map((d) => {
     const kind = d.id.split(':')[0]
+    const pre = kind === 'vat2' || kind === 'vat4'
     const text =
       kind === 'mid'
         ? `${dayWord(d.date)}까지 ${d.title}이 있습니다(내실 것이 있는 분만). 올해 사업이 작년보다 많이 줄었으면 내시기 전에 신고를 맡으신 곳과 먼저 이야기해 보시면 좋습니다.`
-        : kind === 'vat2' || kind === 'vat4'
+        : pre
           ? `${dayWord(d.date)}까지 부가세 예정신고가 있습니다. 고지서를 받으셨으면 그대로 내시면 되고, 아니면 신고에 쓸 자료만 챙겨 주세요.`
           : `${dayWord(d.date)}까지 ${d.title}가 있습니다${kind === 'vat3' && type === 'individual' ? '(간이과세자이시면 해당되지 않을 수 있습니다)' : ''}. 신고에 쓸 자료가 빠지지 않았는지 한번 봐 주세요.`
-    return { id: d.id, date: d.date, name: d.title, text }
+    return {
+      id: d.id,
+      date: d.date,
+      name: d.title,
+      text,
+      short: kind === 'mid' ? '내실 것이 있는지 확인' : pre ? '고지서를 받으셨으면 그대로 내시면 됩니다' : '신고에 쓸 자료 챙겨 두시기',
+      unsure: kind === 'vat3' && type === 'individual' && !trace.seen ? '간이과세자이면 해당되지 않을 수 있어요 — 일반과세자이면 켜세요' : '',
+    }
   })
   // 법인세는 결산월을 알 때만(모르면 12월로 보고 말하지 않는다)
   if (type === 'individual' || settle) {
     const f = filingDate(type, from, born, settle)
+    // 결산월이 12월이 아니거나 지난해에 아직 없던 회사에는 '지난해' 가 신고하는 그 한 해가 아니다
+    const lastYear = type === 'individual' || (settle === 12 && (!born || born.slice(0, 4) < f.date.slice(0, 4)))
     out.push({
       id: `filing:${f.date.slice(0, 4)}`,
       date: f.date,
       name: f.name,
-      text: `${dayWord(f.date)}까지 ${f.name}가 있습니다${type === 'individual' ? '(성실신고확인 대상이시면 6월 30일까지)' : ''}. 지난해에 늘어난 직원이나 새로 들인 장비가 있으시면 신고를 맡으신 곳에 미리 말씀해 두시면 좋습니다.`,
+      text: `${dayWord(f.date)}까지 ${f.name}가 있습니다${type === 'individual' ? '(성실신고확인 대상이시면 6월 30일까지)' : ''}. ${lastYear ? '지난해에' : '이번에 신고하는 한 해 동안'} 늘어난 직원이나 새로 들인 장비가 있으시면 신고를 맡으신 곳에 미리 말씀해 두시면 좋습니다.`,
+      short: '신고에 쓸 자료 챙겨 두시기',
+      unsure: '',
     })
   }
   return out.filter((d) => d.date >= from && d.date <= until).sort((a, b) => a.date.localeCompare(b.date))
