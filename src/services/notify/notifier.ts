@@ -5,6 +5,7 @@
  *  - 보낸 것은 이 브라우저에 오늘 것만 기억한다(axmvp.notify.sent) — 탭이 여럿이어도 한 번(기억 + 같은 tag).
  *  - 알림을 누르면 그 화면으로(서비스 워커가 열린 창에 알려 주거나 · 창 알림이면 그 자리에서).
  */
+import { isShowing } from '../../lib/showing'
 import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { notifyPermission, readNotifyPref } from '../../lib/notifyPref'
 import { listJournal } from '../journalService'
@@ -98,7 +99,8 @@ export function startNotifier(opts: NotifierOptions): () => void {
   }
 
   const tick = async () => {
-    if (!alive || ticking) return
+    // D-1137 고객과 화면을 같이 보는 동안에는 띄우지 않는다(다른 고객 이름이 들어 있다) — 닫으면 다음 차례에 뜬다
+    if (!alive || ticking || isShowing()) return
     ticking = true
     try {
       if (!loaded || Date.now() - loaded > RELOAD_MS) await load()

@@ -17,7 +17,7 @@ import { NextStepFields } from './NextStepEditor'
 import { apptOutcomeLabel, apptOutcomes, apptHeard, apptMd, apptName, apptStageOf, heardWords, replaceWords, type ApptInput, type ApptOutcome, type ApptRef } from '../../services/apptResult'
 import { datedPromises, newPromisedDocs } from '../../services/promisedDocs'
 import { NEXT_TIME_OPTIONS, friendlyDate, joinNextTime, relativeDay, splitNextTime } from '../../services/clientOpsNextAction'
-import { missKindOf, missNextText, missText, missWord, missesOf, retryDays, retryDefault } from '../../services/missed'
+import { isPlainCall, missKindOf, missNextText, missText, missWord, missesOf, retryDays, retryDefault } from '../../services/missed'
 import { journalTouch, talkedOn, type ContactTouch } from '../../services/recontact'
 import { listJournalFor } from '../../services/journalService'
 import { copyText } from '../../lib/copyText'
@@ -41,6 +41,7 @@ export function ApptResultSheet({
   initial = null,
   initialTo,
   initialWhy = '',
+  initialDone = '',
   sender = '',
   draft,
   onDraft,
@@ -60,6 +61,8 @@ export function ApptResultSheet({
   initialTo?: { date?: string; time?: string }
   /** 그사이 약속이 바뀌어 창을 다시 그릴 때 적어 둔 까닭 */
   initialWhy?: string
+  /** D-1136 전화를 눌러 연 창 — 그 날 한 것으로 */
+  initialDone?: string
   /** 고객 글에 적을 내 이름(못 닿았을 때 남길 문자) */
   sender?: string
   /** 닫았다 다시 열어도 적던 말이 남게(이 탭 안) */
@@ -76,8 +79,13 @@ export function ApptResultSheet({
   const name = apptName(seen.text)
   // D-1136 약속에 없던 통화 — 적어 둔 앞날 약속은 그대로 두고, 사람이 바꾸겠다고 할 때만 바꾼다
   const loose = !!seen.call
-  const kept = loose && !!(record.nextAction.trim() || record.nextActionDueDate)
-  const keptWord = kept ? [record.nextActionDueDate ? friendlyDate(record.nextActionDueDate) : '', splitNextTime(record.nextAction).time, splitNextTime(record.nextAction).base].filter(Boolean).join(' ') : ''
+  /** 적어 둔 앞날의 정기 통화를 오늘 미리 한 것 — 사람이 켤 때만 그 약속을 한 것으로 비운다 */
+  const canBeIt = loose && record.nextActionDueDate > today && isPlainCall(record.nextAction, record)
+  // '다시 전화' 는 통화가 되면 끝나는 일이라 켜 두고, 정기 통화는 꺼 둔다(내일 것을 오늘 급한 통화로 지우지 않게)
+  const retryCall = canBeIt && (isFirstCall(record.nextAction) || /^다시\s*(?:전화|통화|연락)/.test(splitNextTime(record.nextAction).base))
+  const [wasIt, setWasIt] = useState(retryCall && initial !== 'missed')
+  const kept = loose && !(canBeIt && wasIt) && !!(record.nextAction.trim() || record.nextActionDueDate)
+  const keptWord = loose ? [record.nextActionDueDate ? friendlyDate(record.nextActionDueDate) : '', splitNextTime(record.nextAction).time, splitNextTime(record.nextAction).base].filter(Boolean).join(' ') : ''
   const seenTime = splitNextTime(seen.text).time
   const late = seen.date !== '' && seen.date < today
   // 말로 고른 채 연 창이라도 이 약속에 없는 고르기면(혼자 하는 일의 '못 만났어요') 고르지 않은 채로
@@ -90,7 +98,7 @@ export function ApptResultSheet({
   }
   /** 까닭(옮겼어요 · 취소됐어요) — 들은 말과 섞이지 않게 따로 */
   const [why, setWhy] = useState(initialWhy)
-  const [doneOn, setDoneOn] = useState(late ? seen.date : today)
+  const [doneOn, setDoneOn] = useState(initialDone && initialDone <= today ? initialDone : late ? seen.date : today)
   const [otherDay, setOtherDay] = useState(false)
   const [heardOn, setHeardOn] = useState(true)
   /** 받을 서류 — 사람이 켜고 끈 것(null = 확실히 읽은 말이면 켠 채) */
@@ -146,6 +154,7 @@ export function ApptResultSheet({
   }
   const choose = (o: ApptOutcome) => {
     if (o !== 'done') settleMic()
+    if (o !== outcome) setWasIt(o === 'done' && retryCall)
     setOutcome(o)
   }
   /** 만난 날 — '다음 주 화요일' 은 그날부터 센다(약속도 서류도 같은 날로) */
@@ -202,6 +211,7 @@ export function ApptResultSheet({
         move: !!stage?.canMove && move,
         toM1: firstMeeting && toM1,
         letter: unsure && letter,
+        wasIt: canBeIt && wasIt && outcome === 'done',
       })
       if (ok) {
         const agreed = dealOn ? (contractSaid(text) ?? deal) : null
@@ -299,7 +309,7 @@ export function ApptResultSheet({
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="언제 했나요">
             <span className="t-sub mr-1 font-semibold text-slate-700">언제 했나요?</span>
             {[
-              { d: seen.date, label: `약속한 날 ${apptMd(seen.date)}` },
+              { d: seen.date, label: `${loose ? '전화한 날' : '약속한 날'} ${apptMd(seen.date)}` },
               { d: today, label: '오늘' },
             ].map((x) => (
               <button
@@ -488,6 +498,7 @@ export function ApptResultSheet({
                 {keptWord}
               </p>
             )}
+            {canBeIt && outcome === 'done' && check(wasIt, setWasIt, 'appt-was-it', <>이 통화가 그 약속이었어요 — <strong className="font-semibold">{keptWord}</strong>{particle(keptWord, '은/는')} 마친 것으로</>)}
             {/* 들은 말에서 읽은 날짜는 한 줄로 — 맞으면 그대로 저장 · 다르면 [고치기] */}
             {read && !nextSet && (
               <div className="flex flex-wrap items-center gap-x-2 rounded-(--radius-control) border border-slate-200 px-3 py-1" data-testid="appt-next-read">

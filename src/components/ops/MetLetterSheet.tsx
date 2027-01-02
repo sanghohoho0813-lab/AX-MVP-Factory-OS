@@ -18,7 +18,7 @@ import { useToast } from '../ui/toastContext'
 import { SmsButton } from './SmsButton'
 import { metLaterAgain, metLaterReset } from './metLater'
 
-export function MetLetterSheet({ record, notice, workspaceId, me, today, onSaved, onClose }: { record: ClientOpsRecord; notice: OutboundNotice; workspaceId: string | null; /** 보낸 글을 적을 사람 */ me: string; today: string; onSaved: (record: ClientOpsRecord) => void; onClose: () => void }) {
+export function MetLetterSheet({ asked = false, record, notice, workspaceId, me, today, onSaved, onClose }: { /** 약속 이름으로는 모르지만 사람이 켜서 본 글 — '보낼 안내' 에는 뜨지 않는다 */ asked?: boolean; record: ClientOpsRecord; notice: OutboundNotice; workspaceId: string | null; /** 보낸 글을 적을 사람 */ me: string; today: string; onSaved: (record: ClientOpsRecord) => void; onClose: () => void }) {
   const { showToast } = useToast()
   const [text, setText] = useState(notice.text)
   const [took, setTook] = useState(false)
@@ -83,10 +83,15 @@ export function MetLetterSheet({ record, notice, workspaceId, me, today, onSaved
       }
     >
       <div className="flex flex-col gap-2" data-testid="met-letter" data-client={record.id}>
-        <p className="t-sub break-keep text-slate-600">{name} — 한마디 보태셔도 돼요. 지금 안 보내시면 오늘 [보낼 안내] 에 사흘까지 남아 있어요.</p>
+        <p className="t-sub break-keep text-slate-600">{name} — 한마디 보태셔도 돼요. {asked ? '이 글은 지금만 보여요 — 나중에 쓰시려면 복사해 두세요.' : '지금 안 보내시면 오늘 [보낼 안내] 에 사흘까지 남아 있어요.'}</p>
         <textarea
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            // 복사한 뒤 또 고쳤으면 아직 가져가지 않은 글이다
+            setTook(false)
+            setAsk(false)
+          }}
           rows={Math.min(16, Math.max(7, text.split('\n').length + 2))}
           aria-label="고객께 드릴 글"
           data-testid="met-letter-text"

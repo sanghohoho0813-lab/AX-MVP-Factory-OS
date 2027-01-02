@@ -11,6 +11,7 @@ import type { ClientOpsRecord } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
 import { isCallAppt, isMeetingAppt } from './apptKind'
 import { customerWho, type WhoRecord } from './customerWho'
+import { splitNextTime } from './clientOpsNextAction'
 import { cameByLink, isFirstCall } from './leftWords'
 import { addDays, workdayFrom } from './workday'
 
@@ -29,6 +30,16 @@ export type MissKind = 'call' | 'meet'
 export function missKindOf(name: string): MissKind | null {
   if (isFirstCall(name) || isCallAppt(name) || /연락(?!처)/.test(name)) return 'call'
   return isMeetingAppt(name) ? 'meet' : null
+}
+
+const CALL_ONLY =
+  /다시|첫|정기|월간|안부|확인|점검|\d+\s*차|짧게|통화|전화|유선|연락|상담|미팅|면담|약속|하기|드리기|예정|로(?=\s|$)|대표(?:이사)?님?(?:과|와|께|이랑)?|사장님(?:과|와|께)?|(?:정책\s*자금|고용\s*지원금|지원금|벤처\s*인증|연구소|특허|세무|노무)(?=\s*(?:전화|통화)?\s*상담)/g
+/** D-1136 이 고객께 거는 통화로만 된 이름인가 — '세무사와 통화 · 서류 오면 연락드리기 · 견적 보내고 전화' 는 내 할 일이라 전화 한 번으로 끝나지 않는다 */
+export function isPlainCall(text: string, record: { companyName?: string; representativeName?: string }): boolean {
+  if (isFirstCall(text)) return true
+  if (!/통화|전화|유선|연락/.test(text)) return false
+  const names = [(record.companyName ?? '').replace(/주식\s*회사|유한\s*회사|\((?:주|유)\)|㈜/g, '').trim(), (record.representativeName ?? '').trim()].filter((x) => x.length >= 2)
+  return names.reduce((s, n) => s.split(n).join(' '), splitNextTime(text).base).replace(CALL_ONLY, '').replace(/[\s·,]+/g, '') === ''
 }
 
 export interface Misses {

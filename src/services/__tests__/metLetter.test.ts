@@ -15,6 +15,7 @@ const store = new Map<string, string>()
 import type { ClientOpsRecord } from '../../types/clientOps'
 const { normalizeClientOps } = await import('../clientOpsService')
 const { withActivity } = await import('../clientOpsActivity')
+const { withNextAction } = await import('../clientOpsNextAction')
 const { withDatedPromises, withPromisedDocs } = await import('../promisedDocs')
 const { withScenarioAnswer } = await import('../scenarioAnswers')
 const { newDocRequest, withDocRequest } = await import('../docRequests')
@@ -39,6 +40,8 @@ const at = (d: string) => `${d}T06:00:00.000Z`
 const rec = (o: Record<string, unknown> = {}): ClientOpsRecord =>
   normalizeClientOps({ id: 'c1', companyName: '새봄푸드', representativeName: '박은영', contactPhone: '010-1111-2222', status: 'waiting', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', ...o }) as ClientOpsRecord
 const did = (r: ClientOpsRecord, md: string, name: string, day: string) => withActivity(r, 'appt', `약속 · ${md} ${name} — 했어요`, null, at(day))
+/** 그 통화 · 그 자리에서 다음 약속을 정했다(화면이 남기는 줄 그대로) */
+const set = (r: ClientOpsRecord, text: string, date: string, day: string) => withNextAction(r, text, date, { at: at(day) })
 const doc = (name: string, due = '') => ({ name, due, dueWord: '', from: '', sure: true }) as never
 const met = (r: ClientOpsRecord, today: string) => metNotice(r, today, '미래AI랩 김하늘')
 const T = '2027-03-03'
@@ -70,10 +73,10 @@ const T = '2027-03-03'
 {
   const bare = did(rec(), '3/3', '첫 통화', T)
   check('ML2a 말만 나눈 통화에는 내지 않는다', !met(bare, T), met(bare, T)?.title)
-  const next = did(rec({ nextAction: '방문 · 오전 10시', nextActionDueDate: '2027-03-09' }), '3/3', '첫 통화', T)
+  const next = set(did(rec(), '3/3', '첫 통화', T), '방문 · 오전 10시', '2027-03-09', T)
   const t = met(next, T)?.text ?? ''
   check('ML2b 통화에서 날을 잡았으면 그 날을 적는다', t.includes('오늘 통화로 말씀 나눠 주셔서 감사합니다.') && /3월 9일\(화\) 오전 10시 · 방문/.test(t), t)
-  const again = did(rec({ nextAction: '전화 상담 · 오후 3시', nextActionDueDate: '2027-03-05' }), '3/3', '전화 상담', T)
+  const again = set(did(rec(), '3/3', '전화 상담', T), '전화 상담 · 오후 3시', '2027-03-05', T)
   check('ML2c 다음도 통화면 [다음 통화]', /\[다음 통화\]\n3월 5일\(금\) 오후 3시(?! ·)/.test(met(again, T)?.text ?? ''), met(again, T)?.text)
 }
 /* ML3 — 내지 않는 곳 */
@@ -150,7 +153,7 @@ const T = '2027-03-03'
 /* ML9 — 독립 검토에서 나온 것 */
 {
   const soon = { nextAction: '2차 미팅 · 오후 2시', nextActionDueDate: '2027-03-11' }
-  const quiet = (name: string) => met(did(rec(soon), '3/3', name, T), T)
+  const quiet = (name: string) => met(set(did(rec(), '3/3', name, T), soon.nextAction, soon.nextActionDueDate, T), T)
   for (const name of ['신용보증기금 방문', '기술보증기금 실사', '노동부 방문', '국세청 방문', '등기소 방문', '농협 방문', '새마을금고 방문', '신협 상담', '노무법인 미팅', '법무법인 미팅', '특허법인 방문', '특허사무소 미팅', '보험사 미팅', '증권사 미팅', '투자사 미팅', '지점장 미팅', '주간 회의', '이사 회의', '직원 교육 방문', '가족 만남', '병원 방문', '조문 방문', '세무사 미팅', '다시 전화', '미수금 전화', '보험사 전화'])
     check(`ML9a 이 고객과 만난 것이라고 볼 수 없으면 내지 않는다(${name})`, quiet(name) === null, quiet(name)?.text)
   for (const name of ['1차 미팅', '중간 점검 방문', '정책자금 상담', '공장 방문', '새봄푸드 방문', '박은영 대표님 미팅', '대표님 모시고 신보 방문', '2차 미팅 14:00', '결과 보고 미팅', '재계약 미팅', '전화 상담', '통화'])
@@ -220,7 +223,7 @@ const T = '2027-03-03'
   for (const name of ['2차 신보 방문', '2차 세무사 미팅'])
     check(`ML10b 차수가 있어도 다른 분이면 내지 않는다(${name})`, met(close(pre('m1done'), name, T), T) === null, met(close(pre('m1done'), name, T), T)?.text)
   check('ML10c 계약 전 고객의 1차 미팅은 그대로', /오늘 시간 내어 말씀 나눠 주셔서/.test(met(close(pre(), '1차 미팅', T), T)?.text ?? ''))
-  check('ML10d 전화 상담이면 통화로', (() => { const r = { ...close(pre(), '전화 상담', T), nextAction: '2차 미팅', nextActionDueDate: '2027-03-11' }; return /오늘 통화로 말씀/.test(met(r, T)?.text ?? '') })())
+  check('ML10d 전화 상담이면 통화로', (() => { const r = set(close(pre(), '전화 상담', T), '2차 미팅', '2027-03-11', T); return /오늘 통화로 말씀/.test(met(r, T)?.text ?? '') })())
   // A2
   for (const name of ['소개받은 대표님과 미팅', '다른 대표님과 미팅', '옆 회사 대표님과 미팅', '태양산업 대표님과 미팅', '하나은행 대표님과 미팅', '대표님과 통화 후 세무사 미팅', '대표님을 소개한 지점장 미팅', '본사 회의', '회사 회의', '결산 회의'])
     check(`ML10e 우리 대표님인지 모르면 내지 않는다(${name})`, met(did(rec(), '3/3', name, T), T) === null, met(did(rec(), '3/3', name, T), T)?.text)
@@ -229,7 +232,7 @@ const T = '2027-03-03'
   check('ML10g 모르는 이름이면 결과 창이 묻고, 켜면 그때는 나온다', !metSure('부장님 미팅', rec()) && metSure('1차 미팅', rec()) && metNotice(did(rec(), '3/3', '부장님 미팅', T), T, '나') === null && metNotice(did(rec(), '3/3', '부장님 미팅', T), T, '나', true) !== null)
   // A4
   const ahead = (name: string) => met(did(rec({ nextAction: `${name} · 오후 2시`, nextActionDueDate: '2027-03-11' }), '3/3', '1차 미팅', T), T)?.text ?? ''
-  for (const [name, say] of [['2차 미팅 (사모님이 결정권자)', '2차 미팅'], ['2차 미팅 (예산 없음)', '2차 미팅'], ['중간 점검 방문(잔소리 심함)', '중간 점검 방문'], ['클로징 2차 미팅', '2차 미팅'], ['제안 겸 클로징 미팅', '미팅'], ['박은영 대표 미팅', '미팅'], ['사후관리 미팅', '미팅'], ['가업승계 상담', '미팅'], ['가지급금 미팅', '미팅']])
+  for (const [name, say] of [['2차 미팅 (사모님이 결정권자)', '2차 미팅'], ['2차 미팅 (예산 없음)', '2차 미팅'], ['중간 점검 방문(잔소리 심함)', '중간 점검 방문'], ['클로징 2차 미팅', '2차 미팅'], ['제안 겸 클로징 미팅', '미팅'], ['박은영 대표 미팅', '미팅'], ['사후관리 미팅', '미팅'], ['가업승계 상담', '미팅'], ['대표님 가지급금 미팅', '미팅']])
     check(`ML10h 다음에 뵐 날에는 자리 이름만(${name})`, new RegExp(`오후 2시 · ${say}\\n`).test(ahead(name)), ahead(name))
   for (const [name, say] of [['재무제표 (매출 줄었다고 함)', '재무제표'], ['통장 사본 (잔액 부족)', '통장 사본'], ['사업자등록증 (경리한테 받기)', '사업자등록증'], ['재무제표(최근 3년)', '재무제표(최근 3년)']])
     check(`ML10i 서류 이름의 메모(${name})`, docSay(name) === say, docSay(name))
@@ -249,6 +252,47 @@ const T = '2027-03-03'
   check('ML10m 어제 통화하고 오늘 만난 것은 오늘의 만남', metToTell(two, T)?.on === T && metToTell(two, T)?.call === false, metToTell(two, T))
   const visit = { ...did(rec({ sales: sales('m1done', { meetings: [{ id: 'm2', round: 2, at: at('2027-03-05'), text: '' }] }) }), '3/3', '현장 방문', T), notices: { 'met:2027-03-03': T } } as ClientOpsRecord
   check('ML10n 이틀 뒤 2차 미팅은 새 만남', metToTell(visit, '2027-03-05')?.on === '2027-03-05', metToTell(visit, '2027-03-05'))
+}
+
+/* ML11 — 세 번째 독립 검토에서 나온 것 */
+{
+  const gives = (name: string, r = rec()) => met(did(r, '3/3', name, T), T) !== null
+  const OTHER = (
+    '세무 사무실 방문|노무 사무실 방문|특허 사무실 방문|법무 사무실 미팅|회계 사무실 미팅|보험회사 미팅|마케팅 회사 미팅|홈페이지 회사 미팅|AI 회사 미팅|스마트공장 회사 미팅|컨설팅 회사 미팅|인증 회사 미팅|진단 회사 방문|' +
+    '신규 기업 대표님 미팅|신규 회사 방문|도입 기업 방문|벤처 기업 방문|벤처기업 방문|추가 기업 미팅|협약 기업 미팅|채용 면담|직원 채용 면담|채용 미팅|육아휴직 면담|급여 면담|퇴직금 면담|근로계약 미팅|줌 회의|영상 회의|화상 회의|' +
+    '과제 발표 미팅|사업 발표 미팅|지원사업 PT 미팅|주주총회 방문|업무협약 체결 미팅|업무 협약 미팅|세무 미팅|노무 미팅|특허 미팅|보험 미팅|홈페이지 미팅|마케팅 미팅|AI 미팅|스마트공장 점검 미팅|평택 세무 사무실 방문|평택 기업 방문|신축 기업 미팅'
+  ).split('|')
+  const leaks = OTHER.filter((n) => gives(n, rec({ businessAddress: '경기도 평택시 산단로 12' })))
+  check(`ML11a 다른 분과의 약속 ${OTHER.length}가지에는 저절로 내지 않는다`, leaks.length === 0, leaks)
+  const short = ([['신한테크', '신한 방문'], ['하나정공', '하나 미팅'], ['국민푸드', '국민 방문'], ['우리산업', '우리 회의'], ['기업과사람', '기업 대표님 추천 미팅'], ['대전정밀', '대전 세무 사무실 방문']] as const).filter(([c, n]) => gives(n, rec({ companyName: c })))
+  check('ML11b 상호 앞 두 글자가 은행 · 흔한 말이면 그 회사로 보지 않는다', short.length === 0, short)
+  const OURS = (
+    '사업장 방문|사업장 점검 방문|사업장 미팅|마무리 미팅|저희 사무실 미팅|우리 사무실 미팅|대표님이 사무실로 방문|대표님 사무실 방문|대표님 회사 방문|본사 방문|공장 방문|제2공장 방문|제2 공장 방문|평택 공장 방문|평택 사무실 방문|새봄푸드 사무실 방문|정기 회사 방문|회사 방문|현장 미팅|' +
+    '1차 회의|대표님과 줌 회의|새봄 회의|2차 화상 회의|대표님 채용 면담|대표님 세무 미팅|대표님 홈페이지 미팅|채용 상담|세무 상담|보험 상담|벤처기업 인증 미팅|벤처 인증 미팅|정책자금 미팅|제안 미팅|제안서 설명 미팅|계약 미팅|결산 미팅|재무제표 설명 미팅|정기 미팅|3월 정기 방문|점심 미팅|오후 3시 사업장 방문'
+  ).split('|')
+  const lost = OURS.filter((n) => !gives(n, rec({ businessAddress: '경기도 평택시 산단로 12' })))
+  check(`ML11c 이 고객과의 약속 ${OURS.length}가지는 그대로`, lost.length === 0, lost)
+  const ahead = (name: string) => met(did(rec({ nextAction: `${name} · 오후 2시`, nextActionDueDate: '2027-03-11' }), '3/3', '1차 미팅', T), T)?.text ?? ''
+  const shown = ['벤처인증 미팅', '대출 미팅', '세무 미팅', '과제 협약 미팅', '채용 면담', '신한 방문'].filter((n) => /다음에 뵐 날/.test(ahead(n)))
+  check('ML11d 일 이름만 적힌 다음 약속은 뵐 날로 적지 않는다', shown.length === 0, shown)
+  const hidden = ['2차 미팅', '대표님 벤처인증 미팅', '정책자금 상담', '제안 미팅', '사업장 방문'].filter((n) => !/다음에 뵐 날/.test(ahead(n)))
+  check('ML11e 또렷한 다음 약속은 그대로 적는다', hidden.length === 0, hidden)
+
+  // 아침에 통화 · 오후에 만남
+  const call = withApptResult(rec({ nextAction: '첫 통화', nextActionDueDate: T }), { outcome: 'done', memo: '', next: { text: '방문 · 오후 3시', date: T }, heard: true, move: false }, { today: T, at: `${T}T00:30:00.000Z` }).next
+  const first = met(call, T)
+  check('ML11f 통화에서 정한 날이 있으면 통화 뒤 글', first?.key === 'c1|met:2027-03-03@call' && /통화로 말씀/.test(first.text), first?.key)
+  const sentCall = { ...call, notices: { 'met:2027-03-03@call': T } } as ClientOpsRecord
+  const noon = withApptResult(sentCall, { outcome: 'done', memo: '', next: null, heard: true, move: false }, { today: T, at: `${T}T08:00:00.000Z` }).next
+  const second = met(noon, T)
+  check('ML11g 아침 통화 글을 드렸어도 오후에 뵌 뒤 글이 나온다', second?.key === 'c1|met:2027-03-03' && /시간 내어/.test(second.text), second?.key)
+  check('ML11h 만난 뒤 글을 드렸으면 같은 날 통화 글은 따로 없다', met({ ...noon, notices: { 'met:2027-03-03': T } } as ClientOpsRecord, T) === null)
+  check('ML11i 통화 글의 표시도 저장해도 남는다', normalizeClientOps(JSON.parse(JSON.stringify(sentCall))).notices?.['met:2027-03-03@call'] === T)
+  // 짧은 통화
+  const fax = withApptResult(rec({ nextAction: '2차 미팅', nextActionDueDate: '2027-03-11' }), { outcome: 'done', memo: '팩스 번호 여쭤봄', next: null, heard: true, move: false }, { today: T, at: at(T), call: at(T) }).next
+  check('ML11j 새로 정한 것이 없는 통화에는 글을 내지 않는다', met(fax, T) === null, met(fax, T)?.text)
+  const moved = withApptResult(rec({ nextAction: '2차 미팅', nextActionDueDate: '2027-03-11' }), { outcome: 'done', memo: '12일로', next: { text: '2차 미팅', date: '2027-03-12' }, heard: true, move: false }, { today: T, at: at(T), call: at(T) }).next
+  check('ML11k 통화로 날을 바꿨으면 그 날이 담긴 글', /3월 12일/.test(met(moved, T)?.text ?? ''), met(moved, T)?.text)
 }
 
 console.log(`\ntest:metletter — ${pass} pass · ${fail} fail`)

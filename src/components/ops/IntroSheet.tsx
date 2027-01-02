@@ -23,7 +23,7 @@ import { listClients } from '../../services/clientOpsService'
 import { pickVoices } from '../../services/clientReviews'
 import { customerWho } from '../../services/customerWho'
 import { defaultIntakeTitle, intakeErrorText, intakeUrl, saveIntakeLink } from '../../services/intakeLink'
-import { INTRO_CAREER_MAX, INTRO_DOES_MAX, INTRO_ITEM_MAX, INTRO_LINE_MAX, INTRO_W, INTRO_WHO_MAX, buildIntro, introDoubts, introFrom, introReady, introSvg, introText, loadIntro, normalizeIntro, saveIntro, type IntroDraft } from '../../services/introCard'
+import { INTRO_CAREER_MAX, INTRO_DOES_MAX, INTRO_ITEM_MAX, INTRO_LINE_MAX, INTRO_W, INTRO_WHO_MAX, buildIntro, introDoubts, introFrom, introReady, introName, introSvg, introText, loadIntro, normalizeIntro, saveIntro, type IntroDraft } from '../../services/introCard'
 import type { SubsidyBook } from '../../services/subsidyIncome'
 import { pickTrack, trackItems } from '../../services/trackRecord'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -32,6 +32,7 @@ import { TrackPicker } from '../sales/TrackPicker'
 import { VoicePicker } from '../sales/VoicePicker'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
+import { ShowPaperButton } from '../ui/ShowPaperButton'
 import { useToast } from '../ui/toastContext'
 import { SmsButton } from './SmsButton'
 
@@ -39,13 +40,13 @@ const field = 't-body min-h-11 w-full min-w-0 rounded-(--radius-control) border 
 const lines = (s: string, count: number, max: number): string[] =>
   [...new Set(s.split('\n').map((x) => x.replace(/^[-·•\s]+/, '').replace(/\s+/g, ' ').trim()).map((x) => [...x].slice(0, max).join('')).filter(Boolean))].slice(0, count)
 
-/** 이름을 아직 안 적은 계정이 받는 임시 이름 — 소개에 나가지 않게 */
-const NO_NAME = new Set(['사용자', '팀장님', 'Pilot'])
 interface Kept {
   draft: IntroDraft
   does: string
   career: string
   tel: string | null
+  /** 적기 시작할 때 본 저장된 판 — 그 사이 다른 기기에서 저장한 칸을 덮지 않게 */
+  base?: IntroDraft | null
 }
 
 export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after = false, onClose }: { /** 소개를 부탁받는 업체 — 그분이 아는 분께 전달할 그림에 그분 말이 들어가지 않게 */ referFrom?: string; workspaceId: string | null; /** 받는 분이 정해져 있을 때 */ to?: ClientOpsRecord; /** 누구 소개인지 담긴 상담 신청 주소 */ link?: string; /** 첫 인사 글 바로 뒤 */ after?: boolean; onClose: () => void }) {
@@ -78,6 +79,9 @@ export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after
   const dirty = useRef(false)
   /** 창이 읽은 저장된 판 — 다른 기기에서 그 사이 고친 칸을 덮지 않게 */
   const before = useRef<IntroDraft | null>(null)
+  /** 저장된 판 · 적다 만 글로 열었나([저장한 것으로 되돌리기]) */
+  const [stored, setStored] = useState<IntroDraft | null>(null)
+  const [back, setBack] = useState(false)
   const keepKey = `axmvp.draft.intro.${workspaceId ?? 'local'}`
 
   // 내 정보 · 저장해 둔 소개 — 둘 다 읽은 뒤에 연다(빈 것으로 여겨 덮지 않게)
@@ -89,6 +93,7 @@ export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after
         const [b, saved] = await Promise.all([loadBrand(workspaceId), loadIntro(workspaceId)])
         if (!live || dirty.current) return
         before.current = saved
+        setStored(saved)
         // 적다 만 것이 있으면 그 자리로
         const kept = keptDraft<Kept>(keepKey)
         const mine = kept ? normalizeIntro(kept.draft) : null
@@ -97,6 +102,9 @@ export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after
         setDoes(kept && mine ? kept.does : d.does.join('\n'))
         setCareer(kept && mine ? kept.career : d.career.join('\n'))
         if (kept && mine) {
+          // 고친 칸은 '적기 시작할 때 본 것' 과 견줘야 안다 — 지금 저장된 판과 견주면 다른 기기에서 저장한 글이 옛 글로 되돌아간다
+          before.current = normalizeIntro(kept.base) ?? (saved ? introFrom(b) : null)
+          setBack(!!saved)
           setTel(kept.tel)
           dirty.current = true
         }
@@ -110,7 +118,7 @@ export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after
     }
   }, [workspaceId, tries, keepKey])
   useEffect(() => {
-    if (edit && dirty.current && draft) keepDraft(keepKey, { draft, does, career, tel } satisfies Kept as unknown as Record<string, unknown>)
+    if (edit && dirty.current && draft) keepDraft(keepKey, { draft, does, career, tel, base: before.current } satisfies Kept as unknown as Record<string, unknown>)
   }, [edit, draft, does, career, tel, keepKey])
   useEffect(() => {
     let live = true
@@ -142,7 +150,7 @@ export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after
   const doc = useMemo(() => {
     if (!now) return null
     const list = clients ?? []
-    const name = profile.name.trim() || (NO_NAME.has(me.name.trim()) ? '' : [me.name, me.title].filter(Boolean).join(' '))
+    const name = introName(profile.name, me)
     return buildIntro(
       now,
       { name, company: profile.company.trim() || org, phone: profile.phone, link: applied ? '' : given || (slug ? intakeUrl(slug) : '') },
@@ -166,6 +174,18 @@ export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after
     setDoes(d.does.join('\n'))
     setCareer(d.career.join('\n'))
   }
+  /** 적다 만 글을 버리고 저장해 둔 것으로 */
+  const toStored = () => {
+    if (!stored) return
+    forgetDraft(keepKey)
+    dirty.current = false
+    before.current = stored
+    setDraft(stored)
+    setDoes(stored.does.join('\n'))
+    setCareer(stored.career.join('\n'))
+    setTel(null)
+    setBack(false)
+  }
   const run = async (fn: () => Promise<void>) => {
     if (busy) return
     setBusy(true)
@@ -185,6 +205,8 @@ export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after
         if (t && t !== profile.phone) await saveBrand(workspaceId, { ...profile, phone: t }, profile)
         const kept = await saveIntro(workspaceId, now, before.current)
         before.current = kept
+        setStored(kept)
+        setBack(false)
         setDraft(kept)
         setDoes(kept.does.join('\n'))
         setCareer(kept.career.join('\n'))
@@ -224,6 +246,7 @@ export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after
         open
         title={title}
         size="lg"
+        headerAction={draft && !edit && paper && !waiting ? <ShowPaperButton company={doc?.company || doc?.name || '내 소개'} title="내 소개" /> : undefined}
         onClose={onClose}
         footer={
           !draft ? undefined : edit ? (
@@ -260,8 +283,13 @@ export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after
           ) : edit ? (
             <>
               <div className="flex flex-wrap items-center gap-x-3">
-                <p className="t-sub min-w-0 flex-1 break-keep text-slate-600">처음 만나는 분께 보낼 한 장이에요. 비운 칸은 그림에 안 나와요.</p>
-                {before.current && (
+                <p className="t-sub min-w-0 flex-1 break-keep text-slate-600">처음 만나는 분께 보낼 한 장이에요. {back ? '적다 만 글로 열었어요.' : '비운 칸은 그림에 안 나와요.'}</p>
+                {back && (
+                  <button type="button" onClick={toStored} className="tap t-sub min-h-10 font-semibold text-slate-700 hover:underline" data-testid="intro-to-stored">
+                    저장한 것으로 되돌리기
+                  </button>
+                )}
+                {before.current && !back && (
                   <button type="button" onClick={fromMe} className="tap t-sub min-h-10 font-semibold text-slate-700 hover:underline" data-testid="intro-from-me">
                     내 정보에서 다시 가져오기
                   </button>

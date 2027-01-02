@@ -13,6 +13,7 @@ import { localDateOf, nowIso } from '../../lib/appClock'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { stepsText } from '../../services/consultTalk'
 import { Modal } from '../ui/Modal'
+import { ShowPaperButton } from '../ui/ShowPaperButton'
 import { Button } from '../ui/Button'
 import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
@@ -31,7 +32,7 @@ function ToneTag({ l }: { l: DiagnosisLine }) {
   return <span className={`inline-block shrink-0 rounded-full border px-2 py-0.5 text-[0.8rem] font-bold whitespace-nowrap ${TONE_CLASS[l.tone]}`}>{l.toneLabel}</span>
 }
 
-function DiagnosisDocument({ d, sender, printing }: { d: DiagnosisSheet; sender: string; printing?: boolean }) {
+export function DiagnosisDocument({ d, sender, printing }: { d: DiagnosisSheet; sender: string; printing?: boolean }) {
   const H = ({ children }: { children: string }) => <h3 className="mt-5 mb-2 border-b border-slate-300 pb-1 text-[1rem] font-bold text-slate-900">{children}</h3>
   return (
     <article className={printing ? 'px-8 py-6' : ''} data-testid={printing ? 'diagnosis-print' : 'diagnosis-preview'}>
@@ -219,6 +220,7 @@ export function ClientDiagnosisSheet({
         open
         size="lg"
         title="맞춤 진단서 한 장"
+        headerAction={<ShowPaperButton company={record.companyName} title="맞춤 진단서" />}
         onClose={onClose}
         footer={
           <div className="flex flex-wrap justify-end gap-2">

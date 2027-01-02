@@ -11,7 +11,7 @@ import { outboundNotices } from '../outbound'
 import { wrapResult } from '../command/askCommand'
 import { apptInMemo, apptSaid, missedCallTodo, type ApptClient } from '../command/apptCommand'
 import { planCommand } from '../command/router'
-import { lastMissId, missesOf, missKindOf, missText, retryDays } from '../missed'
+import { isPlainCall, lastMissId, missesOf, missKindOf, missText, retryDays } from '../missed'
 import { lastContact, recontactOf } from '../recontact'
 import { recallAsk, recallResult } from '../command/recallCommand'
 import { metResult } from '../command/metCommand'
@@ -21,6 +21,7 @@ import { listJournal } from '../journalService'
 import { salesRisks, salesActionPath, lastSalesTouch } from '../salesSignals'
 import { buildDecisions } from '../decisions'
 import { STORAGE_KEYS, writeJson } from '../../storage/localStore'
+import { callToAsk, dropCall, holdCall, markLeft, noteCall } from '../../lib/callBack'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 // 업체 기록만 저장이 막힌 때(저장 공간 가득 참 흉내) — 업무 일기는 그대로 저장된다
@@ -517,6 +518,72 @@ check('AV-11c 다녀왔지만 못 만났다 → "못 만났어요" 를 고른 �
   const miss = await go({ outcome: 'missed' })
   const again = await go({ outcome: 'missed' })
   check('CB9 안 받으신 것도 한 번만', miss.kind === 'saved' && again.kind === 'already' && missesOf((await listClients(null))[0]).n === 1, [miss.kind, again.kind])
+}
+
+// ------------- D-1136 세 번째 독립 검토 — 통화가 약속을 덮는 길 · 묻는 줄 -------------
+{
+  const CALL = '2026-09-05T02:10:00.000Z'
+  const base = mk('k1', '한빛정밀', { status: 'active', representativeName: '김한빛', nextAction: '', nextActionDueDate: '' })
+  const fresh = { ...base, nextAction: '공장 방문 · 오후 2시', nextActionDueDate: '2026-09-12' }
+  const keep = { text: '', date: '' }
+  const go = (i: Partial<ApptInput>, k = keep) => saveApptResult({ workspaceId: null, userId: null, clientId: 'k1', seen: { text: '통화', date: T, missId: '', call: CALL, keep: k }, input: input(i), today: T, at: '2026-09-05T02:30:00.000Z' })
+  const put = () => {
+    writeJson(STORAGE_KEYS.operationsClients, [fresh])
+    writeJson(STORAGE_KEYS.opsJournalEntries, [])
+  }
+  const now = async () => (await listClients(null))[0]
+  put()
+  const m = await go({ outcome: 'missed', next: { text: '다시 전화', date: '2026-09-07' } })
+  check('CB10 적는 사이 생긴 약속 — 안 받으셨어요 가 덮지 않는다', m.kind === 'saved' && (await now()).nextAction === fresh.nextAction && (await now()).nextActionDueDate === '2026-09-12' && missesOf(await now()).n === 1, [(await now()).nextAction])
+  put()
+  const d = await go({ memo: '9일에 다시 통화하기로', next: { text: '통화', date: '2026-09-09' } })
+  check('CB11 사람이 새 날을 골랐으면 덮기 전에 묻는다(아직 저장 0)', d.kind === 'changed' && (await now()).nextAction === fresh.nextAction && (await listJournal(null)).length === 0, d.kind)
+  const d2 = await go({ memo: '9일에 다시 통화하기로', next: { text: '통화', date: '2026-09-09' } }, { text: fresh.nextAction, date: fresh.nextActionDueDate })
+  check('CB11b 보고 다시 누르면 그 날로', d2.kind === 'saved' && (await now()).nextActionDueDate === '2026-09-09', (await now()).nextActionDueDate)
+  put()
+  const w = await go({ memo: '자재값이 올랐다고' })
+  check('CB11c 새 날을 안 골랐으면 약속은 그대로 두고 적는다', w.kind === 'saved' && (await now()).nextAction === fresh.nextAction && (await listJournal(null)).filter((e) => e.content.includes('자재값')).length === 1, [w.kind, (await now()).nextAction, (await listJournal(null)).map((e) => e.content)])
+
+  const monthly = { ...base, nextAction: '정기 통화 · 오전 10시', nextActionDueDate: '2026-09-16' }
+  const off = withApptResult(monthly, input({ memo: '급하게 여쭤보심' }), { today: T, at: CALL, call: CALL })
+  check('CB12 앞날의 정기 통화는 오늘 통화로 사라지지 않는다', off.next.nextActionDueDate === '2026-09-16')
+  const on = withApptResult(monthly, input({ memo: '이번 달 것 미리 함', wasIt: true }), { today: T, at: CALL, call: CALL })
+  check('CB12b 그 통화였다고 켜면 비운다', on.next.nextAction === '' && on.next.nextActionDueDate === '')
+  const yes = ['첫 통화', '다시 전화', '정기 통화', '전화하기', '김한빛 대표님과 통화', '한빛정밀 전화', '정책자금 전화 상담', '상담 통화', '안부 전화', '2차 전화 상담', '연락드리기'].filter((n) => !isPlainCall(n, base))
+  const no = ['세무사와 통화', '서류 오면 연락드리기', '견적 보내고 전화', '콜라보 제안 정리', '미수금 전화', '경리 통화', '은행에 전화', '공장 방문', '제안서 보내기', '담당자 연락처 받기', '전화번호 확인'].filter((n) => isPlainCall(n, base))
+  check('CB13 그 고객께 거는 통화로만 된 이름만', yes.length === 0 && no.length === 0, { yes, no })
+
+  const night = withApptResult(base, input({ memo: '밤에 통화' }), { today: '2026-09-06', at: '2026-09-05T14:50:00.000Z', call: '2026-09-05T14:50:00.000Z' })
+  check('CB14 자정 뒤에 적어도 전화한 날로', night.journal?.entryDate === '2026-09-05' && /9\/5 통화/.test(night.next.activity?.[0]?.text ?? ''), [night.journal?.entryDate, night.next.activity?.[0]?.text])
+
+  // 이 기기의 통화 기억
+  const t0 = 1_800_000_000_000
+  const sec = (n: number) => t0 + n * 1000
+  const box = new Map<string, string>()
+  const shim = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v), removeItem: (k: string) => void box.delete(k) }
+  const had = (globalThis as { localStorage?: unknown }).localStorage
+  Object.defineProperty(globalThis, 'localStorage', { value: shim, configurable: true, writable: true })
+  noteCall('a', sec(0))
+  markLeft(sec(2))
+  check('CB15 3초 만에 돌아왔으면 묻지 않고 · 나중에도 묻지 않는다', callToAsk(sec(3)) === null && callToAsk(sec(600)) === null)
+  noteCall('a', sec(0))
+  markLeft(sec(300))
+  check('CB15b 전화 앱이 없는 PC — 한참 뒤 탭을 바꾼 것은 통화가 아니다', callToAsk(sec(400)) === null)
+  localStorage.removeItem('axmvp.call')
+  noteCall('a', sec(0))
+  markLeft(sec(1))
+  noteCall('b', sec(120))
+  markLeft(sec(121))
+  check('CB16 이어서 건 두 통화는 하나씩(방금 것부터)', callToAsk(sec(300))?.id === 'b')
+  const real = Date.now
+  Date.now = () => sec(310)
+  dropCall('b')
+  check('CB16b 하나를 적으면 남은 하나', callToAsk(sec(310))?.id === 'a')
+  Date.now = real
+  check('CB17 두 시간이 지나면 잊는다', callToAsk(sec(3 * 3600)) === null)
+  holdCall('a', sec(400))
+  check('CB17b 적다 만 말이 있으면 그날은 남는다', callToAsk(sec(3 * 3600))?.id === 'a' && callToAsk(sec(30 * 3600)) === null)
+  Object.defineProperty(globalThis, 'localStorage', { value: had, configurable: true, writable: true })
 }
 
 console.log(`\napptResult: ${passed} passed, ${failed} failed`)

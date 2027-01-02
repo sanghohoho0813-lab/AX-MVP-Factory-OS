@@ -32,6 +32,7 @@ import { analyzeTranscript, liveRoundOf, stageAfterMeeting, withMeetingNote } fr
 import { canMoveStage, closingRoundOf, salesStageOf, withSalesStage } from './salesPipeline'
 import { MISS_CALL_LOG, MISS_MEET_LOG, lastMissId, missKindOf, missNextText, missesOf, retryDefault } from './missed'
 import { journalTouch, talkedOn, type ContactTouch } from './recontact'
+import { localDateOf } from '../lib/appClock'
 import { josa, quoted } from '../lib/josa'
 import { generateId } from '../storage/localStore'
 
@@ -49,6 +50,8 @@ export interface ApptRef {
   missId?: string
   /** D-1136 약속에 없던 통화 — 전화 단추를 누른 때(ISO). 적어 둔 앞날 약속은 건드리지 않는다 */
   call?: string
+  /** 그 통화 창을 연 때 적혀 있던 다음 약속 — 저장할 때 달라졌으면 덮지 않는다 */
+  keep?: { text: string; date: string }
 }
 /** D-1136 약속 없이 건 전화의 이름 */
 export const CALL_NAME = '통화'
@@ -145,6 +148,8 @@ export interface ApptInput {
   toM1?: boolean
   /** D-1009 보내 주시기로 한 서류를 '요청한 서류' 에도 적기 */
   docs?: boolean
+  /** D-1136 적어 둔 앞날의 통화 약속이 바로 이 통화였다 — 그 약속은 한 것으로 비운다 */
+  wasIt?: boolean
   /** D-1134 약속 이름으로는 이 고객과 만난 것인지 모르지만 드릴 글을 보겠다(저장하는 값 아님) */
   letter?: boolean
 }
@@ -162,8 +167,10 @@ const oneLine = (s: string, max: number): string => s.replace(/\s+/g, ' ').trim(
 export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: { today: string; at: string; /** D-1136 약속 없이 건 전화 */ call?: string; /** 업무 일기까지 본 마지막 이야기 — 못 닿은 횟수를 그 뒤부터 센다 */ touch?: ContactTouch }): ApptPlan {
   // D-1136 약속 없이 건 전화 — 이름은 '통화', 적어 둔 다음 약속은 새로 정할 때만 바뀐다
   const loose = !!ctx.call
-  const { text, date } = loose ? { text: CALL_NAME, date: ctx.today } : apptOf(record)
-  const kept = loose && !!(record.nextAction.trim() || record.nextActionDueDate)
+  // 전화를 누른 날로 적는다 — 밤 11시 50분 통화를 자정 뒤에 적어도 어제 통화다
+  const callDay = loose ? localDateOf(ctx.call as string) : ''
+  const { text, date } = loose ? { text: CALL_NAME, date: callDay && callDay <= ctx.today ? callDay : ctx.today } : apptOf(record)
+  const kept = loose && !input.wasIt && !!(record.nextAction.trim() || record.nextActionDueDate)
   const name = apptName(text)
   const day = apptMd(date)
   const memo = input.memo.trim()
@@ -192,7 +199,7 @@ export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: {
     return { next: rec, journal: null, done: `${kind === 'meet' ? '못 만난' : '안 받으신'} 것으로 적었어요 · ${again}에 다시 전화` }
   }
 
-  const cleared: ClientOpsRecord = loose ? record : { ...record, nextAction: '', nextActionDueDate: '' }
+  const cleared: ClientOpsRecord = loose && !input.wasIt ? record : { ...record, nextAction: '', nextActionDueDate: '' }
   const withNext = (r: ClientOpsRecord): ClientOpsRecord => (next ? withNextAction(r, next.text, next.date, { at: ctx.at, moveToM1: input.toM1 === true }) : r)
   const nextWord = next ? ` · 다음 약속 ${when || next.text}` : ''
 
@@ -347,8 +354,18 @@ async function saveNow(a: Parameters<typeof saveApptResult>[0]): Promise<ApptSav
         plan = null
         return null
       }
+      let input = a.input
+      // D-1136 창을 연 뒤에 다음 약속이 새로 생기거나 바뀌었다 — 저절로 넣는 '다시 전화' 가 그 약속을 덮지 않게 하고, 사람이 정한 날이면 묻는다
+      const keep = a.seen.keep
+      if (a.seen.call && keep && (fresh.nextAction !== keep.text || fresh.nextActionDueDate !== keep.date)) {
+        if (input.outcome === 'missed' && (fresh.nextAction.trim() || fresh.nextActionDueDate)) input = { ...input, next: null }
+        else if (input.next || input.wasIt) {
+          plan = null
+          return null
+        }
+      }
       prev = fresh
-      const p = withApptResult(fresh, a.input, { today: a.today, at: a.seen.call || a.at, touch, call: a.seen.call })
+      const p = withApptResult(fresh, input, { today: a.today, at: a.seen.call || a.at, touch, call: a.seen.call })
       plan = p
       // 업무 일기 먼저 — 업체 기록을 먼저 고치면, 일기가 실패했을 때 약속이 이미 비어 있어 들은 말을 다시 남길 길이 없다
       if (p.journal && !entry) {

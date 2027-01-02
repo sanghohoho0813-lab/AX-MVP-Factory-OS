@@ -10,13 +10,12 @@ import { ArrowRight, ChevronDown, Copy, ListTodo, Printer } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { Insight } from '../../services/clientInsights'
 import type { GrantNotice } from '../../services/grants/grantMatch'
-import { matchesFor } from '../../services/grants/grantMatch'
-import { profileOfRecord } from '../../services/grants/grantProfile'
-import { seasonNotices, seasonRows } from '../../services/grants/season'
-import { buildYearPlan, paperItems, yearItemText, yearPlanKakao, yearTodoChoices, type YearItem, type YearPlan } from '../../services/yearPlan'
+import { fullYearPlan } from '../../services/yearPlanFull'
+import { paperItems, yearItemText, yearPlanKakao, yearTodoChoices, type YearItem, type YearPlan } from '../../services/yearPlan'
 import { createJournalEntry, listJournal } from '../../services/journalService'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Modal } from '../ui/Modal'
+import { ShowPaperButton } from '../ui/ShowPaperButton'
 import { Button } from '../ui/Button'
 import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
@@ -49,7 +48,7 @@ function ItemRow({ x, onGo, todo }: { x: YearItem; onGo?: () => void; todo?: boo
 }
 
 /** 종이 — 12달 전부(일 없는 달은 '—') */
-function YearPlanDocument({ p, sender }: { p: YearPlan; sender: string }) {
+export function YearPlanDocument({ p, sender }: { p: YearPlan; sender: string }) {
   return (
     <article className="px-8 py-6" data-testid="year-plan-print">
       <header className="flex flex-wrap items-end justify-between gap-2 border-b-2 border-brand-700 pb-2">
@@ -114,10 +113,7 @@ export function ClientYearPlanSheet({
 }) {
   const sender = useSenderLine()
   const { showToast } = useToast()
-  const matches = useMemo(() => (notices.length ? matchesFor(notices, profileOfRecord(record, today), today, { includeUpcoming: true }) : []), [notices, record, today])
-  // D-1092 공고가 아직 없는 올해 사업도 달력에 — 지원사업을 쓰는 계정만
-  const ahead = useMemo(() => (season ? seasonRows(record, seasonNotices(notices, today), today).map((x) => x.match) : []), [season, notices, record, today])
-  const plan = useMemo(() => buildYearPlan(record, insights, matches, today, ahead), [record, insights, matches, today, ahead])
+  const plan = useMemo(() => fullYearPlan(record, insights, notices, season, today), [record, insights, notices, season, today])
   // 한 번에 한 달만 펼친다(처음엔 모두 접힌 채 — 달마다 건수 · 놓치면 끝 수만)
   const [open, setOpen] = useState<string | null>(null)
   // D-642 할 일로 걸기 — 고르는 판(같은 창 안 다음 단계)
@@ -170,6 +166,7 @@ export function ClientYearPlanSheet({
         open
         size="lg"
         title={pick ? '할 일로 걸기' : '1년 자금 일정표'}
+        headerAction={pick ? undefined : <ShowPaperButton company={record.companyName} title="앞으로 1년 일정" />}
         onClose={onClose}
         footer={
           pick ? (

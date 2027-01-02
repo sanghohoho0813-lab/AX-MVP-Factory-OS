@@ -28,6 +28,7 @@ import { errorText } from '../../lib/errorText'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
+import { ShowPaperButton } from '../ui/ShowPaperButton'
 import { useToast } from '../ui/toastContext'
 import { PeerBox, PeerRows } from './PeerBox'
 import { SmsButton } from './SmsButton'
@@ -83,7 +84,7 @@ function FinTable({ s, paper }: { s: Sheet; paper?: boolean }) {
   )
 }
 
-function FinPaper({ s, peer, sender, today }: { s: Sheet; peer: PeerTable | null; sender: string; today: string }) {
+export function FinPaper({ s, peer, sender, today }: { s: Sheet; peer: PeerTable | null; sender: string; today: string }) {
   return (
     <article className="px-8 py-6" data-testid="fin-paper">
       <header className="flex flex-wrap items-end justify-between gap-2 border-b-2 border-brand-700 pb-2">
@@ -300,6 +301,7 @@ export function FinSheet({
         open
         size="lg"
         title={`${year - 1}년 → ${year}년 결산 비교`}
+        headerAction={<ShowPaperButton company={record.companyName} title={`${year}년 결산 비교`} />}
         onClose={() => {
           if (!busy) onClose()
         }}

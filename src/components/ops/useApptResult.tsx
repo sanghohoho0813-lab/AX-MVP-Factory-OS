@@ -10,13 +10,13 @@ import { useNavigate } from 'react-router-dom'
 import { useToast } from '../ui/toastContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useSenderLine } from '../layout/useCurrentUser'
-import { nowIso } from '../../lib/appClock'
+import { localDateOf, nowIso } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import { writeDraft } from '../../services/meetingDraft'
 import { splitNextTime } from '../../services/clientOpsNextAction'
-import { lastMissId, missKindOf } from '../../services/missed'
-import { dropCall } from '../../lib/callBack'
+import { isPlainCall, lastMissId } from '../../services/missed'
+import { dropCall, holdCall } from '../../lib/callBack'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { ApptInput, ApptOutcome, ApptRef } from '../../services/apptResult'
 import type { OutboundNotice } from '../../services/outbound'
@@ -69,10 +69,16 @@ const seenOf = (r: ClientOpsRecord): ApptRef => ({ text: r.nextAction, date: r.n
 const draftOf = (id: string, a: ApptRef) => `${id}|${a.date}|${a.text}${a.call ? `|${a.call}` : ''}`
 /** D-1136 약속 없이 건 전화의 이름(services/apptResult CALL_NAME 과 같은 말 — 저장 조각을 미리 받지 않게 여기에도) */
 const CALL_NAME = '통화'
-/** 지금 건 전화가 잡아 둔 통화 약속인가 — 지났거나 이레 안의 통화만(방문 전에 거는 전화는 방문을 한 것이 아니다) */
-const callApptDue = (r: ClientOpsRecord, today: string): boolean => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(r.nextActionDueDate) || missKindOf(r.nextAction) !== 'call') return false
-  return Date.parse(r.nextActionDueDate) - Date.parse(today) <= 7 * 86_400_000
+/**
+ * 지금 건 전화가 잡아 둔 통화 약속인가 — 오늘이거나 지난, 그 고객께 거는 통화로만.
+ * 앞날의 정기 통화는 저절로 비우지 않는다(창에서 '이 통화였나요?' 를 켤 때만) · '세무사와 통화 · 서류 오면 연락드리기' 는 내 할 일이다.
+ */
+const callApptDue = (r: ClientOpsRecord, today: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(r.nextActionDueDate) && r.nextActionDueDate <= today && isPlainCall(r.nextAction, r)
+/** 그 전화의 결과를 적을 곳 — 오늘(지난) 통화 약속이면 그 약속, 아니면 약속에 없던 통화(적어 둔 약속은 그대로) */
+const callRef = (r: ClientOpsRecord, call: string, today: string): ApptRef => {
+  if (callApptDue(r, today)) return seenOf(r)
+  const day = localDateOf(call)
+  return { text: CALL_NAME, date: day && day < today ? day : today, missId: lastMissId(r), call, keep: { text: r.nextAction, date: r.nextActionDueDate } }
 }
 
 export function useApptResult(o: {
@@ -86,7 +92,9 @@ export function useApptResult(o: {
   onJournal?: () => void
 }): {
   enabled: boolean
-  open: (clientId: string, opts?: { outcome?: ApptOutcome; to?: { date?: string; time?: string }; /** D-1136 약속에 없던 통화 — 전화 단추를 누른 때(ISO) */ call?: string }) => void
+  open: (clientId: string, opts?: { outcome?: ApptOutcome; to?: { date?: string; time?: string }; /** D-1136 약속에 없던 통화 — 전화 단추를 누른 때(ISO) */ call?: string; /** 방금 다시 읽은 기록 */ record?: ClientOpsRecord }) => void
+  /** 그 통화에 적다 만 말이 있나 */
+  hasDraft: (record: ClientOpsRecord, call: string) => boolean
   sheet: ReactNode
 } {
   const { workspaceId, userId, clients, today, onClientSaved, onJournal } = o
@@ -94,10 +102,10 @@ export function useApptResult(o: {
   const navigate = useNavigate()
   const enabled = useViewingPilot() === null
   const sender = useSenderLine()
-  const [target, setTarget] = useState<{ record: ClientOpsRecord; seen: ApptRef; outcome: ApptOutcome | null; to?: { date?: string; time?: string }; why?: string } | null>(null)
+  const [target, setTarget] = useState<{ record: ClientOpsRecord; seen: ApptRef; outcome: ApptOutcome | null; to?: { date?: string; time?: string }; why?: string; /** 전화를 누른 날 — 밀린 통화 약속이라도 방금 한 것이다 */ doneOn?: string } | null>(null)
 
   // D-1134 저장한 뒤 바로 드릴 글 — 낼 것이 없거나(다른 분과의 약속) 세 번 이어서 미룬 분께는 띄우지 않는다
-  const [letter, setLetter] = useState<{ record: ClientOpsRecord; notice: OutboundNotice } | null>(null)
+  const [letter, setLetter] = useState<{ record: ClientOpsRecord; notice: OutboundNotice; asked: boolean } | null>(null)
   // 글을 만드는 사이에 [되돌리기] 를 누르면 띄우지 않는다
   const turn = useRef(0)
   const offerLetter = async (record: ClientOpsRecord, asked: boolean) => {
@@ -106,23 +114,22 @@ export function useApptResult(o: {
     try {
       const { metNotice } = await import('../../services/outbound')
       const notice = metNotice(record, today, sender, asked)
-      if (notice && mine === turn.current) setLetter({ record, notice })
+      if (notice && mine === turn.current) setLetter({ record, notice, asked })
     } catch {
       // 글을 못 만들어도 결과는 저장됐다 — '보낼 안내' 에서 볼 수 있다
     }
   }
 
   const open = useCallback(
-    (clientId: string, opts?: { outcome?: ApptOutcome; to?: { date?: string; time?: string }; call?: string }) => {
+    (clientId: string, opts?: { outcome?: ApptOutcome; to?: { date?: string; time?: string }; call?: string; record?: ClientOpsRecord }) => {
       if (!enabled) {
         showToast('팀장 화면을 보는 동안에는 약속 결과를 적지 않아요 — 담당자 화면에서 남겨요')
         return
       }
-      const record = clients.find((c) => c.id === clientId)
+      const record = opts?.record ?? clients.find((c) => c.id === clientId)
       if (!record) return
-      // 잡아 둔 통화 약속이 곧이면 그 약속을 한 것 — 아니면 약속에 없던 통화로(앞날 약속은 그대로)
-      if (opts?.call && !callApptDue(record, today)) {
-        setTarget({ record, seen: { text: CALL_NAME, date: today, missId: lastMissId(record), call: opts.call }, outcome: opts.outcome ?? null })
+      if (opts?.call) {
+        setTarget({ record, seen: callRef(record, opts.call, today), outcome: opts.outcome ?? null, doneOn: localDateOf(opts.call) })
         return
       }
       if (!record.nextAction.trim() && !record.nextActionDueDate) {
@@ -140,6 +147,12 @@ export function useApptResult(o: {
       const res = await saveApptResult({ workspaceId, userId, clientId: t.record.id, seen: t.seen, input, today, at: nowIso() })
       onClientSaved(res.record)
       if (res.kind === 'changed') {
+        // D-1136 통화를 적는 사이 다음 약속이 새로 적혔다 — 창은 그대로 두고 그 약속을 보여 준 뒤 사람이 다시 누른다
+        if (t.seen.call) {
+          setTarget({ ...t, record: res.record, seen: { ...t.seen, keep: { text: res.record.nextAction, date: res.record.nextActionDueDate } } })
+          showToast('그사이 다음 약속이 바뀌었어요 — 지금 적힌 약속을 보고 다시 눌러 주세요')
+          return false
+        }
         // 적던 말을 잃지 않게 창은 그대로 — 지금 약속으로 바꿔 보여 주고 사람이 다시 누른다
         const seen = seenOf(res.record)
         if (!seen.text.trim() && !seen.date) {
@@ -201,11 +214,15 @@ export function useApptResult(o: {
         initial={target.outcome}
         initialTo={target.to}
         initialWhy={target.why}
+        initialDone={target.doneOn}
         sender={sender}
         draft={drafts.get(draftOf(target.record.id, target.seen)) ?? ''}
         onDraft={(v) => {
           const k = draftOf(target.record.id, target.seen)
-          if (v.trim()) drafts.set(k, v)
+          if (v.trim()) {
+            drafts.set(k, v)
+            holdCall(target.record.id)
+          }
           else drafts.delete(k)
         }}
         onSave={(input) => save(target, input)}
@@ -220,9 +237,9 @@ export function useApptResult(o: {
     </Suspense>
   ) : letter ? (
     <Suspense fallback={null}>
-      <MetLetterSheet record={letter.record} notice={letter.notice} workspaceId={workspaceId} me={userId ?? ''} today={today} onSaved={onClientSaved} onClose={() => setLetter(null)} />
+      <MetLetterSheet asked={letter.asked} record={letter.record} notice={letter.notice} workspaceId={workspaceId} me={userId ?? ''} today={today} onSaved={onClientSaved} onClose={() => setLetter(null)} />
     </Suspense>
   ) : null
 
-  return { enabled, open, sheet }
+  return { enabled, open, hasDraft: (r, call) => !!drafts.get(draftOf(r.id, callRef(r, call, today)))?.trim(), sheet }
 }

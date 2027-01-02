@@ -21,6 +21,7 @@ import { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, us
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
 import { copyText } from '../../lib/copyText'
+import { noteCall } from '../../lib/callBack'
 import { savedBook } from '../../lib/savedBook'
 import { NEXT_QUICK_DAYS, friendlyDate } from '../../services/clientOpsNextAction'
 import { useDraftState } from '../../lib/useSessionDraft'
@@ -106,6 +107,7 @@ const MeetingKeep = lazy(() => import('../../components/sales/MeetingKeep'))
 const MeetingStaff = lazy(() => import('../../components/sales/MeetingStaff'))
 // D-1112 계약한 고객을 만나기 전 — 여쭐 것 · 그동안 한 일 · 지난 이야기
 const MeetingCare = lazy(() => import('../../components/sales/MeetingCare'))
+const MeetPapersRow = lazy(() => import('../../components/ops/MeetPapersRow'))
 const MeetingStories = lazy(() => import('../../components/sales/MeetingStories'))
 const MeetingGrantTalk = lazy(() => import('../../components/grants/MeetingGrantTalk').then((m) => ({ default: m.MeetingGrantTalk })))
 
@@ -509,7 +511,7 @@ function MeetingRecorder({
               </Button>
             )}
             {wrap.phone && (
-              <a href={`tel:${wrap.phone.replace(/[^0-9+]/g, '')}`} className={LINK_BUTTON.secondary}>
+              <a href={`tel:${wrap.phone.replace(/[^0-9+]/g, '')}`} onClick={() => noteCall(record.id)} className={LINK_BUTTON.secondary}>
                 <Phone aria-hidden="true" className="size-4" />
                 전화 {wrap.phone}
               </a>
@@ -1024,6 +1026,10 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                     <Scale aria-hidden="true" className="size-4" /> {freshFinYear(record, today)}년 결산 — 지난해와 견줘 보기
                   </Link>
                 )}
+                {/* D-1137 만나서 같이 볼 종이 — 업무 화면을 그대로 돌려 보이지 않게 */}
+                <Suspense fallback={null}>
+                  <MeetPapersRow key={record.id} record={record} records={live} workspaceId={workspaceId} today={today} />
+                </Suspense>
                 <div className="border-t border-slate-100 pt-2.5">
                   {/* D-218: 업체를 바꾸면 새로 — 예전엔 열어 둔 고치기 창이 앞 업체의 글 · 날짜를 다음 업체로 가져갔다 */}
                   <NextStepEditor key={record.id} record={record} today={today} onSave={(n, m) => persist(n, m)} onResult={canResult && apptDue(record.nextActionDueDate, record.nextAction, today, minutesNow(new Date())) ? () => navigate(apptPath(record.id)) : undefined} />

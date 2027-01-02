@@ -210,7 +210,7 @@ export function agentNameGuess(record: ClientOpsRecord, records: ClientOpsRecord
  * (저장하면 그 제안도 '계약 완료' 가 되어 두 번 눌러도 다시 새 계약이 되지 않는다).
  * 계약을 되돌려 '계약 전' 이 된 업체는 아니다 — 그때 넣은 받을 돈이 남아 있어 같은 줄을 또 넣으면 두 번 잡힌다. 상품표로 만든 제안(대표 · 팀장)은 예전 그대로.
  */
-function hasNewOffer(record: Pick<ClientOpsRecord, 'sales' | 'status'>): boolean {
+export function hasNewOffer(record: Pick<ClientOpsRecord, 'sales' | 'status'>): boolean {
   const s = record.sales
   return !!s?.proposal?.lines?.length && s.proposal.status !== '계약 완료' && contractStageOf(record.status) !== 'pre' && (s.pastProposals ?? []).some((p) => p.status === '계약 완료')
 }

@@ -96,6 +96,17 @@ check('IC13 이상한 값은 다듬는다', JSON.stringify(normalizeIntro({ line
       bad = `${n} ${String(e)}`
     }
   }
+  // 세 번째 독립 검토에서 놓친 말 · 잘못 짚은 말
+  const bads =
+    '정책자금 신청 대행|정부지원사업 대행|정부지원사업 신청 대리|사업계획서 작성 대행|사업계획서 대행|경정청구 대행|경정청구 해 드립니다|벤처인증 대행|벤처기업 인증 대행|연구소 설립 대행|육아휴직 지원금 청구 대행|지원금 신청 대리|신청부터 입금까지 모두 해 드립니다|5억 확보해 드립니다|3억 받아 드립니다|지원금을 받아 드립니다|확실하게 받아 드립니다|못 받으면 환불|안 되면 비용이 없습니다|못 받으시면 수수료를 받지 않습니다|세금 50% 절감|매출 2배 보장|거절된 업체도 가능|부결된 기업도 가능합니다|떨어진 적 없습니다|실패한 적이 없습니다|착수금 없습니다 · 승인율 100%|결과 보장은 하지 않습니다, 승인율 99%|업계 1위|국내 유일|특허 출원 대리|신고까지 맡아 드립니다'.split('|')
+  const quiet =
+    '꼭 받아야 할 지원금 확인|국내 최대 회계법인 근무|전국 최대 로펌 출신|정책자금 상담|정책자금 신청 준비를 함께 합니다|신청 대행은 하지 않습니다|결과를 보장하지 않습니다|착수금 없습니다|벤처인증 준비 도움|경정청구가 되는지 세무사와 함께 확인|사업계획서 점검|지원사업 알림|고용지원금 확인|대리점 창업 상담|원가관리사|내부감사 10년|창업 50% 감면 대상 확인|매출 30억 회사 재무팀 근무|자금 계획 세우기|은행 기업대출 15년|연구소 설립 안내|광고 대행|급여 관리|직접 찾아뵙고 말씀드립니다|사업계획서는 대표님이 직접 쓰시고 저는 점검합니다'.split('|')
+  const missed = bads.filter((x) => introDoubts(d(x)).length !== 1)
+  const wrong = quiet.filter((x) => introDoubts(d(x)).length !== 0)
+  check(`IR2b 약속 · 대행으로 읽히는 말 ${bads.length}가지`, missed.length === 0, missed)
+  check(`IR2c 평범한 소개 ${quiet.length}가지는 그대로`, wrong.length === 0, wrong)
+  const jobs = introFrom({ ...emptyBrand(), facts: '원가관리사 자격\n내부감사 10년\n원가는 말하지 말 것\n내부 단가표 있음' } as never).career
+  check('IR2d 원가관리사 · 내부감사는 경력이다', jobs.join() === '원가관리사 자격,내부감사 10년', jobs)
   check('IR3 그림 문자가 줄임 자리에 걸려도 그림이 나온다', bad === '', bad)
   const from = introFrom({ ...emptyBrand(), intro: '안녕하세요. 제조업 대표님을 돕습니다', specialties: '정책자금', industry: '', audience: '', facts: '은행 기업대출 15년\n상담 120곳(대외비)\n수수료 5%는 말하지 말 것' } as Parameters<typeof introFrom>[0])
   check('IR4 나만 볼 것 · 인사말은 옮기지 않는다', from.career.join() === '은행 기업대출 15년' && from.line === '제조업 대표님을 돕습니다', from)

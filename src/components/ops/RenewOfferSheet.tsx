@@ -49,6 +49,7 @@ import { useSenderLine } from '../layout/useCurrentUser'
 import { Button } from '../ui/Button'
 import { DayInput } from '../ui/DayInput'
 import { Modal } from '../ui/Modal'
+import { ShowPaperButton } from '../ui/ShowPaperButton'
 import { WonInput } from '../ui/WonInput'
 import { useToast } from '../ui/toastContext'
 import { RenewDealSheet } from './RenewDealSheet'
@@ -72,7 +73,7 @@ interface Draft {
 const EMPTY: Draft = { o: null, flip: {}, add: { done: [], next: [] }, typing: { done: '', next: '' } }
 const draftKey = (id: string) => `axmvp.draft.renew.${id}`
 
-function RenewPaper({ d }: { d: RenewDoc }) {
+export function RenewPaper({ d }: { d: RenewDoc }) {
   const H = ({ children }: { children: string }) => <h3 className="mt-5 mb-2 border-b border-slate-300 pb-1 text-[1rem] font-bold text-slate-900">{children}</h3>
   const List = ({ items, id }: { items: readonly string[]; id: string }) => (
     <ul className="flex flex-col gap-1 pl-5" data-testid={id}>
@@ -449,6 +450,7 @@ export function RenewOfferSheet({
         open
         size="lg"
         title={`재계약 제안서 — ${record.companyName}`}
+        headerAction={<ShowPaperButton company={record.companyName} title="재계약 제안서" disabled={!endOk || busy} />}
         onClose={() => {
           if (!busy) onClose()
         }}

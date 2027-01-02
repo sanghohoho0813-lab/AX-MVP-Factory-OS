@@ -46,6 +46,7 @@ import { pickTrack, trackItems } from '../../services/trackRecord'
 import { useBrandProfile } from '../../services/brandProfile'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Modal } from '../ui/Modal'
+import { ShowPaperButton } from '../ui/ShowPaperButton'
 import { Button } from '../ui/Button'
 import { copyText } from '../../lib/copyText'
 
@@ -187,7 +188,7 @@ function AddRow({ label, placeholder, max, text, onText, onAdd, testId }: { labe
 
 const ymd = (d: string) => (d ? `${d.slice(0, 4)}. ${Number(d.slice(5, 7))}. ${Number(d.slice(8, 10))}.` : '')
 
-function OfferDocument({ d, printing }: { d: OfferDoc; printing?: boolean }) {
+export function OfferDocument({ d, printing }: { d: OfferDoc; printing?: boolean }) {
   const H = ({ children }: { children: string }) => <h3 className="mt-5 mb-2 border-b border-slate-300 pb-1 text-[1rem] font-bold text-slate-900">{children}</h3>
   return (
     <article className={printing ? 'px-8 py-6' : ''} data-testid={printing ? 'offer-print' : 'offer-preview'}>
@@ -534,6 +535,7 @@ export function OfferSheet({
         open
         size="lg"
         title={`${record.companyName} 제안서`}
+        headerAction={step === 4 ? <ShowPaperButton company={record.companyName} title="제안서" /> : undefined}
         onClose={() => {
           if (!busy) onClose()
         }}

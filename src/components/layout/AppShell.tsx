@@ -259,7 +259,7 @@ export function AppShell() {
         <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
         {callBack && (
           <Suspense fallback={null}>
-            <CallBackHost call={callBack} workspaceId={brandWorkspace} userId={auth?.session?.user.id ?? null} />
+            <CallBackHost call={callBack.call} live={callBack.live} workspaceId={brandWorkspace} userId={auth?.session?.user.id ?? null} />
           </Suspense>
         )}
         <ScrollTopButton />

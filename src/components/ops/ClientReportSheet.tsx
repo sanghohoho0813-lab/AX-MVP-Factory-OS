@@ -15,6 +15,7 @@ import { useSubsidyBook } from './useSubsidyBook'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { formatKrwCompact } from '../../lib/format'
 import { Modal } from '../ui/Modal'
+import { ShowPaperButton } from '../ui/ShowPaperButton'
 import { Button } from '../ui/Button'
 import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
@@ -23,7 +24,7 @@ const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
 const ymd = (d: string) => (d ? `${d.slice(0, 4)}. ${Number(d.slice(5, 7))}. ${Number(d.slice(8, 10))}.` : '')
 const md = (d: string) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '')
 
-function ReportDocument({ r, printing, sender, verdicts }: { r: ClientReport; printing?: boolean; sender: string; /** D-1059 분석 결과 글(판정 · 예상 금액)까지 — 직접 켰을 때만 */ verdicts: boolean }) {
+export function ReportDocument({ r, printing, sender, verdicts }: { r: ClientReport; printing?: boolean; sender: string; /** D-1059 분석 결과 글(판정 · 예상 금액)까지 — 직접 켰을 때만 */ verdicts: boolean }) {
   const tiles: [string, string][] = [
     [r.headline.securedBasis === 'selected' ? r.headline.selectedMoneyWord : '확보한 자금', r.headline.securedBasis === 'none' ? '—' : formatKrwCompact(r.headline.securedTotal)],
     [r.headline.selectedWord, `${r.headline.selectedCount}건`],
@@ -175,6 +176,7 @@ export function ClientReportSheet({
         open
         size="lg"
         title="성과 보고서 한 장"
+        headerAction={<ShowPaperButton company={record.companyName} title="성과 보고서" disabled={subsidy.state === 'loading'} />}
         onClose={onClose}
         footer={
           <div className="flex flex-wrap justify-end gap-2">

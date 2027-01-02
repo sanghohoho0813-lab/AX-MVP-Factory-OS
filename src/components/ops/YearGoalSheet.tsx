@@ -22,6 +22,7 @@ import { generateId } from '../../storage/localStore'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
+import { ShowPaperButton } from '../ui/ShowPaperButton'
 import { useToast } from '../ui/toastContext'
 import { DayInput } from '../ui/DayInput'
 import { useSessionDraft } from '../../lib/useSessionDraft'
@@ -58,7 +59,7 @@ const TOO_SMALL = 1_000_000
 const touched = (f: Form): boolean => (f.was ? (f.was.text ?? '') !== f.text || (f.was.target ?? null) !== f.target || (f.was.cert ?? '') !== f.cert || (f.was.how ?? '') !== f.how : !!(f.text.trim() || f.target || f.cert || f.how.trim()))
 type View = { on: 'list' } | { on: 'form'; f: Form } | { on: 'paper'; text: string } | { on: 'check'; g: YearGoal } | { on: 'done'; g: YearGoal; day: string }
 
-function GoalPaperView({ p, sender, today }: { p: GoalPaper; sender: string; today: string }) {
+export function GoalPaperView({ p, sender, today }: { p: GoalPaper; sender: string; today: string }) {
   return (
     <article className="px-8 py-6" data-testid="goal-paper">
       <header className="flex flex-wrap items-end justify-between gap-2 border-b-2 border-brand-700 pb-2">
@@ -365,6 +366,7 @@ export function YearGoalSheet({ record, today, workspaceId, startYear, said: hea
           open
           size="md"
           title={`${year}년, 함께 이룰 것`}
+          headerAction={<ShowPaperButton company={record.companyName} title={`${year}년 함께 이룰 것`} />}
           onClose={toList}
           footer={
             <div className="flex flex-wrap justify-end gap-2">

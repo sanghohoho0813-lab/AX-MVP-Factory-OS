@@ -17,7 +17,7 @@ export const apptName = (text: string): string => {
 /** 대표님을 뵙는 약속인가(혼자 하는 일 '견적서 보내기 · 미팅 준비' 는 아니다) — 보낼 안내의 미팅 안내와 같은 낱말 */
 export const isMeetingAppt = (text: string): boolean => MEET_NOTICE_WORDS.test(text) && !MEET_NOTICE_SKIP.test(text)
 /** 통화 약속인가 — '전화 상담 · 통화 미팅' 도 통화다('통화했어' 로 닫힌다) */
-export const isCallAppt = (text: string): boolean => /통화|전화|콜/.test(text) && (!isMeetingAppt(text) || /(?:통화|전화)(?:로)?\s*(?:상담|미팅|회의|면담)/.test(text))
+export const isCallAppt = (text: string): boolean => /통화|전화(?!\s*번호)|(?:^|\s)콜(?:백)?(?=\s|$)/.test(text) && (!isMeetingAppt(text) || /(?:통화|전화)(?:로)?\s*(?:상담|미팅|회의|면담)/.test(text))
 /** D-1043 무엇을 하러 가는 약속인가 — visit 찾아감 · mine 고객이 오심 · remote 화상 · 통화 · task 혼자 하는 일 */
 /** D-1112 만나는 약속이면 그 업체 미팅 준비로(계약한 고객도) — 아니면 '' */
 export const meetPrepPath = (clientId: string, title: string, /** 끝난 고객이면 계약 전 미팅 화면이 열린다 — 업체 화면으로 */ closed = false): string => (!closed && isMeetingAppt(title) ? `/sales/meeting?client=${encodeURIComponent(clientId)}` : '')

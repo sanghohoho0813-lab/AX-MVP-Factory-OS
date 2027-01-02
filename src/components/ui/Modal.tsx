@@ -9,11 +9,13 @@ interface ModalProps {
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
+  /** 제목 옆 작은 단추 하나(D-1137 [크게 보기]) */
+  headerAction?: ReactNode
   /** 넓은 폼용 최대 너비 */
   size?: 'md' | 'lg'
 }
 
-export function Modal({ open, title, onClose, children, footer, size = 'md' }: ModalProps) {
+export function Modal({ open, title, onClose, children, footer, headerAction, size = 'md' }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   // D-157: 어두운 바깥을 눌러도 닫지 않는다(적던 것 · 올리던 서류가 사라졌다 — 대표). 창을 살짝 흔들어 '닫기는 오른쪽 위' 를 알린다
   // key 로 다시 그리면 안의 적던 칸이 지워진다 — 클래스만 잠깐 붙였다 뗀다
@@ -48,7 +50,8 @@ export function Modal({ open, title, onClose, children, footer, size = 'md' }: M
         }`}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 className="text-[1.2rem] font-semibold text-slate-900">{title}</h2>
+          <h2 className={`text-[1.2rem] font-semibold text-slate-900 ${headerAction ? 'min-w-0 flex-1' : ''}`}>{title}</h2>
+          {headerAction}
           <button
             type="button"
             aria-label="닫기"
