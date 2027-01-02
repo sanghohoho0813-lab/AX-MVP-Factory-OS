@@ -41,6 +41,7 @@ import type { CretopMiniUi } from '../../tools/cretop/mini/MiniApp.jsx'
 import { companyKey } from '../../services/clientMatch'
 import { withSalesPath } from '../../services/salesPath'
 import { listClients, saveClient } from '../../services/clientOpsService'
+import { nextFor } from '../../services/workLook'
 import { readDraft, writeDraft } from '../../services/meetingDraft'
 import { apptDue, apptPath, minutesNow } from '../../services/apptDue'
 import { AuthContext } from '../../auth/authContext'
@@ -829,16 +830,18 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
   const score = item ? scoreLead(item) : 0
   const tier = scoreTier(score)
   const theme = item ? MEETING_THEMES[detectTheme(item)] : null
-  /** 계약한 고객에게 이번에 이야기해 볼 것 — 맞춤 추천 카드의 머리글 둘까지(구독 고객은 판정이 닫혀 있어 없음) */
+  /** 계약한 고객에게 이번에 이야기해 볼 것 — 맞춤 추천 카드의 머리글 둘까지(구독 고객은 판정 대신 내 기록에서) */
   const careOffers = useMemo(() => {
     if (!care || !item) return []
+    // D-1129 구독 고객은 판정이 닫혀 있다 — 내 고객들이 이어서 하신 일에서
+    if (customer) return record ? nextFor(record, records) : []
     const names = new Map(recommendedStrategiesFor(item).map((st) => [st.id, st.name]))
     return [...(judged ?? [])]
       .sort((a, b) => b.score - a.score)
       .map((j) => ({ name: j.pkg || (names.get(j.strat) ?? ''), why: j.why }))
       .filter((o) => o.name)
       .slice(0, 2)
-  }, [care, item, judged])
+  }, [care, item, judged, customer, record, records])
 
   const [book] = useState(() => savedBook<ClientOpsRecord>())
   /** 저장 — 됐으면 true. 실패하면 알리고 저장된 내용으로 조용히 다시 읽는다 */

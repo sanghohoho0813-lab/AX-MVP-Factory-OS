@@ -18,7 +18,7 @@ import { formatWon } from './customerFacts'
 import { EVERY, EVERY_WORD, everyOf } from './feeEvery'
 import { monthlySeries, renewalMonthly, withCash, withMonthlyAmount, withMonthlyMore } from './monthlyFee'
 import type { OutboundNotice } from './outbound'
-import { publicName, sayName, sayTerms } from './sayName'
+import { sayName, sayable } from './sayName'
 import type { SubsidyBook } from './subsidyIncome'
 import type { YearItem, YearPlan } from './yearPlan'
 
@@ -93,14 +93,15 @@ export function renewLeftOut(record: ClientOpsRecord, o: Pick<RenewOffer, 'end' 
 export const nowMonthly = (record: ClientOpsRecord, today: string): Map<string, number> => new Map(monthlySeries(record, today).map((s) => [s.id, s.lastAmount]))
 
 /** 저장해 둔 글이 있으면 그것만 켠 채 — 그 뒤 새로 생긴 줄은 꺼 둔 채 아래에 */
+const GOAL_LINE = '함께 정한 목표를 이룸 — '
 function withSaved(lines: RenewLine[], saved: readonly string[] | undefined): RenewLine[] {
   if (!saved) return lines
-  const own = saved.filter((t) => !lines.some((l) => l.text === t)).map((t, i) => ({ key: `own:${i}:${t}`, text: t, on: true }))
+  // 함께 정한 목표 줄은 지금 기록에 없으면 되살리지 않는다(이룬 것으로 적었다가 되돌린 목표)
+  const own = saved.filter((t) => !lines.some((l) => l.text === t) && !t.startsWith(GOAL_LINE)).map((t, i) => ({ key: `own:${i}:${t}`, text: t, on: true }))
   return [...lines.map((l) => ({ ...l, on: saved.includes(l.text) })), ...own]
 }
 
-/** 켠 채 넣어도 되는 이름인가 — 곤란한 일 · 우리끼리 하는 말이 섞인 이름은 꺼 둔 채 */
-export const sayable = (name: string): boolean => publicName(name) !== '' && sayTerms(name) !== ''
+export { sayable }
 
 /** 지난 계약 동안 함께한 일 — 성과 보고서와 같은 읽기. 고객에게 이름을 부르기 곤란한 일은 꺼 둔 채 */
 export function renewDone(record: ClientOpsRecord, today: string, subsidy?: SubsidyBook): RenewLine[] {
@@ -120,7 +121,7 @@ export function renewDone(record: ClientOpsRecord, today: string, subsidy?: Subs
     add(`money:${key}`, last.kind === 'executed' ? `${last.name} ${priceText(sum)} 입금 (${ymKo(last.date)}${tail})` : `${last.name} 선정 — ${priceText(sum)} (${ymKo(last.date)})`, sayable(last.name))
   }
   // D-1128 함께 정한 목표를 이룬 것
-  for (const g of r.goals) add(`goal:${g.text}`, `함께 정한 목표를 이룸 — ${g.text} (${g.yearOnly ? `${g.date.slice(0, 4)}년` : ymKo(g.date)})`, sayable(g.text))
+  for (const g of r.goals) add(`goal:${g.text}`, `${GOAL_LINE}${g.text} (${g.yearOnly ? `${g.date.slice(0, 4)}년` : ymKo(g.date)})`, true)
   for (const d of r.done) add(`done:${d.label}`, `${sayName(d.label)} 마무리${d.date ? ` (${ymKo(d.date)})` : ''}`, sayable(d.label))
   if (r.headline.documentsReady >= 3) add('docs', `회사 서류 ${r.headline.documentsReady}가지를 바로 쓸 수 있게 정리`, true)
   return withSaved(out, savedRenew(record)?.done)

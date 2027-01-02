@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'work-look',
+    date: '2027-01-02',
+    title: '무슨 일로 벌었는지 한 장으로 봐요',
+    how: '매출 · 비용 화면 아래쪽의 [무슨 일로 벌었나] 를 누르세요. 한 해 동안 받은 돈이 일마다 나뉘고, 한 가지를 마친 고객이 이어서 무엇을 하셨는지와 아직 안 하신 곳이 나와요.',
+    path: '/money?look=1',
+    cta: '한 장으로 보기',
+  },
+  {
     id: 'year-goals',
     date: '2027-01-02',
     title: '고객과 올해 목표를 함께 정해요',
@@ -98,14 +106,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     path: '/sales/meeting',
     cta: '미팅 준비 열기',
     basicOnly: true,
-  },
-  {
-    id: 'sales-look',
-    date: '2027-01-02',
-    title: '왜 안 됐는지 한 번 눌러 두면 모여서 보여요',
-    how: '영업 보드에서 보류나 이탈로 옮기면 까닭을 한 번 누르는 창이 떠요(건너뛰어도 돼요). [돌아보기] 를 누르면 새로 온 분 가운데 몇 곳이 계약했는지, 어디서 온 분이 계약했는지, 어디서 왜 멈췄는지가 한 장으로 보여요.',
-    path: '/sales/board?look=1',
-    cta: '영업 돌아보기 열기',
   },
   {
     id: 'offer-year',

@@ -125,12 +125,12 @@ export default function MeetingCare({
                 {a.note && <span className="t-meta break-keep text-slate-500 [overflow-wrap:anywhere]">{a.note}</span>}
                 {a.open && (
                   <Link to={path(a.open)} state={fromState(location)} className={`${LINK} self-start`} data-testid="care-goal-open">
-                    {a.off ? '들은 목표 적기' : '올해 목표 보기'}
+                    {a.openLabel}
                   </Link>
                 )}
                 {a.off && onSave && (
                   <button type="button" onClick={() => void onSave({ ...record, decided: { ...(record.decided ?? {}), ...Object.fromEntries((a.off ?? []).map((k) => [k, { a: 'no' as const, at: nowIso() }])) } }, '더 여쭙지 않을게요')} className={`${LINK} self-start`} data-testid="care-option-no">
-                    {a.kind === 'goal' ? '올해는 여쭙지 않기' : '안 하신대요 — 더 여쭙지 않기'}
+                    {a.offLabel ?? '안 하신대요 — 더 여쭙지 않기'}
                   </button>
                 )}
               </li>

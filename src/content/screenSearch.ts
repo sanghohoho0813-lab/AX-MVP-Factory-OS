@@ -94,6 +94,7 @@ export const EXTRA_SCREENS: readonly ExtraScreen[] = [
   { parent: 'tool-policy-funding', label: '정책자금 올해 공고', aliases: ['중진공 공고', '중진공 올해 공고', '올해 중진공 공고', '중진공 2027년 공고', '정책자금 공고', '중진공 기준표', '중진공 자금 기준표'], path: '/tools/policy-funding/notice', what: '올해 중진공 · 소상공인 자금에 신청할 내 업체와 자금별 한도 · 금리를 봐요.', basicHidden: true },
   { parent: 'tool-policy-funding', label: '소상공인 자금 공고', aliases: ['소상공인 공고', '소진공 공고', '소상공인 정책자금 공고', '소진공 올해 공고', '소상공인 자금 기준표'], path: '/tools/policy-funding/notice?of=semas', what: '올해 소상공인 정책자금에 신청할 내 업체와 접수하는 날을 봐요.', basicHidden: true },
   { parent: 'money', label: '통장 내역으로 확인', aliases: ['통장 내역', '은행 거래내역', '입출금 내역', '거래 내역', '통장 맞춰 보기'], path: '/money?bank=1', what: '은행 거래내역을 넣으면 어느 업체에서 들어온 돈인지 짚어 줘요.' },
+  { parent: 'money', label: '무슨 일로 벌었나', aliases: ['일마다 매출', '업무별 매출', '상품별 매출', '이어서 하신 일'], path: '/money?look=1', what: '받은 돈을 일마다 나눠 보고, 한 가지를 마친 고객이 이어서 무엇을 하셨는지 봐요.' },
   { parent: 'money', label: '영수증으로 적기', aliases: ['영수증 사진', '영수증 등록', '영수증 스캔', '영수증 찍기'], path: '/money?receipt=1', what: '영수증을 찍으면 금액 · 날짜 · 가게를 읽어 비용으로 적어요.' },
   { parent: 'help', label: '새로 생긴 기능', aliases: ['새로 생긴 것', '새 기능', '새로운 기능', '업데이트'], path: '/guide', what: '최근에 새로 생긴 기능을 한 줄씩 봐요.' },
   { parent: 'calendar', label: '업무 일기', aliases: ['일지', '전체 기록', '기록 보기'], path: '/journal', what: '그날그날 적은 기록을 한곳에서 봐요.' },

@@ -330,7 +330,12 @@ export function buildMonthNews(
     else if (h.status !== 'off' && news.length) add(`hand:${h.id}`, 'did', `${h.what} — ${news[0].text} (${md(news[0].on)})`, { on: false, why: '내가 적은 소식이에요 — 고객이 봐도 되면 켜기' })
   }
   // D-1128 함께 정한 목표를 이룬 것
-  for (const g of goalsDoneIn(record, since, to)) if (!g.yearOnly) add(`goal:${g.id}`, 'did', `함께 정한 목표를 이룸 — ${g.text} (${md(g.on)})`)
+  for (const g of goalsDoneIn(record, since, to)) {
+    if (g.yearOnly || when(g.on) === 'no') continue
+    // 같은 인증을 업무 줄에서 이미 말했으면 두 번 말하지 않는다
+    const twice = g.cert !== '' && lines.some((l) => l.group === 'did' && l.on && l.id.startsWith('svc:') && l.text.includes(g.cert))
+    add(`goal:${g.id}`, 'did', `함께 정한 목표를 이룸 — ${g.text} (${md(g.on)})`, !g.say ? { on: false, why: '고객 글에 적기 곤란한 말이 있는 것 같아요 — 봐도 되면 켜기' } : twice ? { on: false, why: '위의 업무와 같은 일이에요 — 따로 말씀드리려면 켜기' } : sameDay(g.on))
+  }
   const paidNames: string[] = []
   for (const a of record.fundingApplications ?? []) {
     if (isGrantBookmark(a)) continue

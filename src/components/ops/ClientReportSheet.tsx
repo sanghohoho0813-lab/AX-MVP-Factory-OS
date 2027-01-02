@@ -227,6 +227,11 @@ export function ClientReportSheet({
               ))}
             </div>
           )}
+          {r.goalsHeld.length > 0 && (
+            <p className="t-sub break-keep text-slate-600 [overflow-wrap:anywhere]" data-testid="report-goals-held">
+              이룬 목표 {r.goalsHeld.length}가지는 고객 글에 적기 곤란한 말이 있어 뺐어요 — ‘{r.goalsHeld.join('’ · ‘')}’. 올해 목표에서 이름을 고치면 들어가요.
+            </p>
+          )}
           {r.tools.length > 0 && (
             <label className="tap flex min-h-11 cursor-pointer items-center gap-2.5 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-1.5" data-testid="report-verdicts">
               <input type="checkbox" checked={verdicts} onChange={() => setVerdicts((v) => !v)} className="size-5 shrink-0 accent-brand-600" />

@@ -55,6 +55,9 @@ export function sayTerms(raw: string | null | undefined): string {
   return INSIDE.test(s) ? '' : s
 }
 
+/** 켠 채 넣어도 되는 이름인가 — 곤란한 일 · 우리끼리 하는 말이 섞인 이름은 꺼 둔 채 */
+export const sayable = (name: string): boolean => publicName(name) !== '' && sayTerms(name) !== ''
+
 /* ------------------------------------------------------------------ */
 /* 약속                                                                 */
 /* ------------------------------------------------------------------ */

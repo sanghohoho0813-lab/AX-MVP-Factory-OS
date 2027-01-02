@@ -233,7 +233,7 @@ import { WorkStepList, WorkStepsStart } from '../components/ops/WorkSteps'
 import { WorkSpanLine } from '../components/ops/WorkSpanLine'
 import { HandedLine, type HandedStart } from '../components/ops/HandedLine'
 import { openHanded } from '../services/handed'
-import { goalLine } from '../services/yearGoals'
+import { goalLine, goalLineYear } from '../services/yearGoals'
 import { EXPERT_ROLES } from '../services/handedShape'
 import { ActivityLog } from '../components/ops/ActivityLog'
 import { SentNotice } from '../components/ops/SentNotice'
@@ -748,15 +748,18 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [hireParam, recordName])
   // D-1128 올해 함께 이룰 것 — 더보기 · 개요 · 미팅 준비 · 말로(?goals=1)가 같은 창
-  const [goalsOpen, setGoalsOpen] = useState(false)
-  const goalsParam = searchParams.get('goals') === '1'
+  const [goalsOpen, setGoalsOpen] = useState<true | number | false>(false)
+  const [goalSaid, setGoalSaid] = useState<{ kind: string; target: number | null; cert: string } | undefined>()
+  const goalsAsked = searchParams.get('goals') ?? ''
+  const goalsParam = /^(?:1|20\d{2})$/.test(goalsAsked)
   useEffect(() => {
     if (!goalsParam || !recordName) return
-    setGoalsOpen(true)
+    setGoalsOpen(goalsAsked === '1' ? true : Number(goalsAsked))
+    setGoalSaid(searchParams.get('gk') ? { kind: searchParams.get('gk') as string, target: Number(searchParams.get('gt')) || null, cert: searchParams.get('gc') ?? '' } : undefined)
     setSearchParams(
       (cur) => {
         const next = new URLSearchParams(cur)
-        next.delete('goals')
+        for (const k of ['goals', 'gk', 'gt', 'gc']) next.delete(k)
         return next
       },
       { replace: true },
@@ -1990,7 +1993,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
 
       {/* D-1128 함께 정한 목표가 있을 때만 한 줄 */}
       {goalLine(record, today) !== '' && (
-        <button type="button" onClick={() => setGoalsOpen(true)} className="tap t-sub flex min-h-11 items-center gap-2 rounded-(--radius-panel) border border-slate-200 bg-white px-4 py-2 text-left font-semibold break-keep text-slate-800 [overflow-wrap:anywhere] hover:bg-slate-50" data-testid="overview-goals">
+        <button type="button" onClick={() => setGoalsOpen(goalLineYear(record, today))} className="tap t-sub flex min-h-11 items-center gap-2 rounded-(--radius-panel) border border-slate-200 bg-white px-4 py-2 text-left font-semibold break-keep text-slate-800 [overflow-wrap:anywhere] hover:bg-slate-50" data-testid="overview-goals">
           <span className="min-w-0 flex-1">{goalLine(record, today)}</span>
           <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
         </button>
@@ -3283,6 +3286,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             record={record}
             today={today}
             workspaceId={workspaceId}
+            startYear={typeof goalsOpen === 'number' ? goalsOpen : undefined}
+            said={goalSaid}
             onSaved={adoptSaved}
             onYearPlan={
               customer
@@ -3292,7 +3297,10 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                     navigate(`/ops/clients/${encodeURIComponent(record.id)}?tab=smart&year=1`)
                   }
             }
-            onClose={() => setGoalsOpen(false)}
+            onClose={() => {
+              setGoalsOpen(false)
+              setGoalSaid(undefined)
+            }}
           />
         </Suspense>
       )}

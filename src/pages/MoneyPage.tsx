@@ -60,6 +60,7 @@ import { hintFor } from '../content/sectionHints'
 
 const BankSheet = lazy(() => import('../components/money/BankSheet'))
 const TaxPackSheet = lazy(() => import('../components/money/TaxPackSheet'))
+const WorkLookSheet = lazy(() => import('../components/money/WorkLookSheet'))
 const ReceiptSheet = lazy(() => import('../components/money/ReceiptSheet'))
 
 type Tab = 'revenue' | 'cost' | 'subs'
@@ -274,6 +275,19 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
       {params.get('receipt') === '1' && loaded && (
         <Suspense fallback={null}>
           <ReceiptSheet records={records} subscriptions={subs} expenses={expenses} settings={settings} today={today} workspaceId={workspaceId} onSaved={(x) => { mergeBank(x); if (x.expenses.length) receiptYm.current = ymOf(x.expenses.reduce((d, e) => (e.date > d ? e.date : d), '')) }} onClose={closeReceipts} />
+        </Suspense>
+      )}
+      {/* D-1129 무슨 일로 벌었나 — 말로 짚은 기간(?look=1&from=…)이 있으면 그 기간으로 */}
+      {params.get('look') !== null && loaded && (
+        <Suspense fallback={null}>
+          <WorkLookSheet
+            records={records}
+            incomes={incomes}
+            today={today}
+            start={params.get('look') === 'all' ? 'all' : 'recent'}
+            span={/^\d{4}-\d{2}-\d{2}$/.test(params.get('from') ?? '') && /^\d{4}-\d{2}-\d{2}$/.test(params.get('to') ?? '') ? { from: params.get('from') as string, to: params.get('to') as string, label: params.get('span') || '말한 기간' } : null}
+            onClose={() => setParams((p) => { const n = new URLSearchParams(p); for (const k of ['look', 'from', 'to', 'span']) n.delete(k); return n }, { replace: true })}
+          />
         </Suspense>
       )}
       {/* D-1046 세무사에게 보낼 자료 — 있는 매출 · 비용 줄을 기간으로 모아 엑셀 하나로 */}
@@ -531,6 +545,12 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                     </ul>
                   </div>
                 </Section>
+              )}
+              {loaded && (records.some((r) => r.fees.some((f) => f.receivedAt)) || incomes.some((i) => i.received)) && (
+                <button type="button" onClick={() => setParam('look', '1')} data-testid="work-look-open" data-guide="fn-work-look" className="tap flex min-h-12 w-full items-center gap-3 rounded-(--radius-panel) border border-slate-200 bg-white px-4 py-2.5 text-left hover:bg-slate-50 sm:px-5">
+                  <span className="t-body min-w-0 flex-1 font-semibold break-keep text-slate-900">무슨 일로 벌었나</span>
+                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
+                </button>
               )}
             </>
           )}

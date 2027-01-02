@@ -23,7 +23,7 @@ import type { Area } from '../regions'
 import type { LookKey } from '../salesLook'
 import { SERVICES } from '../../content/clientOpsCatalog'
 
-export type ListKey = 'near' | 'look' | 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep' | 'handed' | 'span'
+export type ListKey = 'near' | 'look' | 'earn' | 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert' | 'apply' | 'hire' | 'keep' | 'handed' | 'span'
 /** D-885 서류로 여러 업체 묻기 — 만료(지난 · 곧 · 이번 달 · 다음 달 · 다시 받아야) · 그 서류를 받은/없는 업체 · 서류를 다 받은 업체 */
 export type DocQuery = 'expired' | 'soon' | 'month' | 'nextMonth' | 'renew' | 'have' | 'lack' | 'allIn' | 'recent'
 /** D-887 받은 날로 서류 묻기의 기간 */
@@ -599,11 +599,28 @@ const LOOK_WHAT: readonly string[] = [
   `(?:만난|새로\\s*온|제안한)\\s*${LOOK_WHO}\\s*(?:중에서?|가운데|중)?\\s*(?:몇\\s*(?:명|곳|군데|분)|얼마나)(?:이|가)?\\s*계약(?:을|이)?\\s*(?:했|됐)(?:어|지|나)`,
 ]
 const LOOK_Q = new RegExp(`^(${LOOK_TIME})(?:${LOOK_WHAT.join('|')})\\s*[?.!~]*$`)
+/** D-1129 무슨 일로 벌었나 — 말 전체가 그 꼴일 때만('어떤 일이 돈이 될까' 같은 조언은 대화로) */
+const EARN_WHAT: readonly string[] = [
+  `(?:무슨|어떤|어느)\\s*(?:일|업무|상품|컨설팅|서비스)(?:으로|로|에서|이|가|을)?\\s*(?:제일\\s*|가장\\s*|많이\\s*|얼마나\\s*)*(?:벌었|번|돈을?\\s*(?:제일\\s*|가장\\s*|많이\\s*)*벌었|돈이\\s*(?:제일\\s*|가장\\s*|많이\\s*)*(?:됐|되었|됬))(?:어|지|나|는지|니|\\s*거야|\\s*걸까)?(?:${LOOK_SHOW})?`,
+  `(?:일|업무|상품|서비스)\\s*(?:마다|별로|별)\\s*(?:매출|(?:얼마(?:씩|나)?\\s*)?(?:벌었|번))(?:이|을|은|어|지|나|는지)?\\s*(?:얼마야|얼마였어|어때|어땠어)?(?:${LOOK_SHOW})?`,
+  `매출(?:을|은)?\\s*(?:일|업무|상품|서비스)\\s*(?:마다|별로)(?:\\s*(?:나눠|봐))?(?:${LOOK_SHOW})?`,
+  '무슨\\s*일로\\s*벌었나(?:\\s*(?:보기|열어\\s*줘|보여\\s*줘))?',
+]
+const EARN_Q = new RegExp(`^(${LOOK_TIME})(?:(?:내가|나는?|우리(?:가|는)?)\\s*)?(?:${EARN_WHAT.join('|')})\\s*[?.!~]*$`)
 function lookAsk(t: string, today: string): ListAsk | null {
-  const m = LOOK_Q.exec(t)
+  const earn = EARN_Q.exec(t)
+  const m = earn ?? LOOK_Q.exec(t)
   if (!m) return null
   const time = m[1].trim()
-  const heard = '영업 돌아보기'
+  const heard = earn ? '무슨 일로 벌었나' : '영업 돌아보기'
+  if (earn) {
+    if (/지금까지|전체/.test(time)) return { key: 'earn', look: 'all', heard }
+    const bare = time.replace(/우리|내|요즘|최근|1\s*년|일\s*년|에는|에서|에|의|은|는|간|동안|\s/g, '')
+    if (!bare) return { key: 'earn', look: 'year', heard }
+    if (!today) return null
+    const span = namedSpan(time, today) ?? (/^(?:올해|금년)$/.test(bare) ? { from: `${today.slice(0, 4)}-01-01`, to: today, label: '올해' } : /^이번달$/.test(bare) ? { from: `${today.slice(0, 7)}-01`, to: today, label: '이번 달' } : null)
+    return span ? { key: 'earn', look: 'year', range: { from: span.from, to: span.to }, lookLabel: span.label, heard } : null
+  }
   if (/지금까지|전체/.test(time)) return { key: 'look', look: 'all', heard }
   if (/1\s*년|일\s*년/.test(time)) return { key: 'look', look: 'year', heard }
   const plain = time.replace(/우리|내|요즘|최근|석\s*달|3개월|에는|에서|에|의|은|는|간|동안|\s/g, '')

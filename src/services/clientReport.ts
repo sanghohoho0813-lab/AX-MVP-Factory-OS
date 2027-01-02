@@ -96,6 +96,8 @@ export interface ClientReport {
   done: { label: string; date: string }[]
   /** D-1128 그 기간에 이룬 목표 */
   goals: { text: string; date: string; /** 해만 안다 */ yearOnly?: boolean }[]
+  /** 우리끼리 하는 말이 섞인 것 같아 뺀 목표(내 화면에만 알린다) */
+  goalsHeld: string[]
   /** own = 내가 적은 다음 할 일(D-1057 화면에서 켜야 종이에 들어간다) — 보통 순서 글 그대로면 없음 */
   inProgress: { key?: string; label: string; status: string; nextStep: string; dueDate: string; own?: true }[]
   tools: { title: string; verdict: string; summary: string; date: string }[]
@@ -183,6 +185,8 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
   const selectedMoneyWord = !loans ? '선정된 지원금' : loans === selectedCount ? '승인된 정책자금' : '선정 · 승인된 자금'
 
   // 업무 — 끝낸 것(그 기간) · 진행 중(지금)
+  // D-1128 그 기간에 이룬, 함께 정한 목표
+  const reached = goalsDoneIn(record, from, to, today)
   const done: ClientReport['done'] = []
   const inProgress: ClientReport['inProgress'] = []
   for (const [key, st] of Object.entries(record.services) as [ServiceKey, ClientOpsRecord['services'][ServiceKey]][]) {
@@ -258,7 +262,8 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
     subsidyOverlap: sub.overlap,
     subsidyShort,
     done,
-    goals: goalsDoneIn(record, from, to).map((g) => ({ text: g.text, date: g.on, ...(g.yearOnly ? { yearOnly: true } : {}) })),
+    goals: reached.filter((g) => g.say).map((g) => ({ text: g.text, date: g.on, ...(g.yearOnly ? { yearOnly: true } : {}) })),
+    goalsHeld: reached.filter((g) => !g.say).map((g) => g.text),
     inProgress,
     tools,
     next: next.slice(0, 8),

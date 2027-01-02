@@ -50,6 +50,9 @@ import { addDaysLocal } from '../clientOpsNextAction'
 import type { ListAsk, ListSeg, ListSpan, SegOp } from './listCommand'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
+import { MIXED, workLook, workSpan } from '../workLook'
+import type { Income } from '../finance/financeCore'
+import { wonShortText } from '../feeAsk'
 
 /** 한 장에 보이는 줄 수 — 나머지는 '그 밖에 n곳' */
 const MAX = 8
@@ -373,7 +376,7 @@ function rankResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: strin
   return { ...res, title: `${ask.heard} — ${top.name}(${top.value.split(' · ')[0]})${rows.length > 1 ? ` · 모두 ${rows.length}곳` : ''}`, rows: res.rows.map((r, i) => ({ ...r, label: `${i + 1}. ${r.label}` })), notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), `${basis}(규칙 계산)`] }
 }
 
-export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], today: string, usable: (key: string) => boolean = () => true, /** D-1026 업무 일기 — '다시 연락할 잠재고객' 만 본다 */ journal: readonly JournalEntry[] | null = null): CommandResult {
+export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], today: string, usable: (key: string) => boolean = () => true, /** D-1026 업무 일기 — '다시 연락할 잠재고객' 만 본다 */ journal: readonly JournalEntry[] | null = null, /** D-1129 직접 적은 매출 — '무슨 일로 벌었나' 만 본다(못 읽었으면 null) */ incomes: readonly Income[] | null = []): CommandResult {
   const live = records.filter((r) => r.archivedAt === null)
   const view = (key: ClientFilterKey) => ({ label: '고객 관리에서 보기', path: `/ops/clients?filter=${key}` })
   const board = { label: '영업 보드 열기', path: '/sales/board' }
@@ -507,6 +510,27 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
     const res = listResult(ask, rows, what, { label: '오늘 화면에서 챙기기', path: '/' }, '', ask.care === 'renewal' ? '재계약을 챙길 업체가 지금은 없어요 — 끝나는 날 30일 전부터 보여요' : '지금 따로 챙길 계약 고객이 없어요', ask.care ? '업체' : '계약 고객')
     // '챙길 고객' 이 오늘 연락할 곳(보낼 안내)을 뜻할 수도 있어 그 판으로 가는 길도 같이
     return { ...res, links: [...res.links, { label: '보낼 안내 판 열기', path: '/?notices=1' }], notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), "오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록이에요(규칙 계산)"] }
+  }
+  // D-1129 무슨 일로 벌었나 — 매출 화면의 그 창과 같은 셈 · 같은 기간
+  if (ask.key === 'earn') {
+    const at = ask.range ? { ...ask.range, say: ask.lookLabel ?? '' } : workSpan(ask.look === 'all' ? 'all' : 'recent', today)
+    const open = { label: '무슨 일로 벌었나 열기', path: ask.range ? `/money?look=1&from=${ask.range.from}&to=${ask.range.to}&span=${encodeURIComponent(ask.lookLabel ?? '')}` : `/money?look=${ask.look === 'all' ? 'all' : '1'}` }
+    if (!incomes) return { kind: 'client-list', ok: false, title: '매출 기록을 읽지 못해 지금은 셀 수 없어요 — 잠시 뒤 다시 물어봐 주세요', heard: [ask.heard], rows: [], links: [open], aiText: '' }
+    const l = workLook(records, incomes, at.from, at.to)
+    const when = ask.range ? at.say : ask.look === 'all' ? '지금까지' : '최근 1년 동안'
+    const first = l.rows.find((r) => r.name !== MIXED)
+    const title = !l.rows.length ? `${when} 받은 돈이 없어요` : first ? `${when} ${josa(first.name, '으로/로')} 가장 많이 받았어요 — ${wonShortText(first.amount)}` : `${when} ${wonShortText(l.total)} 받았는데, 무슨 일의 돈인지 적혀 있지 않아요`
+    const rows: CommandRow[] = l.rows.slice(0, 6).map((r, i) => ({ label: r.name, value: `${wonShortText(r.amount)}${r.clients.length ? ` · ${r.clients.length}곳` : ''}`, strong: i === 0 && r.name !== MIXED }))
+    return {
+      kind: 'client-list',
+      ok: true,
+      title,
+      heard: [ask.heard],
+      rows,
+      notes: l.rows.some((r) => r.name === MIXED) ? ['무슨 일의 돈인지 모르는 줄은 따로 모았어요 — 업체 화면 수금 탭에서 업무를 고르면 나뉘어요'] : [],
+      links: [open],
+      aiText: l.rows.length ? [`무슨 일로 벌었나(규칙 계산 · 그대로 · ${when}): 모두 ${wonShortText(l.total)}`, ...rows.map((r) => `- ${r.label}: ${r.value}`)].join('\n') : '',
+    }
   }
   if (ask.key === 'look') {
     // 답과 같은 기간으로 연다

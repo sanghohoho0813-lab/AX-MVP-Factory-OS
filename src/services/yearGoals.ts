@@ -18,7 +18,8 @@ import { CERT_LABEL, type CertKey } from './grants/grantMatch'
 import { credentialsOf } from './grants/grantProfile'
 import { employeeCountOf } from '../tools/shared/clientPrefill'
 import { customerWho } from './customerWho'
-import { GOALS_PER_YEAR } from './yearGoalShape'
+import { sayable } from './sayName'
+import { GOALS_PER_YEAR, goalIdentity } from './yearGoalShape'
 
 export { GOALS_PER_YEAR }
 
@@ -40,7 +41,8 @@ export const pastGoals = (r: Pick<ClientOpsRecord, 'yearGoals'>, today: string):
 
 /** 목표의 이름 — '직원 8명 → 10명' · '이노비즈 인증 받기' */
 export function goalTitle(g: Pick<YearGoal, 'kind' | 'text' | 'target' | 'base' | 'cert'>): string {
-  const up = (unit: (n: number) => string) => (g.base !== undefined && g.base !== g.target ? `${unit(g.base)} → ${unit(g.target ?? 0)}` : unit(g.target ?? 0))
+  // 지금보다 적거나 0 에서 시작하면 화살표 없이 목표만('직원 8명 → 5명' 이 고객 종이에 나가지 않게)
+  const up = (unit: (n: number) => string) => (g.base && g.base < (g.target ?? 0) ? `${unit(g.base)} → ${unit(g.target ?? 0)}` : unit(g.target ?? 0))
   if (g.kind === 'sales') return `매출 ${up(won)}`
   if (g.kind === 'staff') return `직원 ${up((n) => `${n}명`)}`
   if (g.kind === 'fund') return `정책자금 · 지원사업 ${won(g.target ?? 0)} 마련`
@@ -60,15 +62,21 @@ export function goalShort(g: YearGoal): string {
 /** 정할 때 보여 줄 지금 숫자 — 기록에 있는 것만 */
 export function goalBase(r: ClientOpsRecord, kind: YearGoalKind): { base?: number; baseOf?: string } {
   if (kind === 'sales') {
-    const last = [...finYearsOf(r)].reverse().find((y) => (y.values.revenue ?? 0) > 0 && (y.months ?? 12) === 12)
+    // finYearsOf 는 새 해부터다
+    const last = finYearsOf(r).find((y) => (y.values.revenue ?? 0) > 0 && (y.months ?? 12) === 12)
     return last ? { base: last.values.revenue, baseOf: `${last.year}년 결산` } : {}
   }
   if (kind === 'staff') {
-    const n = employeeCountOf(usableFactValue(r, 'employeeCount'))
-    const on = readFact(r, 'employeeCount')?.updatedAt.slice(0, 10) ?? ''
+    const { n, on } = staffNow(r)
     return n === null ? {} : { base: n, ...(on ? { baseOf: md(on) } : {}) }
   }
   return {}
+}
+/** 지금 직원 수 — '5~10명 · 30명 미만 · 약 20명' 처럼 어림한 수는 시작 숫자로 쓰지 않는다 */
+function staffNow(r: ClientOpsRecord): { n: number | null; on: string; rough: string } {
+  const raw = usableFactValue(r, 'employeeCount')
+  const rough = /\d\s*(?:명\s*)?[~∼〜–-]\s*\d|이상|이하|미만|초과|넘|안팎|내외|정도|쯤|약\s*\d|여\s*명/.test(raw)
+  return { n: rough ? null : employeeCountOf(raw), on: readFact(r, 'employeeCount')?.updatedAt.slice(0, 10) ?? '', rough: rough ? raw.trim() : '' }
 }
 
 export interface GoalNow {
@@ -83,12 +91,12 @@ export function goalNow(r: ClientOpsRecord, g: YearGoal, today: string): GoalNow
     const row = finYearsOf(r).find((y) => y.year === g.year && (y.values.revenue ?? 0) > 0)
     if (!row) return { text: `${g.year}년 결산이 나오면 알 수 있어요`, reached: false }
     const n = row.values.revenue as number
-    return { text: `${g.year}년 결산 매출 ${won(n)}`, reached: (row.months ?? 12) === 12 && n >= (g.target ?? Infinity) }
+    const whole = (row.months ?? 12) === 12
+    return { text: whole ? `${g.year}년 결산 매출 ${won(n)}` : `${g.year}년 ${row.months}개월 치 매출 ${won(n)}`, reached: whole && n >= (g.target ?? Infinity) }
   }
   if (g.kind === 'staff') {
-    const n = employeeCountOf(usableFactValue(r, 'employeeCount'))
-    const on = readFact(r, 'employeeCount')?.updatedAt.slice(0, 10) ?? ''
-    if (n === null) return { text: '직원 수를 아직 몰라요', reached: false }
+    const { n, on, rough } = staffNow(r)
+    if (n === null) return { text: rough ? `지금 직원 수는 '${rough}'` : '직원 수를 아직 몰라요', reached: false }
     return { text: `지금 ${n}명${on ? ` — ${md(on)}에 적은 수` : ''}`, reached: n >= (g.target ?? Infinity) && (!on || yearOf(on) === g.year) }
   }
   if (g.kind === 'cert') {
@@ -105,24 +113,31 @@ export function goalNow(r: ClientOpsRecord, g: YearGoal, today: string): GoalNow
 /* ------------------------------------------------------------------ */
 /* 저장 — 부르는 쪽이 editClient 안에서                                    */
 /* ------------------------------------------------------------------ */
-export type GoalDraft = Pick<YearGoal, 'year' | 'kind'> & Partial<Pick<YearGoal, 'id' | 'text' | 'target' | 'base' | 'baseOf' | 'cert' | 'how'>>
+type GoalPart = Partial<Pick<YearGoal, 'text' | 'target' | 'base' | 'baseOf' | 'cert' | 'how'>>
+/** was — 고치기를 연 때의 값(그 뒤 다른 기기에서 고친 칸은 그대로 두고, 여기서 바꾼 칸만 얹는다) */
+export type GoalDraft = Pick<YearGoal, 'year' | 'kind'> & GoalPart & { id?: string; was?: GoalPart }
+/** 같은 목표인가 — 해 · 종류 · 목표가 같다(두 기기에서 따로 적은 것) */
+export const sameGoal = (a: Pick<YearGoal, 'year' | 'kind' | 'text' | 'target' | 'cert'>, b: Pick<YearGoal, 'year' | 'kind' | 'text' | 'target' | 'cert'>): boolean => goalIdentity(a) === goalIdentity(b)
 export const newGoalId = (): string => `yg_${generateId()}`
 
 /** 정하거나 고친다 — 그해 셋이 찼으면 null */
 export function withGoal(r: ClientOpsRecord, d: GoalDraft, now = nowIso()): ClientOpsRecord | null {
   const list = r.yearGoals ?? []
   const was = list.find((g) => g.id === d.id)
-  if (!was && goalsOf(r, d.year).length >= GOALS_PER_YEAR) return null
+  // 접어 둔 것을 고쳐 저장하면 다시 연다(다른 기기에서 접었어도 적은 것이 안 보이지 않게)
+  if ((!was || was.status === 'off') && goalsOf(r, d.year).length >= GOALS_PER_YEAR) return null
+  const pick = <K extends keyof GoalPart>(k: K): GoalPart[K] => (was && d.was && (d.was[k] ?? '') === (d[k] ?? '') ? was[k] : d[k])
+  const { doneOn: _doneOn, ...rest } = was ?? ({} as YearGoal)
   const next: YearGoal = {
-    ...(was ?? { id: d.id ?? newGoalId(), status: 'open' as const, at: now }),
+    ...(was ? (was.status === 'off' ? { ...rest, status: 'open' as const } : was) : { id: d.id ?? newGoalId(), status: 'open' as const, at: now }),
     year: d.year,
     kind: d.kind,
-    text: d.kind === 'etc' ? (d.text ?? '') : '',
-    target: d.target,
-    base: d.base,
-    baseOf: d.baseOf,
-    cert: d.kind === 'cert' ? d.cert : undefined,
-    how: d.how,
+    text: d.kind === 'etc' ? (pick('text') ?? '') : '',
+    target: pick('target'),
+    base: pick('base'),
+    baseOf: pick('baseOf'),
+    cert: d.kind === 'cert' ? pick('cert') : undefined,
+    how: pick('how'),
     updatedAt: now,
   }
   return { ...r, yearGoals: was ? list.map((g) => (g.id === was.id ? next : g)) : [...list, next] }
@@ -131,15 +146,26 @@ const patch = (r: ClientOpsRecord, id: string, change: (g: YearGoal) => YearGoal
 export const withGoalDone = (r: ClientOpsRecord, id: string, on: string, now = nowIso()): ClientOpsRecord => patch(r, id, (g) => ({ ...g, status: 'done', doneOn: on, updatedAt: now }))
 export const withGoalOpen = (r: ClientOpsRecord, id: string, now = nowIso()): ClientOpsRecord => patch(r, id, ({ doneOn: _drop, ...g }) => ({ ...g, status: 'open', updatedAt: now }))
 export const withGoalOff = (r: ClientOpsRecord, id: string, now = nowIso()): ClientOpsRecord => patch(r, id, ({ doneOn: _drop, ...g }) => ({ ...g, status: 'off', updatedAt: now }))
+/** 접어 둔 것을 다시 꺼낸다 — 그해 셋이 찼으면 null */
+export function withGoalBack(r: ClientOpsRecord, id: string, now = nowIso()): ClientOpsRecord | null {
+  const g = (r.yearGoals ?? []).find((x) => x.id === id)
+  return !g || goalsOf(r, g.year).length >= GOALS_PER_YEAR ? null : withGoalOpen(r, id, now)
+}
 export const withGoalCheck = (r: ClientOpsRecord, id: string, check: { id: string; on: string; text: string }, now = nowIso()): ClientOpsRecord =>
   patch(r, id, (g) => ({ ...g, checks: [check, ...(g.checks ?? []).filter((c) => c.id !== check.id)], updatedAt: now }))
-/** 해가 지난 뒤에 [이뤘어요] 를 누른 목표 — 그해에 이뤘다는 것만 알고 날은 모른다(날을 지어내지 않는다) */
+/** 이룬 날을 모른다고 한 목표 — 그해에 이뤘다는 것만 안다(날을 지어내지 않는다) */
 export const goalYearEnd = (year: number): string => `${year}-12-31`
 export const goalDayKnown = (g: Pick<YearGoal, 'year' | 'doneOn'>): boolean => !!g.doneOn && g.doneOn !== goalYearEnd(g.year)
-/** 지난해 목표를 올해로 — 지난해 것은 접고 올해 것을 새로(지금 숫자로 다시). 올해 셋이 찼으면 null */
+/** 지금 숫자가 이미 그 목표를 넘었나 — 이어 가지 말고 [이뤘어요] 를 누를 때 */
+export const goalPassed = (r: ClientOpsRecord, g: YearGoal): boolean => {
+  const { base } = goalBase(r, g.kind)
+  return base !== undefined && g.target !== undefined && base >= g.target
+}
+/** 지난해 목표를 올해로 — 지난해 것은 접고 올해 것을 새로(지금 숫자로 다시). 같은 목표가 이미 있으면 지난해 것만 접는다. 올해 셋이 찼으면 null */
 export function withGoalCarried(r: ClientOpsRecord, id: string, year: number, newId: string, now = nowIso()): ClientOpsRecord | null {
   const g = (r.yearGoals ?? []).find((x) => x.id === id)
   if (!g) return null
+  if (goalsOf(r, year).some((x) => sameGoal(x, { ...g, year }))) return withGoalOff(r, id, now)
   const base = goalBase(r, g.kind)
   const added = withGoal(r, { id: newId, year, kind: g.kind, text: g.text, target: g.target, cert: g.cert, how: g.how, ...base }, now)
   return added && withGoalOff(added, id, now)
@@ -167,31 +193,63 @@ export function goalText(r: ClientOpsRecord, p: GoalPaper, sender: string): stri
   return [`${who}, ${p.year}년에 함께 이룰 것을 정리해 보내 드립니다.`, '', ...lines, '', '만나 뵐 때마다 어디까지 왔는지 같이 보겠습니다.', `※ ${GOAL_NOTE}`, ...(sender ? ['', sender] : [])].join('\n')
 }
 
-/** 성과 보고서 · 재계약 제안서 — 그 기간에 이룬 목표 */
-export function goalsDoneIn(r: Pick<ClientOpsRecord, 'yearGoals'>, from: string, to: string): { id: string; text: string; on: string; /** 해만 안다 — 날을 적지 않는다 */ yearOnly: boolean }[] {
+/** 직접 적은 목표에 우리끼리 하는 말 · 부르기 곤란한 일('가지급금 정리')이 섞였나 — 고객 보고서에 저절로 넣지 않는다(정해 둔 이름은 그대로) */
+export const goalSayable = (g: Pick<YearGoal, 'kind' | 'text'>): boolean => g.kind !== 'etc' || sayable(g.text)
+export interface DoneGoal {
+  id: string
+  text: string
+  on: string
+  /** 해만 안다 — 날을 적지 않는다 */
+  yearOnly: boolean
+  /** 고객 글에 켜 둬도 되는 이름인가 */
+  say: boolean
+  /** 인증 목표면 그 인증 이름(업무 줄과 같은 일인지 볼 때) */
+  cert: string
+}
+/** 성과 보고서 · 재계약 제안서 — 그 기간에 이룬 목표. 날을 모르는 것은 그 해가 기간에 온전히 들 때만(today 면 그 해 1월부터 오늘까지) */
+export function goalsDoneIn(r: Pick<ClientOpsRecord, 'yearGoals'>, from: string, to: string, today = ''): DoneGoal[] {
+  const inside = (g: YearGoal): boolean => {
+    if (!g.doneOn) return false
+    if (goalDayKnown(g)) return g.doneOn >= from && g.doneOn <= to
+    return from <= `${g.year}-01-01` && (to >= goalYearEnd(g.year) || (to === today && yearOf(to) === g.year))
+  }
   return (r.yearGoals ?? [])
-    .filter((g) => g.status === 'done' && !!g.doneOn && g.doneOn >= from && g.doneOn <= to)
+    .filter((g) => g.status === 'done' && inside(g))
     .sort((a, b) => (a.doneOn as string).localeCompare(b.doneOn as string))
-    .map((g) => ({ id: g.id, text: goalTitle(g), on: g.doneOn as string, yearOnly: !goalDayKnown(g) }))
+    .map((g) => ({ id: g.id, text: goalTitle(g), on: g.doneOn as string, yearOnly: !goalDayKnown(g), say: goalSayable(g), cert: g.kind === 'cert' ? (CERT_LABEL[g.cert as CertKey] ?? '').slice(0, 2) : '' }))
 }
 
-/** 만나서 여쭐 말 — 정한 목표가 있으면 어디까지 왔는지, 없으면 새해 석 달 동안 무엇을 이루고 싶은지. 없으면 null */
+/** 만나서 여쭐 말 — 정한 목표가 있으면 어디까지 왔는지, 없으면 연말 연초에만 무엇을 이루고 싶은지. 없으면 null */
 export const goalAskKey = (year: number): string => `goals:${year}`
-export function goalAsk(r: ClientOpsRecord, today: string): { id: string; say: string; note: string } | null {
+export interface GoalAsk {
+  id: string
+  say: string
+  note: string
+  /** 창을 열 해 */
+  year: number
+  /** 무엇을 이루고 싶은지 여쭙는 말이 들었다 — 그해는 여쭙지 않기를 고를 수 있다 */
+  fresh: boolean
+}
+export function goalAsk(r: ClientOpsRecord, today: string): GoalAsk | null {
+  const now = yearOf(today)
   const year = goalYear(today)
-  const old = pastGoals(r, today)
-  const open = openGoals(r, yearOf(today))
-  const names = (list: readonly YearGoal[]) => list.map(goalShort).join(' · ')
-  if (open.length) return { id: 'goal', say: `올해 함께 정한 목표(${names(open)}), 지금 어디까지 오셨어요?`, note: open.map((g) => goalNow(r, g, today).text).filter(Boolean).join(' · ') }
-  if (old.length && !goalsOf(r, year).length) return { id: 'goal', say: `${old[0].year}년에 정한 목표(${names(old)})는 어떻게 되셨어요? 올해는 무엇을 이루고 싶으세요?`, note: '이룬 것은 적어 두면 성과 보고서에 들어가요' }
-  if (goalsOf(r, year).length || r.decided?.[goalAskKey(year)]) return null
+  const open = openGoals(r, now)
+  if (open.length) return { id: 'goal', say: `올해 함께 정한 목표(${open.map(goalShort).join(' · ')}), 지금 어디까지 오셨어요?`, note: open.map((g) => goalNow(r, g, today).text).filter(Boolean).join(' · '), year: now, fresh: false }
   const month = Number(today.slice(5, 7))
-  if (month > 3 && month < 11) return null
-  return { id: 'goal', say: `${year === yearOf(today) ? '올해' : '내년에'} 회사에서 꼭 이루고 싶으신 것을 세 가지만 꼽으면 무엇일까요?`, note: '적어 두면 한 장으로 드리고 만날 때마다 같이 봐요' }
+  const word = year === now ? '올해' : '내년에'
+  const fresh = (month <= 3 || month >= 11) && !goalsOf(r, year).length && !r.decided?.[goalAskKey(year)]
+  const old = pastGoals(r, today)
+  if (old.length) {
+    const years = [...new Set(old.map((g) => g.year))].sort()
+    const said = years.map((y) => `${y}년에 정한 목표(${old.filter((g) => g.year === y).map(goalShort).join(' · ')})`).join(' · ')
+    return { id: 'goal', say: `${said}는 어떻게 되셨어요?${fresh ? ` ${word === '올해' ? '올해는' : '내년에는'} 무엇을 이루고 싶으세요?` : ''}`, note: '이룬 것은 적어 두면 성과 보고서에 들어가요', year, fresh }
+  }
+  return fresh ? { id: 'goal', say: `${word} 회사에서 꼭 이루고 싶으신 것을 세 가지만 꼽으면 무엇일까요?`, note: '적어 두면 한 장으로 드리고 만날 때마다 같이 봐요', year, fresh } : null
 }
 /** 개요 탭 한 줄 — '올해 목표 1/3 이룸 · 매출 15억원 · 직원 10명' */
+export const goalLineYear = (r: ClientOpsRecord, today: string): number => (goalsOf(r, yearOf(today)).length ? yearOf(today) : goalYear(today))
 export function goalLine(r: ClientOpsRecord, today: string): string {
-  const year = goalsOf(r, yearOf(today)).length ? yearOf(today) : goalYear(today)
+  const year = goalLineYear(r, today)
   const list = goalsOf(r, year)
   if (!list.length) return pastGoals(r, today).length ? `지난 목표 ${pastGoals(r, today).length}개 — 어떻게 됐는지 적기` : ''
   const done = list.filter((g) => g.status === 'done').length

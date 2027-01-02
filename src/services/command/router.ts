@@ -40,6 +40,7 @@ import { briefAsk, helpAsk, invoiceAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, 
 import { bestMonthAsk, compareAsk, monthsOf, periodMoneyAsk, topSpendAsk } from './moneyCompare'
 import { refundSaid, feeCommand, type FeeCommand } from './feeCommand'
 import { monthlyFeeCommand } from './monthlyCommand'
+import { goalWords } from './goalWords'
 import { clientEditCommand, factChangedSay, stageCommand, type ClientEditCommand, type StageCommand, serviceStatusCommand, fundCommand } from './clientEdit'
 import { calcCommand, type CalcCommand } from './calcCommand'
 import { designCommand, type DesignCommand } from './designCommand'
@@ -281,8 +282,6 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
   { re: /진단서/, path: (id) => `/ops/clients/${id}?tab=smart&diag=1`, label: '맞춤 진단서', pro: true },
   // D-1104 지난해와 결산 비교(?fin=1) — 결산 · 재무제표를 견주자는 말만('매출 비교' 한 가지는 숫자 답 · '결산월 · 가결산' 은 아니다)
   { re: /^(?!.*(?:해야|하라고|까지|넣어|적어\s*(?:줘|놔|둬)|할\s*일|가\s*결산)).*(?:(?:결산(?!\s*월)|재무\s*제표)(?:서)?.{0,14}(?:비교|견주|견줘|대조|나란히|달라)|(?:비교|견줘).{0,8}(?:결산(?!\s*월)|재무\s*제표))/, path: (id) => `/ops/clients/${id}?fin=1`, label: '지난해와 결산 비교' },
-  // D-1128 올해 함께 이룰 것(?goals=1) — '목표일 · 매출 목표 달성했어' 가 아니라 그해 목표를 보자 · 적자는 말만
-  { re: /^(?!.*(?:해야|하라고|까지|넣어|할\s*일|목표\s*(?:일|날짜|금액|로))).*(?:(?:올해|올\s*해|내년|새해|연간|20\d{2}년)\s*목표|함께\s*이룰\s*것)\s*(?:는|를|은|을|좀|표)?\s*(?:(?:보여|열어|알려|적어|정리해?|만들어|뽑아)\s*(?:줘|줄래|볼래|주세요)?|볼래|적을래|뭐야|뭐였지|뭐였어|있어|있나|어디까지\s*\S*|어떻게\s*\S+)?\s*\??$/, path: (id) => `/ops/clients/${id}?goals=1`, label: '올해 함께 이룰 것' },
   // D-1123 모르는 회사 정보 여쭙기(?facts=1) — '회사 정보 알려 줘'(내가 보는 것)가 아니라 고객께 여쭐 글
   { re: /^(?!.*(?:해야|하라고|까지|적어\s*(?:줘|놔|둬)|할\s*일)).*(?:(?:회사|업체|기본)\s*정보|빈\s*칸|모르는\s*(?:것|거|정보))\s*(?:은|는|을|를|좀)?\s*(?:여쭤|여쭙|여쭐|물어볼|물어보는|물어봐|물을|답장)/, path: (id) => `/ops/clients/${id}?facts=1`, label: '회사 정보 여쭙기' },
   // D-1105 재계약 제안서(?renew=1) — '재계약 언제야 · 재계약했어' 는 아니다(제안서 · 금액을 만들자는 말만)
@@ -692,6 +691,15 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 0′° 방금 적은 돈 고치기(D-905) — '방금 적은 돈 3만 원으로 고쳐 줘'(이어 묻기가 '아니 3만 원 · 그거 어제 쓴 거야' 를 이 꼴로 넘긴다 · 할 일 옮기기 · 업체 정보 고치기보다 먼저)
   const mfix = moneyFixCommand(text, ctx.today)
   if (mfix) return { kind: 'money-fix', cmd: mfix }
+  // D-1128 '○○ 올해 목표 …' — '올해 목표 매출 15억으로 적어 줘' 가 올해 예상 매출 칸으로 가지 않게 · 아는 낱말로만 된 말일 때만
+  //   '올해컴퍼니 · 목표설계' 같은 이름과 헷갈리지 않게 그 낱말은 빼고 업체를 찾는다
+  const goalNamed = /목표|이룰/.test(text) ? findClients(text.replace(/올해|새해|내년|목표/g, ' '), ctx.clients, ctx.aliases ?? {}) : []
+  const goalClient = (goalNamed.length === 1 ? ctx.clients.find((c) => c.id === goalNamed[0]) : undefined) ?? (goalNamed.length === 0 && ctx.focusClientId ? ctx.clients.find((c) => c.id === ctx.focusClientId) : undefined)
+  const yearGoal = goalClient ? goalWords(goalNamed.length ? withoutClientWord(text, goalClient.companyName) : text, ctx.today) : null
+  if (goalClient && yearGoal) {
+    const q = `${yearGoal.kind ? `&gk=${yearGoal.kind}` : ''}${yearGoal.target ? `&gt=${yearGoal.target}` : ''}${yearGoal.cert ? `&gc=${yearGoal.cert}` : ''}`
+    return { kind: 'open', path: `/ops/clients/${encodeURIComponent(goalClient.id)}?goals=${yearGoal.year}${q}`, label: '올해 함께 이룰 것', heard: `${goalClient.companyName} ${yearGoal.year}년 목표`, toast: yearGoal.kind ? '들은 목표를 채워 두었어요 — 보고 [저장] 을 눌러 주세요' : `${goalClient.companyName} ${yearGoal.year}년 목표를 열었어요` }
+  }
   // 0′ 메모 · 비용/매출 적기(D-769) — '오늘 주유비 6만 원 비용으로 적어 줘' 가 할 일로 가지 않게 할 일보다 먼저
   const memo = memoCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (memo) return { kind: 'memo', cmd: memo }

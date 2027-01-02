@@ -3,7 +3,12 @@ import type { ClientOpsRecord, YearGoal } from '../../types/clientOps'
 import { normalizeClientOps } from '../clientOpsService'
 import { mergeClientEdits } from '../clientMerge'
 import { gatheredRecord } from '../clientGather'
-import { GOAL_NOTE, goalAsk, goalBase, goalLine, goalNow, goalPaper, goalText, goalTitle, goalYear, goalYearEnd, goalsDoneIn, goalsOf, openGoals, pastGoals, withGoal, withGoalCarried, withGoalCheck, withGoalDone, withGoalOff, withGoalOpen } from '../yearGoals'
+import { GOAL_NOTE, goalAsk, goalBase, goalLine, goalNow, goalPaper, goalPassed, goalText, goalTitle, goalYear, goalYearEnd, goalsDoneIn, goalsOf, openGoals, pastGoals, withGoal, withGoalCarried, withGoalCheck, withGoalDone, withGoalOff, withGoalOpen } from '../yearGoals'
+
+import { buildClientReport } from '../clientReport'
+import { renewDone } from '../renewOffer'
+import { GOAL_SAYS } from './goalCases'
+import { planCommand } from '../command/router'
 
 let passed = 0
 let failed = 0
@@ -75,5 +80,54 @@ const add = (r: ClientOpsRecord, d: Parameters<typeof withGoal>[1]) => withGoal(
   check('모으기 — 목표도 따라온다', g.yearGoals?.length === 1)
 }
 
+/* ── 검토에서 나온 것 ── */
+{
+  const fin = (y: number, won: string) => ({ id: `fy${y}`, group: 'credential', label: `결산 ${y}년`, value: `매출 ${won}`, updatedAt: NOW })
+  const three = firm({ customFields: [fin(2023, '5억원'), fin(2024, '8억원'), fin(2025, '12억원')] })
+  check('시작 숫자는 가장 새 결산', goalBase(three, 'sales').base === 1_200_000_000 && goalBase(three, 'sales').baseOf === '2025년 결산', goalBase(three, 'sales'))
+  check('어림한 직원 수는 시작 숫자로 쓰지 않는다', ['5~10명', '30명 미만', '약 20명', '10명 내외'].every((v) => goalBase(firm({ employeeCount: v }), 'staff').base === undefined) && goalBase(firm({ employeeCount: '12명(대표 포함)' }), 'staff').base === 12)
+  const g = (over: Partial<YearGoal>): YearGoal => ({ id: 'g', year: 2027, kind: 'staff', text: '', status: 'open', at: NOW, updatedAt: NOW, ...over })
+  check('지금보다 적은 목표는 화살표 없이', goalTitle(g({ base: 8, target: 5 })) === '직원 5명' && goalTitle(g({ base: 0, target: 1 })) === '직원 1명' && goalTitle(g({ base: 8, target: 10 })) === '직원 8명 → 10명')
+  const own = firm({ yearGoals: [g({ id: 'a', kind: 'etc', text: '가지급금 정리하기 (세무조사 대비)', status: 'done', doneOn: '2027-01-05' }), g({ id: 'b', base: 8, target: 10, status: 'done', doneOn: '2027-01-05' })] })
+  const rep = buildClientReport(own, T, 'year')
+  check('보고서 — 곤란한 말이 든 목표는 빼고 내 화면에만 알린다', rep.goals.map((x) => x.text).join() === '직원 8명 → 10명' && rep.goalsHeld.length === 1, [rep.goals, rep.goalsHeld])
+  const offer = renewDone(firm({ ...own, contract: { signedAt: '2026-06-01', kind: 'retainer' } }), T)
+  check('재계약 제안서 — 정해 둔 이름은 켠 채', offer.some((l) => l.text.includes('직원 8명 → 10명') && l.on) && !offer.some((l) => l.text.includes('가지급금')), offer)
+  const saved = renewDone(firm({ contract: { signedAt: '2026-06-01', kind: 'retainer', endsAt: '2027-05-31', renewal: { at: T, from: '2027-06-01', end: '2028-05-31', monthly: [], once: [], terms: '', words: '', done: ['함께 정한 목표를 이룸 — 이노비즈 인증 받기 (2027년 1월)', '직접 적은 줄'], next: [] } } }), T)
+  check('재계약 제안서 — 되돌린 목표는 되살리지 않는다', !saved.some((l) => l.text.includes('이노비즈')) && saved.some((l) => l.text === '직접 적은 줄'), saved)
+  const only = firm({ yearGoals: [g({ id: 'y', year: 2026, base: 8, target: 10, status: 'done', doneOn: goalYearEnd(2026) })] })
+  check('날을 모르는 목표 — 그 해가 기간에 온전히 들 때만', goalsDoneIn(only, '2026-12-20', T, T).length === 0 && goalsDoneIn(only, '2026-01-01', '2026-12-31', T).length === 1 && goalsDoneIn(firm({ yearGoals: [g({ id: 'y', base: 8, target: 10, status: 'done', doneOn: goalYearEnd(2027) })] }), '2027-01-01', '2027-05-05', '2027-05-05').length === 1)
+  check('연말 — 내년 것을 여쭙고 그 해로 연다', goalAsk(firm(), '2027-12-15')?.year === 2028 && /^내년에/.test(goalAsk(firm(), '2027-12-15')?.say ?? '') && goalAsk(firm(), '2027-12-15')?.fresh === true)
+  const two = firm({ yearGoals: [g({ id: 'p', year: 2024, base: 3, target: 5 }), g({ id: 'q', year: 2026, kind: 'cert', cert: 'venture' })] })
+  check('지난 목표는 해마다 · 6월에는 새로 여쭙지 않는다 · 여쭙지 않기를 듣는다', /^2024년에 정한 목표\(직원 5명\) · 2026년에 정한 목표\(벤처.*\)는 어떻게 되셨어요\? 올해는 무엇을/.test(goalAsk(two, T)?.say ?? '') && !/무엇을/.test(goalAsk(two, '2027-06-10')?.say ?? '') && !/무엇을/.test(goalAsk({ ...two, decided: { 'goals:2027': { a: 'no', on: T } } } as never, T)?.say ?? ''), goalAsk(two, T)?.say)
+  // 두 기기
+  const open = firm({ yearGoals: [g({ id: 'a', base: 8, target: 10 })] })
+  const phone = withGoal(open, { id: 'a', year: 2027, kind: 'staff', target: 10, base: 8, how: '상반기 한 명', was: { target: 10, base: 8 } }, NOW)!
+  const pc = withGoal(phone, { id: 'a', year: 2027, kind: 'staff', target: 12, base: 8, was: { target: 10, base: 8 } }, NOW)!
+  check('고치기 — 다른 기기에서 적은 칸은 그대로', pc.yearGoals![0].how === '상반기 한 명' && pc.yearGoals![0].target === 12, pc.yearGoals)
+  check('접은 것을 고쳐 저장하면 다시 보인다', withGoal(withGoalOff(open, 'a', NOW), { id: 'a', year: 2027, kind: 'staff', target: 11, was: { target: 10 } }, NOW)!.yearGoals![0].status === 'open')
+  const dup = normalizeClientOps({ ...open, yearGoals: [g({ id: 'a', base: 8, target: 10, checks: [{ id: 'k1', on: T, text: '한 명 뽑음' }] }), g({ id: 'z', base: 8, target: 10, status: 'done', doneOn: T, checks: [{ id: 'k2', on: T, text: '두 명째' }] }), g({ id: 'o', base: 8, target: 10, status: 'off' })] } as never)
+  check('같은 목표 두 벌은 한 줄로 — 들은 이야기 · 이룬 것은 모은다', dup.yearGoals!.length === 2 && dup.yearGoals![0].status === 'done' && dup.yearGoals![0].checks!.length === 2, dup.yearGoals)
+  const old = firm({ yearGoals: [g({ id: 'p', year: 2026, base: 8, target: 10 }), g({ id: 'n', base: 8, target: 10 })] })
+  check('이어서 — 같은 목표가 이미 있으면 지난해 것만 접는다', withGoalCarried(old, 'p', 2027, 'x', NOW)!.yearGoals!.length === 2)
+  check('이미 넘은 목표는 이어 가지 않는다', goalPassed(firm({ employeeCount: '12명' }), g({ year: 2026, base: 8, target: 10 })) && !goalPassed(firm(), g({ year: 2026, base: 7, target: 10 })))
+  const gathered = gatheredRecord(firm({ id: 'k', yearGoals: [g({ id: 'x', base: 8, target: 10, status: 'off' })] }), firm({ id: 'f', yearGoals: [g({ id: 'a', base: 8, target: 10 }), g({ id: 'b', kind: 'cert', cert: 'venture' })] }), NOW)
+  check('모으기 — 접어 둔 것 때문에 산 목표를 버리지 않는다', gathered.yearGoals!.filter((x) => x.status === 'open').length === 2, gathered.yearGoals)
+  const half = firm({ customFields: [{ id: 'h', group: 'credential', label: '결산 2027년', value: '매출 7억원 (6개월)', updatedAt: NOW }] })
+  check('여섯 달 치를 한 해처럼 말하지 않는다', !/결산 매출/.test(goalNow(half, g({ kind: 'sales', target: 5e8 }), '2027-08-01').text) && !goalNow(half, g({ kind: 'sales', target: 5e8 }), '2027-08-01').reached, goalNow(half, g({ kind: 'sales', target: 5e8 }), '2027-08-01'))
+}
+{
+  const clients = ['(주)한솔테크', '다움에너지', '미래푸드', '청우정밀', '목표설계사무소', '올해컴퍼니'].map((companyName, i) => normalizeClientOps({ id: `c${i + 1}`, companyName, status: 'active' } as never))
+  const bad: string[] = []
+  for (const [say, want, focus, fill] of GOAL_SAYS)
+    for (const basic of [false, true]) {
+      const p = planCommand(say, { today: T, clients, nowMin: 600, basic, ...(focus ? { focusClientId: focus } : {}) } as never) as { kind: string; path?: string } | null
+      const q = p?.kind === 'open' ? new URLSearchParams(p.path?.split('?')[1] ?? '') : null
+      const got = !!q?.get('goals')
+      const filled = q?.get('gk') ? `${q.get('gk')} ${q.get('gt') ?? q.get('gc')}` : ''
+      if (got !== want || (want && filled !== (fill ?? ''))) bad.push(`${say}${focus ? ' [고른 업체]' : ''} → ${p ? `${p.kind} ${p.path ?? ''}` : '대화'}`)
+    }
+  check(`말 ${GOAL_SAYS.length}가지`, bad.length === 0, [...new Set(bad)])
+}
 console.log(`\n올해 목표: 통과 ${passed} / 실패 ${failed}`)
 if (failed) process.exit(1)

@@ -11,6 +11,29 @@ const day = (v: unknown): v is string => typeof v === 'string' && DAY.test(v)
 const line = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 const count = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
 
+/** 같은 목표인지 견주는 열쇠 — 해 · 종류 · 목표 */
+export const goalIdentity = (g: Pick<YearGoal, 'year' | 'kind' | 'text' | 'target' | 'cert'>): string => `${g.year}|${g.kind}|${g.kind === 'cert' ? (g.cert ?? '') : g.kind === 'etc' ? g.text.replace(/\s+/g, '') : (g.target ?? '')}`
+
+/** 두 기기에서 따로 적은 같은 목표는 한 줄로 — 먼저 적은 것에 들은 이야기 · 이룬 것을 모은다(접어 둔 것은 그대로) */
+function oneEach(list: YearGoal[]): YearGoal[] {
+  const first = new Map<string, number>()
+  const out: YearGoal[] = []
+  for (const g of list) {
+    const k = goalIdentity(g)
+    const at = g.status === 'off' ? undefined : first.get(k)
+    if (at === undefined) {
+      if (g.status !== 'off') first.set(k, out.length)
+      out.push(g)
+      continue
+    }
+    const a = out[at]
+    const checks = [...(a.checks ?? []), ...(g.checks ?? []).filter((c) => !(a.checks ?? []).some((x) => x.id === c.id))].sort((x, y) => y.on.localeCompare(x.on)).slice(0, CHECKS)
+    const done = a.status === 'done' ? a : g.status === 'done' ? g : null
+    out[at] = { ...a, ...(a.how ? {} : g.how ? { how: g.how } : {}), ...(checks.length ? { checks } : {}), ...(done ? { status: 'done' as const, ...(done.doneOn ? { doneOn: done.doneOn } : {}) } : {}) }
+  }
+  return out
+}
+
 export function normalizeYearGoals(value: unknown): { yearGoals?: YearGoal[] } {
   if (!Array.isArray(value)) return {}
   const seen = new Set<string>()
@@ -54,7 +77,8 @@ export function normalizeYearGoals(value: unknown): { yearGoals?: YearGoal[] } {
       updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : typeof v.at === 'string' ? v.at : '',
     })
   }
-  if (!out.length) return {}
+  const kept = oneEach(out)
+  if (!kept.length) return {}
   // 오래된 해부터 밀려난다
-  return { yearGoals: out.length > KEEP ? [...out].sort((a, b) => b.year - a.year).slice(0, KEEP) : out }
+  return { yearGoals: kept.length > KEEP ? [...kept].sort((a, b) => b.year - a.year).slice(0, KEEP) : kept }
 }
