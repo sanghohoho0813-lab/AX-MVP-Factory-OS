@@ -5,6 +5,7 @@
  *   A2 [고쳐서 내 답으로 두기] → 저장 → 다음 고객에게는 그 고객 이름으로 · 글 복사
  *   A3 다른 고객의 이름이 든 글은 보내기 전에 알린다 · 고치기 · 지우기(한 번 더) · 되돌리기
  *   A4 카톡 대화를 붙여 넣으면 답하지 않은 물음에 하던 답 · 길게 답한 글은 내 답으로(앞 고객 이름은 자리로)
+ *   A6 적던 글은 창을 닫아도 남는다(그 고객에게 보낼 글 · 내 답) · 카톡 창을 닫으면 같이 닫힌다(다음 고객 위에 앞 고객의 답 0) · 금액 · 날짜가 남으면 알린다
  *   A5 업체 없이(찾기 · 말로) · 적어 둔 답이 없는 물음 · 저장 실패하면 적은 글 그대로 · 390/1440 넘침 0 · 40px · JS 오류 0
  */
 import { mkdirSync } from 'node:fs'
@@ -127,6 +128,17 @@ for (const phone of [false, true]) {
   await p.getByTestId('kakao-ask-keep-open').click()
   const keep = await p.getByTestId('answers-a').inputValue()
   check(`A4e 앞 고객 이름은 자리로(${w})`, keep.startsWith('[대표님], 비용은') && !keep.includes(rep) && (await p.getByTestId('answers-q').inputValue()) === '비용이 얼마예요?', keep)
+  /* ── A6 적던 글 ── */
+  await p.getByTestId('answers-a').fill(`${keep}\n착수금은 100만원이고 1월 20일까지입니다.`)
+  check(`A6a 금액 · 날짜가 남으면 알린다(${w})`, /금액 · 날짜가 들어 있어요/.test(await p.getByTestId('answers-facts').innerText().catch(() => '')), await p.getByTestId('answers-sheet').innerText())
+  await shot(p, `a6-${w}`)
+  await p.keyboard.press('Escape')
+  await p.getByTestId('kakao-ask-open').or(p.getByTestId('kakao-ask-keep-open')).first().click()
+  await p.getByTestId('answers-back').click()
+  check(`A6b 닫아도 적던 글이 남는다(${w})`, /적던 글 이어 쓰기 — 비용이 얼마예요/.test(await p.getByTestId('answers-draft').first().innerText().catch(() => '')), await p.getByTestId('answers-sheet').innerText())
+  await p.getByTestId('answers-draft').first().click()
+  check(`A6c 이어 쓰면 그 글 그대로(${w})`, (await p.getByTestId('answers-a').inputValue()).includes('착수금은 100만원'))
+  await p.getByTestId('answers-a').fill(keep)
   /* ── A5 저장 실패 ── */
   await p.evaluate(() => { const s = Storage.prototype.setItem; window.__s = s; Storage.prototype.setItem = function (k, v) { if (String(k).includes('answers') && !String(k).includes('draft')) throw new DOMException('full', 'QuotaExceededError'); return s.call(this, k, v) } })
   await p.getByTestId('answers-save').click()
@@ -136,10 +148,22 @@ for (const phone of [false, true]) {
   await p.getByTestId('answers-save').click()
   await p.getByTestId('answers-row').first().waitFor()
   check(`A5b 다시 누르면 저장(${w})`, (await p.getByTestId('answers-row').count()) === 2, await p.getByTestId('answers-row').count())
+  await p.getByTestId('answers-row').first().click()
+  const sent = await p.getByTestId('answers-text').inputValue()
+  await p.getByTestId('answers-text').fill(`${sent}\n편하실 때 전화 주세요.`)
+  await p.getByTestId('answers-back').click()
+  await p.getByTestId('answers-row').first().click()
+  check(`A6d 고친 보낼 글은 [뒤로] 뒤에도(${w})`, (await p.getByTestId('answers-text').inputValue()).endsWith('편하실 때 전화 주세요.'))
+  await p.getByTestId('answers-reset').click()
+  check(`A6e [고친 것 되돌리기](${w})`, (await p.getByTestId('answers-text').inputValue()) === sent && (await p.getByTestId('answers-reset').count()) === 0)
+  await p.keyboard.press('Escape')
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(300)
+  check(`A6f 카톡 창까지 닫으면 아무 창도 없다(${w})`, (await p.getByTestId('answers-sheet').count()) === 0 && (await p.getByTestId('kakao-sheet').count()) === 0)
   /* ── A5 업체 없이 ── */
   await p.goto(`${BASE}/?answers=1`, { waitUntil: 'networkidle' })
   await p.getByTestId('answers-find').fill('벤처인증 꼭 해야 하나요')
-  check(`A5c 없는 물음은 적어 두라고(${w})`, /아직 적어 둔 답이 없어요/.test(await p.getByTestId('answers-none').innerText().catch(() => '')), await p.getByTestId('answers-sheet').innerText())
+  check(`A5c 못 알아본 물음은 목록에서 고르거나 적어 두라고(${w})`, (await p.getByTestId('answers-start').count()) >= 3 && (await p.getByTestId('answers-row').count()) === 2 && /알아보지 못했어요/.test(await p.getByTestId('answers-none').innerText().catch(() => '')), await p.getByTestId('answers-sheet').innerText())
   await p.getByTestId('answers-new').click()
   check(`A5d 물음이 이미 적혀 있다(${w})`, (await p.getByTestId('answers-q').inputValue()) === '벤처인증 꼭 해야 하나요')
   await p.getByTestId('answers-back').click()

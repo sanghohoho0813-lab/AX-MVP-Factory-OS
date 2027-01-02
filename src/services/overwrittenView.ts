@@ -21,6 +21,7 @@ const MODULE_LABEL: Record<string, string> = {
   labcare: '연구소 관리',
   cretop: '크레탑 분석',
   'policy-funding': '정책자금',
+  answers: '물으시면 하던 답',
 }
 const CERT_NAME: Record<string, string> = {
   venture: '벤처',
@@ -46,7 +47,7 @@ export function recordTitle(e: Pick<OverwrittenEntry, 'data'>): string {
   const draft = (d.draft ?? {}) as Record<string, unknown>
   const profile = (d.profile ?? {}) as Record<string, unknown>
   const cert = CERT_NAME[s(d.cert)] ?? ''
-  const t = s(draft.title) || s(d.title) || s(d.company) || s(d.companyName) || s(profile.companyName) || s(d.name) || (cert ? `${cert} 인증` : '')
+  const t = s(draft.title) || s(d.title) || s(d.company) || s(d.companyName) || s(profile.companyName) || s(d.name) || s(d.q) || (cert ? `${cert} 인증` : '')
   return clip(t, 40)
 }
 

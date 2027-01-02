@@ -171,7 +171,7 @@ export function KakaoSheet({
   // D-1127 비용 · 기간처럼 늘 받는 물음 — 아직 답하지 않았으면 하던 답을, 길게 답했으면 내 답으로 둘지
   const asks = useMemo(() => {
     if (!talk || (customers.length === 0 && !bare)) return { now: null, past: null }
-    return asksInTalk(talk.lines.filter((l) => bare || customers.includes(l.who) || mine.includes(l.who)).map((l) => ({ text: l.text, mine: !bare && !customers.includes(l.who) })))
+    return asksInTalk(talk.lines.filter((l) => bare || customers.includes(l.who) || mine.includes(l.who)).map((l) => ({ text: l.text, mine: !bare && !customers.includes(l.who), day: l.day })))
   }, [talk, customers, mine, bare])
   const [myTopics, setMyTopics] = useState<ReadonlySet<string> | null>(null)
   const asked = !!asks.past
@@ -424,18 +424,18 @@ export function KakaoSheet({
                     'kakao-todos',
                     todos.map((t) => <div key={t.key}>{check(todoOn(t.key), () => flip(t.key), 'kakao-todo', <>{t.text}<span className="text-slate-600"> · {t.date === today ? '오늘' : dayWord(t.date)}</span></>)}</div>),
                   )}
-                {asks.now && (
+                {asks.now && !noMe && (
                   <p className="t-sub break-keep text-slate-700" data-testid="kakao-ask">
                     {read.unanswered ? '자주 받는 물음이에요.' : `'${asks.now.q}' 라고 물으셨어요.`}{' '}
-                    <button type="button" onClick={() => onAnswers(record, { q: asks.now!.q })} className="tap min-h-10 font-semibold text-brand-700 hover:underline" data-testid="kakao-ask-open">
+                    <button type="button" disabled={busy} onClick={() => onAnswers(record, { q: asks.now!.q })} className="tap min-h-10 font-semibold text-brand-700 hover:underline" data-testid="kakao-ask-open">
                       하던 답 보기
                     </button>
                   </p>
                 )}
-                {!asks.now && keepAsk && (
+                {!asks.now && keepAsk && !noMe && (
                   <p className="t-sub break-keep text-slate-700" data-testid="kakao-ask-keep">
                     '{keepAsk.q}' 에 답하신 글 — 다음에 또 물으시면 바로 쓰게{' '}
-                    <button type="button" onClick={() => onAnswers(record, keepAsk)} className="tap min-h-10 font-semibold text-brand-700 hover:underline" data-testid="kakao-ask-keep-open">
+                    <button type="button" disabled={busy} onClick={() => onAnswers(record, keepAsk)} className="tap min-h-10 font-semibold text-brand-700 hover:underline" data-testid="kakao-ask-keep-open">
                       내 답으로 두기
                     </button>
                   </p>

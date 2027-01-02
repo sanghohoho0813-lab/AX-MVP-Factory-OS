@@ -34,6 +34,7 @@ export function useKakao(o: {
   // 카톡에 뜨는 내 이름 — 회사 이름을 붙이지 않은 이름만
   const { name } = useCurrentUser()
   const me = name === UNNAMED_PILOT || name === UNNAMED_USER || name === 'Pilot' ? '' : name
+  const { open: openAnswers, close: closeAnswers, sheet: answersSheet } = useAnswers(workspaceId)
   const [target, setTarget] = useState<{ text: string; clientId: string | null; n: number } | null>(null)
 
   // 업체 화면은 그 업체만 안다 — 다른 업체 분과 나눈 대화를 붙였을 때 알아보게 창을 열 때 목록을 받는다
@@ -60,10 +61,12 @@ export function useKakao(o: {
         showToast('팀장 화면을 보는 동안에는 대화를 적지 않아요 — 담당자 화면에서 남겨요')
         return false
       }
+      // 앞 대화에서 열어 둔 '하던 답' 이 다음 고객의 창 위에 다시 뜨지 않게
+      closeAnswers()
       setTarget((t) => ({ text, clientId, n: (t?.n ?? 0) + 1 }))
       return true
     },
-    [enabled, showToast],
+    [enabled, showToast, closeAnswers],
   )
 
   const save = async (clientId: string, input: KakaoInput): Promise<boolean> => {
@@ -124,10 +127,12 @@ export function useKakao(o: {
     }
   }
 
-  const { open: openAnswers, sheet: answersSheet } = useAnswers(workspaceId)
   const sheet = target ? (
     <Suspense fallback={null}>
-      <KakaoSheet key={target.n} onAnswers={openAnswers} clients={known} loading={alone && others === null} clientId={target.clientId} text={target.text} me={me} today={today} workspaceId={workspaceId} onSave={save} onFiles={putFiles} onFilesLater={laterFiles} onClose={() => setTarget(null)} />
+      <KakaoSheet key={target.n} onAnswers={openAnswers} clients={known} loading={alone && others === null} clientId={target.clientId} text={target.text} me={me} today={today} workspaceId={workspaceId} onSave={save} onFiles={putFiles} onFilesLater={laterFiles} onClose={() => {
+          closeAnswers()
+          setTarget(null)
+        }} />
       {answersSheet}
     </Suspense>
   ) : null
