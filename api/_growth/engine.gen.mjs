@@ -949,6 +949,7 @@ function Jt(e) {
 			items: i,
 			...typeof e.todoId == "string" && e.todoId ? { todoId: e.todoId.slice(0, 80) } : {},
 			...typeof e.resentAt == "string" && qt.test(e.resentAt) ? { resentAt: e.resentAt } : {},
+			...typeof e.again == "number" && Number.isInteger(e.again) && e.again > 0 ? { again: Math.min(99, e.again) } : {},
 			...typeof e.closedAt == "string" && qt.test(e.closedAt) ? { closedAt: e.closedAt } : {},
 			...typeof e.dueOn == "string" && qt.test(e.dueOn) ? { dueOn: e.dueOn } : {}
 		});
@@ -1695,7 +1696,9 @@ function br(e) {
 function xr(e) {
 	if (!e || typeof e != "object") return {};
 	let t = e, n = (e) => typeof e == "string" && /^\d{4}-\d{2}-\d{2}$/.test(e) ? e : "", r = {};
-	return n(t.lastContactAt) && (r.lastContactAt = n(t.lastContactAt)), n(t.snoozeUntil) && (r.snoozeUntil = n(t.snoozeUntil)), Object.keys(r).length ? { care: r } : {};
+	n(t.lastContactAt) && (r.lastContactAt = n(t.lastContactAt)), n(t.snoozeUntil) && (r.snoozeUntil = n(t.snoozeUntil));
+	let i = Object.entries(t.said && typeof t.said == "object" ? t.said : {}).filter(([e, t]) => e.length <= 120 && n(t)).slice(-40);
+	return i.length && (r.said = Object.fromEntries(i)), Object.keys(r).length ? { care: r } : {};
 }
 function Sr(e) {
 	if (!e || typeof e != "object") return {};

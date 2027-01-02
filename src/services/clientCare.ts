@@ -14,6 +14,8 @@
  *   D-1113 석 달마다 뵙기 — 계약한 제안서에 그렇게 적어 드린 고객은 마지막 만남 기록(없으면 계약일)에서 80일이 지나면 '뵐 때'.
  *     만날 약속이 잡혀 있거나 [연락했어요] 를 누른 지 2주 안이면 쉰다.
  *
+ *   D-1133 같은 글을 두 번 보내지 않는다 — 안부에는 그 회사에 지금 전할 것 하나(careSay), 재계약 · 뵐 날은 몇 번째 연락인지에 맞는 말. 말한 것은 `care.said` 에 남는다.
+ *
  * 규칙 계산이다 — 외부 호출 · LLM 0. 저장은 업체 기록 payload 의 `care` 하나(DB 변경 없음).
  */
 
@@ -35,6 +37,7 @@ import { greetWordOf, isGreetKey } from './greetMark'
 import { isMeetingAppt } from './apptKind'
 import { promisedSince } from './offerYear'
 import { lastMetOn, metThem } from './metDays'
+import { careOpen, careSay, careTimes, sumFresh, sumKey, withSaid, type CareSay } from './careSay'
 
 export const CARE_QUIET_DAYS = 30
 export const CARE_URGENT_DAYS = 60
@@ -172,7 +175,11 @@ export function careItemFor(record: ClientOpsRecord, today: string, talk?: Conta
     const item: CareItem = { ...base, reason: 'renewal', urgent: ren.urgent, renewal: { endsAt: ren.endsAt, daysLeft: ren.daysLeft }, text: renewalText(ren) }
     // D-1105 재계약 제안서를 보냈다 — [연락했어요] 처럼 7일 쉬었다가 '어떻게 하기로 하셨는지' 로 다시
     const sent = dayOf(record.notices?.[`renew:${ren.endsAt}`])
-    if (!sent) return item
+    const n = careTimes(record, renName(ren.endsAt))
+    // '한 번만 더 여쭙니다' 까지 드렸으면 같은 일로 더 연락하지 않는다
+    if (n >= 5 && ren.daysLeft < 0) return null
+    // D-1133 두 번 연락했는데 정해지지 않았으면 글보다 전화
+    if (!sent) return n >= 2 ? { ...item, text: `${item.text} · ${n}번 연락드렸어요, 전화로 여쭤볼 때` } : item
     if (today < careSnoozeUntil(item, sent)) return null
     return { ...item, text: `${md(sent)} 재계약 제안서 보냄 — 어떻게 하기로 하셨는지 여쭤볼 때 · ${renewalEndText(ren)}` }
   }
@@ -218,6 +225,13 @@ export function careItemFor(record: ClientOpsRecord, today: string, talk?: Conta
   return null
 }
 
+/** 몇 번째 연락인지 셀 때의 이름 */
+const renName = (endsAt: string): string => `ren:${endsAt}`
+const meetName = (last: string): string => `meet:${last || 'none'}`
+
+/** 이번 안부 글에 담을 것 — 안부(조용함)일 때만. 줄에 '이번 글에는 …' 으로 먼저 보인다 */
+export const careSayFor = (record: ClientOpsRecord, item: CareItem, today: string): CareSay | null => (item.reason === 'quiet' && !item.meet ? careSay(record, today) : null)
+
 /** 챙길 계약 고객 — 급한 것 먼저, 그다음 1주년(가까운 순), 그다음 조용함(오래된 순) */
 export function careList(records: ClientOpsRecord[], today: string, /** 업무 일기에서 읽은 업체마다 마지막 이야기(recontact.journalTouch) */ touch?: ReadonlyMap<string, ContactTouch> | null): CareItem[] {
   const items = records.map((r) => careItemFor(r, today, touch === null ? null : touch?.get(r.id))).filter((x): x is CareItem => x !== null)
@@ -228,7 +242,8 @@ export function careList(records: ClientOpsRecord[], today: string, /** 업무 �
 
 /** [연락했어요] — 오늘 챙긴 것으로. 미루기는 지운다. 활동 기록에 한 줄. */
 export function withCareContact(record: ClientOpsRecord, today: string, at: string = nowDate().toISOString()): ClientOpsRecord {
-  const next: ClientOpsRecord = { ...record, care: { lastContactAt: today } }
+  const said = record.care?.said
+  const next: ClientOpsRecord = { ...record, care: { lastContactAt: today, ...(said ? { said } : {}) } }
   return withActivity(next, 'care', '안부 연락함', null, at)
 }
 
@@ -237,8 +252,33 @@ export function withCareContact(record: ClientOpsRecord, today: string, at: stri
  * (재계약이 정해지면 [재계약했어요] — contractRenewal.withRenewal).
  */
 export function withCareContactFor(record: ClientOpsRecord, item: CareItem, today: string, at: string = nowDate().toISOString()): ClientOpsRecord {
-  const next = withCareContact(record, today, at)
-  return item.reason === 'renewal' ? withCareSnooze(next, careSnoozeUntil(item, today)) : next
+  const next = withSaid(withCareContact(record, today, at), saidKeys(record, item, today), today)
+  return item.reason === 'renewal' ? withCareSnooze(next, careContactUntil(next, item, today)) : next
+}
+
+/** 이번에 말씀드린 것으로 적을 이름 */
+function saidKeys(record: ClientOpsRecord, item: CareItem, today: string): string[] {
+  const sum = sumFresh(record, today) && worksOf(careReport(record, item, today)).length ? [sumKey] : []
+  if (item.reason === 'renewal' && item.renewal) {
+    const name = renName(item.renewal.endsAt)
+    return [`${name}#${careTimes(record, name) + 1}`]
+  }
+  if (item.meet) {
+    const name = meetName(item.meet.last)
+    return [`${name}#${careTimes(record, name) + 1}`]
+  }
+  if (item.reason !== 'quiet') return sum
+  const say = careSay(record, today)
+  return [...(say ? [say.key] : []), ...sum]
+}
+
+/** D-1133 재계약은 두 번 연락한 뒤부터 두 주에 한 번 — 끝나는 날 앞뒤로 주마다 같은 말씀을 드리지 않게 */
+export function careContactUntil(after: ClientOpsRecord, item: CareItem, today: string): string {
+  const until = careSnoozeUntil(item, today)
+  if (item.reason !== 'renewal' || !item.renewal || careTimes(after, renName(item.renewal.endsAt)) < 2) return until
+  const two = addDays(today, 14)
+  const last = addDays(item.renewal.endsAt, RENEWAL_AFTER)
+  return last < two && last > today ? last : two
 }
 
 /**
@@ -279,32 +319,50 @@ export function careLeftText(record: ClientOpsRecord, item: CareItem, today: str
   return subsidyLeftText(subsidy, r.subsidyOverlap, r.subsidyShort)
 }
 
+/** '그동안 함께한 일' 에 적을 업무 이름 — 문자 알림에 뜨면 곤란한 일(가지급금 · 명의신탁)은 이름을 부르지 않는다 */
+const worksOf = (report: ReturnType<typeof careReport>): string[] => report.done.map((d) => publicName(d.label)).filter(Boolean).slice(-3)
+
 /** 안부 카톡 문구 — 고객이 봐도 되는 것만(성과 보고서와 같은 규칙) */
 export function careMessage(record: ClientOpsRecord, item: CareItem, today: string, sender?: string, subsidy?: SubsidyBook): string {
   const who = customerWho(record, `${record.companyName} 담당자님`)
   // D-162: 보내는 사람 — 주지 않으면 대표(지금처럼). Pilot 화면은 자기 이름을 넘긴다
   const me = sender?.trim() || `${brand.brandNameKo} ${brand.ownerName} ${brand.ownerTitle}`
   const r = careReport(record, item, today, subsidy)
+  const say = careSayFor(record, item, today)
   const lines = [`안녕하세요, ${who}. ${me}입니다.`]
+  const thanks = (endsAt: string, left: number) => `함께한 계약이 ${md(endsAt)}에 마무리${left >= 0 ? '됩니다' : '되었습니다'}.`
   if (item.reason === 'renewal' && item.renewal) {
-    lines.push(`함께한 계약이 ${md(item.renewal.endsAt)}에 마무리${item.renewal.daysLeft >= 0 ? '됩니다' : '되었습니다'}. 그동안 믿고 맡겨 주셔서 감사합니다.`)
+    const { endsAt, daysLeft } = item.renewal
+    const times = careTimes(record, renName(endsAt))
+    const offered = dayOf(record.notices?.[`renew:${endsAt}`])
+    // D-1105 제안서를 드린 뒤 — 다시 30분을 청하지 않고 그 제안서를 여쭙는다
+    if (offered) return [lines[0], `${md(offered)}에 보내 드린 재계약 제안서는 살펴보셨는지 여쭙니다.`, '궁금하신 점이나 바꾸고 싶으신 것이 있으시면 편하게 말씀해 주세요. 감사합니다.'].join('\n')
+    if (times === 1) return [lines[0], `지난번에 말씀드린 다음 계약 이야기로 다시 연락드립니다. ${thanks(endsAt, daysLeft)}`, '이번 주나 다음 주 가운데 30분 되시는 날을 알려 주시면 맞추겠습니다. 감사합니다.'].join('\n')
+    if (times >= 4 && daysLeft < 0) return [lines[0], `${md(endsAt)}에 마무리된 계약 일로 한 번만 더 여쭙니다.`, '이어 가지 않으셔도 괜찮습니다. 그동안의 자료를 정리해 드릴지만 알려 주세요. 감사합니다.'].join('\n')
+    if (times >= 3 && daysLeft < 0) return [lines[0], `${md(endsAt)}에 마무리된 계약 뒤의 일로 다시 여쭙니다.`, '아직 정하지 못하셨으면 걸리시는 점이 무엇인지만 알려 주세요. 기간이나 범위를 줄여 이어 가는 것도 같이 생각해 보겠습니다. 감사합니다.'].join('\n')
+    if (times >= 2) return [lines[0], `${thanks(endsAt, daysLeft)} 다음 계약은 어떻게 하실지 여쭙니다.`, '이어서 하시면 그대로 준비하고, 여기까지 하시면 그동안의 자료를 정리해 드리겠습니다. 편하게 말씀해 주세요. 감사합니다.'].join('\n')
+    lines.push(`${thanks(endsAt, daysLeft)} 그동안 믿고 맡겨 주셔서 감사합니다.`)
   } else if (item.reason === 'anniversary' && item.anniversary) {
     lines.push(`벌써 함께한 지 ${item.anniversary.years}년이 ${item.anniversary.daysLeft > 0 ? '되어 갑니다' : '되었습니다'}. 늘 믿고 맡겨 주셔서 감사합니다.`)
   } else if (item.meet) {
+    if (careTimes(record, meetName(item.meet.last)) > 0) return [lines[0], '지난번에 말씀드린 뵐 날을 다시 여쭙니다.', '이번 주나 다음 주 가운데 편하신 날을 알려 주시면 맞추겠습니다. 감사합니다.'].join('\n')
     lines.push('석 달에 한 번 뵙고 달라진 것을 함께 확인하기로 한 때가 되어 연락드립니다.')
   } else {
-    lines.push('요즘 사업은 어떠신지 안부 여쭙니다.')
+    lines.push(careOpen(today))
   }
+  const quiet = item.reason === 'quiet' && !item.meet
   const done: string[] = []
   if (r.headline.securedBasis !== 'none') done.push(`${r.headline.securedBasis === 'executed' ? '자금 확보' : r.headline.selectedWord} ${wonShort(r.headline.securedTotal)}`)
   if (r.headline.pendingTotal) done.push(`${r.headline.selectedWord} ${wonShort(r.headline.pendingTotal)}`)
-  // 문자 알림에 뜨면 곤란한 일(가지급금 · 명의신탁)은 이름을 부르지 않는다
-  const works = r.done.map((d) => publicName(d.label)).filter(Boolean).slice(-3)
-  if (works.length) done.push(works.join(' · '))
-  if (done.length) lines.push(`${item.reason === 'anniversary' ? '지난 1년' : '그동안'} 함께한 일은 ${done.join(', ')}입니다.`)
+  const works = worksOf(r)
+  // 마친 일을 따로 여쭙는 글에는 그 이름을 또 늘어놓지 않는다
+  if (works.length && !(quiet && say?.key.startsWith('done:'))) done.push(works.join(' · '))
+  // D-1133 안부에서는 다섯 달에 한 번만 — 달마다 같은 줄이 되지 않게
+  if (done.length && (!quiet || sumFresh(record, today))) lines.push(`${item.reason === 'anniversary' ? '지난 1년' : '그동안'} 함께한 일은 ${done.join(', ')}입니다.`)
   // D-1059 신청 마감 · 결과 발표만 — 업무 목표일 · 서류 유효기간은 우리가 챙길 일이라 안부에 적지 않는다
   const next = r.next.find((x) => /(?:신청 마감|결과 발표)$/.test(x.text))
   if (next) lines.push(`${friendlyDate(next.date)} ${josa(next.text, '을/를')} 챙기고 있습니다.`)
+  if (quiet && say) lines.push(say.text)
   lines.push(
     item.reason === 'renewal'
       ? '그동안의 성과를 한 장으로 정리해 드리고, 다음 계약 기간에 이어서 챙길 것도 말씀드리고 싶습니다. 편하신 때 30분 뵐 수 있을까요?'
@@ -312,7 +370,9 @@ export function careMessage(record: ClientOpsRecord, item: CareItem, today: stri
         ? '그동안의 성과를 한 장으로 정리해 드리고, 앞으로 1년 챙길 것도 함께 말씀드리고 싶습니다. 편하신 때 30분 뵐 수 있을까요?'
         : item.meet
           ? '편하신 때 30분 뵐 수 있을까요? 되시는 날을 알려 주시면 맞추겠습니다.'
-          : '필요하신 것 있으시면 편하게 말씀 주세요. 감사합니다.',
+          : say?.ask
+            ? '편하실 때 답장 한 줄만 주세요. 감사합니다.'
+            : '필요하신 것 있으시면 편하게 말씀 주세요. 감사합니다.',
   )
   return lines.join('\n')
 }

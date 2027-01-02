@@ -33,7 +33,7 @@ export function runNudge(check: (name: string, ok: boolean, detail?: unknown) =>
   check('ND1b 전화를 권할 때 — 두 번 넘게 · 열흘 넘게', !longAsked(3, '2027-01-04', '2027-01-07', '2027-01-20') && longAsked(3, '2027-01-04', '2027-01-10', '2027-01-16') && !longAsked(3, '2027-01-04', '2027-01-08', '2027-01-09'))
 
   const one = run(mk({ docRequests: [req('r1', '2027-01-04', ['부가세 증명'])] }), 'docs', '2027-01-04', 90)
-  check('ND2 안 오는 서류 — 석 달에 아홉 번 안쪽(3 · 6 · 12 · 24일째 · 그 뒤로는 두 주마다)', one.on.slice(0, 5).join() === ['2027-01-07', '2027-01-10', '2027-01-16', '2027-01-28', '2027-02-11'].join() && one.on.length <= 9, one.on)
+  check('ND2 안 오는 서류 — 네 번까지(3 · 6 · 12 · 24일째) · 그 뒤로는 확인할 것에서 어떻게 할지(D-1133)', one.on.join() === ['2027-01-07', '2027-01-10', '2027-01-16', '2027-01-28'].join(), one.on)
   // 사람이 오래된 요청을 다시 부탁한 뒤 — 기다린 만큼(91일) 쉬면 석 달 동안 조용했다
   const old = mk({ docRequests: [req('r1', '2027-01-04', ['부가세 증명'], { resentAt: '2027-04-05' })] })
   const next = Array.from({ length: 30 }, (_, i) => day('2027-04-05', i)).find((d) => outboundNotices([old], d).some((n) => n.kind === 'docs'))

@@ -16,7 +16,7 @@ import { AuthContext } from '../../auth/authContext'
 import { listJournal } from '../../services/journalService'
 import { addYm, ymOfDay } from '../../services/monthlyFee'
 import { markNoticeSent } from '../../services/noticeSend'
-import { NEWS_LINE_MAX, buildMonthNews, isNowNews, monthWord, newsKey, newsName, newsNotice, newsSections, newsText, newsTitle, newsTold, tidyLine, type NewsGroup, type NewsLine } from '../../services/monthNews'
+import { NEWS_LINE_MAX, buildMonthNews, isNowNews, monthWord, newsKey, newsName, newsNotice, newsOlder, newsSections, newsText, newsTitle, newsTold, tidyLine, type NewsGroup, type NewsLine } from '../../services/monthNews'
 import { useBrandProfile } from '../../services/brandProfile'
 import { errorText } from '../../lib/errorText'
 import { josa } from '../../lib/josa'
@@ -369,7 +369,7 @@ export function MonthNewsSheet({
                   if (!rows.length && (g !== 'did' || (live && base.length > 0))) return null
                   return (
                     <section key={g} data-testid={`news-group-${g}`}>
-                      <h3 className="t-card font-semibold text-slate-900">{newsTitle(g, ym)}</h3>
+                      <h3 className="t-card font-semibold text-slate-900">{newsTitle(g, ym, newsOlder(base, ym))}</h3>
                       {rows.length ? <ul>{rows.map(row)}</ul> : <p className="t-sub py-1.5 break-keep text-slate-600" data-testid="news-empty">적어 둔 것이 없어요 — 한 일을 아래에 적어 주세요.</p>}
                     </section>
                   )

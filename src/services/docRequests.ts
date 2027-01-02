@@ -395,15 +395,28 @@ export function withRequestClosed(record: ClientOpsRecord, id: string, today: st
   return replace(record, id, (r) => ({ ...r, closedAt: today }))
 }
 
+/** D-1133 다시 부탁한 횟수 — 횟수를 적기 전의 기록은 다시 부탁한 날이 있으면 한 번으로 본다 */
+export const timesAsked = (r: Pick<DocRequest, 'again' | 'resentAt'>): number => r.again ?? (r.resentAt ? 1 : 0)
+
+/**
+ * D-1133 네 번 다시 부탁했는데도 안 온 요청 — 글을 또 보내는 대신 '어떻게 할까요?' 를 묻는다(확인할 것).
+ * [더 기다릴게요] 라고 하면 한 번 더 부탁할 수 있고, 그 뒤에도 안 오면 다시 묻는다.
+ */
+export const STUCK_TIMES = 4
+export const stuckKey = (r: Pick<DocRequest, 'id' | 'again' | 'resentAt'>): string => `doc:stuck:${r.id}@${timesAsked(r)}`
+export const isStuck = (record: Pick<ClientOpsRecord, 'decided'>, r: Pick<DocRequest, 'id' | 'again' | 'resentAt'>): boolean => timesAsked(r) >= STUCK_TIMES && !record.decided?.[stuckKey(r)]
+
 export function withRequestResent(record: ClientOpsRecord, id: string, today: string): ClientOpsRecord {
-  return replace(record, id, (r) => ({ ...r, resentAt: today }))
+  // D-1133 몇 번째인지 — 같은 날 두 번 누른 것은 한 번
+  return replace(record, id, (r) => ({ ...r, resentAt: today, again: r.resentAt === today ? Math.max(1, timesAsked(r)) : timesAsked(r) + 1 }))
 }
 
 /** D-1016 부탁해 둔 서류를 '언제까지 주시겠다' 고 새로 말씀하셨다 — 그날까지는 독촉하지 않는다(다시 부탁한 날보다 새 약속이 먼저) */
 export function withRequestDue(record: ClientOpsRecord, id: string, dueOn: string): ClientOpsRecord {
   return replace(record, id, (r) => {
-    const { resentAt: _was, ...rest } = r
+    const { resentAt: _was, again: _n, ...rest } = r
     void _was
+    void _n
     return { ...rest, dueOn }
   })
 }
@@ -454,6 +467,16 @@ export function resendText(
           : `${md(req.sentAt)}에 부탁드린`
   const whens = [...new Set(reqs.map(whenOf))]
   const when = whens.length === 1 ? whens[0] : '앞서 부탁드린'
+  // D-1133 몇 번째 부탁인지에 맞는 말 — 2주마다 글자까지 같은 글이 되지 않게. 세무사무소에 보낼 긴 글도 한 번 걸러 한 번만
+  const times = Math.max(...reqs.map(timesAsked))
+  const gentle =
+    times >= 2
+      ? '혹시 준비하기 어려운 서류가 있으시면 어떤 것인지만 답장 주세요. 다른 방법이 있는지 같이 찾아보겠습니다.'
+      : times === 1
+        ? pending.length > 1
+          ? '한꺼번에 모으기 번거로우시면 되는 것부터 하나씩 보내 주셔도 됩니다.'
+          : '바로 준비하기 어려우시면 언제쯤 될지만 알려 주셔도 됩니다.'
+        : ''
   return [
     `안녕하세요, ${name}.`,
     '',
@@ -463,8 +486,9 @@ export function resendText(
     // D-656 열린 올리기 링크가 있으면 주소 한 줄 — 서류함 [다시 요청] · 오늘 '보낼 안내' 가 같은 글
     ...uploadHintLines(record, today, origin),
     // D-1131 부탁드렸는데 안 온 것이면 받는 길을 하나 더 — 대표님이 세무사무소에 그대로 전할 글
-    ...(office ? taxOfficeLines(record.companyName, pending.map((v) => sayName(v.item.label) || v.item.label)) : []),
+    ...(office && times % 2 === 0 ? taxOfficeLines(record.companyName, pending.map((v) => sayName(v.item.label) || v.item.label)) : []),
     '',
+    ...(gentle ? [gentle] : []),
     '사진이나 PDF로 보내 주셔도 됩니다. 감사합니다.',
   ].join('\n')
 }
@@ -611,6 +635,7 @@ export function normalizeDocRequests(value: unknown): { docRequests?: DocRequest
       items,
       ...(typeof v.todoId === 'string' && v.todoId ? { todoId: v.todoId.slice(0, 80) } : {}),
       ...(typeof v.resentAt === 'string' && DAY.test(v.resentAt) ? { resentAt: v.resentAt } : {}),
+      ...(typeof v.again === 'number' && Number.isInteger(v.again) && v.again > 0 ? { again: Math.min(99, v.again) } : {}),
       ...(typeof v.closedAt === 'string' && DAY.test(v.closedAt) ? { closedAt: v.closedAt } : {}),
       ...(typeof v.dueOn === 'string' && DAY.test(v.dueOn) ? { dueOn: v.dueOn } : {}),
     })

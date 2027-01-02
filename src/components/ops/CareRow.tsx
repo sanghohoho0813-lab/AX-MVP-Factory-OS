@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarRange, Check, ChevronRight, Copy, FileText, RefreshCcw } from 'lucide-react'
 import { contractStageOf, type ClientOpsRecord } from '../../types/clientOps'
-import { careLeftText, careMessage, careSnoozeUntil, withCareContactFor, withCareSnooze, type CareItem } from '../../services/clientCare'
+import { careContactUntil, careLeftText, careMessage, careSayFor, careSnoozeUntil, withCareContactFor, withCareSnooze, type CareItem } from '../../services/clientCare'
 import { renewSentOn, renewShort, savedRenew } from '../../services/renewOffer'
 import { editClient } from '../../services/clientOpsService'
 import type { SubsidyBook } from '../../services/subsidyIncome'
@@ -18,6 +18,8 @@ import { Button } from '../ui/Button'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { useCustomerAudience } from '../../config/customerAudience'
 import { RenewDealSheet } from './RenewDealSheet'
+
+const mdWord = (d: string): string => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`
 
 export function CareRow({
   item: it,
@@ -62,6 +64,7 @@ export function CareRow({
     }
   }
   const renewal = it.reason === 'renewal'
+  const say = careSayFor(rec, it, today)
   // 끝난 것으로 둔 업체는 제안서를 만들지 않는다(새 계약부터) — 눌러도 안 되는 단추를 내밀지 않는다
   const canOffer = contractStageOf(rec.status) === 'signed'
   const offer = canOffer ? savedRenew(rec) : null
@@ -81,7 +84,7 @@ export function CareRow({
       onClick={() =>
         void save(
           (r) => withCareContactFor(r, it, today),
-          renewal ? `${it.companyName} — 연락한 것으로 적었습니다. 7일 뒤 다시 보여 드려요` : `${it.companyName} — 오늘 연락한 것으로 적었습니다`,
+          renewal ? `${it.companyName} — 연락한 것으로 적었습니다. ${mdWord(careContactUntil(withCareContactFor(rec, it, today), it, today))}에 다시 보여 드려요` : `${it.companyName} — 오늘 연락한 것으로 적었습니다`,
         )
       }
     >
@@ -100,6 +103,12 @@ export function CareRow({
           {it.text}
         </span>
       </div>
+      {/* D-1133 이번 안부 글에 무엇이 들어가는지 — 복사하기 전에 안다 */}
+      {say && (
+        <p className="t-sub break-keep text-slate-600" data-testid="care-say" data-key={say.key}>
+          이번 글에는 — <span className="font-semibold text-slate-800">{say.label}</span>
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {/* D-1105 재계약은 제안서 한 장이 먼저 — 문구 · 보고서 · 일정표는 [다른 자료] 에 접어 둔다 */}
         {renewal && (

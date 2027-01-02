@@ -58,6 +58,7 @@ import { isRetryable, rejectReasonText, retryHits } from './grants/grantRetry'
 import { applyAsks, withApplyAnswer, type ApplyAnswer } from './grants/applyFollow'
 import { customerWho } from './customerWho'
 import { keepAsks, keepCoversDoc } from './keepRights'
+import { isStuck, openRequests, requestProgress, stuckKey, timesAsked, withItemOff } from './docRequests'
 import { askFactsText, factsWaiting } from './askFacts'
 import { expertCall, handedAsks, withHandedAsked } from './handed'
 import { planAskId, planAsks, planInfo, planTitle, planWhat, withPlanApplied, withPlanNotYet, withPlanOff, withPlanStill } from './hirePlan'
@@ -94,6 +95,8 @@ export type DecisionEffect =
   /** D-1110 인증을 다시 신청했다 · 연차료를 냈다 — 답만 남는다(같은 칸을 안내 · 일정이 읽는다) */
   | { type: 'keep'; dueId: string }
   /** D-1040 이탈 · 계약을 되돌린 곳 — 남은 받을 돈을 빼고 서류 요청을 끝낸다 */
+  /** D-1133 네 번 부탁해도 안 온 서류 — [안 받기로] 면 그 줄을 뺀다 · [더 기다릴게요] 는 답만 남고 한 번 더 부탁할 수 있다 */
+  | { type: 'doc-stuck'; reqId: string }
   | { type: 'left-drop'; leftId: string; feeIds: string[]; reqIds: string[]; works?: string[]; todoIds: string[] }
 
 export interface Decision {
@@ -720,6 +723,27 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     })
   }
 
+  // 5h) D-1133 네 번 부탁해도 안 온 서류 — 같은 글을 또 보내는 대신 어떻게 할지
+  for (const req of openRequests(record).filter((r) => isStuck(record, r)).slice(0, 2)) {
+    const p = requestProgress(record, req, today)
+    if (!p.pending.length) continue
+    const names = p.pending.map((x) => x.item.label)
+    push({
+      id: stuckKey(req),
+      kind: 'doc',
+      title: `${names[0]}${names.length > 1 ? ` 외 ${names.length - 1}가지` : ''} — ${timesAsked(req)}번 다시 부탁했는데 아직이에요. 계속 기다릴까요?`,
+      why: `처음 부탁한 지 ${daysBetween(req.sentAt, today)}일 · 글보다 전화로 여쭤보는 편이 빨라요. 없어도 되는 서류면 빼 두세요`,
+      yesLabel: '더 기다릴게요',
+      noLabel: '안 받기로',
+      effect: { type: 'doc-stuck', reqId: req.id },
+      openPath: `/ops/clients/${encodeURIComponent(record.id)}?tab=docs`,
+      openLabel: '요청한 서류 보기',
+      rank: 16,
+      doneText: '그대로 기다려요 — 때가 되면 한 번 더 부탁할 글을 내밀게요',
+      noText: '이 서류는 더 부탁하지 않아요 — 서류함 요청 목록에서 되돌릴 수 있어요',
+    })
+  }
+
   // 6) 밀린 업무 — 진행 중 · 고객 대기인데 기한이 일주일 넘게 지남 → 2주 뒤로 다시 잡기
   for (const meta of SERVICES) {
     const st = record.services[meta.key]
@@ -1044,6 +1068,11 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
     const after = withLeftDropped(next, { id: d.effect.leftId, feeIds: d.effect.feeIds, reqIds: d.effect.reqIds, works: d.effect.works }, localDateOf(now), now)
     if (after === next) return record
     next = after
+  } else if (d.effect.type === 'doc-stuck' && answer === 'no') {
+    // 누른 그 순간 아직 안 온 것만 뺀다(그 사이 온 서류는 그대로)
+    const { reqId } = d.effect
+    const req = (next.docRequests ?? []).find((r) => r.id === reqId)
+    if (req) for (const x of requestProgress(next, req, localDateOf(now)).pending) next = withItemOff(next, reqId, x.item.label, 'skip', localDateOf(now))
   } else if (d.effect.type === 'shelf-move' && answer === 'yes' && d.effect.to) {
     next = moveDocTo(next, d.effect.fromKey, d.effect.to)?.record ?? next
   } else if (d.effect.type === 'shelf-dedupe' && answer === 'yes') {

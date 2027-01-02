@@ -29,7 +29,7 @@ import { APPT_DONE_KEY, minutesNow } from './apptDue'
 import { meetClock } from './notify/notifyPlan'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
 import { leftAs, withoutLeft } from './leftClient'
-import { openRequests, requestProgress, resendText, todoStillWaiting, withRequestClosed, withRequestResent } from './docRequests'
+import { isStuck, openRequests, requestProgress, resendText, timesAsked, todoStillWaiting, withRequestClosed, withRequestResent } from './docRequests'
 import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
@@ -414,7 +414,8 @@ function docsNotices(record: ClientOpsRecord, today: string, sender: string, ski
   if (waitingUploads(record.id) > 0) return []
   // D-666 '받았어요' 안내가 남은 서류를 같이 부탁한다 — 같은 요청을 두 줄로 띄우지 않는다
   const waiting = openRequests(record)
-    .filter((req) => !skip.has(req.id))
+    // D-1133 네 번 부탁해도 안 온 것은 확인할 것에서 어떻게 할지 정한 뒤에
+    .filter((req) => !skip.has(req.id) && !isStuck(record, req))
     .map((req) => ({ req, p: requestProgress(record, req, today), first: askedFrom(record, req) }))
     .filter((x) => x.p.pending.length > 0)
   // D-1103 다른 요청을 다시 부탁드린 지 사흘 안이거나 오늘 새로 부탁드렸으면 또 재촉하지 않는다 — 며칠 뒤 한 통으로
@@ -868,11 +869,12 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
     const dayText = friendlyDate(fee.dueDate)
     let title: string
     let ask: string
+    const long = !!since && !!sentAt && longAsked(FEE_QUIET_DAYS, since, sentAt, today)
     const when = state === 'overdue' ? `예정일 ${-left}일 지남` : left === 0 ? '오늘 입금 예정' : `${left === 1 ? '내일' : `${left}일 뒤`} 입금 예정`
     const say = state === 'overdue' ? (owed.count > 1 ? '아직 확인되지 않았습니다' : `${dayText} 입금 예정이었으나 아직 확인되지 않았습니다`) : left === 0 ? `오늘 ${dayText} 입금 예정입니다` : `입금 예정일은 ${dayText}입니다`
     if (state === 'overdue') {
       title = `${label}${money} · 예정일 ${-left}일 지남`
-      ask = lateFeeAsk(label, amount, owed.count > 1 ? '' : fee.dueDate)
+      ask = lateFeeAsk(label, amount, owed.count > 1 ? '' : fee.dueDate, since !== '', long)
     } else if (left === 0) {
       title = `${label}${money} · 오늘 입금 예정`
       ask = `오늘(${dayText})은 ${label}${money} 입금 예정일입니다. 이미 보내셨다면 이 메시지는 넘기셔도 됩니다.`
@@ -891,7 +893,7 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
       mark: { type: 'notice', id },
       // 지난 돈(2) → 오늘(4) → 곧(5) · 지난 돈은 오래 지난 것이 위
       rank: state === 'overdue' ? 2 - Math.min(-left, 99) / 100 : left === 0 ? 4 : 5,
-      part: { name: `${label}${money}`, amount, say, when, ready, again: !!sentAt, long: !!since && !!sentAt && longAsked(FEE_QUIET_DAYS, since, sentAt, today) },
+      part: { name: `${label}${money}`, amount, say, when, ready, again: !!sentAt, long },
     })
   }
   // D-1103 돈마다 따로 이레를 세면 계약금 · 중도금이 밀린 분께 사나흘마다 한 통씩 나간다 — 다시 재촉하는 것은 업체마다 이레에 한 통
@@ -1112,9 +1114,11 @@ export function withNoticeUnsent(latest: ClientOpsRecord, entryId: string, known
       docRequests: (r.docRequests ?? []).map((q) => {
         let next = q
         if (was.has(q.id) && q.resentAt === t.on) {
-          const { resentAt: _was, ...rest } = next
+          const { resentAt: _was, again: _n, ...rest } = next
           void _was
-          next = was.get(q.id) ? { ...rest, resentAt: was.get(q.id) } : rest
+          const n = timesAsked(q) - 1
+          void _n
+          next = was.get(q.id) ? { ...rest, resentAt: was.get(q.id), ...(n > 0 ? { again: n } : {}) } : rest
         }
         if (closed.has(q.id) && q.closedAt === t.on) {
           const { closedAt: _done, ...rest } = next

@@ -1169,7 +1169,7 @@ export interface ClientOpsRecord {
    * D-155: 계약 고객 돌봄 — 마지막 안부 연락일 · 이 날까지 돌봄 목록에서 빼기(YYYY-MM-DD).
    * payload 에 함께 저장된다(DB 변경 없음). 없으면 아직 돌봄 기록이 없는 것.
    */
-  care?: { lastContactAt?: string; snoozeUntil?: string }
+  care?: { lastContactAt?: string; snoozeUntil?: string; /** D-1133 안부 · 재계약 글에서 이미 말씀드린 것 → 그날(services/careSay) — 같은 글을 두 번 보내지 않게 */ said?: Record<string, string> }
   /** D-158: 확인함에서 답한 것 — 결정 이름 → 맞아요(yes) · 아니에요(no) · 답한 시각. 다시 묻지 않는다(payload, DB 변경 없음) */
   decided?: Record<string, { a: 'yes' | 'no'; at: string }>
   /**
@@ -1285,6 +1285,8 @@ export interface DocRequest {
   todoId?: string
   /** 남은 것을 다시 부탁한 날 — 기다린 날은 이 날부터 */
   resentAt?: string
+  /** D-1133 다시 부탁한 횟수 — 몇 번째인지에 따라 글이 달라지고, 네 번이 넘으면 글 대신 어떻게 할지 묻는다(없으면 resentAt 이 있을 때 1) */
+  again?: number
   /** [요청 끝내기] 한 날 */
   closedAt?: string
   /** 고객이 주시기로 한 날(D-1009) — 있으면 기다린 날은 이 날부터 */

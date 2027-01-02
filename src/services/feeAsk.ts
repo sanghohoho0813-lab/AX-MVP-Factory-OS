@@ -18,7 +18,10 @@ export function wonShortText(n: number): string {
 }
 
 /** 여러 달 밀린 매달 돈은 날을 말하지 않는다 — '10월분 · 11월분' 을 '10월 25일 예정이었던' 이라고 하면 틀린 말이다(dueDate '') */
-export function lateFeeAsk(label: string, amount: number | null, dueDate: string): string {
+/** again: D-1133 이미 한 번 여쭌 뒤 — 같은 글을 되풀이하지 않고 언제쯤 될지만 여쭙는다 · long: 오래 여쭈었으면 통화하실 때를 여쭙는다 */
+export function lateFeeAsk(label: string, amount: number | null, dueDate: string, again = false, long = false): string {
   const what = `${label}${amount ? ` ${wonShortText(amount)}` : ''}`
+  if (long) return `${what} 건으로 연락드립니다${dueDate ? `(예정일은 ${friendlyDate(dueDate)}이었습니다)` : ''}. 글보다 잠깐 통화로 말씀 나누는 편이 나을 것 같습니다. 통화 편하신 때를 알려 주시면 그때 전화드리겠습니다. 이미 보내셨다면 바로 확인하겠습니다.`
+  if (again) return `${what} 건으로 다시 연락드립니다${dueDate ? `(예정일은 ${friendlyDate(dueDate)}이었습니다)` : ''}. 사정이 있으시면 언제쯤 가능하실지만 알려 주셔도 괜찮습니다. 이미 보내셨다면 바로 확인하겠습니다.`
   return `${dueDate ? `${friendlyDate(dueDate)} 입금 예정이었던 ` : ''}${what} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
 }

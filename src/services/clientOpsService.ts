@@ -545,13 +545,18 @@ export function withDocUploadLog(record: ClientOpsRecord, log: DocUploadLog): Cl
 }
 
 /** D-155: 돌봄 기록 — 날짜 모양만 남긴다. 둘 다 없으면 칸을 만들지 않는다 */
-function normalizeCare(value: unknown): { care?: { lastContactAt?: string; snoozeUntil?: string } } {
+function normalizeCare(value: unknown): Pick<ClientOpsRecord, 'care'> {
   if (!value || typeof value !== 'object') return {}
   const v = value as Record<string, unknown>
   const day = (x: unknown) => (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : '')
-  const care: { lastContactAt?: string; snoozeUntil?: string } = {}
+  const care: NonNullable<ClientOpsRecord['care']> = {}
   if (day(v.lastContactAt)) care.lastContactAt = day(v.lastContactAt)
   if (day(v.snoozeUntil)) care.snoozeUntil = day(v.snoozeUntil)
+  // D-1133 이미 말씀드린 것
+  const said = Object.entries(v.said && typeof v.said === 'object' ? (v.said as Record<string, unknown>) : {})
+    .filter(([k, d]) => k.length <= 120 && day(d))
+    .slice(-40) as [string, string][]
+  if (said.length) care.said = Object.fromEntries(said)
   return Object.keys(care).length ? { care } : {}
 }
 

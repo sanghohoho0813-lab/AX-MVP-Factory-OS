@@ -530,7 +530,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
               </Section>
 
               {undated.total > 0 && (
-                <Section title="시기 미정인 돈" hint={hintFor('받을 시기가 아직 안 정해진 돈')} count={undated.byClient.length} fold={{ id: 'money.undated', summary: krwShort(undated.total) }}>
+                <Section title="시기 미정인 돈" hint={hintFor('받을 시기가 아직 안 정해진 돈')} count={undated.byClient.length} fold={{ id: 'money.undated', /* 휴대폰은 펼치면 맨 위에 보인다(첫 화면 글자 수) */ summary: <span className="max-sm:hidden">{krwShort(undated.total)}</span> }}>
                   <div className="rounded-(--radius-panel) border border-slate-200 bg-white px-4 py-3 sm:px-5" data-testid="money-undated">
                     <p className="t-body font-semibold text-slate-900">{krwShort(undated.total)}</p>
                     <p className="t-sub text-slate-500">조건 대기(정책자금 조달 후 등) {krwShort(undated.waiting)} · 받을 날 미정 {krwShort(undated.undated)} · 아직 안 나눈 계약금액 {krwShort(undated.unplanned)}</p>

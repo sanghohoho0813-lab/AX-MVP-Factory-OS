@@ -27,6 +27,7 @@ import { APPT_DONE_KEY } from './apptDue'
 import { isCallAppt, isMeetingAppt, isPlainMeet } from './apptKind'
 import { buildClientSchedule } from './clientOpsSchedule'
 import { promisedDays, yearText } from './offerYear'
+import { careDates } from './careSay'
 import { kindOfEntry } from './journalKind'
 import { everyOf } from './feeEvery'
 import { addYm, dueIn, LAST_DAY, monthOf, termMonths, ymOfDay } from './monthlyFee'
@@ -478,6 +479,10 @@ export function buildMonthNews(
     const on = day.length === 7 ? dueIn(day, LAST_DAY) : day
     if (DAY.test(on) && on > today && (day.length === 7 ? day <= until.slice(0, 7) : on <= until)) add(`promise:${r.key}`, 'next', `${yearText(r, true)} (${day.length === 7 ? `${Number(day.slice(5, 7))}월` : md(day)})`)
   }
+  // D-1133 이 회사에 곧 오는 신고일 — 일이 조용한 달에도 지난달과 같은 글이 되지 않게(모르는 회사는 없음 · 제안서에 이미 적은 날은 위의 줄이 말한다)
+  if (!live)
+    for (const d of careDates(record, addDaysLocal(today, 3), until))
+      if (!lines.some((l) => l.id.startsWith('promise:') && l.text.includes(d.name))) add(`year:${d.id}`, 'next', `${d.name} (${md(d.date)}까지) — ${d.id.startsWith('mid') ? '내실 것이 있는지 확인' : '신고에 쓸 자료 챙겨 두시기'}`)
   // 확인서 · 인증서만 — 한 달짜리 납세증명서까지 넣으면 달마다 '새로 발급' 이 줄줄이 나간다
   for (const { meta, view } of documentsWithExpiry(record, today)) if (CERT_DOC.test(meta.label) && ahead(view.expiresOn)) add(`exp:${meta.key}`, 'next', `${plainDoc(meta.label)} 갱신 (유효기간 ${md(view.expiresOn)}까지)`, openDoc(plainDoc(meta.label)) ? {} : { on: false, why: '고객이 봐도 되는 서류면 켜세요' })
 
@@ -517,11 +522,15 @@ export function buildMonthNews(
 }
 
 export const NEWS_TITLE: Record<Exclude<NewsGroup, 'did'>, string> = { doing: '지금 하고 있는 일', next: '앞으로 챙길 일', ask: '부탁드릴 것', fee: '입금 안내' }
-export const newsTitle = (group: NewsGroup, ym: string): string => (group === 'did' ? (isNowNews(ym) ? '그동안 한 일' : `${monthWord(ym)}에 한 일`) : NEWS_TITLE[group])
+export const newsTitle = (group: NewsGroup, ym: string, older = false): string => (group === 'did' ? (isNowNews(ym) ? '그동안 한 일' : older ? '지난 소식 뒤에 한 일' : `${monthWord(ym)}에 한 일`) : NEWS_TITLE[group])
+/** D-1133 지난달 글을 보낸 뒤 월말까지 한 일이 섞여 있나 — '8월에 한 일 · 마무리 (7/28)' 이라고 적지 않게 */
+export const newsOlder = (lines: readonly Pick<NewsLine, 'group' | 'text'>[], ym: string): boolean =>
+  !isNowNews(ym) && lines.some((l) => l.group === 'did' && [...l.text.matchAll(/(\d{1,2})\/\d{1,2}/g)].some((m) => Number(m[1]) !== Number(ym.slice(5, 7))))
 
 /** 켠 줄 → 묶음 */
 export function newsSections(lines: readonly Pick<NewsLine, 'group' | 'text'>[], ym: string): { group: NewsGroup; title: string; lines: string[] }[] {
-  return NEWS_GROUPS.map((group) => ({ group, title: newsTitle(group, ym), lines: lines.filter((l) => l.group === group).map((l) => tidyLine(l.text)).filter(Boolean) })).filter((s) => s.lines.length)
+  const older = newsOlder(lines, ym)
+  return NEWS_GROUPS.map((group) => ({ group, title: newsTitle(group, ym, older), lines: lines.filter((l) => l.group === group).map((l) => tidyLine(l.text)).filter(Boolean) })).filter((s) => s.lines.length)
 }
 
 /** 카톡 · 문자에 붙일 글 */
@@ -529,7 +538,7 @@ export function newsText(record: ClientOpsRecord, lines: readonly Pick<NewsLine,
   const secs = newsSections(lines, ym)
   if (!secs.length) return ''
   const has = (g: NewsGroup) => secs.some((s) => s.group === g)
-  const what = has('did') ? `${monthWord(ym)}에 한 일${has('doing') || has('next') ? '과 앞으로 할 일' : ''}` : '하고 있는 일과 앞으로 할 일'
+  const what = has('did') ? `${newsTitle('did', ym, newsOlder(lines, ym))}${has('doing') || has('next') ? '과 앞으로 할 일' : ''}` : has('doing') ? '하고 있는 일과 앞으로 할 일' : '앞으로 챙길 일'
   return [
     `안녕하세요, ${customerWho(record)}.${sender.trim() ? ` ${sender.trim()}입니다.` : ''}`,
     isNowNews(ym) ? '맡겨 주신 일이 지금 어디까지 왔는지 알려 드립니다.' : `${what}을 정리해 드립니다.`,
