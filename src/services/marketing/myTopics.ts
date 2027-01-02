@@ -120,6 +120,27 @@ function byFields(ids: readonly string[], names: readonly string[]): string[] {
   return out
 }
 
+/** 분야 묶음 → 주제 이름(1주일치가 주마다 돌아가며 쓴다) */
+export const fieldTopics = (fields: readonly string[]): string[] => byFields(fields, strategyTopicNames())
+
+/**
+ * D-630 접힌 칩의 짧은 이름 — 긴 주제 이름('정관정비 및 임원보수 규정')의 첫 낱말('정관정비').
+ * 첫 낱말이 한 글자이면 온전한 이름 그대로.
+ */
+export function shortTopic(topic: string): string {
+  const first = topic.trim().split(/\s+/)[0] ?? ''
+  return first.length >= 2 && first.length < topic.trim().length ? first : topic
+}
+
+/** 여러 주제를 나란히 보일 때의 이름 — 목록에 있는 것만 짧게, 겹치면 온전한 이름(직접 적은 글은 그대로) */
+export function topicLabels(topics: readonly string[], known: readonly MyTopic[]): string[] {
+  const short = topics.map((t) => {
+    const k = known.find((x) => x.topic === t)
+    return k ? (k.short ?? shortTopic(t)) : t
+  })
+  return short.map((s, i) => (short.indexOf(s) === short.lastIndexOf(s) ? s : topics[i]))
+}
+
 export interface MyTopic {
   topic: string
   short?: string

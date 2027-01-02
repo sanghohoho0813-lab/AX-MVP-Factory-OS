@@ -99,17 +99,20 @@ const weekIndex = (start: string) => Math.floor(Date.parse(`${start}T00:00:00Z`)
 /**
  * 짝 셋. 본업 = 고정 키워드 중 이번 주 새 공고가 많은 셋(같으면 주마다 돌아가며) · 미끼 = 이번 주 키워드에서 AI · 경영×AI 먼저, 그다음 경제 · 경영.
  * 이번 주 키워드가 없으면 늘 뜨는 AI 업무 활용으로. 고정 키워드가 없으면(드묾) 이번 주 키워드를 본업 자리에.
+ * D-1132 own: 이번 주에 쓸 주제(내 분야 · 고객이 물은 것 · 직접 고른 것) — 있으면 그 차례 그대로 본업 자리에. noAi: AI 분야를 고르지 않은 계정 — AI 미끼를 넣지 않고,
+ * own 이 있으면 시장의 다른 주제와도 묶지 않는다('직원 퇴직금 × 가업승계 · 증여' 처럼 상관없는 둘이 한 글에 섞이지 않게).
  */
-export function weekSetup(trending: readonly PackSource[], fixed: readonly { source: PackSource; fresh: number }[], start: string): WeekSetup {
+export function weekSetup(trending: readonly PackSource[], fixed: readonly { source: PackSource; fresh: number }[], start: string, opts: { own?: readonly PackSource[]; noAi?: boolean } = {}): WeekSetup {
   const rot = weekIndex(start)
-  const cores = fixed
+  const own = opts.own ?? []
+  const cores = own.length ? [...own] : fixed
     .map((f, i) => ({ ...f, turn: (i - rot % Math.max(1, fixed.length) + fixed.length) % Math.max(1, fixed.length) }))
     .sort((a, b) => b.fresh - a.fresh || a.turn - b.turn)
     .map((f) => f.source)
   const rank = (s: PackSource) => (s.axis === 'axai' ? 0 : s.axis === 'bridge' ? 1 : 2)
   const seen = new Set(cores.map((c) => c.topic.replace(/\s+/g, '')))
-  const hooks = [...trending].filter((t) => !seen.has(t.topic.replace(/\s+/g, ''))).sort((a, b) => rank(a) - rank(b))
-  const fallback = FALLBACK_HOOKS.map((t) => customSource(t)).filter((x): x is PackSource => !!x)
+  const hooks = opts.noAi && own.length ? [] : [...trending].filter((t) => !seen.has(t.topic.replace(/\s+/g, ''))).sort((a, b) => rank(a) - rank(b))
+  const fallback = opts.noAi ? [] : FALLBACK_HOOKS.map((t) => customSource(t)).filter((x): x is PackSource => !!x)
   const hookList = hooks.length ? hooks : fallback
   const coreList = cores.length ? cores : trending.slice(0, 3)
   const pairs: WeekPair[] = coreList.slice(0, 3).map((core, i) => {

@@ -2,6 +2,10 @@
  * D-251 마케팅 첫 화면 — 이번 주 키워드 하나 → 콘텐츠 묶음(제목 · 유튜브 · 릴스 · 블로그 · 카드뉴스 · 올릴 때 글).
  * 규칙 초안(AI 아님) · AI 답을 칸으로 · 이 브라우저에 남기는 칸 · AI 에 보내는 자료.
  */
+import { autoWeekTopics, weekTopicSource } from '../marketing/weekTopics'
+import { topicLabels } from '../marketing/myTopics'
+import { normalizeWeekPick } from '../marketing/weekPick'
+import { normalizePrefs } from '../marketing/radarStore'
 import { ASSISTS, RADAR_RULES, buildAssistPrompt } from '../../../api/_ai/assists.js'
 import { ASSIST_PRESETS } from '../aiAssist/presets'
 import { MK_ASK_CHIPS, mkRoute, mkTopicOf } from '../marketing/mkAsk'
@@ -311,6 +315,41 @@ const allText = (p: ContentPack) => viewer(p).flatMap((x) => x.blocks.map((b) =>
   check('N14 기업마당 등록일시 읽기 — "2026-10-20 10:31:22" · "20261020" · 깨진 값은 빈칸', postedOf('2026-10-20 10:31:22') === '2026-10-20' && postedOf('20261020') === '2026-10-20' && postedOf('2026-13-01') === '' && postedOf('') === '')
   const parsed = parseBizinfoJson(JSON.stringify({ jsonArray: [{ pblancId: 'X1', pblancNm: '정책자금 공고', creatPnttm: '2026-10-21 09:00:00', reqstBeginEndDe: '20261021 ~ 20261110', pldirSportRealmLclasCodeNm: '금융' }] }))
   check('N15 받아 온 공고에 올라온 날(postedAt)이 남음', parsed.drafts[0]?.postedAt === '2026-10-21', parsed.drafts[0])
+}
+
+/* ---------------- D-1132 1주일치 주제 — 내 고객이 물은 것 · 내 분야 ---------------- */
+{
+  const asked = (topic: string, count: number, heard = count) => ({ topic, short: topic, count, heard })
+  const weeks = [0, 1, 2, 3, 4, 5].map((k) => weekStart(`2027-04-${String(5 + k * 7).padStart(2, '0')}`.replace('2027-04-33', '2027-05-03').replace('2027-04-40', '2027-05-10')))
+  check('WT1 분야도 고객 기록도 없으면 빈 목록(예전 고정 주제로)', autoWeekTopics({ start: weeks[0] }).length === 0 && autoWeekTopics({ start: weeks[0], news: ['2027년 최저임금 10,700원'] }).length === 0)
+  const hr = weeks.map((start) => autoWeekTopics({ start, interests: ['hr'], field: '노무법인' }).map((t) => t.topic))
+  check('WT2 노무 일을 하는 분 — 주제 셋이 모두 내 분야 · 정책자금 0 · 주마다 바뀐다', hr.every((w) => w.length === 3 && !w.some((t) => /정책자금|기업인증|정부지원사업/.test(t))) && new Set(hr.map((w) => w.join())).size > 1 && hr[0].join() !== hr[1].join(), hr)
+  const tax = autoWeekTopics({ start: weeks[0], field: '세무 · 기장' })
+  check('WT3 적은 업종 글만 있어도 그 분야로', tax.length === 3 && tax.every((t) => /세|공제/.test(t.topic) && t.from === 'field'), tax)
+  const mix = autoWeekTopics({ start: weeks[0], interests: ['tax'], asked: [asked('가지급금 리스크 정리', 4), asked('가업승계 사전준비 플랜', 2)] })
+  const mix2 = autoWeekTopics({ start: weeks[1], interests: ['tax'], asked: [asked('가지급금 리스크 정리', 4), asked('가업승계 사전준비 플랜', 2)] })
+  check('WT4 첫 자리는 내 고객이 물은 것(주마다 돌아가며) · 나머지는 내 분야', mix[0].from === 'asked' && mix2[0].from === 'asked' && mix[0].topic !== mix2[0].topic && mix.slice(1).every((t) => t.from === 'field'), { mix, mix2 })
+  const news = autoWeekTopics({ start: weeks[0], interests: ['hr'], news: ['2027년 최저임금 10,700원', '두루누리 지원이 80%에서 60%로'] })
+  check('WT5 올해 달라진 것은 한 자리만', news.length === 3 && news.filter((t) => t.from === 'news').length === 1, news)
+  const twice = weeks.map((start) => autoWeekTopics({ start, interests: ['gov_money'], news: ['2027년 중소기업 정책자금 접수'] }).map((t) => t.topic))
+  check("WT5b 올해 정책자금 글을 쓰는 주에 '정책자금 점검' 을 또 쓰지 않는다", twice.every((w) => w.length === 3 && !w.includes('정책자금 점검')), twice)
+  const labels = topicLabels(['가업승계 사전준비 플랜', '가지급금 리스크 정리', '직원 퇴직금 중간정산'], [{ topic: '가업승계 사전준비 플랜' }, { topic: '가지급금 리스크 정리', short: '가지급금' }])
+  check('WT5c 보이는 이름은 짧게 · 직접 적은 글은 그대로 · 겹치면 온전한 이름', labels.join('|') === '가업승계|가지급금|직원 퇴직금 중간정산' && topicLabels(['법인세 신고 전 사전 점검', '법인세 절세'], [{ topic: '법인세 신고 전 사전 점검' }, { topic: '법인세 절세' }]).join('|') === '법인세 신고 전 사전 점검|법인세 절세', labels)
+  const only = autoWeekTopics({ start: weeks[0], asked: [asked('가지급금 리스크 정리', 1)] })
+  check('WT6 물은 것 하나뿐이면 하나 — 지어내지 않는다', only.length === 1 && only[0].topic === '가지급금 리스크 정리')
+  const fixed = { ...customSource('정책자금')!, key: 'notice:policy_fund', custom: false, why: '이번 주 새 공고 3건', facts: ['새 공고: 가'] }
+  const s1 = weekTopicSource({ topic: '정책자금 점검', from: 'asked' }, [asked('정책자금 점검', 3)], () => fixed)!
+  check('WT7 고정 주제의 공고 근거를 쓰되 이름은 고른 그대로 · 곳 수는 둘부터', s1.topic === '정책자금 점검' && s1.key === 'custom:정책자금 점검' && s1.facts.includes('새 공고: 가') && /내 고객 3곳/.test(s1.why) && !/곳/.test(weekTopicSource({ topic: 'x주제', from: 'asked' }, [asked('x주제', 1)], () => null)!.why), s1)
+  check('WT7b 같은 이름이면 고정 주제 그 줄', weekTopicSource({ topic: '정책자금', from: 'mine' }, [], () => fixed)!.key === 'notice:policy_fund')
+  const own = ['임금체계/상여금/퇴직금 점검', '급여대장/4대보험 점검'].map((t) => customSource(t)!)
+  const setup = weekSetup([], [{ source: customSource('정책자금')!, fresh: 9 }], '2027-04-05', { own, noAi: true })
+  check('WT8 고른 주제가 본업 자리 · AI 를 안 고른 계정이면 뜨는 주제가 없을 때 AI 미끼도 없다', setup.pairs.map((p) => p.label).join('|') === own.map((o) => o.topic).join('|') && setup.pairs.every((p) => !p.hook) && setup.trend.length === 0, setup.pairs.map((p) => p.label))
+  const mixed = weekSetup(picks.map(packSourceOf), [], '2027-04-05', { own, noAi: true })
+  check('WT8a 뜨는 주제가 있어도 내 주제와 억지로 묶지 않는다 · AI 를 고른 계정은 예전처럼 묶는다', mixed.pairs.every((p) => !p.hook && p.label === p.core.topic) && weekSetup(picks.map(packSourceOf), [], '2027-04-05', { own }).pairs.every((p) => !!p.hook))
+  check('WT8b 짝이 둘이어도 여섯 갈래가 다 나온다', weekRequests(setup, DEFAULT_BRIEF, '2027-04-05').length === 6)
+  check('WT9 직접 고른 주제 — 셋까지 · 같은 것 한 번 · 꺾쇠 지움 · 모양이 아니면 없음', JSON.stringify(normalizeWeekPick({ start: '2027-04-05', topics: [' 직원  퇴직금 ', '직원 퇴직금', '<b>', 'a', '가나', '다라', '마바'] })) === JSON.stringify({ start: '2027-04-05', topics: ['직원 퇴직금', '가나', '다라'] }) && normalizeWeekPick({ start: '4월', topics: ['가나'] }) === null && normalizeWeekPick({ start: '2027-04-05', topics: [] }) === null && normalizeWeekPick(null) === null, normalizeWeekPick({ start: '2027-04-05', topics: [' 직원  퇴직금 ', '직원 퇴직금', '<b>', 'a', '가나', '다라', '마바'] }))
+  const pr = normalizePrefs({ weekPick: { start: '2027-04-05', topics: ['직원 퇴직금'] } })
+  check('WT10 설정에 같이 저장된다 · 없으면 칸도 없다', pr.weekPick?.topics[0] === '직원 퇴직금' && !('weekPick' in normalizePrefs({})))
 }
 
 /* ---------------- D-346 1주일치 한 번에 — 롱폼 1 · 릴스/쇼츠 3 · 스레드 7(+예비 2) ---------------- */

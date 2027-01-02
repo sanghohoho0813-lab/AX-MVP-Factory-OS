@@ -26,19 +26,11 @@ import type { TopicChip } from '../../services/marketing/quickStart'
 import { StepTitle } from './snsParts'
 import { toneChip } from './snsTone'
 import { AiConfirm } from '../../components/ai/AiConfirm'
+import { shortTopic } from '../../services/marketing/myTopics'
 import { ModelPicker, useModelPickerOn } from '../../components/ai/ModelPicker'
 
 /** D-602 우리 분야 주제 칩 — 처음에 보이는 수(D-630 PC · 휴대폰 모두 3 · 나머지는 [n개 더 보기]) */
 const OURS_SHOWN = 3
-
-/**
- * D-630 접힌 칩의 짧은 이름 — 긴 주제 이름('정관정비 및 임원보수 규정')의 첫 낱말('정관정비').
- * 누르면 주제 칸에는 온전한 이름이 들어간다(마우스를 올리면 온전한 이름). 첫 낱말이 한 글자이거나 같은 줄에 겹치면 온전한 이름 그대로.
- */
-function shortTopic(topic: string): string {
-  const first = topic.trim().split(/\s+/)[0] ?? ''
-  return first.length >= 2 && first.length < topic.trim().length ? first : topic
-}
 
 export function QuickStart({
   testPrefix,

@@ -298,7 +298,8 @@ const FIELD_NEWS: Readonly<Record<string, readonly NewsId[]>> = {
   finance: ['semas', 'kosme'],
 }
 /** 분야를 돌아가며 하나씩 → 누구나 찾는 것(최저임금 · 4대보험 · 프리랜서) → 나머지 */
-export function newsTopics(today: string, fields: readonly string[] = []): NewsFact[] {
+/** only: 그 분야 것만(1주일치처럼 저절로 쓰기 시작하는 곳 — 노무 일을 하는 분께 가업승계 글을 쓰지 않게) */
+export function newsTopics(today: string, fields: readonly string[] = [], only = false): NewsFact[] {
   if (!newsTopicSeason(today)) return []
   const lists = fields.map((f) => FIELD_NEWS[f] ?? [])
   const ids: NewsId[] = []
@@ -306,7 +307,7 @@ export function newsTopics(today: string, fields: readonly string[] = []): NewsF
     if (!ids.includes(id)) ids.push(id)
   }
   for (let i = 0; i < Math.max(0, ...lists.map((l) => l.length)); i += 1) for (const l of lists) if (l[i]) push(l[i])
-  for (const n of NEWS) push(n.id)
+  if (!only) for (const n of NEWS) push(n.id)
   return ids.map(newsOf).filter((n) => live(n, today)).map((n) => newsAt(n, today))
 }
 /** 주제 칸의 글이 이 표의 주제인가 — 손으로 조금 고쳐 적은 것('최저임금 2027')은 낱말로 */

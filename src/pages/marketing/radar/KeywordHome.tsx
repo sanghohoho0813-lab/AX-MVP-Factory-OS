@@ -155,6 +155,7 @@ export function KeywordHome({
   onPick,
   onCustom,
   week,
+  mine,
   resume,
   interests,
   more,
@@ -175,7 +176,9 @@ export function KeywordHome({
   /** D-507 지난번 하던 것 — 없으면 카드 없음 */
   resume?: HomeResume | null
   /** D-346 1주일치 한 번에 — ai: 누르면 AI 를 부를 수 있음(두 번 눌러 확인) · done: 이번에 만들 주를 이미 써 둠 */
-  week?: { ai: boolean; done: boolean; onOpen: (startAi: boolean) => void }
+  week?: WeekButtonProps
+  /** D-1132 내 분야 주제 — 있으면 '우리 본업 주제' 다섯 대신 */
+  mine?: readonly { topic: string; label: string }[]
   /** D-295 고정 키워드(늘 다섯 — 유튜브 데이터가 없어도 보인다) */
   fixed?: HomeKeyword[]
   /** null = 아직 키워드를 받지 못함(받는 중 · 키 없음) */
@@ -425,7 +428,31 @@ export function KeywordHome({
         {week && <WeekButton {...week} />}
         {/* D-603 대표 "유튜브 화면도 박스 너무 많아 — 스레드 · 릴스처럼" — 본업 주제 다섯 칸(네모 칸) → 한 줄 칩(스레드 '우리 분야 주제' 와 같은 모양).
             둘째 줄 짧은 설명(융자 · 보증)은 마우스를 올리면(title) · 새 공고 수 · 영상 수 · AI로 써 둠은 칩 안에 작게 그대로 */}
-        {fixed.length > 0 && (
+        {/* D-1132 구독 고객 · 팀장 — 정부 돈 일을 하지 않는 분은 내 고객이 물은 것 · 내 분야 주제로 */}
+        {mine && mine.length > 0 && (
+          <div className="flex flex-col gap-1.5" data-testid="mk-mine">
+            <p className="t-meta flex items-center gap-1 font-bold text-slate-700">
+              <Pin aria-hidden="true" className="size-3.5 text-slate-500" /> 내 분야 주제
+            </p>
+            <ul className="flex flex-wrap gap-1.5">
+              {mine.map((k) => (
+                <li key={k.topic} className="min-w-0 max-w-full">
+                  <button
+                    type="button"
+                    onClick={() => onCustom(k.topic)}
+                    title={k.label === k.topic ? undefined : k.topic}
+                    className="tap t-sub inline-flex min-h-11 max-w-full min-w-0 items-center rounded-full border border-slate-300 bg-white px-3.5 py-1 text-left font-bold break-keep text-slate-900 transition-colors hover:border-brand-400 hover:bg-slate-50"
+                    data-testid="mk-mine-key"
+                    data-topic={k.topic}
+                  >
+                    {k.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {!mine?.length && fixed.length > 0 && (
           <div className="flex flex-col gap-1.5" data-testid="mk-fixed">
             <p className="t-meta flex items-center gap-1 font-bold text-slate-700">
               <Pin aria-hidden="true" className="size-3.5 text-slate-500" /> 우리 본업 주제
@@ -627,11 +654,22 @@ export function KeywordHome({
  */
 const WEEK_WHAT = '유튜브 긴 영상 1 · 짧은 영상 3 · 스레드 글 7'
 
-function WeekButton({ ai, done, onOpen }: { ai: boolean; done: boolean; onOpen: (startAi: boolean) => void }) {
+interface WeekButtonProps {
+  ai: boolean
+  done: boolean
+  /** D-1132 이번 주 주제를 아직 고르는 중 — 다른 주제로 쓰기 시작하지 않게 잠깐 기다린다 */
+  wait?: boolean
+  onOpen: (startAi: boolean) => void
+  /** D-1132 이번 주 주제 한 줄 · [바꾸기] */
+  topics?: ReactNode
+}
+
+function WeekButton({ ai, done, wait = false, onOpen, topics }: WeekButtonProps) {
   const body = (
     <button
       type="button"
       onClick={() => onOpen(ai && !done)}
+      disabled={wait}
       className="tap group flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-gradient-to-r from-violet-700 to-fuchsia-700 px-3 py-3 text-left text-white shadow-(--shadow-card) hover:from-violet-800 hover:to-fuchsia-800 sm:px-4"
       data-testid="mk-week-open"
       data-done={done ? '1' : '0'}
@@ -660,7 +698,15 @@ function WeekButton({ ai, done, onOpen }: { ai: boolean; done: boolean; onOpen: 
       )}
     </button>
   )
-  return ai && !done ? <AiConfirm confirmLabel="이대로 1주일치 만들기">{body}</AiConfirm> : body
+  const button = ai && !done ? <AiConfirm confirmLabel="이대로 1주일치 만들기">{body}</AiConfirm> : body
+  return topics ? (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      {button}
+      {topics}
+    </div>
+  ) : (
+    button
+  )
 }
 
 /**

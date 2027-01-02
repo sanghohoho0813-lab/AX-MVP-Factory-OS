@@ -65,6 +65,7 @@ export function WeekView({
   guide,
   onCopy: copyOut,
   onSaveLong,
+  topicRow,
 }: {
   /** D-348 짝 셋 — 본업(고정 키워드) × 미끼(이번 주 AI 흐름) */
   setup: WeekSetup
@@ -84,6 +85,8 @@ export function WeekView({
   onBack: () => void
   onCopy: (text: string, what: string) => void
   onSaveLong: (pack: ContentPack) => Promise<string | null>
+  /** D-1132 이번 주 주제 · [바꾸기] — 이번에 만들 주에서만 */
+  topicRow?: ReactNode
 }) {
   const today = todayLocalDate()
   const current = weekStart(today)
@@ -128,6 +131,8 @@ export function WeekView({
   const wlive = useMemo(() => weekLive(start), [start, version]) // eslint-disable-line react-hooks/exhaustive-deps
   const stopped = Object.values(run.parts).includes('stopped')
   const canAi = ownerAi && !readOnly && setup.pairs.length > 0 && !past
+  /** 본업 × 이번 주 흐름으로 묶은 주(아니면 그냥 주제 셋) */
+  const paired = week.topics.some((t) => t.includes(' × '))
   const changed = !past && !!saved && saved.topics.join('|') !== labels.join('|')
   // D-561 90점 아래 AI 글만 고쳐 쓰기 — 한 번 눌러 이번 주 글을 90점까지(글마다 한 번 · 점수가 내려가면 원래 글)
   const fix = useMemo(() => weekFix(start), [start, version]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -271,14 +276,14 @@ export function WeekView({
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <FolderOpen aria-hidden="true" className="size-5 shrink-0 text-slate-500" />
-              <HintTip tip="우리 본업 주제(정책자금 · 고용지원금 같은 — 이번 주 새 공고가 많은 순, 같으면 주마다 돌아가며)와 요즘 뜨는 AI 주제(참고 채널에서 최근 2주 함께 뜨는 것)를 하나씩 묶어 짝 셋을 만들어요. AI 이야기로 시작해 중소기업 대표가 바로 써먹을 본업 정보로 끝나요. 긴 영상 · 쇼츠 · 스레드 모두 검증된 방법(공식) 그대로예요." label="AI 이야기로 시작 → 본업으로 끝" tight>
+              <HintTip tip={paired ? '우리 본업 주제(정책자금 · 고용지원금 같은 — 이번 주 새 공고가 많은 순, 같으면 주마다 돌아가며)와 요즘 뜨는 AI 주제(참고 채널에서 최근 2주 함께 뜨는 것)를 하나씩 묶어 짝 셋을 만들어요. AI 이야기로 시작해 중소기업 대표가 바로 써먹을 본업 정보로 끝나요. 긴 영상 · 쇼츠 · 스레드 모두 검증된 방법(공식) 그대로예요.' : '내 고객이 물은 것과 내 분야에서 주제를 골라(주마다 돌아가며) 긴 영상 · 쇼츠 · 스레드를 한 번에 써요. 주제가 마음에 안 들면 아래 [주제] 에서 바꾼 뒤 다시 쓰면 돼요. 모두 검증된 방법(공식) 그대로예요.'} label={paired ? 'AI 이야기로 시작 → 본업으로 끝' : '주제를 어떻게 고르나요'} tight>
                 <h2 className="t-card font-extrabold break-keep text-slate-900">
                   {dayLabel(start, 1).replace(/\(.\)/, '')} ~ {dayLabel(start, 7).replace(/\(.\)/, '')}
                 </h2>
               </HintTip>
             </div>
             <details className="t-sub" data-testid="mk-week-pairs">
-              <summary className="sum-chev tap flex min-h-10 cursor-pointer items-center font-semibold text-slate-700">짝 주제 {week.topics.length}개</summary>
+              <summary className="sum-chev tap flex min-h-10 cursor-pointer items-center font-semibold text-slate-700">{paired ? '짝 주제' : '주제'} {week.topics.length}개</summary>
               <div className="flex flex-col gap-1 pt-1 pb-1">
                 <p className="t-meta font-semibold text-slate-600" data-testid="mk-week-made">
                   {madeLine}
@@ -286,11 +291,12 @@ export function WeekView({
                 <ol className="flex flex-col gap-0.5" data-testid="mk-week-topics">
                   {week.topics.map((t, i) => (
                     <li key={`${t}-${i}`} className="t-sub flex min-w-0 items-baseline gap-2 break-keep text-slate-800">
-                      <span className="t-meta shrink-0 rounded-full bg-slate-900 px-1.5 font-bold text-white">짝 {i + 1}</span>
+                      <span className="t-meta shrink-0 rounded-full bg-slate-900 px-1.5 font-bold text-white">{paired ? `짝 ${i + 1}` : i + 1}</span>
                       <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{t}</span>
                     </li>
                   ))}
                 </ol>
+                {!past && !running && topicRow}
                 {setup.trend.length > 0 && (
                   <p className="t-meta break-keep text-slate-600" data-testid="mk-week-trend">
                     이번 주 뜨는 AI 주제 후보: {setup.trend.slice(0, 6).join(' · ')}
@@ -365,7 +371,7 @@ export function WeekView({
               )}
               {changed && !running && (
                 <p className="t-meta break-keep text-violet-900" data-testid="mk-week-changed">
-                  지금 짝(본업 × 이번 주 AI 흐름)이 이 1주일치를 만들 때와 달라요 — [AI로 다시 쓰기] 를 누르면 지금 짝으로 다시 써요.
+                  지금 주제가 이 1주일치를 만들 때와 달라요 — [AI로 다시 쓰기] 를 누르면 지금 주제로 다시 써요.
                 </p>
               )}
               {run.errors.length > 0 && (

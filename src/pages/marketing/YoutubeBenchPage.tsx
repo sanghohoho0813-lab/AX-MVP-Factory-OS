@@ -128,6 +128,10 @@ import { LookTabs, MarketingTabs, RADAR_VIEWS, isLookView, type RadarView } from
 import { usePageCrumbs } from '../../lib/crumbStore'
 import { HotPatternsCard, MyChannelCard } from './radar/AnalysisExtras'
 import { rememberWeekTopics } from '../../services/marketing/quickStart'
+import { topicLabels } from '../../services/marketing/myTopics'
+import { fixedIdOf, weekTopicSource } from '../../services/marketing/weekTopics'
+import { useWeekTopics } from './useWeekTopics'
+import { WeekTopicRow } from './radar/WeekTopicRow'
 import { ScreenGuide } from '../../tools/marketing/ScreenGuide'
 import { InPageTools, MENU_ROW, useInPageTools } from '../../components/layout/PageTools'
 import { madeResume } from '../../services/marketing/allMade'
@@ -139,6 +143,7 @@ type View = RadarView
 // 롱폼 · 쇼츠 고르기 칸(인기 탭) — 고른 칸은 레이더 색(빨강)
 // D-478 고른 칸은 흰 칸 + 그림자(빨간 그라데이션 대신 — 빨강은 주의 · 늦음만)
 const seg = (on: boolean) => `tap t-sub inline-flex flex-1 items-center justify-center gap-1.5 rounded-[8px] px-2 py-2 font-semibold whitespace-nowrap sm:px-3 ${on ? 'bg-white text-slate-900 shadow-(--shadow-card) ring-1 ring-slate-200' : 'text-slate-600 hover:bg-white/70'}`
+const NO_INTERESTS: readonly string[] = []
 const PERIODS: YtPeriod[] = ['week', 'month', 'year', 'shorts']
 const TOP_NS = [20, 30, 40, 60]
 /** D-630 인기 영상 — 들어왔을 때 보이는 편 수(1 · 2 · 3위 · 나머지는 [나머지 n편 더 보기]) */
@@ -316,6 +321,7 @@ function RadarPage({ workspaceId }: { workspaceId: string | null }) {
     if (packFixed) return fixedSource(packFixed)
     return packOpp ? packSourceOf(packOpp) : null
   }, [packKey, packOpp, packFixed, today, fixedVideos]) // eslint-disable-line react-hooks/exhaustive-deps
+  const weekTopics = useWeekTopics({ workspaceId, today, start: weekStart(today), customer, interests: prefs.interests ?? NO_INTERESTS, prefsReady, pick: prefs.weekPick })
   // D-346 1주일치 주제 — 이번 주 키워드 1~3위(모자라면 고정 키워드)
   // D-348 짝 셋 — 본업(고정 키워드 · 이번 주 새 공고 많은 순) × 미끼(이번 주 AI 흐름)
   const weekPlanSetup = useMemo(
@@ -324,9 +330,40 @@ function RadarPage({ workspaceId }: { workspaceId: string | null }) {
         (plan?.picks ?? []).map(packSourceOf),
         fixedKeys.map((k) => ({ source: fixedSource(k), fresh: k.fresh.length })).filter((x): x is { source: PackSource; fresh: number } => !!x.source),
         weekStart(today),
+        {
+          // D-1132 내 분야 · 내 고객이 물은 것 · 직접 고른 주제가 있으면 그것을 본업 자리에
+          own: weekTopics.list
+            .map((t) => weekTopicSource(t, weekTopics.asked, (name) => {
+              // 직접 적은 글('정책자금 이자 낮추기')은 그대로 — 목록의 이름만 이번 주 새 공고가 든 재료로
+              const k = fixedKeys.find((x) => x.label === name) ?? (weekTopics.choices.some((c) => c.topic === name) ? fixedKeys.find((x) => x.topicId === fixedIdOf(name)) : undefined)
+              return k ? fixedSource(k) : null
+            }))
+            .filter((x): x is PackSource => !!x),
+          noAi: marketOnly,
+        },
       ),
-    [plan, fixedKeys, today, fixedVideos], // eslint-disable-line react-hooks/exhaustive-deps
+    [plan, fixedKeys, today, fixedVideos, weekTopics.list, weekTopics.asked, weekTopics.choices, marketOnly], // eslint-disable-line react-hooks/exhaustive-deps
   )
+  /** D-1132 정부 돈 일을 하지 않는 구독 고객 · 팀장 — '우리 본업 주제' 다섯(정책자금 · 지원금 · 인증 …) 대신 내 분야 */
+  const myHome = useMemo(() => {
+    const labels = topicLabels(weekTopics.home.map((c) => c.topic), weekTopics.home)
+    return weekTopics.home.map((c, i) => ({ topic: c.topic, label: labels[i] }))
+  }, [weekTopics.home])
+  /** D-1132 이번 주 주제 줄 — 첫 화면의 1주일치 단추 아래 · 1주일치 화면의 머리 안 */
+  const weekTopicRow = weekTopics.ready ? (
+    <WeekTopicRow
+      topics={weekPlanSetup.pairs.map((p) => p.core.topic)}
+      choices={weekTopics.choices}
+      picked={weekTopics.picked}
+      readOnly={readOnly}
+      onSave={(topics) => {
+        if (prefsBlocked()) return Promise.resolve(false)
+        const { weekPick: _old, ...rest } = prefs
+        void _old
+        return savePrefs(topics.length ? { ...rest, weekPick: { start: weekStart(today), topics } } : rest)
+      }}
+    />
+  ) : null
   const weekVer = useSyncExternalStore(subscribeWeek, weekVersion)
   const weekDone = useMemo(() => !!weekSaved(weekStart(today)), [weekVer, today]) // eslint-disable-line react-hooks/exhaustive-deps
   // D-507 첫 화면 '지난번 하던 것' — 세 형식(긴 영상 · 릴스/틱톡 · 스레드)에서 아직 올리지 않은 가장 최근 것 · 이번 달 올린 수(계속 쓰기 쉽게)
@@ -967,6 +1004,7 @@ function RadarPage({ workspaceId }: { workspaceId: string | null }) {
       ) : weekOn ? (
         <WeekView
           setup={weekPlanSetup}
+          topicRow={weekTopicRow}
           brief={brief}
           ws={readOnly ? undefined : workspaceId}
           start={weekStartParam || undefined}
@@ -1055,6 +1093,7 @@ function RadarPage({ workspaceId }: { workspaceId: string | null }) {
             // D-616 이번 주 뜨는 주제 = 예전 '이번 주 찍을 것' 1~10위(같은 후보) — 줄을 누르면 이유 · 근거 · 찍는 법 · 확정 · 만들기
             opps={plan ? { byKey: oppByKey, card: oppCard } : undefined}
             fixed={fixedHome}
+            mine={myHome}
             keywords={homeKeys}
             status={homeStatus}
             aiDone={aiDone}
@@ -1063,7 +1102,7 @@ function RadarPage({ workspaceId }: { workspaceId: string | null }) {
             change={change.line}
             onPick={openPack}
             onCustom={(t) => openPack(`custom:${t}`)}
-            week={{ ai: mkAi && !readOnly && weekPlanSetup.pairs.length > 0, done: weekDone, onOpen: openWeek }}
+            week={{ ai: mkAi && !readOnly && weekPlanSetup.pairs.length > 0, done: weekDone, wait: customer && !weekTopics.ready, onOpen: openWeek, topics: weekDone ? null : weekTopicRow }}
             resume={null}
             // D-630 받은 때 · 채널 · 영상 수는 [더 보기] 안 작은 글 · 못 받았을 때 안내(예시로 보기)는 목록 자리 바로 아래
             meta={prepared ? <FeedMeta prepared={prepared} fetchedAt={yt.feed?.fetchedAt ?? ''} failed={yt.feed?.failed ?? []} /> : undefined}

@@ -10,6 +10,7 @@
  *  - D-231 '내 콘텐츠' — 같은 수첩 줄에 촬영일 · 게시일 · 체크리스트 · 게시 주소 · 첫 문장 · 직접 적은 주제(custom)를 더했다(새 표 없음).
  */
 import { normalizeInterests } from './interests'
+import { normalizeWeekPick, type WeekPick } from './weekPick'
 import { generateId } from '../../storage/localStore'
 import { nowIso, todayLocalDate } from '../../lib/appClock'
 import { deleteRow, listRows, saveNewRow, saveRow } from '../moduleData'
@@ -463,6 +464,8 @@ export interface RadarPrefs {
   brief: ChannelBrief | null
   /** D-558 관심 분야 묶음 번호(interests.ts) — 비면 모든 분야(예전 그대로) */
   interests?: string[]
+  /** D-1132 이번 주 1주일치에 쓰려고 직접 고른 주제(그 주에만) */
+  weekPick?: WeekPick
 }
 
 export const MAX_ADDED = 10
@@ -508,7 +511,8 @@ export function normalizePrefs(raw: unknown): RadarPrefs {
   }
   const muted = Array.isArray(r.muted) ? [...new Set((r.muted as unknown[]).filter((k): k is string => typeof k === 'string' && MUTED_KEY.test(k)))].slice(0, MAX_MUTED) : []
   const interests = normalizeInterests(r.interests)
-  return { overrides, added, mix: normalizeMix(r.mix as Partial<MixGuide> | undefined), muted, brief: normalizeBrief(r.brief), ...(interests.length ? { interests } : {}) }
+  const weekPick = normalizeWeekPick(r.weekPick)
+  return { overrides, added, mix: normalizeMix(r.mix as Partial<MixGuide> | undefined), muted, brief: normalizeBrief(r.brief), ...(interests.length ? { interests } : {}), ...(weekPick ? { weekPick } : {}) }
 }
 
 /** 작업공간마다 한 줄 — 번호는 작업공간 번호로(클라우드 표의 번호는 모든 작업공간에서 하나여야 한다) */

@@ -157,6 +157,7 @@ MIRAE AI LAB OS × Customer Platform.
   **챙길 것이 한 날에 몰리지 않게(D-1130)** — 되풀이해 묻는 것은 달이 아니라 **답한 날부터** 센다(`nudgeRest noNextQuiet`) · 기다린 날은 처음 부탁한 날부터 · 새로 되풀이해 묻는 것을 만들면 업체 수십 곳이 같은 날 되살아나지 않는지 본다.
   **서류 받는 길(D-1131)** — 세무사무소가 떼어 줄 수 있는 서류 · 누구나 뗄 수 있는 서류는 `services/docPaths.ts` 한 곳(이름으로만 · 조문을 읽은 것만 — 지금은 법인 등기뿐) — 요청 줄의 `off`('self' 내가 떼기로 · 'skip' 안 받기로)는 세지도 재촉하지도 않는다: 기다리는 서류를 읽는 곳은 `requestProgress(…).pending` 으로(줄을 바로 세지 않는다) ·
   사무소에 보낼 글은 다시 부탁할 때부터 붙고, 여러 안내를 한 통으로 묶는 조각(`piece`)에는 넣지 않는다.
+  **1주일치 글의 주제(D-1132)** — 구독 고객 · 팀장은 내 고객이 물은 것 · 내 분야에서(`services/marketing/weekTopics.ts autoWeekTopics` · 아는 것이 없으면 예전 고정 주제) · 대표 계정은 예전 차례 그대로 · 직접 고른 주제는 그 주에만(`RadarPrefs.weekPick`) · AI 를 고르지 않은 계정의 주제를 시장의 다른 주제와 묶지 않는다 · 저절로 쓰기 시작하는 곳의 올해 소식은 그 분야 것만(`newsTopics(…, true)`).
   **견적서 · 청구서(D-1124)** — 종이의 숫자 · 글은 `services/billPaper.ts` 한 곳(그림 · 인쇄 · 카톡 글이 같이 읽는다 · 창 `components/ops/BillSheet` · `?bill=quote|bill`), 그림 만들기는 `lib/svgPng.ts`(이 기기에서만) — 한 번 내는 돈과 매달 · 해마다 내는 돈의 합계를 섞지 않는다 · 비운 금액은 '협의' · 며칠 지났는지 · 메모는 종이에 없다 ·
   세금계산서라고 부르지 않는다 · 견적서를 뽑으면 제안서와 같은 반응 확인 할 일(`OFFER_FOLLOW_KEY`) · 청구서 [보냈어요] 는 그 돈의 입금 안내를 보낸 것으로(`billSent.ts billNotices` → `markEachSent`) · 돈 이름을 종이에 실을 때는 `feeSayName`.
   지난 제안(계약 완료)의 금액은 견적으로 내밀지 않는다 · 종이의 합계와 [보냈어요] 가 적는 돈은 늘 같은 줄이다(줄이 넘치면 막는다) · 종이로 넘어갈 때 지금 기록과 견준다(`freshLines`) · 부가세 말은 또렷할 때만 읽는다(`readVatTerms`) · 이 읽기를 고치면 `test:bill` 에 그 글을 먼저.

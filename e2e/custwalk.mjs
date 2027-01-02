@@ -29,6 +29,7 @@ import { createHmac } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { openMkHomeMore } from './support/mkOpen.mjs'
 
 const SHOTS = process.argv[2] ?? ''
 if (SHOTS) mkdirSync(SHOTS, { recursive: true })
@@ -2095,6 +2096,73 @@ try {
     await T('mk-path').waitFor()
     check('첫 글9 시작 길 — 주제 · 쓰기 · 올리기가 한 번에 끝나고 다음은 연락 받는 길', (await T('mk-path').getAttribute('data-next')) === 'ending' && (await flat(T('mk-path-count'))).includes('4/5') && (await T('mk-path-asked').count()) === 0, await flat(T('mk-path')))
     check('첫 글10 390 옆 넘침 0', (await overflowX(page)) === 0)
+
+    // D-1132 1주일치도 내 고객이 물은 것 · 내 분야에서 — 쓰기 전에 [바꾸기]
+    {
+      const wk = async () => {
+        await go('/marketing?view=plan')
+        const sample = T('yt-sample')
+        if (await sample.count()) { await sample.first().click(); await page.waitForTimeout(700) }
+        await openMkHomeMore(page)
+        await T('mk-week-pick-now').first().waitFor()
+        return flat(T('mk-week-pick-now').first())
+      }
+      const auto = await wk()
+      await shot('week-auto')
+      check('첫 글W1 1주일치 주제 — 첫째는 내 고객이 물은 것 · 나머지는 내 분야(고르기 전에 한 줄로 보인다)', /이번 주 주제 — (가지급금|벤처인증) · /.test(auto) && /정책자금|고용지원금|정부지원사업|대환대출|수출바우처|R&D/.test(auto) && !/가업승계|최저임금/.test(auto), auto)
+      await T('mk-week-pick-open').click()
+      const box = await flat(T('mk-week-pick-box'))
+      await shot('week-open')
+      check('첫 글W2 [바꾸기] — 내 고객이 물은 것에 곳 수 · 셋까지 · 단추 40px · 옆 넘침 0', /가지급금 · 고객 3곳/.test(box) && /3개 고름 — 바꾸려면/.test(box) && (await page.locator('[data-testid="mk-week-pick-box"] button').evaluateAll((xs) => Math.min(...xs.map((x) => x.getBoundingClientRect().height)))) >= 40 && (await overflowX(page)) === 0, box)
+      for (const x of await page.locator('[data-testid="mk-week-pick-chip"][aria-pressed="true"]').all().then((l) => l.reverse())) await x.click()
+      check('첫 글W3 하나도 안 고르면 저장 꺼짐', await T('mk-week-pick-save').isDisabled())
+      await T('mk-week-pick-own').fill('직원 퇴직금 중간정산')
+      await T('mk-week-pick-add').click()
+      await T('mk-week-pick-save').click()
+      await T('mk-week-pick-box').waitFor({ state: 'detached' })
+      const mineNow = await flat(T('mk-week-pick-now').first())
+      const again = await wk()
+      check('첫 글W4 직접 적은 주제 하나로 → 새로 고쳐도 그대로 · 서버에 한 줄', mineNow === '이번 주 주제 — 직원 퇴직금 중간정산' && again === mineNow && sql(`select count(*) from public.module_data where workspace_id='${CWS}' and payload::text like '%직원 퇴직금 중간정산%'`) === '1', { mineNow, again })
+      const from = aiCalls.length
+      const weekBtn = T('mk-week-open').first()
+      await weekBtn.click()
+      await page.waitForTimeout(500)
+      await weekBtn.click()
+      for (let i = 0; i < 60 && aiCalls.length - from < 6; i += 1) await page.waitForTimeout(250)
+      await page.waitForSelector('[data-testid="mk-week-ai"]:not([data-state="running"])', { timeout: 25000 })
+      const sentW = aiCalls.slice(from).map((c) => c.user)
+      check('첫 글W5 1주일치 AI 여섯 갈래에 간 주제가 모두 그 주제 · 회사 · 사람 이름 0', sentW.length === 6 && sentW.every((u) => u.includes('직원 퇴직금 중간정산')) && !sentW.some((u) => /비밀정공|비밀푸드|비밀테크|김숨김|이숨김|박숨김/.test(u)), sentW.map((u) => (/소재: ([^\n]+)/.exec(u) ?? /주제[^\n]{0,80}/.exec(u) ?? [''])[0]))
+      await shot('week-made')
+      await wk().catch(() => '')
+      await go('/marketing?week=1')
+      await T('mk-week-pairs').locator('summary').click()
+      const wkTitle = await flat(T('mk-week-pairs'))
+      await shot('week-view')
+      check('첫 글W6 1주일치 화면 머리 [주제] 안에 그 주제만(다른 주제와 묶지 않음) · 만든 뒤 달라졌다는 말 없음 · 거기서도 [바꾸기]', wkTitle.includes('직원 퇴직금 중간정산') && !wkTitle.includes('×') && (await T('mk-week-changed').count()) === 0 && (await T('mk-week-pick-open').count()) === 1, wkTitle.slice(0, 300))
+    }
+
+    // 정부 돈 일을 하지 않는 분(노무) — 본업 주제 다섯 대신 내 분야 · 1주일치도 그 분야로
+    {
+      const prof = sql(`select payload::text from public.module_data where workspace_id='${CWS}' and payload::text like '%박서연%' limit 1`)
+      check('첫 글W7 준비 — 내 브랜드 줄이 서버에', prof.includes('박서연'), prof.slice(0, 200))
+      const prefRow = sql(`select count(*) from public.module_data where workspace_id='${CWS}' and payload::text like '%"interests"%'`)
+      sql(`update public.module_data set payload = replace(payload::text, '"gov_money"', '"hr"')::jsonb where workspace_id='${CWS}' and payload::text like '%"gov_money"%'`)
+      sql(`update public.module_data set payload = payload - 'weekPick' where workspace_id='${CWS}' and payload ? 'weekPick'`)
+      await go('/marketing?view=plan')
+      const sample = T('yt-sample')
+      if (await sample.count()) { await sample.first().click(); await page.waitForTimeout(700) }
+      await openMkHomeMore(page)
+      await page.waitForTimeout(600)
+      const home = await flat(T('mk-home'))
+      await shot('week-hr')
+      const keys = await T('mk-mine-key').allInnerTexts()
+      const keyH = await T('mk-mine-key').evaluateAll((xs) => Math.min(...xs.map((x) => x.getBoundingClientRect().height)))
+      const fixedN = await T('mk-fixed').count()
+      await go('/marketing?week=1')
+      await T('mk-week-pairs').locator('summary').click()
+      const nowHr = await flat(T('mk-week-pick-now'))
+      check('첫 글W7 노무 일을 하는 분 — [더 보기] 에 내 분야 주제 다섯(고객이 물은 것 · 올해 것 하나 · 정책자금 · 기업인증 칩 0) · 1주일치도 그 분야로', keys.length === 5 && keyH >= 40 && fixedN === 0 && keys.filter((k) => /^올해/.test(k)).length === 1 && keys.some((k) => /청년고용|임금체계|고용지원금/.test(k)) && !/정책자금|기업인증|정부지원사업/.test(keys.join() + nowHr) && /청년고용|임금체계|급여대장|통합고용|고용지원금|복지|올해/.test(nowHr), { prefRow, keys, nowHr, home: home.slice(0, 200) })
+    }
 
     // 4. D-1047 상담 신청 주소를 끝인사에 → 글마다 다른 주소 → 그 글을 본 분이 신청 → 어느 글을 보고 왔는지
     await go('/marketing/basics?open=intake')
