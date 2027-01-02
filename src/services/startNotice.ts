@@ -16,8 +16,8 @@ import { sayTerms } from './sayName'
 import { friendlyDate } from './clientOpsNextAction'
 import { openRequests, requestProgress } from './docRequests'
 import { workNameKey } from './contractWork'
-import { EVERY_WORD } from './feeEvery'
-import { dayWord, monthlySeries } from './monthlyFee'
+import { EVERY_WORD, termOf } from './feeEvery'
+import { dayWord, monthlySeries, termMonths } from './monthlyFee'
 import { START_KEEP_DAYS, dayGap as days } from './contractStart'
 import { autoMetOn } from './feeStatus'
 
@@ -117,9 +117,12 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
     }),
     ...series.map((s) => {
       const first = s.fees[0]?.dueDate ?? ''
+      const tail = s.fees[s.fees.length - 1]
       const [ly, lm] = s.last.split('-').map(Number)
+      // 석 달 · 반년 · 해마다 받는 돈은 마지막으로 받는 달이 일이 끝나는 때로 읽힌다 — 어느 때 치까지인지로
+      const upTo = s.every === 1 ? `${ly}년 ${lm}월까지` : s.every === 12 ? `${termOf(tail.label)}까지` : `${termMonths(tail)[0].slice(0, 4)}년 ${termOf(tail.label)}까지`
       const every = EVERY_WORD[s.every]
-      return `${s.name} ${every} ${money(s.amount)} · ${first ? `${friendlyDate(first)}부터 ` : ''}${s.every === 1 ? `매달 ${dayWord(s.day)}` : every}${ends && s.fees.length > 1 && ly ? ` (${ly}년 ${lm}월까지)` : ''}`
+      return `${s.name} ${every} ${money(s.amount)} · ${first ? `${friendlyDate(first)}부터 ` : ''}${s.every === 1 ? `매달 ${dayWord(s.day)}` : every}${ends && s.fees.length > 1 && ly ? ` (${upTo})` : ''}`
     }),
   ]
   if (!works.length && !costs.length) return null

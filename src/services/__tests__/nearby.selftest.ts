@@ -10,6 +10,7 @@ import { outboundNotices } from '../outbound'
 import { buildMonthNews } from '../monthNews'
 import { apptName, goKindOf } from '../apptKind'
 import { setWaitingUpload } from '../uploadWaiting'
+import { regionSaid } from '../regions'
 import { nearAsk } from '../command/nearSay'
 import { planCommand, type PlanContext } from '../command/router'
 import { runListAsk } from '../command/listRun'
@@ -248,6 +249,21 @@ check('오창 — 고객 주소에서 찾는다 · 모르는 곳이면 모른다
 check('구를 떼고 말해도 · 붙여 써도', nearAsk('강남 가는데 들를 데 있어', TODAY)?.place === '서울 강남구' && nearAsk('지금 해운대인데 근처에 고객 있어', TODAY)?.place === '부산 해운대구' && nearAsk('청주가는데들를데있어', TODAY)?.place === '청주' && nearAsk('청주 가는 동안에 들를 데 있어', TODAY)?.place === '청주')
 check('충북 — 시 · 군이 달라도 같은 도', runM('충북 가는 김에 들를 곳 있어', [docs, far, djDocs]).rows.map((x) => x.label).join() === '서류곳,먼곳', runM('충북 가는 김에 들를 곳 있어', [docs, far, djDocs]).rows)
 check('말 · 지역 이름표', areaLabel(area) === '청주 흥덕구')
+
+// 독립 검토에서 나온 문장 — 시 · 도를 붙여 말한 광역시 · 지나온 곳 · 지역과 같은 보통 낱말
+const SAID_AT: [string, string][] = [
+  ['전남 광주 가는데 들를 데 있어', '광주'], ['충남 대전 가는데', '대전'], ['경북 대구 가는 김에', '대구'], ['경남 부산 가는데', '부산'], ['경남 울산 가는데', '울산'], ['경기도 인천 가는데', '인천'], ['경기 광주 가는데', '경기 광주'],
+  ['청주 말고 대전 가는데', '대전'], ['청주 대신 대전 가는데', '대전'], ['청주 아니고 대전 가는데', '대전'], ['서울 갔다가 청주 가는데', '청주'], ['천안 지나서 대전 가는데', '대전'], ['내일 부산 가고 모레 대구 가는데', '대구'],
+  ['예산 얘기하러 대전 가는데', '대전'], ['공사 진도 보러 강남 가는데', '서울 강남구'], ['수영 끝나고 강남 가는데', '서울 강남구'], ['구리 단가 협의하러 강남 가는데', '서울 강남구'], ['인제 대전 가는데', '대전'],
+  ['전라도 광주 가는데', '광주'], ['광주 상무지구 가는데', '광주'], ['광주 송정역 가는데', '광주'], ['경상도 고성 가는데', '경남 고성'], ['예산 가는데 들를 곳', '예산'], ['진도 내려가는데', '진도'], ['청주 흥덕구 가는 김에', '청주 흥덕구'],
+  ['서울에서 청주 가는 김에', '청주'], ['대전에 갈 일 있는데', '대전'], ['대구 중구 가는데', '대구 중구'],
+]
+for (const [t, want] of SAID_AT) {
+  const r = regionSaid(t)
+  check(`말한 곳 · ${t}`, !!r && !!r.area.wide && areaLabel(r.area) === want, r)
+}
+const market = rec('역전상회', { businessAddress: '대전 중구 중앙시장길 1', docRequests: docs.docRequests })
+check("'시장 가는 김에' 가 중앙시장길 고객으로 가지 않는다", !runM('시장 가는 김에 들를 곳 있어', [market]).ok, runM('시장 가는 김에 들를 곳 있어', [market]).title)
 
 console.log(`가는 김에 들를 곳: ${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

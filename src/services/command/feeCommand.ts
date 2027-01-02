@@ -37,7 +37,7 @@ export interface FeeCommand {
   heard: string
 }
 
-const MONEY_WORD = /(잔금|잔액|계약금|착수금|선금|선수금|중도금|성공\s*보수|성과\s*보수|수수료|컨설팅\s*비|자문료|고문료|자문비|기장료|기장비|용역비|대금|돈|입금|수금|송금|완납|(?:\d|만|천|백|억)\s*원)/
+const MONEY_WORD = /(잔금|잔액|계약금|착수금|선금|선수금|중도금|성공\s*보수|성과\s*보수|수수료|컨설팅\s*비|자문료|고문료|자문비|기장료|기장비|조정\s*료|관리\s*[비료]|용역비|[가-힣]{2,}(?:수수료|비용)|대금|돈|입금|수금|송금|완납|(?:\d|만|천|백|억)\s*원)/
 /** 분명히 적으라는 말 */
 const SURE = /(?:(?:입금|수금|완납)\s*(?:처리|완료|체크)|(?:입금|수금|완납)\s*(?:으로|로)\s*(?=체크|표시|처리|바꿔|해\s*줘|해줘)|받았다고|받은\s*걸로|받은\s*것으로|들어왔다고|들어온\s*걸로|입금됐다고|입금\s*된\s*걸로|받음으로|받음\s*처리)\s*(?:로|으로)?\s*(?:해|적어|처리|표시|체크|바꿔|기록|올려|넣어|$)/
 /** 받았다는 말 · 입금 확인 — 묻는 말일 수도 있어 한 번 누르게 한다 */
@@ -59,7 +59,12 @@ export function feeCommand(text: string, clients: readonly NamedClient[] = [], a
   if (!MONEY_WORD.test(t)) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
-  const words = FEE_WORDS.filter(([, re]) => re.test(t)).map(([w]) => w)
+  const label = clients.find((c) => c.id === ids[0])?.companyName ?? ''
+  const own = t.replace(label, ' ').replace(label.replace(/\(주\)|주식회사|㈜/g, '').trim() || ' ', ' ')
+  const known = FEE_WORDS.filter(([, re]) => re.test(own)).map(([w]) => w)
+  // 표에 없는 돈 이름을 말했다('측량비 입금 처리해 줘') — 그 이름의 줄이 없으면 다른 돈에 바로 적지 않고 묻는다
+  const other = known.length ? '' : (/(?:^|\s)([가-힣]{2,10}(?:료|비|보수))(?=\s|을|를|이|가|은|는|도|$)/.exec(own)?.[1] ?? '')
+  const words = other && !/^(?:컨설팅비|용역비|회비|경비|무료|완료|종료)$|(?:완료|종료)$/.test(other) ? [other] : known
   const amount = spokenWon(t)?.won ?? null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
   const month = monthOfTalk(t)

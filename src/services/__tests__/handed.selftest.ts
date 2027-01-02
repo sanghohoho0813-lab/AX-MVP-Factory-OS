@@ -1,6 +1,7 @@
 /**
  * D-1120 전문가에게 넘긴 일 — 적기 · 여쭤볼 때 · 이름을 가린 글 · 회사 정보는 여쭤본 뒤에만 · 확인할 것 · 일정 · 모으기 · 합치기 · 말로.
  */
+import { blindText } from '../blindWords'
 import type { ClientOpsRecord, HandedWork } from '../../types/clientOps'
 import { normalizeClientOps } from '../clientOpsService'
 import { buildClientSchedule } from '../clientOpsSchedule'
@@ -334,6 +335,26 @@ const give = (r: ClientOpsRecord, over: Partial<HandedInput> = {}, today = '2027
   for (const [t, yes] of whys) {
     const p = clientAsk(t, [{ id: 'c1', companyName: '(주)한솔테크' }], {})
     check(`까닭 · ${t}`, (p?.kind === 'info' && p.fields.join() === 'why') === yes, p)
+  }
+}
+
+{
+  // 독립 검토 2 — [회사, 대표, 글, 남아도 되는 글]. 이름 · 상호 · 번호는 걷히고 맡길 일의 품목은 남는다
+  const src = (companyName: string, representativeName = '', businessAddress = '', contactPhone = '') => ({ companyName, representativeName, contactName: '', businessAddress, contactPhone })
+  const rows: [ReturnType<typeof src>, string, string][] = [
+    [src('한솔테크', '김민수'), '발명자김민수 확인 부탁', '발명자 확인 부탁'], [src('한솔테크', '김민수'), '대표자는김민수', '대표자는'], [src('한솔테크', '허준'), '발명자는 허준입니다', '발명자는'], [src('한솔테크', '허준'), '허준이고', ''],
+    [src('한솔테크', '남궁민수'), '남궁 대표님이 낸 도면', '낸 도면'], [src('한솔테크', '남궁민수'), '민수 대표님', ''], [src('한솔테크', '박나래'), '나래가 낸 아이디어', '낸 아이디어'], [src('한솔테크', 'Nguyen Van An'), 'Nguyen 대표님', ''],
+    [src('다온'), '다온비누 상표 출원', '비누 상표 출원'], [src('다온'), '다온샵 상표', '상표'], [src('다온'), '상호는 다온입니다', '상호는'], [src('오름'), '오름김치 상표', '김치 상표'], [src('농업회사법인 새봄'), '새봄딸기 상표', '딸기 상표'],
+    [src('커피유통'), '커피 추출기 특허', '커피 추출기 특허'], [src('콘크리트산업'), '콘크리트 거푸집', '콘크리트 거푸집'], [src('비닐산업'), '비닐하우스 개폐 장치', '비닐하우스 개폐 장치'], [src('태양산업'), '태양광 패널', '태양광 패널'],
+    [src('금강기공'), '금강송 가구', '금강송 가구'], [src('금강기공'), '금강 집진기', '집진기'], [src('한솔테크', '정수'), '정수 필터 특허', '정수 필터 특허'], [src('한솔테크', '문의준'), '문의 준비 중', '문의 준비 중'],
+    [src('김가네식당'), '김가네 로고 상표', '로고 상표'], [src('본죽카페'), '본죽 로고', '로고'], [src('하늘소프트'), '하늘 ERP', 'ERP'], [src('새봄농장'), '새봄 딸기', '딸기'], [src('가람아이앤씨'), '가람 집진기', '집진기'],
+    [src('대성기계'), '대성 집진기 특허', '집진기 특허'], [src('대성기계'), '대성공 사례', '대성공 사례'], [src('이음'), '이음새 용접 장치', '이음새 용접 장치'],
+    [src('한솔테크', '', '', '010-7777-1234'), '번호 010ㅡ7777ㅡ1234', '번호'], [src('한솔테크'), '010/9999/8888', ''], [src('한솔테크', '', '충북 청주시 흥덕구 오송읍 연제리 100 금강펜테리움 1201호'), '금강펜테리움 1201호로', ''],
+    [src('한솔테크', '김수정'), '청구항 수정을 부탁', '청구항 수정을 부탁'],
+  ]
+  for (const [s, said, want] of rows) {
+    const got = blindText(said, s).replace(/\s+/g, ' ').trim()
+    check(`가림 · ${s.companyName} ${s.representativeName} · ${said}`, got === want, got)
   }
 }
 

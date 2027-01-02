@@ -122,7 +122,14 @@ export function readArea(words: readonly string[]): { area: Area; used: number }
     if (guIn(gu, '광주')) return { area: { wide: '광주', city: '광주', gu: guIn(gu, '광주') }, used: 2 }
     wide = '전남'
     i = 1
-  } else if (/^(?:충청|전라|경상)도$/.test(head)) i = 1
+  } else if (/^(?:충청|전라|경상)도$/.test(head)) {
+    i = 1
+    // '전라도 광주 · 경상도 고성' — 같은 이름의 다른 곳이 아니다
+    const twin = /^(광주|고성)(?:시|군)?$/.exec(words[1] ?? '')?.[1]
+    if (head === '전라도' && twin === '광주') wide = '광주'
+    else if (head === '경상도' && twin === '고성') wide = '경남'
+    if (wide === '광주') i = 2
+  }
   else {
     wide = wideOf(head)
     // '광주 북구 · 광주시 북구' 는 광주광역시(경기 광주시에는 구가 없다) · 그냥 '광주' 는 어느 쪽인지 모른다
@@ -130,6 +137,12 @@ export function readArea(words: readonly string[]): { area: Area; used: number }
     // 광주광역시에는 읍 · 면이 없다
     else if (!wide && /^광주시?$/.test(head) && /^[가-힣]{1,4}(?:읍|면)$/.test(words[1] ?? '')) return { area: { wide: '경기', city: '광주', gu: '' }, used: 1 }
     if (wide) i = 1
+  }
+  // '전남 광주 · 충남 대전 · 경북 대구' — 옛 도 이름을 붙여 말한 광역시(그 도에 같은 이름의 시가 있으면 그 시 — 경기 광주)
+  const big = /^([가-힣]{2})(?:광역시|특별시|시)?$/.exec(words[i] ?? '')?.[1] ?? ''
+  if (wide && !METRO.has(wide) && METRO.has(big) && !(CITIES.get(big) ?? []).some((c) => c.wide === wide)) {
+    wide = big
+    i += 1
   }
   const word = words[i] ?? ''
   // '경기 분당 · 서울 강남' — 시 · 도를 적었으면 '구' 를 빼고 적어도
@@ -175,22 +188,58 @@ export interface RegionSaid {
 }
 export function regionSaid(text: string): RegionSaid | null {
   const words = text.replace(/[?.!~,]/g, ' ').split(/\s+/).filter(Boolean)
+  // '전라도 광주 · 경상도 고성' — 같은 이름의 다른 곳이 아니다
+  for (let i = 0; i < words.length - 1; i += 1) {
+    if (/^전라도$/.test(words[i]) && /^광주/.test(words[i + 1])) words[i] = '전남'
+    else if (/^경상도$/.test(words[i]) && /^고성/.test(words[i + 1])) words[i] = '경남'
+  }
+  // '광주 상무지구 · 광주 송정역' 은 광주광역시
+  for (let i = 0; i < words.length - 1; i += 1) if (/^광주(?:시|에|로)?$/.test(words[i]) && /^(?:상무|송정|수완|첨단|봉선|풍암|일곡|충장로|금남로|양림|동명동)/.test(words[i + 1])) words[i] = '광주광역시'
+  // 가는 말 바로 앞의 지역이 가는 곳이다('예산 얘기하러 대전 가는데 · 청주 말고 대전 가는데 · 서울 갔다가 청주 가는데')
+  const spans = spansOf(words)
+  if (spans.length > 1) {
+    const go = words.reduce((at, w, i) => (GO_WORD.test(w) || (GLUED_GO.test(w) && !!plainRegion(w)) ? i : at), -1)
+    const ok = spans.filter((x) => !LEFT_BEHIND.test(words[x.end + 1] ?? '') && !/에서$/.test(words[x.end]))
+    const near = ok.filter((x) => go >= 0 && x.end <= go).pop() ?? (go >= 0 ? undefined : ok[0])
+    if (near) return near.said
+  }
   // '서울에서 청주 가는 김에' — 떠나는 곳이 아니라 가는 곳
   const from = words.findIndex((w) => /에서$/.test(w) && !!plainRegion(w))
   return (from >= 0 ? firstRegion(words.filter((_, i) => i !== from)) : null) ?? firstRegion(words)
 }
+/** 가는 말 — '가는 · 가면 · 갈 · 내려 · 올라 · 들를 · 방문 · 출장'(갔다 · 가고 는 지나온 곳) */
+const GO_WORD = /^(?:가는|가면|가려|가기|갈|간다|가요|가야|가|내려가|내려갈|내려|올라가|올라갈|올라|들르|들를|들러|방문|출장|미팅)/
+const GLUED_GO = /(?:가는|가면|갈|내려|올라)/
+/** 바로 뒤에 오면 그곳은 가는 곳이 아니다 */
+const LEFT_BEHIND = /^(?:말고|대신|아니고|아니라|빼고|갔다|갔다가|지나|지나서|거쳐|들렀다|가고|얘기|이야기|보러|끝나고|단가)/
+/** 지역으로 읽은 낱말 묶음 모두 */
+function spansOf(words: readonly string[]): { said: RegionSaid; end: number }[] {
+  const out: { said: RegionSaid; end: number }[] = []
+  for (let i = 0; i < words.length; i += 1) {
+    const hit = regionAt(words, i)
+    if (!hit) continue
+    out.push({ said: hit.said, end: i + hit.used - 1 })
+    i += hit.used - 1
+  }
+  return out
+}
 function firstRegion(words: readonly string[]): RegionSaid | null {
   for (let i = 0; i < words.length; i += 1) {
-    const bare = [words[i], words[i + 1], words[i + 2]].map((w) => plainRegion(w ?? ''))
-    if (!bare[0]) continue
-    const hit = readArea(bare.filter(Boolean))
-    if (hit && hit.used > 0) return { area: hit.area }
-    const cities = GUS.get(bare[0])
-    if (cities && cities.length > 1) return { area: { wide: '', city: '', gu: bare[0] }, cities }
-    // '광주 · 고성' 처럼 어느 곳인지 모르는 이름 — 시 · 도를 비워 둔다
-    const name = /^(광주|고성)(?:시|군)?$/.exec(bare[0])?.[1]
-    if (name) return { area: { wide: '', city: name, gu: '' } }
+    const hit = regionAt(words, i)
+    if (hit) return hit.said
   }
+  return null
+}
+function regionAt(words: readonly string[], i: number): { said: RegionSaid; used: number } | null {
+  const bare = [words[i], words[i + 1], words[i + 2]].map((w) => plainRegion(w ?? ''))
+  if (!bare[0]) return null
+  const hit = readArea(bare.filter(Boolean))
+  if (hit && hit.used > 0) return { said: { area: hit.area }, used: hit.used }
+  const cities = GUS.get(bare[0])
+  if (cities && cities.length > 1) return { said: { area: { wide: '', city: '', gu: bare[0] }, cities }, used: 1 }
+  // '광주 · 고성' 처럼 어느 곳인지 모르는 이름 — 시 · 도를 비워 둔다
+  const name = /^(광주|고성)(?:시|군)?$/.exec(bare[0])?.[1]
+  if (name) return { said: { area: { wide: '', city: name, gu: '' } }, used: 1 }
   return null
 }
 /** '부산인데 · 청주까지 · 강남에' → '부산 · 청주 · 강남구'. 지역 이름이 아니면 '' */

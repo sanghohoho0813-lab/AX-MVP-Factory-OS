@@ -13,6 +13,11 @@ export const FEE_WORDS: readonly [string, RegExp, FeeItem['kind'][]][] = [
   // D-1019 매달 받는 돈 — 이름에 그 말이 있는 것만(종류로 짐작하지 않는다)
   ['자문료', /자문료|고문료|자문비/, []],
   ['기장료', /기장료|기장\s*수수료|기장비/, []],
+  // D-1122 해마다 · 석 달마다 받는 돈으로 넣는 이름들
+  ['조정료', /조정\s*(?:료|비|수수료)/, []],
+  ['사후관리비', /사후\s*관리\s*(?:비|료|수수료)/, []],
+  ['관리 수수료', /(?:^|[^후\s]|[^후]\s)관리\s*(?:수수료|비|료)/, []],
+  ['유지보수비', /유지\s*보수\s*(?:비|료|수수료)/, []],
 ]
 
 /** 돌려준 돈이 어느 줄인가 — 하나로 정해질 때만(아니면 null) */
@@ -24,6 +29,7 @@ export function refundTarget(fees: readonly FeeItem[], word: string, amount: num
 
 export const hasWord = (fee: FeeItem, word: string): boolean => {
   const w = FEE_WORDS.find(([k]) => k === word)
-  if (!w) return false
+  // 표에 없는 이름('측량비')으로 말했으면 줄 이름에 그 말이 있는 것만
+  if (!w) return word.length > 1 && fee.label.replace(/\s+/g, '').includes(word)
   return w[1].test(fee.label) || (!fee.monthly && !FEE_WORDS.some(([, re]) => re.test(fee.label)) && w[2].includes(fee.kind))
 }

@@ -1,9 +1,9 @@
 /** D-1122 석 달 · 반년 · 한 해에 한 번 받는 돈 — 줄 · 이름 · 이어 받기 · 재계약 · 계약 창 · 고객 글 · 말 */
 import { normalizeClientOps } from '../clientOpsService'
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { monthlyEnding, monthlyIncome, monthlySeries, monthlyDues, moreCount, renewalMonthly, termMonths, withMonthly, withMonthlyAmount, withMonthlyDay, withMonthlyMore, withoutMonthlyFrom, type MonthlyDraft } from '../monthlyFee'
-import { everyOf, termOf, withEvery } from '../feeEvery'
-import { lateTogether } from '../feeStatus'
+import { countUntil, monthlyEnding, monthlyIncome, monthlySeries, monthlyDues, moreCount, renewalMonthly, termMonths, withMonthly, withMonthlyAmount, withMonthlyDay, withMonthlyMore, withoutMonthlyFrom, type MonthlyDraft } from '../monthlyFee'
+import { termGuess, everyOf, termOf, withEvery } from '../feeEvery'
+import { quietMonth, lateTogether } from '../feeStatus'
 import { contractCloseDraft, monthlyPlanOf, withContractClose, withOption } from '../salesContract'
 import { buildOfferDoc, offerKakao, offerSums, savedOfferLine, sumText, withOfferSheet } from '../offerSheet'
 import { startParts } from '../startNotice'
@@ -12,6 +12,7 @@ import { buildRenewDoc, newRenew, renewShort, renewText, withRenewDeal } from '.
 import { promisedDays } from '../offerYear'
 import { invoiceRows } from '../taxInvoice'
 import { planCommand } from '../command/router'
+import { feeCommand, matchFees } from '../command/feeCommand'
 import { normalizeSpoken } from '../command/spoken'
 import { askBeforeWrite, editOutcome } from '../command/clientEditResult'
 
@@ -158,4 +159,49 @@ export function everyCases(check: (name: string, ok: boolean, got?: unknown) => 
   check('말로 넣기 — 해마다 세 줄 · 묻는 글도 해마다 · 되돌리면 0', out.type === 'write' && out.next.fees.length === 3 && out.next.fees[0].dueDate === '2027-03-31' && askBeforeWrite(out, '한솔테크').title.includes('해마다 받는 돈으로 넣을까요') && out.revert(out.next).fees.length === 0, out.type === 'write' ? [labels(out.next), askBeforeWrite(out, '한솔테크').title] : out)
   const askDay = editOutcome(cmd('한솔테크 자문료 분기마다 90만 원 받기로 했어')!, base())
   check('말로 — 처음 받는 달을 모르면 넣지 않고 되묻는다', askDay.type === 'info' && askDay.result.title.includes('몇 월 며칠') && (askDay.result.notes ?? []).join().includes('석 달마다'), askDay)
+
+  /* 독립 검토에서 나온 것 */
+  const L = (r: ClientOpsRecord) => r.fees.map((f) => f.label.replace(/^\S+ /, '')).join()
+  const ends = (from: string, to: string) => signed(base(), from, to)
+  const here = withMonthly(base(), { ...Q, first: '2027-03', day: 31, prev: 'here' })
+  check('분기 말에 그 분기 치 — 1~3월분 · 다시 읽어도 · 덮는 달', L(here) === '1~3월분,4~6월분,7~9월분,10~12월분' && monthlySeries(here, T)[0].prev === 'here' && termMonths(here.fees[0]).join() === '2027-01,2027-03' && withMonthlyMore(here, 'm3_a', 1, T).fees[4].label === '자문료 1~3월분', L(here))
+  check('분기 말 짐작 — 3월 31일은 받는 달까지 · 1월 25일 · 3월 5일은 앞으로', termGuess('2027-03', 31, 3) === 'here' && termGuess('2027-06', 30, 6) === 'here' && termGuess('2027-01', 25, 3) === false && termGuess('2027-03', 5, 3) === false && termGuess('2027-12', 31, 12) === false)
+  check('분기 말 — 계약 끝까지 네 번 · 재계약도 3월부터', countUntil('2027-03', 31, '2027-12-31', 'here', 3) === 4 && renewalMonthly(signed(here, '2027-01-01', '2027-12-31'), '2028-12-31', '2027-12-20').map((x) => `${x.first}/${x.count}`).join() === '2028-03/4')
+  const years: [string, string, string, number][] = [
+    ['2027-01-01', '2027-12-31', '2028-03', 1], ['2027-01-01', '2028-12-31', '2028-03', 2], ['2027-03-02', '2028-03-01', '2027-03', 1], ['2027-01-01', '2027-12-31', '2027-03', 1],
+    ['2027-07-01', '2028-06-30', '2028-03', 1], ['2025-01-01', '2027-12-31', '2027-03', 2], ['2027-10-01', '2028-09-30', '2029-03', 1],
+  ]
+  for (const [a, b, f, n] of years) check(`지난해 치 — ${a} ~ ${b} · 첫 ${f} → ${n}번`, countUntil(f, 31, b, true, 12, a) === n, countUntil(f, 31, b, true, 12, a))
+  const late = withMonthly(ends('2027-01-01', '2027-12-31'), { ...Y, first: '2028-03', count: 1, prev: true })
+  check('지난해 치를 다음 해에 — 이어 받을지 따로 묻지 않고 · 재계약하면 한 번 더', late.fees[0].label === '조정료 2027년분' && monthlyEnding(late, '2028-03-05').length === 0 && renewalMonthly(late, '2028-12-31', '2027-12-20').map((x) => `${x.first}/${x.count}`).join() === '2029-03/1', renewalMonthly(late, '2028-12-31', '2027-12-20'))
+  const settle = withMonthly(base(), { id: 'm_s', name: '9월 결산 자문료', amount: 300_000, day: 10, first: '2027-06', count: 2 })
+  check("이름에 '9월 결산' 이 있어도 그 줄의 때로", termMonths(settle.fees[0]).join() === '2027-06,2027-06' && termMonths(settle.fees[1]).join() === '2027-07,2027-07')
+  check('석 달 · 한 해에 한 번 받는 돈은 미리 · 당일에도 알린다(매달은 조용)', !quietMonth(y.fees[0], '2027-03-31') && quietMonth(withMonthly(base(), { ...Q, id: 'm_q' }).fees[0], '2027-01-25'))
+
+  const reads: [string, string][] = [
+    ['한솔테크 자문료 3달마다 3월 25일부터 90만 원 받기로 했어', '3'], ['한솔테크 자문료 6달마다 6월 30일부터 90만 원 받기로 했어', '6'], ['한솔테크 조정료 12달마다 3월 31일부터 150만 원 넣어 줘', '12'],
+    ['한솔테크 자문료 달마다 25일 30만 원 받기로 했어', '1'], ['한솔테크 자문료 두 달마다 25일 90만 원 넣어 줘', '-'], ['한솔테크 자문료 2달마다 25일 90만 원 넣어 줘', '-'], ['한솔테크 자문료 4개월마다 25일 30만 원 넣어 줘', '-'],
+    ['한솔테크 자문료 월 30만 원씩 석 달마다 3월 25일부터 받기로 했어', '-'],
+  ]
+  for (const [said, want] of reads) {
+    const c = cmd(said)
+    const got = c?.monthly ? String(c.monthly.every ?? 1) : '-'
+    const shown = c ? editOutcome(c, base()) : null
+    check(`말 · ${said}`, got === want && (want !== '-' || (shown?.type === 'info' && !shown.result.ok)), shown)
+  }
+  const noRepeat = planCommand(normalizeSpoken('한솔테크 자문료 두 달마다 25일 90만 원 넣어 줘'), { clients: [{ id: 'c1', companyName: '한솔테크(주)' }], today: T } as never)
+  check("'두 달마다' 가 매달 되풀이 할 일이 되지 않는다", !JSON.stringify(noRepeat ?? '').includes('"every":"monthly"'), noRepeat)
+
+  /* 말로 한 입금 — 말한 이름의 돈이 없으면 다른 돈에 바로 적지 않는다 */
+  const cl = [{ id: 'c1', companyName: '한솔테크(주)' }] as never
+  const owes = withMonthly(base(), { id: 'm_k', name: '기장료', amount: 150_000, day: 25, first: '2027-03', count: 3 })
+  const pay = (said: string, rec = owes) => { const c = feeCommand(said, cl); const m = c && matchFees(c, rec, '2027-04-02'); return m ? `${m.picked?.label ?? '-'}/${m.exact}` : 'x' }
+  for (const [said, want] of [['한솔테크 세무조정료 입금 처리해 줘', false], ['한솔테크 조정료 받았어', false], ['한솔테크 측량비 입금 처리해 줘', false], ['한솔테크 기장료 입금 처리해 줘', true], ['한솔테크 입금 처리해 줘', true], ['한솔테크 컨설팅비 입금 처리해 줘', true]] as const) check(`입금 · ${said}`, pay(said) === `기장료 3월분/${want}`, pay(said))
+  check('입금 — 조정료 줄이 있으면 그 돈', pay('한솔테크 조정료 입금 처리해 줘', withMonthly(owes, { ...Y, first: '2027-03' })) === '조정료 2027년분/true')
+
+  /* 계약 완료 창 — 처음 받는 달 */
+  const close = contractCloseDraft(base({ status: 'prospect' as never }), T)
+  const planOf = (m: { id: string; day: number; first?: string }, termYears: 1 | 0 = 1) => monthlyPlanOf({ ...close, signedAt: T, termYears } as never, { label: '세무조정', amount: 1_500_000, monthly: m }, T)
+  check('계약 창 — 해마다 3월부터 · 안 고르면 첫 받는 날 · 계약 앞달은 고를 수 없다', planOf({ id: 'm12_z', day: 31, first: '2027-03' })?.first === '2027-03' && planOf({ id: 'm12_z', day: 31 })?.first === '2027-01' && planOf({ id: 'm12_z', day: 31, first: '2026-03' })?.first === '2027-01' && planOf({ id: 'm_z', day: 31, first: '2027-03' })?.first === '2027-01', planOf({ id: 'm12_z', day: 31, first: '2027-03' }))
+  check('계약 창 — 석 달마다 3월 31일부터면 1~3월분', planOf({ id: 'm3_z', day: 31, first: '2027-03' })?.prev === 'here' && planOf({ id: 'm3_z', day: 31, first: '2027-03' })?.count === 4)
 }

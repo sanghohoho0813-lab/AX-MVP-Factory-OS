@@ -32,7 +32,7 @@ import { contractWorks, halfLines, isHalfTerm, workNameKey, type ContractWork } 
 import { PITCH_START_NEXT } from './pitchState'
 import { withOrders, type WorkOrder } from './workSteps'
 import { withYearPromise } from './offerYear'
-import { EVERY_WORD, everyMark, everyOf, everyOfLine } from './feeEvery'
+import { EVERY_WORD, everyMark, everyOf, termGuess, everyOfLine } from './feeEvery'
 import { countUntil, defaultCount, maxCount, monthlyName, monthlySeries, newMonthlyId, nextFirst, withMonthly, type MonthlyDraft } from './monthlyFee'
 
 export interface ContractCloseLine {
@@ -45,8 +45,8 @@ export interface ContractCloseLine {
   work?: string
   /** D-1064 정책자금이 실제로 들어온 뒤 받을 돈(성공보수) — 고르지 않았으면 이름을 보고 정한다(isFundedLine) */
   funded?: boolean
-  /** D-1019 매달 받는 돈 — amount 는 한 달 금액. id 는 창을 열 때 정한 묶음 열쇠 · day 는 받는 날(31 = 말일 · 아직 안 골랐으면 null) */
-  monthly?: { id: string; day: number | null }
+  /** D-1019 매달 받는 돈 — amount 는 한 달 금액. id 는 창을 열 때 정한 묶음 열쇠 · day 는 받는 날(31 = 말일 · 아직 안 골랐으면 null) · first 는 석 달 · 반년 · 해마다 받을 때 처음 받는 달(YYYY-MM — 안 골랐으면 계약 뒤 첫 받는 날) */
+  monthly?: { id: string; day: number | null; first?: string }
   /** D-1119 '원하시면' 을 켜서 들어온 줄 — 그 일의 이름(줄 이름 · 금액을 고쳐도 그대로) */
   opt?: string
 }
@@ -399,12 +399,14 @@ export function yearNote(d: Pick<ContractCloseDraft, 'lines' | 'yearDays' | 'yea
 export function monthlyPlanOf(d: Pick<ContractCloseDraft, 'termYears' | 'dueFrom' | 'signedAt' | 'endsAt'>, l: ContractCloseLine, today: string): MonthlyDraft | null {
   if (!l.monthly || !l.monthly.day || !(l.amount && l.amount > 0)) return null
   const from = d.dueFrom || d.signedAt
-  const first = nextFirst(from > today ? from : today, l.monthly.day)
+  const every = everyOf(l.monthly.id)
+  const auto = nextFirst(from > today ? from : today, l.monthly.day)
+  const first = every > 1 && l.monthly.first && l.monthly.first > auto ? l.monthly.first : auto
+  const prev = termGuess(first, l.monthly.day, every)
   const end = closeEndsAt(d, d.endsAt)
   // 끝나는 날을 아는데 그 전에 받는 날이 없으면 0 — 계약 뒤의 달을 지어내지 않는다(모를 때만 1년 치)
-  const every = everyOf(l.monthly.id)
-  const count = Math.min(end && end >= today ? countUntil(first, l.monthly.day, end, false, every) : defaultCount(every), maxCount(every))
-  return { id: l.monthly.id, name: l.label, amount: l.amount, day: l.monthly.day, first, count }
+  const count = Math.min(end && end >= today ? countUntil(first, l.monthly.day, end, prev, every) : defaultCount(every), maxCount(every))
+  return { id: l.monthly.id, name: l.label, amount: l.amount, day: l.monthly.day, first, count, ...(prev ? { prev } : {}) }
 }
 
 /**
@@ -467,8 +469,8 @@ export function withContractClose(record: ClientOpsRecord, draft: ContractCloseD
   // D-1019 매달 받는 돈 — 달마다 한 줄(같은 창에서 다시 저장해도 묶음 열쇠가 같아 한 벌)
   const monthlyPlans = d.lines.flatMap((l) => {
     const plan = monthlyPlanOf(d, l, localDateOf(at))
-    // 계약을 되돌렸다 다시 저장할 때 — 이름 · 한 달 금액이 같은 묶음이 아직 이어지고 있으면 또 넣지 않는다(새 제안서로 한 추가 계약은 새것)
-    const running = plan && !hasNewOffer(record) && monthlySeries(next, localDateOf(at)).some((s) => s.next && s.amount === plan.amount && workNameKey(s.name) === workNameKey(plan.name))
+    // 계약을 되돌렸다 다시 저장할 때 — 이름 · 금액 · 간격이 같은 묶음이 아직 이어지고 있으면 또 넣지 않는다(새 제안서로 한 추가 계약은 새것)
+    const running = plan && !hasNewOffer(record) && monthlySeries(next, localDateOf(at)).some((s) => s.next && s.every === everyOf(plan.id) && s.amount === plan.amount && workNameKey(s.name) === workNameKey(plan.name))
     return plan && !running && !next.fees.some((f) => f.monthly === plan.id) ? [plan] : []
   })
   const monthlySum = monthlyPlans.reduce((sum, p) => sum + p.amount * p.count, 0)

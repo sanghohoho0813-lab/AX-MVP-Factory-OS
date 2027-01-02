@@ -432,6 +432,8 @@ const REPEAT_DEFAULT: Record<TodoRepeatEvery, number> = { weekly: 12, biweekly: 
 export function repeatOfTalk(piece: string, start: string): { repeat: TodoRepeat; rest: string } | null {
   const t = String(piece ?? '')
   if (!REPEAT_SAID.test(t)) return null
+  // '두 달마다 · 3달마다' 는 매달이 아니다 — 없는 반복이라 한 줄로 둔다
+  if (/(?:두|세|석|네|넉|다섯|여섯|(?<!\d)[2-9]|1\d)\s*달\s*마다|격월/.test(t)) return null
   const every: TodoRepeatEvery = REPEAT_BIWEEK.test(t) ? 'biweekly' : REPEAT_MONTH.test(t) && !REPEAT_WEEK.test(t) ? 'monthly' : 'weekly'
   let count = REPEAT_DEFAULT[every]
   const times = /(?<!(?:주|월|달에|주일에|주일마다)\s*)(\d{1,2})\s*(?:번|회)(?!\s*째)/.exec(t)

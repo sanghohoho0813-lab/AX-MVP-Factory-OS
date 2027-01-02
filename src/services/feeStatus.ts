@@ -14,7 +14,7 @@
  * 예전 기록(조건 칸이 없음)은 날짜로만 판정한다 — D-139 까지와 결과가 같다(미수금이 새로 생기지 않는다).
  * 정책자금 조건은 **실제 입금(실행)액** 으로만 자동 판정한다. 선정 · 확정만으로는 충족으로 보지 않는다.
  */
-import { termOf } from './feeEvery'
+import { termOf, everyOf } from './feeEvery'
 import { feeRoot } from './feeParts'
 import { refundedOf } from './feeRefund'
 import { liveCash } from './leftClient'
@@ -148,9 +148,9 @@ export function isLaterMonth(fee: Pick<FeeItem, 'monthly' | 'receivedAt' | 'dueD
 export const MONTHLY_GRACE_DAYS = 3
 const dayGap = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
 
-/** 알림 · 문구를 만들지 않을 달 — 아직 안 왔거나 받는 날이 지난 지 며칠 안 된 매달 받는 돈 */
+/** 알림 · 문구를 만들지 않을 달 — 아직 안 왔거나 받는 날이 지난 지 며칠 안 된 매달 받는 돈. 석 달 · 반년 · 한 해에 한 번 받는 돈은 드물고 커서 다른 돈처럼 때맞춰 알린다 */
 export function quietMonth(fee: Pick<FeeItem, 'monthly' | 'receivedAt' | 'dueDate'>, today: string): boolean {
-  return !!fee.monthly && !fee.receivedAt && !!fee.dueDate && dayGap(fee.dueDate, today) < MONTHLY_GRACE_DAYS
+  return !!fee.monthly && everyOf(fee.monthly) === 1 && !fee.receivedAt && !!fee.dueDate && dayGap(fee.dueDate, today) < MONTHLY_GRACE_DAYS
 }
 
 /** 같은 묶음에서 앞서 못 받은 달이 더 있으면 그 달 하나로 말한다(달마다 한 줄씩 쌓이지 않게) */

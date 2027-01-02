@@ -114,6 +114,8 @@ export interface ClientEditCommand {
   /** D-988 업무 상태 — '○○ 정책자금 업무 시작해 줘 · ○○ 벤처 끝났어' (업무 탭 칸 · 같은 withService) */
   svc?: { key: string; label: string; status: ServiceStatus }
   /** D-1019 매달 받는 돈 — 며칠인지 안 말했으면 day 는 null(넣지 않고 물어본다) */
+  /** D-1122 되풀이해 받는 돈인데 못 읽은 것 — 없는 간격('두 달마다') · 한 번에 얼마인지 모름('월 30만 원씩 석 달마다') */
+  unclear?: 'gap' | 'amount'
   monthly?: { name: string; amount: number; day: number | null; months?: number; from?: number | 'next' | 'this'; until?: number; every?: 1 | 3 | 6 | 12 }
   /** D-1080 정책자금 신청 준비 · 접수 — org '' = 기관을 말하지 않음 */
   fund?: { do: 'start' | 'submitted'; org: 'kosme' | 'semas' | '' }

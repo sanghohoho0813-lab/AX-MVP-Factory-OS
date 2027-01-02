@@ -10,7 +10,7 @@
  *  - 받은 달은 어떤 일로도 고치거나 지우지 않는다(금액 바꾸기 · 그만 받기는 아직 안 받은 달만).
  * 순수 함수 — 외부 호출 0 · AI 0.
  */
-import { EVERY_WORD, TERM_TAIL, everyOf, type Every } from './feeEvery'
+import { EVERY_WORD, TERM_TAIL, everyOf, termLag, type Every, type TermSide } from './feeEvery'
 import { bareFeeLabel, familyAmount, feeFamily, lostRest } from './feeParts'
 import { contractStageOf, type ClientOpsRecord, type FeeItem } from '../types/clientOps'
 import { localDateOf, nowIso, todayLocalDate } from '../lib/appClock'
@@ -65,8 +65,8 @@ export interface MonthlyDraft {
   first: string
   /** 몇 번 */
   count: number
-  /** 지난달 치를 받나 — 1월 25일에 12월분 */
-  prev?: boolean
+  /** 지난달 치를 받나 — 1월 25일에 12월분 · 'here' 는 받는 달까지의 석 달 · 반년 치(3월 31일에 1~3월분) */
+  prev?: TermSide
 }
 
 export function newMonthlyId(every: Every = 1): string {
@@ -83,16 +83,39 @@ export function nextFirst(today: string, day: number): string {
  * 계약이 끝난 뒤 처음 받는 달(YYYY-MM) — 그 앞달까지가 이 계약의 돈이다.
  * 지난달 치를 받으면 마지막 달 치가 그다음 달에 온다. 달 초에 끝나는 계약(3/2 ~ 3/1)의 끝 달은 거의 다음 계약의 달이라 세지 않는다(한 해 열두 번).
  */
-export function ymAfter(day: number, endsAt: string, prev = false): string {
+export function ymAfter(day: number, endsAt: string, prev: TermSide = false): string {
   const ym = ymOfDay(endsAt)
+  if (prev === 'here') return addYm(ym, Number(endsAt.slice(8, 10)) >= 15 ? 1 : 0)
   if (prev) return addYm(ym, Number(endsAt.slice(8, 10)) >= 15 ? 2 : 1)
   return dueIn(ym, day) > endsAt ? ym : addYm(ym, 1)
 }
 
-/** 계약이 끝나는 날까지 몇 번 받나. 끝나는 날을 모르거나 이미 지났으면 0 */
-export function countUntil(first: string, day: number, endsAt: string, prev = false, every: Every = 1): number {
+/**
+ * 해마다 '지난해 치' 를 받는 묶음(조정료 — 2027년분을 2028년 3월에) — 계약이 끝난 뒤에 오는 마지막 해의 것도 이 계약의 돈이다.
+ * 계약이 맡은 해는 반년 넘게 걸친 첫 해부터 계약 햇수만큼. 그보다 앞 해의 것부터 받기 시작한 묶음(began)은 달력대로 센다.
+ */
+function yearsOwnStop(endsAt: string, prev: TermSide, every: Every, startsAt: string, began: string): string {
+  if (every !== 12 || prev !== true || !DAY.test(startsAt) || !YM.test(began) || startsAt >= endsAt) return ''
+  const years = Math.max(1, Math.round(daysBetween(startsAt, endsAt) / 365.25))
+  const left = 12 - (Number(startsAt.slice(5, 7)) - 1) - (Number(startsAt.slice(8, 10)) >= 15 ? 1 : 0)
+  const from = Number(startsAt.slice(0, 4)) + (left >= 6 ? 0 : 1)
+  if (Number(began.slice(0, 4)) - 1 < from) return ''
+  return `${from + years + 1}-01`
+}
+
+/** 이 묶음에서 계약이 끝난 뒤 처음 받는 달 — ymAfter 에 '지난해 치' 만 더 본다 */
+function stopYm(day: number, endsAt: string, prev: TermSide, every: Every, startsAt = '', began = ''): string {
+  const [a, b] = [ymAfter(day, endsAt, prev), yearsOwnStop(endsAt, prev, every, startsAt, began)]
+  const stop = b > a ? b : a
+  // 이 계약 안에서 받기 시작했으면 계약 햇수만큼 — 1년 계약에 조정료가 두 번 들어가지 않게
+  const most = every === 12 && prev === true && DAY.test(startsAt) && began >= ymOfDay(startsAt) ? addYm(began, 12 * Math.max(1, Math.round(daysBetween(startsAt, endsAt) / 365.25))) : ''
+  return most && most < stop ? most : stop
+}
+
+/** 계약이 끝나는 날까지 몇 번 받나. 끝나는 날을 모르거나 이미 지났으면 0. startsAt(계약 시작일) · began(처음 받은 달)은 '지난해 치' 를 셀 때만 쓴다 */
+export function countUntil(first: string, day: number, endsAt: string, prev: TermSide = false, every: Every = 1, startsAt = '', began = first): number {
   if (!YM.test(first) || !DAY.test(endsAt)) return 0
-  const stop = ymAfter(day, endsAt, prev)
+  const stop = stopYm(day, endsAt, prev, every, startsAt, began)
   let n = 0
   while (n < maxCount(every) && addYm(first, n * every) < stop) n += 1
   return n
@@ -112,8 +135,8 @@ export function monthOf(f: Pick<FeeItem, 'id' | 'dueDate'>): string {
 
 /** '자문료 1월분' · '조정료 2027년분' → '자문료' · '조정료' */
 export const monthlyName = (label: string): string => label.replace(TERM_TAIL, '').trim()
-export function monthlyLabel(name: string, due: string, prev = false, every: Every = 1): string {
-  const from = prev ? addYm(ymOfDay(due), -every) : ymOfDay(due)
+export function monthlyLabel(name: string, due: string, prev: TermSide = false, every: Every = 1): string {
+  const from = addYm(ymOfDay(due), -termLag(prev, every))
   const m = (ym: string) => Number(ym.slice(5, 7))
   return `${name} ${every === 12 ? `${from.slice(0, 4)}년분` : every === 1 ? `${m(from)}월분` : `${m(from)}~${m(addYm(from, every - 1))}월분`}`
 }
@@ -174,7 +197,7 @@ export interface MonthlySeries {
   /** 앞으로 받을 달의 금액(다 받았으면 마지막 달 금액) */
   amount: number
   day: number
-  prev: boolean
+  prev: TermSide
   fees: FeeItem[]
   got: number
   /** 받을 날이 됐거나 지났는데 아직 안 받은 달(오래된 것부터) */
@@ -228,7 +251,7 @@ export function monthlySeries(record: Pick<ClientOpsRecord, 'fees'>, today: stri
       name: monthlyName(sample?.label ?? '') || '매달 받는 돈',
       amount: sample?.amount ?? 0,
       day: allEnd ? LAST_DAY : day,
-      prev: !!told && DAY.test(sample.dueDate) && Number(told) !== Number(here),
+      prev: !told || !DAY.test(sample.dueDate) || Number(told) === Number(here) ? false : (every === 3 || every === 6) && (Number(here) - Number(told) + 12) % 12 === every - 1 ? 'here' : true,
       fees,
       got: fees.length - open.length,
       due: open.filter((f) => DAY.test(f.dueDate) && f.dueDate <= today),
@@ -326,14 +349,14 @@ export function monthlyEnding(record: ClientOpsRecord, today: string): MonthlySe
     if (!s.last || !(s.amount > 0)) return false
     const left = daysBetween(today, s.last)
     if (left > MONTHLY_ENDING_DAYS || left < -endedDays(s.every)) return false
-    return !end || moreCount(s, end) > 0
+    return !end || moreCount(s, end, termStart(record.contract)) > 0
   })
 }
 
 /** 이 묶음을 계약이 끝나는 날까지 이으면 몇 번 더 — 끝나는 날을 모르면 1년 치 */
-export function moreCount(s: Pick<MonthlySeries, 'lastYm' | 'day' | 'prev' | 'every'>, endsAt: string): number {
+export function moreCount(s: Pick<MonthlySeries, 'lastYm' | 'day' | 'prev' | 'every'> & { fees?: readonly FeeItem[] }, endsAt: string, startsAt = ''): number {
   if (!s.lastYm) return 0
-  return endsAt ? countUntil(addYm(s.lastYm, s.every), s.day, endsAt, s.prev, s.every) : defaultCount(s.every)
+  return endsAt ? countUntil(addYm(s.lastYm, s.every), s.day, endsAt, s.prev, s.every, startsAt, s.fees?.[0] ? monthOf(s.fees[0]) : '') : defaultCount(s.every)
 }
 
 /** 그 줄이 덮는 달 [처음, 끝] — '1~3월분' 은 1월 ~ 3월. 지난 치를 받는 묶음은 줄 이름의 때로 안다. 모르면 ['', ''] */
@@ -342,7 +365,8 @@ export function termMonths(f: Pick<FeeItem, 'id' | 'dueDate' | 'label' | 'monthl
   const due = monthOf(f)
   if (!YM.test(due)) return ['', '']
   const year = every === 12 ? /(20\d{2})년\s*분/.exec(f.label)?.[1] : undefined
-  const month = every === 12 ? 0 : Number(/(?:^|\D)(1[0-2]|0?[1-9])(?:~\d{1,2})?월/.exec(f.label)?.[1] ?? 0)
+  // 이름에 '9월 결산' 이 들어 있어도 끝의 'N월분' 만 때로 읽는다
+  const month = every === 12 ? 0 : Number([...f.label.matchAll(/(?:^|\D)(1[0-2]|0?[1-9])(?:~\d{1,2})?월\s*분/g)].pop()?.[1] ?? 0)
   const gap = year ? (Number(year) - Number(due.slice(0, 4))) * 12 : month ? ((month - Number(due.slice(5, 7)) + 18) % 12) - 6 : 0
   const from = addYm(due, gap)
   return [from, addYm(from, every - 1)]
@@ -384,20 +408,21 @@ export function renewalMonthly(record: Pick<ClientOpsRecord, 'fees' | 'contract'
     .filter((s) => s.last && s.lastAmount > 0 && daysBetween(s.last, today) <= endedDays(s.every))
     .map((series) => {
       const { day, prev, every } = series
-      let from = ymAfter(day, end, prev)
+      const began = monthOf(series.fees[0])
+      let from = stopYm(day, end, prev, every, start, began)
       if (oldYears) {
         // 이 기간에 처음 받은 달 — 이 계약에서 시작한 묶음이면 그 첫 달, 앞 계약부터 이어 온 묶음이면 달력으로
         const due = ymAfter(day, addDay(start, -1), prev)
-        const began = monthOf(series.fees[0])
         const first = began >= ymOfDay(start) ? began : due
         // 열두 번을 다 넣어 둔 묶음만 — 중간에 시작했거나 일찍 그만 받은 묶음은 달력대로
-        if (first <= addYm(due, every) && series.lastYm >= addYm(first, 12 * oldYears - every)) from = addYm(first, 12 * oldYears)
+        // '지난해 치' 를 받는 묶음은 첫해 것이 다음 해에 온다
+        if (first <= addYm(due, every === 12 && prev === true ? 24 : every) && series.lastYm >= addYm(first, 12 * oldYears - every)) from = addYm(first, 12 * oldYears)
       }
       const next = addYm(series.lastYm, every)
       // 석 달 · 반년 · 해마다 받는 돈은 받던 달의 차례를 지킨다(3월에 받던 것은 새 계약에서도 3월)
       let first = next
       while (first < from) first = addYm(first, every)
-      const stop = newYears ? addYm(from, 12 * newYears) : ymAfter(day, newEnd, prev)
+      const stop = newYears ? addYm(from, 12 * newYears) : stopYm(day, newEnd, prev, every, addDay(end, 1), first)
       let count = 0
       while (count < maxCount(every) && addYm(first, count * every) < stop) count += 1
       return { series, count, first, from, ahead: series.fees.filter((f) => !f.receivedAt && monthOf(f) >= from).length, stopped: next < from }

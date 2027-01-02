@@ -16,6 +16,13 @@ export const everyOfLine = (l: { monthly?: unknown; every?: number }): Every | 0
 /** 그 간격을 줄에 적는 꼴 — 매달이면 every 를 비운다(예전 기록과 같은 모양) */
 export const everyMark = (every: Every | 0): { monthly?: true; every?: 3 | 6 | 12 } => (every === 0 ? {} : every === 1 ? { monthly: true } : { monthly: true, every })
 
+/** 어느 때 치를 받나 — false 앞으로(받는 달부터) · true 지난 치 · 'here' 받는 달까지(3월 31일에 1~3월분) */
+export type TermSide = boolean | 'here'
+/** 받는 달이 그 치의 첫 달에서 몇 달 뒤인가 */
+export const termLag = (side: TermSide | undefined, every: Every): number => (side === 'here' ? every - 1 : side ? every : 0)
+/** 사람이 고르기 전의 짐작 — 분기 · 반기의 끝 달 말에 받으면 그 분기 치다 */
+export const termGuess = (ym: string, day: number, every: Every): TermSide => ((every === 3 || every === 6) && day >= 20 && Number(ym.slice(5, 7)) % every === 0 ? 'here' : false)
+
 /** 줄 이름 끝의 '1월분 · 1~3월분 · 2027년분' */
 export const TERM_TAIL = /\s*(?:(?:\d{1,2}~)?\d{1,2}월|20\d{2}년)\s*분$/
 /** 그 줄이 어느 때 치인지만 — '1~3월분'(없으면 이름 그대로) */

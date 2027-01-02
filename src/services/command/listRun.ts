@@ -686,7 +686,7 @@ function nearResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: strin
     const word = ask.nearUnread
     const spots = new Map<string, Area>()
     for (const r of live) {
-      const a = !r.archivedAt && r.businessAddress.includes(word) ? areaOf(r.businessAddress) : null
+      const a = !r.archivedAt && r.businessAddress.split(/[\s,()]+/).some((w) => w.startsWith(word)) ? areaOf(r.businessAddress) : null
       if (a) spots.set(areaLabel(a), a)
     }
     if (spots.size !== 1) return none(`'${word}'${particle(word, '이/가')} 어느 시 · 군 · 구인지 몰라요`, ["'청주 흥덕구 가는 김에 들를 곳' 처럼 시 · 군 · 구로 말씀해 주세요"])

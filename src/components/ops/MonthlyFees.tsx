@@ -7,7 +7,7 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, Pencil } from 'lucide-react'
 import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
-import { EVERY, EVERY_WORD, withEvery, type Every } from '../../services/feeEvery'
+import { EVERY, EVERY_WORD, termGuess, termLag, withEvery, type Every, type TermSide } from '../../services/feeEvery'
 import {
   LAST_DAY,
   addYm,
@@ -32,7 +32,7 @@ import {
   type MonthlyDraft,
   type MonthlySeries,
 } from '../../services/monthlyFee'
-import { contractEnd } from '../../services/contractRenewal'
+import { contractEnd, termStart } from '../../services/contractRenewal'
 import { formatKrw, formatKrwCompact } from '../../lib/format'
 import { BottomSheet } from '../ui/primitives'
 import { Button } from '../ui/Button'
@@ -88,8 +88,10 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 const NAMES: Record<Every, readonly string[]> = { 1: ['자문료', '기장료', '관리 수수료'], 3: ['자문료', '관리 수수료'], 6: ['자문료', '사후관리비'], 12: ['조정료', '자문료', '사후관리비'] }
 /** 몇 번 받을지 고르는 칩 */
 const SPANS: Record<Every, readonly number[]> = { 1: [6, 12, 24], 3: [4, 8, 12], 6: [2, 4, 6], 12: [1, 3, 5] }
-/** 무엇의 값을 받나 — [그때 치, 지난 치] */
-const FOR_TERM: Record<Every, readonly [string, string]> = { 1: ['그달 치를 받아요', '지난달 치를 받아요'], 3: ['앞으로 석 달 치를 받아요', '지난 석 달 치를 받아요'], 6: ['앞으로 반년 치를 받아요', '지난 반년 치를 받아요'], 12: ['그해 치를 받아요', '지난해 치를 받아요'] }
+/** 무엇의 값을 받나 — 받는 달을 고르면 어느 때 치인지를 그대로 보인다 */
+const sidesOf = (every: Every): readonly TermSide[] => (every === 3 || every === 6 ? [false, 'here', true] : [false, true])
+const sideText = (side: TermSide, every: Every, first: string): string =>
+  every === 1 ? (side ? '지난달 치를 받아요' : '그달 치를 받아요') : `${monthlyLabel('', `${first}-01`, side, every).trim().replace(/분$/, '')} 치를 받아요`
 const oneWord = (every: Every): string => (every === 1 ? '한 달' : '한 번')
 
 /** 넣는 창 — 몇 달에 한 번 · 이름 · 금액 · 며칠 · 언제부터 언제까지 */
@@ -103,16 +105,23 @@ export function MonthlyFeeSheet({ record, today, onSave, onClose }: { record: Cl
   const [amount, setAmount] = useState(0)
   const [day, setDay] = useState<number | null>(null)
   const [firstPick, setFirst] = useState('')
-  const [prev, setPrev] = useState(false)
+  const [side, setSide] = useState<TermSide | null>(null)
   const end = contractEnd(record.contract)
   const [span, setSpan] = useState<number | 'end'>(end > today ? 'end' : defaultCount(1))
   const [busy, setBusy] = useState(false)
   const auto = nextFirst(today, day ?? 1)
   const first = firstPick || auto
-  const untilEnd = day ? countUntil(first, day, end, prev, every) : 0
+  const start = termStart(record.contract)
+  // 분기 끝 달 말일에 받으면 그 분기 치로 먼저 골라 둔다
+  const guess = termGuess(first, day ?? 1, every)
+  const prev = side !== null && sidesOf(every).includes(side) ? side : guess
+  const untilEnd = day ? countUntil(first, day, end, prev, every, start) : 0
   const count = span === 'end' ? untilEnd : span
   const draft: MonthlyDraft = { id, name, amount, day: day ?? 1, first, count, prev }
   const dues = day ? monthlyDues(draft) : []
+  // 일곱 달 계약에 석 달 치를 세 번 — 마지막 치가 계약 뒤까지 간다
+  const lastTerm = every === 3 || every === 6 ? (dues.length ? addYm(ymOfDay(dues[dues.length - 1]), every - 1 - termLag(prev, every)) : '') : ''
+  const overrun = span === 'end' && lastTerm > ymOfDay(end) ? `계약은 ${dText(end, today)}에 끝나는데 마지막 ${monthlyLabel('', dues[dues.length - 1], prev, every).trim()}은 그 뒤까지예요 — 맞는지 봐 주세요.` : ''
   const ready = !!name.trim() && amount > 0 && !!day && dues.length > 0
   const same = monthlySeries(record, today).find((s) => s.name === name.trim() && s.next)
 
@@ -151,7 +160,7 @@ export function MonthlyFeeSheet({ record, today, onSave, onClose }: { record: Cl
                 aria-pressed={every === e}
                 onClick={() => {
                   setEvery(e)
-                  setSpan(end > today && countUntil(first, day ?? 1, end, prev, e) > 0 ? 'end' : defaultCount(e))
+                  setSpan(end > today && countUntil(first, day ?? 1, end, prev, e, start) > 0 ? 'end' : defaultCount(e))
                   if (Object.values(NAMES).flat().includes(name.trim())) setName(NAMES[e][0])
                 }}
                 className={chip(every === e)}
@@ -188,9 +197,9 @@ export function MonthlyFeeSheet({ record, today, onSave, onClose }: { record: Cl
             {every !== 1 && <span className="t-body break-keep text-slate-700">부터 {EVERY_WORD[every]}</span>}
           </div>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="어느 때 치">
-            {[false, true].map((p) => (
-              <button key={String(p)} type="button" aria-pressed={prev === p} onClick={() => setPrev(p)} className={chip(prev === p)}>
-                {FOR_TERM[every][p ? 1 : 0]}
+            {sidesOf(every).map((p) => (
+              <button key={String(p)} type="button" aria-pressed={prev === p} onClick={() => setSide(p)} className={chip(prev === p)}>
+                {sideText(p, every, first)}
               </button>
             ))}
           </div>
@@ -209,6 +218,7 @@ export function MonthlyFeeSheet({ record, today, onSave, onClose }: { record: Cl
             ))}
           </div>
           {span !== 'end' && <span className="t-meta break-keep text-slate-500">마지막 {every === 1 ? '달' : '때'}이 다가오면 이어 받을지 물어봐요.</span>}
+          {overrun && <span className="t-sub break-keep text-warning-800" data-testid="monthly-overrun">{overrun}</span>}
           {span === 'end' && !!day && untilEnd === 0 && <span className="t-sub break-keep text-warning-800">계약이 끝나기 전에 받는 날이 없어요 — 몇 번 받을지 고르세요.</span>}
         </Row>
       </fieldset>
@@ -217,10 +227,10 @@ export function MonthlyFeeSheet({ record, today, onSave, onClose }: { record: Cl
 }
 
 /** 이어 넣는 달에도 영업자 몫이 같이 간다 — 안 주기로 했으면 그 줄에서 지우게 */
-export function AgentLine({ s }: { s: Pick<MonthlySeries, 'agentFee' | 'agentName'> }) {
+export function AgentLine({ s }: { s: Pick<MonthlySeries, 'agentFee' | 'agentName' | 'every'> }) {
   return (
     <span className="t-meta break-keep text-slate-500" data-testid="monthly-agent">
-      영업자 {s.agentName ? `${s.agentName} ` : ''}몫 달마다 {money(s.agentFee)}도 같이 넣어요 — 안 주기로 했으면 그 달 줄에서 지우세요.
+      영업자 {s.agentName ? `${s.agentName} ` : ''}몫 {s.every === 1 ? '달마다' : '받을 때마다'} {money(s.agentFee)}도 같이 넣어요 — 안 주기로 했으면 그 줄에서 지우세요.
     </span>
   )
 }
@@ -235,7 +245,7 @@ export function MonthlyEditSheet({ record, id, today, onSave, onClose }: { recor
   const [day, setDay] = useState<number | null>(s?.day ?? null)
   const [dayFrom, setDayFrom] = useState(later ? monthOf(later) : '')
   const [stopFrom, setStopFrom] = useState(later ? monthOf(later) : '')
-  const [more, setMore] = useState(() => (s ? Math.min(moreCount(s, contractEnd(record.contract)) || defaultCount(s.every), maxCount(s.every)) : defaultCount(1)))
+  const [more, setMore] = useState(() => (s ? Math.min(moreCount(s, contractEnd(record.contract), termStart(record.contract)) || defaultCount(s.every), maxCount(s.every)) : defaultCount(1)))
   const [busy, setBusy] = useState(false)
   if (!s) return null
   const run = async (next: ClientOpsRecord) => {
@@ -339,7 +349,7 @@ export function MonthlyBlock({
   const [edit, setEdit] = useState(false)
   const [busy, setBusy] = useState(false)
   const ending = monthlyEnding(record, today).some((x) => x.id === s.id)
-  const more = moreCount(s, contractEnd(record.contract))
+  const more = moreCount(s, contractEnd(record.contract), termStart(record.contract))
   const shown = all ? s.fees : s.due
   const facts = [s.every === 1 ? `매달 ${dayWord(s.day)}` : `받는 달 ${dayWord(s.day)}`, `${s.fees.length}번 중 ${s.got}번 받음`, s.due.length === 0 ? (s.next ? `다음 ${dText(s.next.dueDate, today)}` : '모두 받음') : '']
   return (

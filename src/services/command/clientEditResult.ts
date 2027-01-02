@@ -10,7 +10,7 @@ import { withActivity } from '../clientOpsActivity'
 import { withFee, withService } from '../clientOpsService'
 import { SERVICE_STATUS_LABEL } from '../../content/clientOpsCatalog'
 import { doneClaimText, newDoneClaims } from '../feeStatus'
-import { EVERY_WORD } from '../feeEvery'
+import { EVERY_WORD, termGuess } from '../feeEvery'
 import { addYm, askableFees, countUntil, dayWord, defaultCount, monthlyDues, monthlySeries, nextFirst, undoMonthly, withMonthly, ymOfDay } from '../monthlyFee'
 import { contractEnd } from '../contractRenewal'
 import { todayLocalDate } from '../../lib/appClock'
@@ -203,6 +203,8 @@ function monthlyOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOut
   const link = { label: '업체 돈 탭 열기', path: `${clientPath(record.id)}?tab=fees` }
   const today = todayLocalDate()
   const day = (d: string) => `${d.slice(0, 4) === today.slice(0, 4) ? '' : `${d.slice(0, 4)}년 `}${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`
+  if (cmd.unclear === 'gap') return { type: 'info', result: { ...base, ok: false, title: `${name} — 매달 · 석 달 · 반년 · 해마다 받는 돈만 한 번에 넣을 수 있어요`, rows: [], notes: ['그 밖의 간격은 업체 돈 탭에서 한 줄씩 적어 주세요'], links: [link] } }
+  if (cmd.unclear === 'amount') return { type: 'info', result: { ...base, ok: false, title: `${name} — 한 번에 얼마를 받는지 말해 주세요`, rows: [], notes: [`예: "${name} 자문료 석 달마다 3월 25일부터 90만 원 받기로 했어"`], links: [link] } }
   if (!m) return { type: 'info', result: { ...base, ok: false, title: `${name} — 다시 말해 주세요`, rows: [], links: [link] } }
   const every = m.every ?? 1
   const word = EVERY_WORD[every]
@@ -224,7 +226,9 @@ function monthlyOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOut
   }
   const first = m.from === 'next' ? addYm(ymOfDay(today), 1) : m.from === 'this' ? ymOfDay(today) : m.from ? comingYm(m.from, auto) : auto
   const end = contractEnd(record.contract)
-  const untilEnd = countUntil(first, m.day, end, false, every)
+  // '분기마다 3월 31일부터' 는 1~3월분이다
+  const prev = termGuess(first, m.day, every)
+  const untilEnd = countUntil(first, m.day, end, prev, every)
   const until = m.until ? comingYm(m.until, first) : ''
   const count = until ? (Number(until.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(until.slice(5, 7)) - Number(first.slice(5, 7)) + 1 : (m.months ?? (untilEnd || (end >= today ? 0 : defaultCount(every))))
   if (count <= 0) {
@@ -234,7 +238,7 @@ function monthlyOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOut
   const key = `m${every > 1 ? every : ''}_say_${first}_${m.day}_${m.amount}_${encodeURIComponent(m.name).replace(/%/g, '')}`
   let id = key
   for (let n = 2; record.fees.some((f) => f.monthly === id); n++) id = `${key}_${n}`
-  const draft = { id, name: m.name, amount: m.amount, day: m.day, first, count }
+  const draft = { id, name: m.name, amount: m.amount, day: m.day, first, count, ...(prev ? { prev } : {}) }
   const dues = monthlyDues(draft)
   const next = withMonthly(record, draft)
   return {
