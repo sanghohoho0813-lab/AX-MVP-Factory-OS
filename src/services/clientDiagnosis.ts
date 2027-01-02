@@ -61,7 +61,7 @@ export interface DiagnosisSheet {
   others: DiagnosisLine[]
   /** 대표님께 받을 자료(어디서 떼는지 · 어느 진단에) */
   requests: RequestItem[]
-  /** 저희가 직접 조회할 것 */
+  /** 우리가 직접 조회할 것 — 고객 종이에는 적지 않는다(창에만) */
   ours: string[]
   /** 다음 순서 */
   steps: string[]
@@ -204,7 +204,7 @@ export function buildDiagnosis(record: ClientOpsRecord, insights: readonly Insig
   const pickKeys = new Set(picks.map((p) => p.key))
   const others = insights
     // D-1111 꺼낼 근거가 없는 판정(음식점의 연구소)은 고객 종이에 '자료 필요' 로 적지 않는다
-    // '아직 받아 둔 공고가 없어요 · 크레탑을 올리면' 도 우리 화면 이야기다(크레탑은 아래 '저희가 직접 조회할 것' 에)
+    // '아직 받아 둔 공고가 없어요 · 크레탑을 올리면' 도 우리 화면 이야기다(크레탑은 창의 '내가 조회할 것' 에)
     .filter((i) => !pickKeys.has(i.key) && !i.quiet && !(i.tone === 'need' && (i.key === 'cretop' || (i.key === 'grants' && !i.missing.length))))
     .map(lineOf)
     .sort((a, b) => ORDER[a.tone] - ORDER[b.tone])

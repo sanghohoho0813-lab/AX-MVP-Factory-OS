@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Search } from 'lucide-react'
+import { showingHere } from '../../lib/showing'
 import { useBackToClose } from '../../lib/backToClose'
 import { lazyNow } from '../../lib/lazyNow'
 import { preloadLater } from '../../lib/preloadLater'
@@ -64,7 +65,8 @@ export function GlobalSearch({ compact = false }: { compact?: boolean } = {}) {
       if (cmdK || slash) {
         e.preventDefault()
         e.stopImmediatePropagation()
-        setOpen(true)
+        // 고객과 같이 보는 화면 위에 찾기(다른 고객 이름)가 열리지 않게
+        if (!showingHere()) setOpen(true)
       } else if (e.key === 'Escape' && openRef.current) {
         e.stopImmediatePropagation()
         close()

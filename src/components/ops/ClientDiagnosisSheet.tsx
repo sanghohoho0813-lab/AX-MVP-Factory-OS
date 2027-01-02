@@ -136,7 +136,7 @@ export function DiagnosisDocument({ d, sender, printing }: { d: DiagnosisSheet; 
         </>
       )}
 
-      {(d.requests.length > 0 || d.ours.length > 0) && (
+      {d.requests.length > 0 && (
         <>
           <H>보내 주실 자료</H>
           {d.requests.length > 0 && (
@@ -150,7 +150,6 @@ export function DiagnosisDocument({ d, sender, printing }: { d: DiagnosisSheet; 
               ))}
             </ul>
           )}
-          {d.ours.length > 0 && <p className="mt-1 text-[0.875rem] text-slate-600">저희가 직접 조회할 것: {d.ours.join(' · ')}</p>}
         </>
       )}
 
@@ -278,6 +277,12 @@ export function ClientDiagnosisSheet({
           {lastReply && (
             <p className="t-sub rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2 break-keep text-slate-700 [overflow-wrap:anywhere]" data-testid="diagnosis-last-reply">
               {lastReply} <span className="text-slate-500">· 종이에는 들어가지 않아요</span>
+            </p>
+          )}
+          {/* 우리가 조회할 것은 우리 일이다 — 고객 종이에는 적지 않고 여기에만 */}
+          {d.ours.length > 0 && (
+            <p className="t-sub break-keep text-slate-600" data-testid="diagnosis-ours">
+              내가 조회할 것: {d.ours.join(' · ')} <span className="text-slate-500">· 종이에는 들어가지 않아요</span>
             </p>
           )}
           <div className="rounded-(--radius-control) border border-slate-200 bg-white p-4">

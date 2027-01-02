@@ -2,9 +2,9 @@
  * D-1137 고른 종이를 차례로 넘겨 보는 화면 — 종이는 각 창의 인쇄 종이와 같은 부품 · 같은 글(여기서 새로 짓지 않는다).
  * 창에서 줄을 뺀 것 같은 그때그때의 손질은 들어가지 않는다 — 손질한 종이를 보여 드리려면 그 창의 [크게 보여 드리기] 로.
  */
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useCustomerAudience } from '../../config/customerAudience'
-import { useBrandProfile } from '../../services/brandProfile'
+import { loadBrand, useBrandProfile } from '../../services/brandProfile'
 import { buildDiagnosis } from '../../services/clientDiagnosis'
 import { buildInsights } from '../../services/clientInsights'
 import { pickVoices } from '../../services/clientReviews'
@@ -22,7 +22,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { useGrantNotices } from '../grants/useGrants'
 import { useCurrentUser, useOrgName, useSenderLine } from '../layout/useCurrentUser'
 import { OfferDocument } from '../sales/OfferSheet'
-import { ShowScreen, type ShowPage } from '../ui/ShowScreen'
+import { ShowScreen, ShowWait, type ShowPage } from '../ui/ShowScreen'
 import { svgSrc } from '../../lib/svgPng'
 import { useNotoSvg } from '../../lib/useNotoSvg'
 import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
@@ -31,7 +31,7 @@ import { ReportDocument } from './ClientReportSheet'
 import { YearPlanDocument } from './ClientYearPlanSheet'
 import { FinPaper } from './FinSheet'
 import { RenewPaper } from './RenewOfferSheet'
-import { useSubsidyBook } from './useSubsidyBook'
+import { useSubsidyBook, useSubsidyBooks } from './useSubsidyBook'
 import { GoalPaperView } from './YearGoalSheet'
 
 function IntroPage({ svg }: { svg: string }) {
@@ -63,8 +63,24 @@ export default function MeetDeck({
   const brand = useBrandProfile()
   const notices = useGrantNotices(workspaceId)
   const subsidy = useSubsidyBook(workspaceId, record.id)
+  // 내 소개의 결과 줄은 만든 창과 같은 자료로 센다 — 받은 고용지원금을 빼면 그 줄이 사라지거나 회사 수가 달라진다
+  const introIds = useMemo(() => (keys.includes('intro') && intro?.track.length ? records.map((r) => r.id) : []), [keys, intro, records])
+  const books = useSubsidyBooks(workspaceId, introIds)
+  const needBrand = (keys.includes('offer') || keys.includes('intro')) && !brand.loaded
+  const [brandFail, setBrandFail] = useState(false)
+  const [turn, setTurn] = useState(0)
+  useEffect(() => {
+    if (!needBrand) return
+    let live = true
+    setBrandFail(false)
+    // 앱이 켜질 때 한 번 못 읽었으면 여기서 다시 — 아니면 '여는 중' 에서 끝나지 않는다
+    loadBrand(workspaceId).catch(() => live && setBrandFail(true))
+    return () => {
+      live = false
+    }
+  }, [needBrand, workspaceId, turn])
   // 받은 고용지원금 · 내 정보를 다 읽기 전에 열면 보고서에서 그 줄이 빠진 채 보인다
-  const wait = (keys.includes('report') && subsidy.state === 'loading') || ((keys.includes('offer') || keys.includes('intro')) && !brand.loaded)
+  const wait = (keys.includes('report') && subsidy.state === 'loading') || (introIds.length > 0 && books.state === 'loading') || needBrand
   const pages = useMemo<ShowPage[]>(() => {
     const grants = featureUsable(ent, 'grants') ? notices : []
     const insights = keys.includes('diagnosis') || keys.includes('plan') ? buildInsights(record, today, grants, (k) => featureUsable(ent, k)) : []
@@ -75,9 +91,9 @@ export default function MeetDeck({
           intro,
           // 마주 앉은 분께 상담 신청 무늬는 필요 없다
           { name: introName(brand.profile.name, me), company: brand.profile.company.trim() || org, phone: brand.profile.phone, link: '' },
-          { track: pickTrack(trackItems(list, { keep: intro.track }), intro.track).map((x) => x.text), voices: pickVoices(list, intro.voices, record.id) },
+          { track: pickTrack(trackItems(list, { keep: intro.track, subsidy: books.books }), intro.track).map((x) => x.text), voices: pickVoices(list, intro.voices, record.id) },
         )
-        return { key, title: '내 소개', node: <IntroPage svg={introSvg(doc).svg} /> }
+        return { key, title: '내 소개', node: <IntroPage svg={introSvg(doc).svg} />, picture: true }
       }
       if (key === 'report') return { key, title: '성과 보고서', node: <ReportDocument r={meetReport(record, today, subsidy.book)} sender={sender} verdicts={false} /> }
       if (key === 'fin') {
@@ -112,12 +128,12 @@ export default function MeetDeck({
       return null
     }
     return keys.map(one).filter((p): p is ShowPage => !!p)
-  }, [keys, record, records, today, intro, brand.profile, me, org, customer, ent, notices, subsidy.book, sender])
+  }, [keys, record, records, today, intro, brand.profile, me, org, customer, ent, notices, subsidy.book, books.books, sender])
   // 고른 뒤 그 사이 지워져 보여 드릴 것이 없으면 빈 화면에 가두지 않는다
   const empty = !wait && !pages.length
   useEffect(() => {
     if (empty) onClose()
   }, [empty, onClose])
-  if (wait || empty) return <div role="status" className="t-body fixed inset-0 z-[80] flex items-center justify-center bg-white text-slate-600">여는 중…</div>
+  if (wait || empty) return <ShowWait failed={brandFail ? '내 정보를 읽지 못했어요 — 인터넷 연결을 확인해 주세요' : ''} onRetry={() => setTurn((n) => n + 1)} onClose={onClose} />
   return <ShowScreen company={record.companyName} pages={pages} onClose={onClose} />
 }

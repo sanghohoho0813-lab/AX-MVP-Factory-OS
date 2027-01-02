@@ -982,9 +982,9 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
               {/* D-121: 요약 한 장 — 누구 · 어디까지 · 점수 · 다음 약속 */}
               <section aria-label="고객 요약" data-testid="meeting-summary" className="flex flex-col gap-2.5 rounded-(--radius-panel) border border-slate-200 bg-white p-4 sm:p-5">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                  <Link to={`/ops/clients/${record.id}`} state={fromState(location)} className="t-card inline-flex items-center gap-1 font-bold text-slate-900 hover:text-brand-700 hover:underline">
-                    {record.companyName}
-                    <ChevronRight aria-hidden="true" className="size-4 text-slate-400" />
+                  <Link to={`/ops/clients/${record.id}`} state={fromState(location)} className="t-card inline-flex min-w-0 items-center gap-1 font-bold text-slate-900 [overflow-wrap:anywhere] hover:text-brand-700 hover:underline">
+                    <span className="min-w-0">{record.companyName}</span>
+                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
                   </Link>
                   <StageBadge stage={stage} label={salesStageLabelOf(record)} />
                   <span className="ml-auto"><CallButton phone={record.contactPhone.trim() || record.companyPhone.trim()} name={record.companyName} clientId={record.id} /></span>

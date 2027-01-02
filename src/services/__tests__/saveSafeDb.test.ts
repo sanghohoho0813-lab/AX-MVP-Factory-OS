@@ -21,6 +21,7 @@ import { errorText, OFFLINE_TEXT } from '../../lib/errorText'
 import { publishUpdate, requestDocument } from '../customerBridgeService'
 import { saveThreadPost } from '../marketing/threads'
 import { saveIdea } from '../marketing/radarStore'
+import { loadIntro, normalizeIntro, saveIntro } from '../introCard'
 import { alreadyIn, keptOnto, withoutFailed, type CommitTry } from '../commitUndo'
 import type { ClientNote, ClientOpsRecord, DocumentKey } from '../../types/clientOps'
 
@@ -138,6 +139,21 @@ const file = (fileName: string, storagePath: string) => ({ received: true, fileN
   check('M4 지운 뒤 같은 번호로 다시 만들면 새 내용만', JSON.stringify(tableOf('module_data').get('emp_co:c2')?.payload) === '{"fee":7}')
   const dotted = mergeRow({ memos: { a: 1 } }, { memos: { 'x.y[0]': '내 것' } }, { memos: { a: 1, 'x.y[0]': '그쪽' } })
   check('M5 이름에 점 · 괄호가 든 칸도 그 칸에', dotted.clash && (dotted.data.memos as Obj)['x.y[0]'] === '내 것' && Object.keys(dotted.data.memos as Obj).length === 1, dotted.data)
+}
+
+/* I — 내 소개(D-1135) : 적다 만 창을 닫았다 다시 열어도 다른 기기에서 고친 것을 덮지 않는다 */
+{
+  const first = normalizeIntro({ line: '서류부터 사후관리까지', does: ['정책자금'], who: '', career: [], track: [], voices: [], phone: true, link: true })!
+  await saveIntro(W, first)
+  const opened = await loadIntro(W)
+  await phone('module_data', `intro_${W}`, (p) => ({ ...p, does: ['정책자금', '고용지원금'], who: '제조업 대표님' }))
+  // 창을 닫았다 다시 연다 — 이때 새로 읽으면서 저장 길은 휴대폰 글을 '이미 본 것' 으로 안다
+  await loadIntro(W)
+  const res = await saveIntro(W, { ...opened!, line: '한 사람이 끝까지 챙깁니다' }, opened)
+  const there = tableOf('module_data').get(`intro_${W}`)?.payload as Obj
+  check('I1 내가 고친 줄 + 휴대폰에서 고친 칸이 모두 남는다', res.line === '한 사람이 끝까지 챙깁니다' && res.does.length === 2 && res.who === '제조업 대표님' && there.who === '제조업 대표님', there)
+  const again = await saveIntro(W, { ...res, career: ['은행 15년'] }, res)
+  check('I2 이어서 고쳐도 그대로', again.who === '제조업 대표님' && again.career.length === 1 && again.line === res.line, again)
 }
 
 /* C — 상품표 */

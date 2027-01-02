@@ -442,7 +442,7 @@ export const HESITATE: readonly TalkQA[] = [
 export function meetingScript(record: Pick<ClientOpsRecord, 'companyName'> & Partial<Pick<ClientOpsRecord, 'decided' | 'taxProfile' | 'docRequests' | 'documents' | 'customDocuments'>>, insights: readonly Insight[], news: readonly string[] = [], season: readonly string[] = [], fin: readonly string[] = [], staff: readonly string[] = [], agm: readonly string[] = [], keep: readonly string[] = []): MeetingScript {
   const company = record.companyName || '이 회사'
   const picks = topPicks(insights).map((p) => ({ p, card: talkCard(p) })).filter((x): x is { p: Insight; card: TalkCard } => !!x.card)
-  // 크레탑처럼 우리가 직접 조회하는 것은 대표님께 달라고 하지 않는다(진단서 '저희가 직접 조회할 것' 과 같은 표)
+  // 크레탑처럼 우리가 직접 조회하는 것은 대표님께 달라고 하지 않는다(진단서 창 '내가 조회할 것' 과 같은 표)
   const need = missingForPicks(insights, 5).filter((n) => requestItemFor(n, '') !== null).slice(0, 4)
   // D-1009 지난 상담에서 이미 들은 것 — 처음처럼 다시 묻지 않고 그다음을 여쭌다
   const heard = heardFollow(record)

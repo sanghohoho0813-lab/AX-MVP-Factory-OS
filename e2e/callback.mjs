@@ -314,16 +314,51 @@ for (const [path, name] of [['/ops/clients', '고객 관리'], ['/sales/board', 
   await p.context().close()
 }
 {
-  // 오늘 '보낼 안내' 판이 열린 채 — 판 위에서도 눌린다
+  // 오늘 '보낼 안내' 판이 열린 채 — 판의 단추를 가리지 않고 비켜 있다가, 판을 닫으면 묻는다
   const p = await open({ nextAction: '중간 점검 방문 · 오후 2시', nextActionDueDate: '2027-02-11' })
   await p.goto(`${BASE}/?notices=1`, { waitUntil: 'networkidle' })
   await p.getByTestId('notice-sheet').waitFor()
   await p.getByTestId('notice-sheet').locator('a[href="tel:01022223333"]').first().click()
   await away(p)
   await shot(p, '390-05-over-sheet')
+  check("F2 '보낼 안내' 판이 열려 있으면 그 위에 겹치지 않는다", (await bar(p).count()) === 0)
+  await p.keyboard.press('Escape')
+  await bar(p).waitFor({ timeout: 3000 }).catch(() => {})
+  check('F2b 판을 닫으면 묻는다', (await bar(p).count()) === 1)
   await p.getByTestId('call-back-done').click({ timeout: 3000 }).catch(() => {})
   await p.getByTestId('appt-sheet').waitFor({ timeout: 3000 }).catch(() => {})
-  check("F2 '보낼 안내' 판 위에서도 눌리고 결과 창이 위에", await p.getByTestId('appt-memo').click({ timeout: 2000 }).then(() => true, () => false))
+  check('F2c 결과 창이 열린다', await p.getByTestId('appt-memo').click({ timeout: 2000 }).then(() => true, () => false))
+  await p.context().close()
+}
+
+/* F3 — 적던 말 지키기(네 번째 독립 검토) */
+{
+  // 오전 급한 전화가 오늘 오후 3시로 잡아 둔 통화를 끝내지 않는다 · 적다 닫고 · 다시 걸고 · 다른 약속을 닫아도 적던 말은 남는다
+  const p = await open({ nextAction: '정기 통화 · 오후 3시', nextActionDueDate: '2027-02-10' })
+  await p.goto(`${BASE}/ops/clients/${ID}`, { waitUntil: 'networkidle' })
+  await phoneLink(p).click()
+  await away(p)
+  await p.getByTestId('call-back-done').click()
+  await p.getByTestId('appt-sheet').waitFor()
+  check('F3 오후 3시 통화는 그대로 두고 적는다', /오후 3시/.test(flat(await p.getByTestId('appt-sheet').innerText())) && (await p.getByTestId('appt-was-it').count()) === 1, flat(await p.getByTestId('appt-sheet').innerText()).slice(0, 300))
+  await p.getByTestId('appt-memo').fill('사무실을 옮길까 하신대요')
+  await p.keyboard.press('Escape')
+  await bar(p).waitFor({ timeout: 3000 }).catch(() => {})
+  check('F3b 적다 닫으면 이어서 적기', /적다 마셨어요/.test(flat(await bar(p).innerText())))
+  await phoneLink(p).click()
+  await away(p, 2)
+  await p.getByTestId('call-back-done').click()
+  check('F3c 다시 걸고 와도 적던 말이 그대로', (await p.getByTestId('appt-memo').inputValue()) === '사무실을 옮길까 하신대요', await p.getByTestId('appt-memo').inputValue())
+  await p.keyboard.press('Escape')
+  // 그 사이 오늘 통화 약속을 업체 화면에서 닫는다
+  await p.goto(`${BASE}/ops/clients/${ID}?appt=done`, { waitUntil: 'networkidle' })
+  await p.getByTestId('appt-memo').fill('정기 통화는 잘 마쳤어요')
+  await p.getByTestId('appt-save').click()
+  await p.waitForTimeout(600)
+  const later = p.getByTestId('met-letter')
+  if (await later.count()) await p.keyboard.press('Escape')
+  await bar(p).waitFor({ timeout: 4000 }).catch(() => {})
+  check('F3d 다른 약속을 정리해도 적던 말은 잊지 않는다', (await bar(p).count()) === 1 && /적다 마셨어요/.test(flat(await bar(p).innerText())))
   await p.context().close()
 }
 

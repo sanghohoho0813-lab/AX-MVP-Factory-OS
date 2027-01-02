@@ -109,6 +109,8 @@ export function NextStepEditor({
   onResult,
   onGo,
   onPrep,
+  onAskDays,
+  asked,
 }: {
   record: ClientOpsRecord
   today: string
@@ -123,6 +125,10 @@ export function NextStepEditor({
   onGo?: () => void
   /** D-1112 만나는 약속이 앞에 있으면 미팅 준비로(없으면 단추를 두지 않는다) */
   onPrep?: () => void
+  /** D-1138 만날 날 여쭙기 — 날이 안 정해졌을 때 · 여쭙고 기다리는 중일 때 */
+  onAskDays?: () => void
+  /** 여쭙고 답을 기다리는 중 — '1/5에 여쭸어요 · 2일째' */
+  asked?: string
 }) {
   const [open, setOpen] = useState(false)
   // D-651 '몇 시에' — 글 뒤의 ' · 오후 2시' 를 떼어 칸에 넣고, 저장할 때 다시 붙인다(저장 모양 그대로)
@@ -175,6 +181,11 @@ export function NextStepEditor({
           ) : (
             <span className="text-slate-500">아직 정하지 않았습니다</span>
           )}
+          {asked && (
+            <span className="t-sub block text-slate-600" data-testid="next-step-asked">
+              {asked}
+            </span>
+          )}
           {stale && (
             <span className="t-sub block text-danger-700" data-testid="next-step-stale">
               달력에는 {stale}로 남아 있을 수 있어요
@@ -194,6 +205,11 @@ export function NextStepEditor({
         {ahead && (
           <Button size="sm" variant="secondary" onClick={onGo} data-testid="next-step-go" data-guide="fn-go-out">
             {goKindOf(record.nextAction) === 'visit' ? '길찾기 · 달력' : '달력에 넣기'}
+          </Button>
+        )}
+        {onAskDays && (asked || !record.nextActionDueDate) && (
+          <Button size="sm" variant={asked ? 'primary' : 'secondary'} onClick={onAskDays} data-testid="next-step-ask" data-guide="fn-ask-slots">
+            {asked ? '고르신 날 적기' : '만날 날 여쭙기'}
           </Button>
         )}
         <Button size="sm" variant="secondary" onClick={start} data-testid="next-step-edit">

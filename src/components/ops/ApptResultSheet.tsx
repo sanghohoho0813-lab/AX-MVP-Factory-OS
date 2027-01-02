@@ -79,8 +79,8 @@ export function ApptResultSheet({
   const name = apptName(seen.text)
   // D-1136 약속에 없던 통화 — 적어 둔 앞날 약속은 그대로 두고, 사람이 바꾸겠다고 할 때만 바꾼다
   const loose = !!seen.call
-  /** 적어 둔 앞날의 정기 통화를 오늘 미리 한 것 — 사람이 켤 때만 그 약속을 한 것으로 비운다 */
-  const canBeIt = loose && record.nextActionDueDate > today && isPlainCall(record.nextAction, record)
+  /** 적어 둔 앞날(오늘 늦게)의 통화를 미리 한 것 — 사람이 켤 때만 그 약속을 한 것으로 비운다 */
+  const canBeIt = loose && record.nextActionDueDate >= today && isPlainCall(record.nextAction, record)
   // '다시 전화' 는 통화가 되면 끝나는 일이라 켜 두고, 정기 통화는 꺼 둔다(내일 것을 오늘 급한 통화로 지우지 않게)
   const retryCall = canBeIt && (isFirstCall(record.nextAction) || /^다시\s*(?:전화|통화|연락)/.test(splitNextTime(record.nextAction).base))
   const [wasIt, setWasIt] = useState(retryCall && initial !== 'missed')

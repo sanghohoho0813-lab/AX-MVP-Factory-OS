@@ -980,7 +980,7 @@ function Zt(e) {
 function Qt(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) return {};
 	let t = {};
-	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff|officer|keep|facts|late|met):[^\s]{1,120}$/.test(n) || typeof r != "string" || !Yt.test(r) || (t[n] = r);
+	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review|apply|fin|renew|hire|staff|officer|keep|facts|late|met|slots):[^\s]{1,120}$/.test(n) || typeof r != "string" || !Yt.test(r) || (t[n] = r);
 	return Object.keys(t).length ? { notices: t } : {};
 }
 //#endregion

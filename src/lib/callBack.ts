@@ -36,16 +36,21 @@ const read = (now: number): CallBack[] => {
 }
 const write = (v: CallBack[]): void => {
   try {
-    if (v.length) localStorage.setItem(KEY, JSON.stringify(v.slice(0, KEEP_N)))
+    // 적다 만 말이 있는 통화는 여러 곳에 더 걸어도 밀려나지 않는다
+    const kept = v.filter((x, i) => i < KEEP_N || x.held)
+    if (kept.length) localStorage.setItem(KEY, JSON.stringify(kept))
     else localStorage.removeItem(KEY)
   } catch {
     /* 저장 공간이 없으면 묻지 않는다 */
   }
 }
 
-/** [전화] 를 눌렀다 — 같은 업체에 다시 걸면 그 한 통만 */
+/** [전화] 를 눌렀다 — 같은 업체에 다시 걸면 그 한 통만(앞 통화에 적다 만 말이 있으면 이어서 묻는다) */
 export const noteCall = (clientId: string | undefined, now = Date.now()): void => {
-  if (clientId) write([{ id: clientId, at: now }, ...read(now).filter((x) => x.id !== clientId)])
+  if (!clientId) return
+  const all = read(now)
+  const held = all.some((x) => x.id === clientId && x.held)
+  write([{ id: clientId, at: now, ...(held ? { left: true as const, held: true as const } : {}) }, ...all.filter((x) => x.id !== clientId)])
 }
 /** 적었거나 · 안 걸었다 — 그 업체 것은 더 묻지 않는다 */
 export const dropCall = (clientId: string): void => {
@@ -69,7 +74,7 @@ export const markLeft = (now = Date.now()): void => {
 /** 지금 물어볼 통화 — 전화 앱에 다녀왔고 몇 초는 지났을 때만. 바로 돌아온 것은 잊는다(나중에 다른 앱에 다녀와도 묻지 않게) */
 export const callToAsk = (now = Date.now()): CallBack | null => {
   const all = read(now)
-  const short = all.filter((x) => x.left && now - x.at < AWAY_MS)
+  const short = all.filter((x) => x.left && !x.held && now - x.at < AWAY_MS)
   if (short.length) write(all.filter((x) => !short.includes(x)))
   return all.find((x) => x.left && !short.includes(x)) ?? null
 }

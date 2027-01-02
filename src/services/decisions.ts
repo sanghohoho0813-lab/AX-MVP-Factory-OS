@@ -20,6 +20,7 @@
  * 규칙 계산이다 — 외부 호출 · LLM 0. 저장은 업체 기록 payload 하나(DB 변경 없음).
  */
 
+import { slotText, slotsDue, slotsWaiting } from './askSlots'
 import { overPromised, toldWord } from './workPromise'
 import type { ClientOpsRecord, ShareholderRelation } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
@@ -724,6 +725,27 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     })
   }
 
+  // 5g-2) D-1138 만날 날을 여쭌 지 이틀 — 고르신 때를 누를 곳으로(다 지났으면 바로 · 세 번 여쭸으면 전화로)
+  const slots = slotsDue(record, today)
+  if (slots) {
+    const when = `${Number(slots.asked.last.slice(5, 7))}/${Number(slots.asked.last.slice(8))}`
+    push({
+      id: `ask:${slots.asked.id.split('@')[0]}`,
+      kind: 'next',
+      title: slots.left ? `만날 날 답이 왔나요? — ${when}에 여쭸어요` : `${when}에 여쭌 날이 모두 지났어요 — 다시 여쭐까요?`,
+      why: slots.call ? `${slots.asked.times}번 여쭸는데 답이 없어요 · 글보다 전화가 빨라요` : `여쭌 때 ${slots.asked.slots.map(slotText).join(' · ')}`,
+      yesLabel: slots.left ? '고르신 날 적기' : '다시 여쭙기',
+      noLabel: '아직 괜찮아요',
+      // 답은 창에서 적는다(yesPath)
+      effect: { type: 'next', text: record.nextAction, date: record.nextActionDueDate },
+      yesPath: `/ops/clients/${encodeURIComponent(record.id)}?slots=1`,
+      openPath: `/ops/clients/${encodeURIComponent(record.id)}?slots=1`,
+      openLabel: '여쭌 날 보기',
+      rank: 20,
+      noText: '그대로 두었어요',
+    })
+  }
+
   // 5h) D-1133 네 번 부탁해도 안 온 서류 — 같은 글을 또 보내는 대신 어떻게 할지
   for (const req of openRequests(record).filter((r) => isStuck(record, r)).slice(0, 2)) {
     const p = requestProgress(record, req, today)
@@ -789,7 +811,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
         rank: 28,
         doneText: `다음 약속을 ${md(date)}로 다시 잡았습니다`,
       })
-    } else if (!text && !record.nextActionDueDate && today >= askNextFrom(record) && !noNextQuiet(record.decided, today)) {
+    } else if (!text && !record.nextActionDueDate && today >= askNextFrom(record) && !noNextQuiet(record.decided, today) && !slotsWaiting(record, today)) {
       const suggest = nextSuggestions(record)[0] ?? '진행 상황 확인 통화'
       const what = contracted && suggest === '진행 상황 보고' ? '진행 상황 보고 통화' : suggest
       // 여러 곳에 [잡기] 를 이어 눌러도 통화가 한 날에 몰리지 않게 업체마다 이레 ~ 열하루 뒤로
@@ -803,7 +825,9 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
         yesLabel: '잡기',
         noLabel: '안 잡음',
         effect: { type: 'next', text: what, date },
-        openPath: `/ops/clients/${record.id}`,
+        // D-1138 날을 내가 정하기 전에 고객께 먼저 여쭐 수도 있다
+        openPath: `/ops/clients/${encodeURIComponent(record.id)}?slots=1`,
+        openLabel: '만날 날 여쭙기',
         rank: 50,
         doneText: `다음 약속을 잡았습니다 — ${md(date)}`,
       })

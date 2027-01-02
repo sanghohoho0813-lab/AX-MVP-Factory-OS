@@ -2,9 +2,10 @@
  * D-1048 새 버전이 올라왔는데 적던 글이 있을 때 — 저절로 새로 고치지 않고 한 줄로 알린다.
  * 단추 하나로 적던 글을 복사한 뒤 새로 고친다(붙여 넣기만 하면 되게). 평소에는 아무것도 그리지 않는다.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { copyText } from '../../lib/copyText'
+import { showingHere, watchShowing } from '../../lib/showing'
 import { NEW_VERSION_EVENT, typedTexts } from '../../lib/staleChunk'
 
 export function NewVersionBar() {
@@ -14,7 +15,9 @@ export function NewVersionBar() {
     window.addEventListener(NEW_VERSION_EVENT, show)
     return () => window.removeEventListener(NEW_VERSION_EVENT, show)
   }, [])
-  if (!on) return null
+  // 고객과 같이 보는 화면 위에는 뜨지 않는다 — 닫으면 그때 보인다
+  const showing = useSyncExternalStore(watchShowing, showingHere)
+  if (!on || showing) return null
   const renew = async () => {
     const text = typedTexts().join('\n\n')
     if (text && !(await copyText(text)) && !window.confirm('적던 글을 복사하지 못했어요. 그래도 새로 고칠까요?')) return

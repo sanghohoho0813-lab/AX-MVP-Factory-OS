@@ -28,7 +28,11 @@ export interface PaperChoice {
 export const reportHasBody = (r: ClientReport): boolean => r.money.length > 0 || r.done.length > 0 || r.goals.length > 0 || r.inProgress.length > 0
 
 export function meetReport(record: ClientOpsRecord, today: string, subsidy?: SubsidyBook): ClientReport {
-  return buildClientReport(record, today, reportPeriods(record, today).first, undefined, subsidy)
+  const first = buildClientReport(record, today, reportPeriods(record, today).first, undefined, subsidy)
+  if (reportHasBody(first)) return first
+  // 1 · 2월에는 지난해 보고서부터인데, 지난해에 한 일이 없으면 올해 것으로
+  const year = buildClientReport(record, today, 'year', undefined, subsidy)
+  return reportHasBody(year) ? year : first
 }
 
 /** 목표 종이에 쓸 해 — 올해 것이 없으면 다음 해 것(연말에 미리 정한 것) */
@@ -37,18 +41,29 @@ export function goalPaperYear(record: ClientOpsRecord, today: string): number {
   return [y, y + 1].find((n) => goalPaper(record, n).rows.length > 0) ?? 0
 }
 
-export function paperChoices(record: ClientOpsRecord, today: string, o: { /** 외부 구독 고객 계정 — 진단서 · 1년 일정표는 닫혀 있다 */ customer: boolean; /** 만들어 둔 내 소개가 있나 */ intro: boolean }): PaperChoice[] {
-  const signed = contractStageOf(record.status) === 'signed'
+export interface PaperOpts {
+  /** 외부 구독 고객 계정 — 진단서 · 1년 일정표는 닫혀 있다 */
+  customer: boolean
+  /** 만들어 둔 내 소개가 있나 */
+  intro: boolean
+  /** 받은 고용지원금 — 그것만 있는 고객도 성과 보고서가 있다 */
+  subsidy?: SubsidyBook
+}
+
+export function paperChoices(record: ClientOpsRecord, today: string, o: PaperOpts): PaperChoice[] {
+  const stage = contractStageOf(record.status)
+  const signed = stage === 'signed'
   const met = (record.sales?.meetings ?? []).length > 0
   const out: PaperChoice[] = []
-  if (!signed && o.intro) out.push({ key: 'intro', title: '내 소개', on: !met })
-  if (signed && reportHasBody(meetReport(record, today))) out.push({ key: 'report', title: '성과 보고서', on: true })
+  // 일을 마친 고객은 나를 이미 안다 — 소개는 계약 전에만
+  if (stage === 'pre' && o.intro) out.push({ key: 'intro', title: '내 소개', on: !met })
+  if (stage !== 'pre' && reportHasBody(meetReport(record, today, o.subsidy))) out.push({ key: 'report', title: '성과 보고서', on: true })
   const fin = buildFinSheet(record)
   if (fin) out.push({ key: 'fin', title: `${fin.years[fin.years.length - 1].year}년 결산 비교`, on: true })
   const goalsIn = goalPaperYear(record, today)
   if (goalsIn) out.push({ key: 'goals', title: `${goalsIn}년 함께 이룰 것`, on: true })
   if (!o.customer) {
-    out.push({ key: 'diagnosis', title: '맞춤 진단서', on: !signed })
+    out.push({ key: 'diagnosis', title: '맞춤 진단서', on: stage === 'pre' })
     out.push({ key: 'plan', title: '앞으로 1년 일정', on: signed })
   }
   const offer = savedOffer(record)

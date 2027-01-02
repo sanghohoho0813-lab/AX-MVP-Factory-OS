@@ -20,7 +20,8 @@ export function useEscToClose(active: boolean, onClose: () => void): void {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       if (stack[stack.length - 1] !== id) return
       e.preventDefault()
-      ref.current()
+      // 누르고 있는 동안 되풀이되는 것은 한 번으로 — 겹친 창이 줄줄이 · 두 번 눌러야 닫히는 화면이 그냥 닫혔다
+      if (!e.repeat) ref.current()
     }
     document.addEventListener('keydown', onKey)
     return () => {

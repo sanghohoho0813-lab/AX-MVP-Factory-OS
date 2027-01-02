@@ -978,7 +978,7 @@ try {
     await go('/me?intro=1')
     await T('intro-sheet').waitFor()
     await T('intro-does').fill('정책자금 신청 준비\n직원 뽑을 때 받는 지원금 확인')
-    await T('intro-make').click()
+    await T('intro-save').click()
     await T('intro-preview').waitFor()
     await shot('f3c-intro')
     const introSrc = decodeURIComponent((await T('intro-preview').getAttribute('src')) ?? '')

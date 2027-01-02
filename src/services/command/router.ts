@@ -266,6 +266,10 @@ const TASK_SAID = /보내|발행|제출|작성|받을\s*날|마감|입금|서류
 const REVIEW_GOT = /(?<!블로그\s?)(?<!체험단\s?)(?<!이용\s?)후기\s*(?:를|가|도)?\s*(?:받았|왔|들어왔|보내\s*(?:왔|줬|주셨|오셨)|남겨\s*(?:줬|주셨)|(?:기록|저장)\s*해|적어\s*(?:줘|둬|놔)|남겨\s*(?:줘|둬))/
 /** D-1107 '○○ 채용 계획 있어? · 정규직 전환 계획 뭐야 · ○○ 채용 계획' */
 const HIRE_PLAN_ASK = /(?:채용|정규직\s*전환|육아\s*휴직)\s*계획\s*(?:은|이|좀)?\s*(?:있어|있나|있었나|뭐야|뭐였지|언제야)?\s*\??$/
+/** D-1138 고객께 만날 날을 여쭙자는 말 — 끝이 '글 · 문자 · 여쭙기' 로만 끝나도 받는다 */
+const ASK_DAYS =
+  /^(?!.*(?:해야|봐야|하라고|보라고|까지|넣어|적어\s*(?:줘|놔|둬)|할\s*일)).*(?:(?:만날|뵐|볼|통화할|방문할|찾아갈|미팅할)\s*(?:날짜?|때|시간|일정)|언제\s*(?:만날|뵐|볼|통화할|방문할|찾아갈|미팅할|시간\s*(?:되|괜찮)|가능)\S*|(?:미팅|약속|방문|통화)\s*(?:날짜?|시간|일정|일시)|편하신?\s*(?:날|때|시간))\s*(?:을|를|은|는|이|가|좀)?\s*(?:여쭤|여쭙|여쭐|물어볼|물어보는|물어봐|물을|고르시)/
+const ASK_DAYS_TAIL = /(?:글|문자|문구|카톡|여쭙기)\s*\??$/
 const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean; /** 구독 고객 계정에서 대신 여는 곳 */ basic?: { path: (id: string) => string; label: string } }[] = [
   // D-1021 '○○ 12월 한 일 보낼 글 써 줘 · 한 일 알리기 열어 줘' — 고객에게 보낼 한 통(내가 보는 '한 일 정리해 줘' 는 예전대로 최근 기록 한 장)
   { re: new RegExp(`^(?!.*(?:오늘|어제|그저께|이번\\s*주|지난\\s*주|금주|주간)).*${DID}.{0,12}(?:알리|알려\\s*드|보내|보낼|보고|글|문구)`), path: newsPath, label: '이번 달 한 일 알리기' },
@@ -284,6 +288,8 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
   { re: /^(?!.*(?:해야|하라고|까지|넣어|적어\s*(?:줘|놔|둬)|할\s*일|가\s*결산)).*(?:(?:결산(?!\s*월)|재무\s*제표)(?:서)?.{0,14}(?:비교|견주|견줘|대조|나란히|달라)|(?:비교|견줘).{0,8}(?:결산(?!\s*월)|재무\s*제표))/, path: (id) => `/ops/clients/${id}?fin=1`, label: '지난해와 결산 비교' },
   // D-1123 모르는 회사 정보 여쭙기(?facts=1) — '회사 정보 알려 줘'(내가 보는 것)가 아니라 고객께 여쭐 글
   { re: /^(?!.*(?:해야|하라고|까지|적어\s*(?:줘|놔|둬)|할\s*일)).*(?:(?:회사|업체|기본)\s*정보|빈\s*칸|모르는\s*(?:것|거|정보))\s*(?:은|는|을|를|좀)?\s*(?:여쭤|여쭙|여쭐|물어볼|물어보는|물어봐|물을|답장)/, path: (id) => `/ops/clients/${id}?facts=1`, label: '회사 정보 여쭙기' },
+  // D-1138 만날 날 여쭙기(?slots=1) — 고객께 여쭙자는 말만('언제 만나 · 미팅 언제야' 는 일정 · '여쭤봐야 돼 · 여쭤보라고 알려 줘' 는 할 일)
+  { re: ASK_DAYS, path: (id) => `/ops/clients/${id}?slots=1`, label: '만날 날 여쭙기' },
   // D-1105 재계약 제안서(?renew=1) — '재계약 언제야 · 재계약했어' 는 아니다(제안서 · 금액을 만들자는 말만)
   { re: /^(?!.*(?:해야|하라고|까지|넣어|적어\s*(?:줘|놔|둬)|할\s*일)).*재계약\s*(?:을|용|할)?\s*(?:제안서|제안\s*(?:글|문구|해\s*(?:줘|볼래)|만들|준비)|견적)/, path: (id) => `/ops/clients/${id}?renew=1`, label: '재계약 제안서' },
   // D-1107 채용 계획(?hire=1) — 적어 둔 계획을 열자는 말만('채용 계획 있대' 는 들은 말 · '청년 뽑으면 얼마' 는 설계서)
@@ -897,7 +903,7 @@ function planNamedAll(raw: string, ctx: PlanContext): CommandPlan | null {
   const wantsOpen = OPEN.test(text) && text.length <= 50
   // 1⁗ 업체 화면의 깊은 길(D-774) — 말하기 대본 · 진단서 · 보고 만들기 · 사례로 글 쓰기(할 일 · 메모 · 문구가 아닌 말만 여기까지 온다)
   // D-945 '○○ 말하기 대본 · ○○ 진단서'(업체 이름 + 그 이름뿐 — 말끝 없이)도 그 화면
-  if (clientId && text.length <= 50 && (DEEP_DO.test(text) || (REVIEW_GOT.test(text) && !negated(text)) || HIRE_PLAN_ASK.test(text) || /^\S+(?:\s+\S+)?\s+(?:말하기\s*대본|미팅\s*대본|상담\s*대본|맞춤\s*진단서|진단서)\s*\??$/.test(text))) {
+  if (clientId && text.length <= 50 && (DEEP_DO.test(text) || (REVIEW_GOT.test(text) && !negated(text)) || HIRE_PLAN_ASK.test(text) || (ASK_DAYS_TAIL.test(text) && ASK_DAYS.test(text)) || /^\S+(?:\s+\S+)?\s+(?:말하기\s*대본|미팅\s*대본|상담\s*대본|맞춤\s*진단서|진단서)\s*\??$/.test(text))) {
     const found = CLIENT_DEEP.find((d) => d.re.test(text))
     const deep = found && ctx.basic && found.basic ? { ...found.basic, pro: undefined } : found
     if (deep) {

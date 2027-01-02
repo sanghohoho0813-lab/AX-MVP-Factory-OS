@@ -246,6 +246,8 @@ const ClientAiWork = lazy(() => import('../components/assistant/ClientAiWork').t
 import { ClientSalesCard } from '../components/sales/ClientSalesCard'
 import type { BillKind } from '../services/billPaper'
 import { useAskFacts } from '../components/ops/useAskFacts'
+import { useAskSlots } from '../components/ops/useAskSlots'
+import { slotsAskedLine } from '../services/askSlots'
 import { blankFactCount } from '../services/blankFacts'
 import { useOfferSheet } from '../components/sales/useOfferSheet'
 import { ClientMenuSheet } from '../components/ops/ClientMenuSheet'
@@ -821,6 +823,23 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [factsParam, recordName])
+  // D-1138 만날 날 여쭙기 — '다음 약속' 칸 · 확인할 것 · 주간 돌아보기 · 말로(?slots=1)가 같은 창
+  const askSlots = useAskSlots({ workspaceId, userId, today, onSaved: adoptSaved })
+  const slotsParam = searchParams.get('slots') === '1'
+  useEffect(() => {
+    if (!slotsParam || !recordName) return
+    const now = latestRef.current ?? record
+    if (now && askSlots.enabled) askSlots.open(now)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('slots')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [slotsParam, recordName])
   const keepParam = searchParams.get('keep') === '1'
   useEffect(() => {
     if (!keepParam || !recordName) return
@@ -1974,6 +1993,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 return ok
               }}
               onGo={() => openGo(record.id)}
+              onAskDays={askSlots.enabled && !record.archivedAt && record.sales?.stage !== 'lost' ? () => askSlots.open(record) : undefined}
+              asked={askSlots.enabled ? slotsAskedLine(record, today) : ''}
               // D-1112 계약한 고객도 — 만나기 전에 여쭐 것 · 그동안 한 일(계약 전 업체는 맨 위 [미팅 준비])
               onPrep={contractStageOf(record.status) === 'signed' ? () => navigate(`/sales/meeting?client=${encodeURIComponent(record.id)}`, { state: fromState(location) }) : undefined}
             />
@@ -3281,6 +3302,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       {answers.sheet}
       {offerSheet.sheet}
       {askFacts.sheet}
+      {askSlots.sheet}
       {billOpen && (
         <Suspense fallback={null}>
           <BillSheet record={record} today={today} workspaceId={workspaceId} userId={userId} kind={billOpen.kind} onSaved={adoptSaved} onClose={() => setBillOpen(null)} />

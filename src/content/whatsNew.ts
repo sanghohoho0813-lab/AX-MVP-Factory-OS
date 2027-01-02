@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'ask-slots',
+    date: '2027-01-02',
+    title: '만날 날을 한 통으로 여쭤요',
+    how: '업체 화면의 「다음 약속」 에서 [만날 날 여쭙기] 를 누르면 내 일정에서 비어 있는 때 세 가지를 골라 글로 만들어 줘요. 고객이 고른 번호를 누르면 그날이 다음 약속이 돼요.',
+    path: '/ops/clients',
+    cta: '고객 관리 열기',
+  },
+  {
     id: 'show-paper',
     date: '2027-01-02',
     title: '만난 자리에서 종이만 크게 보여 드려요',
@@ -98,14 +106,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '업체 화면의 [더보기] 에서 [물으시면 하던 답] 을 누르세요. 비용 · 기간처럼 자주 물으시는 것의 답을 한 번 적어 두면, 다음 고객에게는 이름만 바뀐 글이 바로 나와요.',
     path: '/?answers=1',
     cta: '하던 답 열기',
-  },
-  {
-    id: 'work-span',
-    date: '2027-01-02',
-    title: '‘얼마나 걸려요?’ 에 내 기록으로 답해요',
-    how: '계약할 때 [언제쯤 끝날까요] 를 누르면 같은 일을 앞서 며칠 만에 끝냈는지 보여요. 적어 두면 그 일의 목표일이 되고, 계약 첫 안내에도 들어가요. 나중에 목표일을 늦추면 고객에게 먼저 알릴 글이 오늘 ‘보낼 안내’ 에 떠요.',
-    path: '/ops/clients',
-    cta: '업체 열기',
   },
 ]
 

@@ -16,6 +16,13 @@ interface OpenLayer {
 
 /** 열린 창 — 나중에 열린 것이 끝 */
 const layers: OpenLayer[] = []
+/** 창이 열리거나 닫힐 때 들을 곳 — 창 위에 겹치면 안 되는 줄(전화하고 돌아온 뒤 묻는 줄)이 비켜 있게 */
+const watchers = new Set<() => void>()
+const told = (): void => watchers.forEach((f) => f())
+export const watchLayers = (f: () => void): (() => void) => {
+  watchers.add(f)
+  return () => void watchers.delete(f)
+}
 
 export function useBackToClose(open: boolean, onClose: () => void): void {
   const closeRef = useRef(onClose)
@@ -26,9 +33,11 @@ export function useBackToClose(open: boolean, onClose: () => void): void {
     if (!open) return
     const layer: OpenLayer = { close: () => closeRef.current() }
     layers.push(layer)
+    told()
     return () => {
       const i = layers.indexOf(layer)
       if (i >= 0) layers.splice(i, 1)
+      told()
     }
   }, [open])
 }
@@ -44,9 +53,11 @@ export interface BackLayerHandle {
   push(close) {
     const layer: OpenLayer = { close }
     layers.push(layer)
+    told()
     return () => {
       const i = layers.indexOf(layer)
       if (i >= 0) layers.splice(i, 1)
+      told()
     }
   },
 }

@@ -41,38 +41,76 @@ export const docSay = (label: string): string => (sayName(label) || label).repla
 const TIME = /(?:오전|오후|아침|저녁|낮|밤)\s*\d{1,2}\s*시(?:\s*(?:반|\d{1,2}\s*분))?|\d{1,2}\s*[:시]\s*(?:\d{1,2}\s*분?|반)?|시간\s*(?:확인\s*중|미정|조율\s*중)|(?:오전|오후|저녁|아침)(?:에)?/g
 /** 만나는 꼴 · 자리 — 고객 글의 '다음에 뵐 날' 에 그대로 적어도 되는 말 */
 const PLAIN =
-  /\d+\s*차|1\s*:\s*1|일대일|첫|최초|초도|초기|신규|두\s*번째|세\s*번째|마지막|최종|(?:\d{1,2}월|\d분기|월간|월례|분기|반기|상반기|하반기|연간|연말|연초|신년|새해|명절|정기)|본사|제?\s*\d?\s*공장|신축|사무실|사업장|현장|매장|회사|온라인|화상|비대면|줌|zoom|구글\s*미트|영상|대면|내방|재방문|대표(?:이사)?(?:님|자님)?(?:이|께서)?|사장님(?:이|께서)?|조찬|오찬|점심|차담|커피|카페|스타벅스|식사|티타임|잠깐|중간|점검|착수|시작|킥오프|결과|완료|진행|상황|보고(?:서|회)?|설명|견적서?|재계약|계약서?|체결|서명|날인|협의|서류|자료|전달|수령|검토|확인|보완|공유|신청|진단|협약|발표|미팅|방문|상담|면담|만남|마무리|찾아\s*뵙기|뵙기|(?:저희|우리)(?=\s*(?:사무실|회사))|예정|약속|일정|하기|관련|논의|및|겸|(?:에서|에|의|과|와|으?로)(?=\s|$)/gi
+  /\d+\s*차|1\s*:\s*1|일대일|첫|최초|초도|초기|신규|두\s*번째|세\s*번째|마지막|최종|(?:\d{1,2}월|\d분기|월간|월례|분기|반기|상반기|하반기|연간|연말|연초|신년|새해|명절|정기)|본사|제?\s*\d?\s*공장|신축|사무실|사업장|현장|매장|회사|온라인|화상|비대면|줌|zoom|구글\s*미트|영상|대면|내방|재방문|대표(?:이사)?(?:님|자님)?(?:이|께서)?|사장님(?:이|께서)?|조찬|오찬|점심|차담|커피|카페|스타벅스|식사|티타임|잠깐|중간|점검|착수|시작|킥오프|결과|완료|진행|상황|보고(?:서|회)?|설명|안내|맞춤|예약|받으러|견적서?|재계약|계약서?|체결|서명|날인|(?:재)?협의|서류|자료|전달|수령|검토|확인|보완|공유|신청|진단|협약|발표|미팅|방문|상담|면담|만남|마무리|찾아\s*뵙기|뵙기|(?:저희|우리)(?=\s*(?:사무실|회사))|예정|약속|일정|하기|관련|논의|및|겸|(?:에서|에|의|과|와|으?로)(?=\s|$)/gi
 /** 고객과의 자리를 이르는 말 — 글에는 적지 않는다(우리끼리 부르는 말) */
-const OURS = /제안서?|PT|프레젠테이션|추가|클로징|후속|사후\s*관리|안부|감사\s*인사|인사(?!과)차?|성과|계획|목표|갱신|도입|변경|정비|기업|경영|업무|실무|무료|유료|결산|가결산|재무제표|현황/gi
+const OURS = /제안서?|자문|PT|프레젠테이션|추가|클로징|후속|사후\s*관리|안부|감사\s*인사|인사(?!과)차?|성과|계획|목표|갱신|도입|변경|정비|기업|경영|업무|실무|무료|유료|결산|가결산|재무제표|현황/gi
 /** 일의 이름 — 글에는 '미팅 · 방문' 까지만 적는다(승계 · 가지급금 · 대출 같은 말이 남의 눈에 띄지 않게) */
 const WORKS =
   /(?:정책|운전|시설)?\s*자금(?:\s*조달)?|고용\s*지원금|지원금|청년\s*도약|육아\s*휴직|지원\s*사업(?!장)|사업\s*계획서|사업(?!장)|공고|과제|R\s*&\s*D|세무|노무|재무(?!제표)|세금|법인세|부가세|종소세|종합\s*소득세|경정\s*청구|대출|직원\s*채용|채용|급여|퇴직금|배당|주식\s*이동|가업\s*승계|승계|가지급금|보험|4대\s*보험|취업\s*규칙|근로\s*계약서?|절세|벤처(?:\s*(?:기업\s*)?(?:인증|확인))?|인증|ISO|(?:기업\s*부설\s*)?연구소|설립|특허|출원|직무\s*발명|이노비즈|메인비즈|정관|주주\s*(?:명부|총회)|법인\s*(?:전환|설립)|창업\s*감면|세액\s*공제|컨설팅|스마트\s*공장|홈페이지|마케팅|브랜딩|AX|AI/gi
 /** 통화로 쓰는 말 — '견적서 통화 · 서류 전화 · 계약 전화' 는 내 할 일일 수 있어 뺀다 */
-const KNOWN_CALL = /\d+\s*차|첫|대표(?:이사)?(?:님|자님)?|사장님|상담|면담|미팅|정기|월간|점검|안부|인사(?!과)|예정|약속|하기|(?:정책\s*자금|고용\s*지원금|지원금|벤처\s*인증|연구소|특허|세무|노무)(?=\s*(?:전화|통화)?\s*상담)|(?:으?로)(?=\s|$)/g
+const KNOWN_CALL = /\d+\s*차|첫|대표(?:이사)?(?:님|자님)?|사장님|상담|면담|미팅|정기|월간|점검|안부|인사(?!과)|예정|약속|하기|(?:정책\s*자금|고용\s*지원금|지원금|벤처\s*인증|연구소)(?=\s*(?:전화|통화)?\s*상담)|(?:으?로)(?=\s|$)/g
 const rest = (name: string, drop: RegExp, known: readonly RegExp[] = [WORKS, OURS, PLAIN]): string => known.reduce((t, re) => t.replace(re, ' '), name.replace(/\([^)]*\)/g, ' ').replace(TIME, ' ').replace(drop, ' ')).replace(/[\s·,/()~\-–—]+/g, '')
 type Who = Pick<ClientOpsRecord, 'companyName' | 'representativeName'> & Partial<Pick<ClientOpsRecord, 'businessAddress'>>
-/** 상호 앞 두 글자가 이런 말이면 그 회사를 줄여 부른 것이 아닐 수 있다(신한테크 '신한 방문' · 우리산업 '우리 회의') */
-const COMMON2 =
-  /^(?:신한|하나|우리|국민|기업|농협|수협|산업|신용|기술|보증|직원|가족|거래|협력|고객|대표|사장|회사|공장|사업|세무|노무|법무|특허|회계|은행|보험|금융|투자|관리|경영|교육|학교|병원|정부|국제|대한|한국|중앙|현대|삼성|미래|서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주|동양|동아|동부|서부|남부|북부|제일|신규|본사|전국|종합)$/
+/** 상호 앞부분이 이런 말이면 그 회사를 줄여 부른 것이 아닐 수 있다(신한테크 '신한 방문' · 우리산업 '우리 회의' · 온라인마켓 '온라인 회의') — 그런 회사는 이름 전체 · 대표님 · 차수가 있어야 한다 */
+const COMMON2 = new RegExp(
+  `^(?:${[
+    '신한 하나 우리 국민 기업 농협 수협 산업 신용 기술 보증 직원 가족 거래 협력 고객 대표 사장 회사 공장 사업 세무 노무 법무 특허 회계 은행 보험 금융 투자 관리 경영 교육 학교 병원 정부 국제 대한 한국 중앙 현대 삼성 미래 동양 동아 동부 서부 남부 북부 제일 신규 본사 전국 종합',
+    '월간 주간 연간 정기 온라 영상 화상 아침 점심 저녁 오전 오후 물류 광고 부동 디자 인쇄 포장 건설 건축 설비 유통 식품 개발 소프 컴퓨 청년 경리 노동 변호 인사 총무 생산 영업 품질 연구 실험 환경 에너 전기 전자 기계 금속 화학 섬유 의류 가구 농업 수산 축산 무역 수출 수입 운송 택배 창고 시설 안전 위생 청소 경비 여행 관광 숙박 호텔 음식 카페 커피 식당 외식 급식 마트 매장 상가 시장 쇼핑 홍보 마케 브랜 콘텐 방송 출판 사진 음악 미술 체육 운동 건강 의료 약국 치과 한의 요양 복지 보육 어린 학원 과외 취업 창업 벤처 혁신 스마 디지 데이 인공 로봇 자동 모바 게임 문화 예술 공예 플라 반도 배터 친환 태양 조선 항공 철강 목재 석재 유리 고무 종이 팀장 팀원 외주 하청 원청 공공 민간 지역 마을 협동 조합 협회 재단 센터 평생 국내 해외 글로 세계 아시 유럽 미국 중국 일본',
+    '서울 부산 대구 인천 광주 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주 강남 강동 강북 강서 송파 서초 마포 용산 종로 성동 성북 광진 동작 영등 구로 금천 관악 양천 수원 성남 용인 고양 부천 안산 안양 평택 화성 김포 파주 시흥 군포 의왕 하남 이천 안성 오산 포천 양주 여주 청주 충주 제천 천안 아산 서산 당진 전주 익산 군산 목포 여수 순천 광양 포항 구미 경주 김천 안동 김해 창원 진주 양산 거제 통영 원주 춘천 강릉 속초 분당 일산 판교 송도 동탄 광교',
+  ]
+    .join(' ')
+    .split(' ')
+    .join('|')})$`,
+)
 /** 회사 · 대표님 이름('박 대표님' 도) · 그 회사 주소의 지명은 적혀 있어도 그 고객이다. names: 지명은 빼고 이름만 */
 const own = (record: Who, names_ = false): RegExp => {
   const company = (record.companyName ?? '').replace(/주식\s*회사|유한\s*회사|\((?:주|유)\)|㈜/g, '').trim()
   const rep = (record.representativeName ?? '').trim()
   // '(주)한빛정밀' 을 '한빛' 이라고만 적는다 — 앞 두 글자까지
-  const names = [company, ...(company.length > 3 && /^[가-힣]+$/.test(company) ? [company.slice(0, 3), company.slice(0, 2)].filter((x) => !COMMON2.test(x)) : []), rep].filter((x) => x.length >= 2)
-  const places = names_ ? [] : (record.businessAddress ?? '').split(/[\s,()]+/).flatMap((w) => [w, w.replace(/(?:특별시|광역시|특별자치[시도]|시|군|구|도|읍|면|동)$/, '')]).filter((w) => /^[가-힣]{2,}$/.test(w))
+  const names = [company, ...(company.length > 3 && /^[가-힣]+$/.test(company) ? [company.slice(0, 3), company.slice(0, 2)].filter((x) => !COMMON2.test(x.slice(0, 2))) : []), rep].filter((x) => x.length >= 2)
+  // '평택 사업장 · 평택점' 은 그 회사 자리지만 '평택시 미팅 · 경기도 협의' 는 시청 · 도청과의 자리다
+  const places = names_
+    ? []
+    : (record.businessAddress ?? '').split(/[\s,()]+/).flatMap((w) => {
+        const stem = w.replace(/(?:특별시|광역시|특별자치[시도]|시|군|구|도|읍|면|동)$/, '')
+        return /(?:시|군|구|도)$/.test(w) ? [stem] : [w, stem]
+      }).filter((w) => /^[가-힣]{2,}$/.test(w))
   const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const words = [...[...new Set([...names, ...places])].sort((a, b) => b.length - a.length).map(esc), ...(rep.length >= 2 && /^[가-힣]/.test(rep) ? [`${rep[0]}\\s*(?=대표)`] : [])]
+  const spot = (w: string): string => `${esc(w)}(?:(?:시|군|구)(?=\\s*(?:본사|공장|사업장|사무실|매장|현장))|점(?=\\s))?`
+  const words = [...[...new Set([...names, ...places])].sort((a, b) => b.length - a.length).map((w) => (names.includes(w) ? esc(w) : spot(w))), ...(rep.length >= 2 && /^[가-힣]/.test(rep) ? [`${rep[0]}\\s*(?=대표)`] : [])]
   return words.length ? new RegExp(words.join('|'), 'g') : /$^/g
 }
+/** '대표님 · 사장님' 앞에 와도 이 고객인 말 — 그 밖의 말이 붙으면('신규 대표님 · 홈페이지 대표님 · 카페 사장님 · 김 대표님') 다른 분이다 */
+const BEFORE_WHO = /\d+\s*차|첫|정기|월간|월례|분기|반기|상반기|하반기|연간|연말|연초|신년|새해|명절|\d{1,2}월|마지막|최종|우리|재방문|방문|미팅|상담|면담|점심|오찬|조찬|식사|차담|안부|인사(?!과)차?|\S+에서|(?:에|및|겸)(?=\s|$)/g
+const THEM = /대표(?:이사)?(?:님|자님)|사장님/g
+const noParen = (name: string): string => name.replace(/\([^)]*\)/g, ' ')
+const headOk = (head: string, r: Who): boolean => `${head.replace(TIME, ' ')}대표`.replace(own(r), ' ').replace(/대표$/, ' ').replace(BEFORE_WHO, ' ').replace(/[\s·,/~\-–—]+/g, '') === ''
+/** 이름에 적힌 대표님 · 사장님이 모두 이 고객인가(한 번도 없으면 그렇다) */
+const sameThem = (name: string, r: Who): boolean => [...noParen(name).matchAll(THEM)].every((m) => headOk(noParen(name).slice(0, m.index), r))
+/**
+ * 괄호 메모에 다른 분이 적혀 있나 — '상담(신한 지점장) · 방문 (다른 고객)'.
+ * 대표님 · 회사 이름 · 차수가 있는 이름이면 사람 · 곳을 이르는 말만 막고('2차 미팅 (예산 없음)'), 그냥 '미팅 (…)' 이면 아는 말로만 된 것만 받는다. 같이 오신 분('세무사 동석')은 괜찮다.
+ */
+const PAREN_OTHER = /사장|점장|부장|과장|차장|팀장|실장|소장|국장|이사|담당|대리|주임|설계사|컨설턴트|임대|건물주|업체|제작|납품|거래처|고객|회사|상사|은행|세무|노무|법무|변리|회계|기관|공단|재단|센터|협회|시청|구청|소개|지인|친구|다른|타사|원청|하청|외주|협력/
+/** 사람 · 곳이 아니라 내 메모로 읽히는 끝말('잔소리 심함 · 예산 없음 · 2층') */
+const PAREN_MEMO = /(?:[함음됨임]|예정|필요|부족|준비|요망|가능|주의|금지|까지|부터|받기|하기|것|\d\s*[층호])$/
+const parenOther = (name: string, r: Who): boolean =>
+  [...name.matchAll(/\(([^)]*)\)/g)].some((m) => {
+    const t = m[1].trim()
+    if (!t || /(?:동석|동행|참석|같이|함께)$/.test(t)) return false
+    if (rest(t.replace(/[()]/g, ' '), own(r)) === '' && !/대표|사장/.test(t)) return false
+    return sayWho(noParen(name), r) || PAREN_MEMO.test(t) ? PAREN_OTHER.test(t.replace(own(r), ' ').replace(/^\s*(?:우리\s*)?(?:대표(?:이사)?님|사장님)/, ' ')) : !(/^(?:대표(?:이사)?님|사장님)?$/.test(t.replace(own(r), '').trim()))
+  })
 /** 대표님과 같이 간 자리('대표님 모시고 신보 방문') — 우리 대표님인지 모르는 말('다른 대표님 · 소개받은 대표님')이 앞에 있으면 아니다 */
 const AGENCY = /신보|기보|신용\s*보증\s*(?:기금|재단)|기술\s*보증\s*기금|보증\s*재단|중진공|소진공|공단|진흥원|은행|세무서|구청|시청|군청|도청|노동부|고용\s*센터|기관/g
 const withRep = (name: string, r: Who): boolean => {
   const m = /^(?:우리\s*)?(.{0,12}?)대표(?:님|자님)(?:(?:과|와|이랑|을|를)|\s*모시고)?\s*(?:함께|같이|모시고)?\s+(.+)$/.exec(name.trim())
-  return !!m && rest(m[1], own(r)) === '' && rest(m[2].replace(AGENCY, ' '), own(r)) === ''
+  return !!m && headOk(m[1], r) && rest(m[2].replace(AGENCY, ' '), own(r)) === ''
 }
-/** 이 고객과의 자리라고 적혀 있다 — 대표님 · 회사 이름 · 차수 */
-const sayWho = (name: string, r: Who): boolean => /대표(?:이사)?(?:님|자님)|사장님|\d\s*차/.test(name) || own(r, true).test(name)
+/** 이 고객의 이름이 적혀 있다 — 대표님 · 회사 이름 */
+const named = (name: string, r: Who): boolean => (/대표(?:이사)?(?:님|자님)|사장님/.test(noParen(name)) && sameThem(name, r)) || own(r, true).test(noParen(name))
+/** 이 고객과의 자리라고 적혀 있다 — 이름 · 차수 */
+const sayWho = (name: string, r: Who): boolean => named(name, r) || /\d\s*차/.test(name)
 /** 자리를 이르는 말 앞에 와도 그 고객의 자리인 것('정기 회사 방문 · 대표님 사무실 · 제2 공장') — 그 밖의 말이 붙으면('세무 사무실 · 홈페이지 회사 · 신규 기업') 다른 곳이다 */
 const BEFORE_PLACE = /^$|(?:대표(?:이사)?(?:님|자님)(?:이|께서)?|사장님|저희|우리|본사|신축|제?\s*\d+|\d\s*차|첫|정기|월간|월례|분기|반기|상반기|하반기|연간|연말|연초|신년|새해|명절|\d{1,2}월|마지막|최종|마무리|재방문|방문|미팅|상담|점심|오찬|조찬|식사|차담|안부|인사차?|[·,/]|에서|에|및|겸)$/
 const PLACE = /회사|사무실|사업장|공장|매장|현장|기업(?!\s*(?:인증|확인|부설))/g
@@ -81,7 +119,7 @@ const otherPlace = (name: string, r: Who): boolean => {
   return [...t.matchAll(PLACE)].some((m) => {
     const head = t.slice(0, m.index).trim()
     if (m[0] === '기업' && /신축$|\d$/.test(head)) return true
-    return !(BEFORE_PLACE.test(head) || BEFORE_PLACE.test(head.replace(own(r, true), ' ').trim()) || (m[0] !== '기업' && BEFORE_PLACE.test(head.replace(own(r), ' ').trim())))
+    return !(BEFORE_PLACE.test(head) || BEFORE_PLACE.test(head.replace(own(r, true), ' ').trim()) || (m[0] !== '기업' && BEFORE_PLACE.test(head.replace(own(r), ' ').trim().replace(/^[시군구]$/, ''))))
   })
 }
 /**
@@ -90,7 +128,7 @@ const otherPlace = (name: string, r: Who): boolean => {
  */
 const UNSURE: readonly RegExp[] = [
   /회의/,
-  /(?:채용|급여|육아\s*휴직|퇴직금|근로\s*계약|취업\s*규칙).*(?:면담|미팅|설명|만남|방문)/,
+  /(?:채용|급여|육아\s*휴직|퇴직금|근로\s*계약|취업\s*규칙|청년).*(?:면담|미팅|만남|방문)/,
   /(?:세무|노무|재무|회계|특허|출원|보험|스마트\s*공장|홈페이지|마케팅|브랜딩|AX|AI|ISO)\s*(?:관련|업무|도입|점검|검토|진행|협의|논의|결과|보고)?\s*(?:미팅|방문|면담|만남|협의|점검)/i,
   /(?:과제|공고|사업|R\s*&\s*D|협약).*(?:발표|PT|프레젠테이션|평가)/i,
   /주주\s*총회\s*(?:방문|참석|미팅)/,
@@ -100,9 +138,13 @@ const plainMeet = (name: string, r: Who): boolean =>
   isMeetingAppt(name) &&
   !isCallAppt(name) &&
   !otherPlace(name, r) &&
-  (withRep(name, r) || (metThem(name) && !/업무\s*협약/.test(name) && (sayWho(name, r) || !UNSURE.some((re) => re.test(name))) && rest(name.replace(/회의/g, ' '), own(r)) === ''))
-/** '다음에 뵐 날' 로 적어도 되나 — 이 고객과 뵙는 날인 것이 또렷할 때만(일 이름만 적힌 '벤처인증 미팅' 은 다른 곳과의 약속일 수 있다) */
-const sureNext = (name: string, r: Who): boolean => plainMeet(name, r) && (sayWho(name, r) || /상담/.test(name) || rest(name, own(r), [OURS, PLAIN]) === '')
+  sameThem(name, r) &&
+  !parenOther(name, r) &&
+  // 차수만으로는 모른다('1차 채용 면담 · 2차 홈페이지 미팅') — 이름이 적힌 것만 헷갈리는 일 이름을 이긴다
+  (withRep(name, r) || (metThem(name) && !/업무\s*협약/.test(name) && (named(name, r) || (/\d\s*차/.test(name) && rest(name.replace(/회의/g, ' '), own(r), [PLAIN]) === '') || !UNSURE.some((re) => re.test(name))) && rest(name.replace(/회의/g, ' ').replace(/(대표(?:이사)?님)\s*[·,]\s*(?:이사|상무|전무|부장|실장|과장|사모)님/g, '$1'), own(r)) === ''))
+/** '다음에 뵐 날' 로 적어도 되나 — 이 고객과 뵙는 날인 것이 또렷할 때만(일 이름만 적힌 '벤처인증 미팅' · '업무 미팅 · 신규 상담 · 평택 미팅' 은 다른 곳과의 약속일 수 있다) */
+const VAGUE = /신규|기업|업무|실무|경영/
+const sureNext = (name: string, r: Who): boolean => plainMeet(name, r) && (sayWho(name, r) || (!VAGUE.test(name) && (/상담/.test(name) || rest(name, own(r, true), [OURS, PLAIN]) === '')))
 /** 통화로 하는 상담인가 — '미수금 전화 · 다시 전화 · 경리 통화' 는 내 할 일이다 */
 const plainCall = (name: string, r: Who): boolean => isCallAppt(name) && metThem(name) && rest(name.replace(/통화|전화/g, (w, at: number, all: string) => (/^\s*상담/.test(all.slice(at + w.length)) ? w : ' ')).replace(/(?:통화|전화)(?=\s*상담)/g, ' '), own(r), [KNOWN_CALL]) === ''
 /** 이 약속 이름이면 만난 뒤 글을 저절로 내나 — 아니면 결과 창이 '그래도 보기' 를 묻는다 */

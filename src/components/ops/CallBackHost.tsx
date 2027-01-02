@@ -6,9 +6,10 @@
  *  - 저장한 기록은 업체 기록의 저장 소식으로 뒤의 화면(오늘 · 고객 관리 · 영업 보드 · 업체)이 스스로 바꿔 끼운다.
  */
 import { createPortal } from 'react-dom'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { PhoneCall, X } from 'lucide-react'
 import { todayLocalDate } from '../../lib/appClock'
+import { hasOpenLayer, watchLayers } from '../../lib/backToClose'
 import { dropCall, type CallBack } from '../../lib/callBack'
 import { readClientNow } from '../../services/clientOpsService'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -29,7 +30,7 @@ export function CallBackHost({ call, live, workspaceId, userId }: { call: CallBa
     today,
     onClientSaved: useCallback((saved: ClientOpsRecord) => setFound((f) => (f && f.record.id === saved.id ? { ...f, record: saved } : f)), []),
   })
-  const { enabled, open, hasDraft, sheet } = appt
+  const { enabled, open, hasDraft, dropDraft, sheet } = appt
 
   const ready = !!record
   useEffect(() => {
@@ -73,10 +74,14 @@ export function CallBackHost({ call, live, workspaceId, userId }: { call: CallBa
   }
   const close = () => {
     if (drafted && sure !== call.at) return setSure(call.at)
+    // 버리겠다고 한 말이 다음 통화에 다시 나오지 않게
+    if (drafted) dropDraft(call.id)
     dropCall(call.id)
   }
-  const show = live && enabled && !!record && !sheet
-  const drafted = show && !!record && hasDraft(record, iso)
+  // 다른 창이 열려 있으면 비켜 있는다 — 휴대폰에서 그 창의 [저장] · [보냈어요] 를 가린다. 닫으면 다시 묻는다
+  const covered = useSyncExternalStore(watchLayers, hasOpenLayer)
+  const show = live && enabled && !!record && !sheet && !covered
+  const drafted = show && !!record && hasDraft(record)
 
   return (
     <>

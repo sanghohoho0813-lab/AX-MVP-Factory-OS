@@ -17,6 +17,8 @@ export interface ShowPage {
   key: string
   title: string
   node: ReactNode
+  /** 그림 한 장 — 글자를 키우면 그림째 넓어진다(손으로 밀어 본다). 글처럼 키우면 여백만 늘어 그림이 오히려 작아졌다 */
+  picture?: boolean
 }
 
 const ZOOM_KEY = 'axmvp.show.zoom'
@@ -41,9 +43,13 @@ export function ShowScreen({ company, pages, onClose }: { company: string; pages
   const body = useRef<HTMLDivElement>(null)
   const page = pages[Math.min(at, pages.length - 1)]
 
+  /** 처음 누른 때 — 고객이 두 번 톡톡 두드린 것은 한 번으로 본다 */
+  const askedAt = useRef(0)
   const close = useCallback(() => {
-    if (asked) onClose()
-    else setAsked(true)
+    if (!asked) {
+      askedAt.current = Date.now()
+      setAsked(true)
+    } else if (Date.now() - askedAt.current >= 500) onClose()
   }, [asked, onClose])
   useEffect(() => {
     if (!asked) return
@@ -134,7 +140,13 @@ export function ShowScreen({ company, pages, onClose }: { company: string; pages
         </button>
       </div>
       <div ref={body} className="min-h-0 flex-1 overflow-auto overscroll-contain bg-slate-100" data-testid="show-body">
-        <div key={page.key} className="mx-auto my-0 w-full max-w-[820px] bg-white px-4 py-5 text-slate-900 sm:my-5 sm:px-10 sm:py-8 [&>*]:!p-0" style={{ zoom }} data-testid="show-page" data-key={page.key}>
+        <div
+          key={page.key}
+          className={page.picture ? 'mx-auto bg-white' : 'mx-auto my-0 w-full max-w-[820px] bg-white px-4 py-5 text-slate-900 sm:my-5 sm:px-10 sm:py-8 [&>*]:!p-0'}
+          style={page.picture ? { width: `${Math.round((zoom / baseZoom()) * 100)}%`, maxWidth: Math.round(820 * (zoom / baseZoom())) } : { zoom }}
+          data-testid="show-page"
+          data-key={page.key}
+        >
           {page.node}
         </div>
       </div>
@@ -150,6 +162,33 @@ export function ShowScreen({ company, pages, onClose }: { company: string; pages
             다음 <ChevronRight aria-hidden="true" className="size-5" />
           </button>
         </div>
+      )}
+    </div>,
+    document.body,
+  )
+}
+
+/** 보여 드릴 것을 모으는 동안 · 못 읽었을 때 — 화면 가득한 '여는 중' 에 갇히지 않게 닫기가 있다 */
+export function ShowWait({ failed, onRetry, onClose }: { failed?: string; onRetry?: () => void; onClose: () => void }) {
+  useBackToClose(true, onClose)
+  useEscToClose(true, onClose)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    box.current?.focus()
+    return startShowing()
+  }, [])
+  return createPortal(
+    <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="보여 드릴 것을 여는 중" className="no-print fixed inset-0 z-[80] flex flex-col items-center justify-center gap-3 bg-white p-6 text-center outline-none" data-testid="show-wait">
+      <button type="button" onClick={onClose} aria-label="닫기" data-testid="show-wait-close" className="tap absolute top-[env(safe-area-inset-top,0px)] right-2 flex size-12 cursor-pointer items-center justify-center rounded-(--radius-control) text-slate-700 hover:bg-slate-100">
+        <X aria-hidden="true" className="size-5" />
+      </button>
+      <p role="status" className="t-body break-keep text-slate-700">
+        {failed || '여는 중…'}
+      </p>
+      {failed && onRetry && (
+        <button type="button" onClick={onRetry} data-testid="show-wait-retry" className="tap t-body min-h-11 cursor-pointer rounded-(--radius-control) border border-slate-300 px-4 font-semibold text-slate-800 hover:bg-slate-50">
+          다시 읽기
+        </button>
       )}
     </div>,
     document.body,

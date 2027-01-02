@@ -144,6 +144,8 @@ export function startNotifier(opts: NotifierOptions): () => void {
       // 탭이 여럿이면 같은 때에 같이 돈다 — 보내는 일은 탭 사이 자물쇠 안에서 하나씩(보낸 것 기억을 다시 보고 · 적고 · 띄운다)
       await withSendLock(async () => {
         for (const it of items) {
+          // 기록을 읽는 사이 · 다른 탭에서 보여 드리기 시작했으면 '보냈다' 고 적지 않고 그대로 둔다 — 닫은 뒤에 뜬다
+          if (isShowing()) return
           if (readSent(today).has(it.id)) continue
           markSent(today, it.id)
           await showNote(it.title, { body: it.body, tag: it.tag, url: it.url })

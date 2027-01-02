@@ -68,10 +68,10 @@ for (const [w, h] of [[390, 844], [820, 1180], [1440, 900]]) {
   await p.goto(`${BASE}/sales/meeting?client=cli_hansol`, { waitUntil: 'networkidle' })
   await t(p, 'meet-papers').waitFor()
   const row = flat(await t(p, 'meet-papers').innerText())
-  check(`A1 미팅 준비에 '만나서 보여 드릴 것' 한 줄(${w})`, /만나서 보여 드릴 것 \d/.test(row) && /성과 보고서/.test(row) && /2026년 결산 비교/.test(row) && /2027년 함께 이룰 것/.test(row), row)
+  check(`A1 미팅 준비에 '만나서 보여 드릴 것' 한 줄(${w})`, /^만나서 보여 드릴 것 \d/.test(row) && row.length <= 16, row)
   await t(p, 'meet-papers').click()
   const picks = await t(p, 'meet-paper').evaluateAll((l) => l.map((e) => [e.dataset.key, e.querySelector('input').checked, e.innerText.replace(/\s+/g, ' ')]))
-  check(`A2 고르기 — 재계약 제안서는 꺼 둔 채 · 금액이 든 것 표시(${w})`, picks.some(([k, on, x]) => k === 'renew' && !on && /금액/.test(x)) && picks.filter(([k]) => ['report', 'fin', 'goals'].includes(k)).every(([, on]) => on), picks)
+  check(`A2 고르기 — 재계약 제안서는 꺼 둔 채 · 금액이 든 것 표시(${w})`, picks.some(([k, on, x]) => k === 'renew' && !on && /금액/.test(x)) && picks.filter(([k, on]) => ['report', 'fin', 'goals'].includes(k) && on).length === 3 && picks.some(([, , x]) => /2026년 결산 비교/.test(x)) && picks.some(([, , x]) => /2027년 함께 이룰 것/.test(x)), picks)
   await shot(p, `a-pick-${w}`)
   await t(p, 'meet-papers-start').click()
   await t(p, 'show-screen').waitFor()
@@ -101,6 +101,10 @@ for (const [w, h] of [[390, 844], [820, 1180], [1440, 900]]) {
   await p.clock.runFor(3200)
   await p.keyboard.press('Escape')
   check(`A10 시간이 지나면 다시 처음부터 · Esc 도 한 번에 안 닫힌다(${w})`, (await t(p, 'show-screen').count()) === 1)
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(100)
+  check(`A10b 연달아 두 번 누른 것은 한 번으로 본다(${w})`, (await t(p, 'show-screen').count()) === 1)
+  await p.clock.runFor(700)
   await p.keyboard.press('Escape')
   await p.waitForTimeout(150)
   check(`A11 두 번이면 닫히고 미팅 준비로(${w})`, (await t(p, 'show-screen').count()) === 0 && (await t(p, 'meet-papers').count()) === 1)
@@ -171,7 +175,9 @@ for (const [w, h] of [[390, 844], [820, 1180], [1440, 900]]) {
   check('C1 결산 비교 — 끈 줄은 빠진 채 그 종이 그대로', /결산 비교/.test(body) && !body.includes(text) && /3,120|31\.2억|31억/.test(body), [text, body.slice(0, 300)])
   check('C2 나만 보기는 안 나온다', !/나만/.test(flat(await t(p, 'show-screen').innerText())))
   await shot(p, 'c-fin-1440')
-  await t(p, 'show-close').click()
+  await t(p, 'show-close').dblclick()
+  check('C2b 톡톡 두 번 두드려도 안 닫힌다', (await t(p, 'show-screen').count()) === 1)
+  await p.clock.runFor(700)
   await t(p, 'show-close').click()
   check('C3 닫으면 그 창 그대로', (await t(p, 'show-screen').count()) === 0 && (await t(p, 'fin-sheet').count()) === 1)
   await p.context().close()
@@ -202,12 +208,63 @@ for (const [w, h] of [[390, 844], [820, 1180], [1440, 900]]) {
   await p.clock.runFor(65_000)
   await p.waitForTimeout(300)
   const during = await p.evaluate(() => window.__notes.length)
+  // 다른 탭의 알림도 같은 화면에 뜬다 — 이 기기 어느 탭에서든 보여 드리는 중인지 안다
+  const other = await p.context().newPage()
+  await other.addInitScript(() => {
+    window.__notes = []
+    function Fake(a) { window.__notes.push(a) }
+    Fake.permission = 'granted'
+    Fake.requestPermission = async () => 'granted'
+    window.Notification = Fake
+    Object.defineProperty(navigator, 'serviceWorker', { value: undefined, configurable: true })
+  })
+  await other.goto(`${BASE}/help`, { waitUntil: 'networkidle' })
+  await other.clock.runFor(35_000)
+  await other.waitForTimeout(300)
+  check('D0 다른 탭도 보여 드리는 동안에는 알림을 띄우지 않는다', (await other.evaluate(() => window.__notes.length)) === 0)
+  await other.close()
   await t(p, 'show-close').click()
+  await p.clock.runFor(700)
   await t(p, 'show-close').click()
   await p.clock.runFor(65_000)
   await p.waitForTimeout(400)
   const after = await p.evaluate(() => [...window.__notes])
   check('D1 같이 보는 동안에는 알림이 안 뜨고, 닫으면 뜬다', during === before && after.length > before, [before, during, after])
+  await p.context().close()
+}
+
+/* E — 끊긴 자리 · 끝난 고객 */
+{
+  const p = await open({ width: 390, height: 844, patch: SIGNED })
+  await p.goto(`${BASE}/sales/meeting?client=cli_hansol`, { waitUntil: 'networkidle' })
+  await p.route(/\.js(\?|$)/, (r) => r.abort('internetdisconnected'))
+  await p.context().setOffline(true)
+  await t(p, 'meet-papers').click()
+  await t(p, 'meet-papers-start').click()
+  await p.waitForTimeout(700)
+  const said = await t(p, 'meet-papers-fail').count()
+  check('E1 화면을 받기 전에 끊기면 고르는 창에서 알린다(화면은 그대로)', said === 1 && (await t(p, 'meet-papers-pick').count()) === 1, await p.locator('body').innerText().then((x) => x.slice(0, 200)))
+  await p.context().setOffline(false)
+  await p.unroute(/\.js(\?|$)/)
+  await t(p, 'meet-papers-start').click()
+  await t(p, 'show-screen').waitFor({ timeout: 8000 }).catch(() => {})
+  check('E2 다시 이어지면 그대로 열린다', (await t(p, 'show-screen').count()) === 1)
+  await p.context().close()
+}
+{
+  const p = await open({ width: 390, height: 844, patch: SIGNED })
+  await p.goto(`${BASE}/sales/meeting?client=cli_hansol`, { waitUntil: 'networkidle' })
+  // 화면이 다 뜬 뒤 미리 받아 둔다 — 미팅 자리에서 인터넷이 없어도 열린다
+  await p.clock.runFor(3000)
+  await p.waitForTimeout(2500)
+  await p.context().setOffline(true)
+  await t(p, 'meet-papers').click()
+  await t(p, 'meet-papers-start').click()
+  await t(p, 'show-screen').waitFor({ timeout: 4000 }).catch(() => {})
+  check('E3 미리 받아 두었으면 끊긴 자리에서도 열린다', (await t(p, 'show-screen').count()) === 1)
+  await p.keyboard.press('Control+k')
+  await p.waitForTimeout(300)
+  check('E4 보여 드리는 동안 찾기가 열리지 않는다', (await p.getByRole('dialog').count()) === 1, await p.getByRole('dialog').count())
   await p.context().close()
 }
 

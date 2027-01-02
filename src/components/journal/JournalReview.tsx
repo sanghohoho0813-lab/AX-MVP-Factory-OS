@@ -89,6 +89,9 @@ function LooseRow({ x, today, workspaceId, onSaved }: { x: ReviewLoose; today: s
             <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy}>
               취소
             </Button>
+            <Link to={`/ops/clients/${encodeURIComponent(x.record.id)}?slots=1`} className="tap t-sub inline-flex min-h-10 items-center px-2 font-semibold text-brand-700 hover:underline" data-testid="review-loose-ask" data-guide="fn-ask-slots">
+              만날 날 여쭙기
+            </Link>
             <Button
               variant="ghost"
               disabled={busy}

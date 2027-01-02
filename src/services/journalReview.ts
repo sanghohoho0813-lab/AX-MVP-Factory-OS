@@ -16,6 +16,7 @@ import { isPersonalEntry } from './journalKind'
 import { shiftDate, weekStart } from './journalService'
 import { journalTouch, meetingDays } from './recontact'
 import { salesStageOf } from './salesPipeline'
+import { slotsWaiting } from './askSlots'
 import { noNextQuiet } from './nudgeRest'
 
 export type ReviewWeek = 'this' | 'last'
@@ -100,7 +101,8 @@ export function journalReview(entries: readonly JournalEntry[], clients: readonl
     talked.push(record)
     // 할 일은 기한이 많이 지났어도 '다음' 이다 — 오늘 화면이 늦은 할 일로 이미 보여 준다
     const openTodo = rows.some((e) => e.entryType === 'follow_up' && !e.completed)
-    if (!asks(record, today) || hasNext(record, openTodo, today)) continue
+    // D-1138 만날 날을 여쭙고 답을 기다리는 곳은 비어 있는 것이 아니다
+    if (!asks(record, today) || hasNext(record, openTodo, today) || slotsWaiting(record, today)) continue
     // 지난주를 볼 때도 마지막으로 이야기한 날로 말한다(그 뒤에 또 통화했으면 그날)
     const last = days.at(-1) ?? ''
     loose.push({ record, date: last, line: spoke.find((x) => x.date === last)?.line ?? '미팅' })

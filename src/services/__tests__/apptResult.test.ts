@@ -22,6 +22,7 @@ import { salesRisks, salesActionPath, lastSalesTouch } from '../salesSignals'
 import { buildDecisions } from '../decisions'
 import { STORAGE_KEYS, writeJson } from '../../storage/localStore'
 import { callToAsk, dropCall, holdCall, markLeft, noteCall } from '../../lib/callBack'
+import { dueByCall } from '../apptDue'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 // 업체 기록만 저장이 막힌 때(저장 공간 가득 참 흉내) — 업무 일기는 그대로 저장된다
@@ -583,6 +584,19 @@ check('AV-11c 다녀왔지만 못 만났다 → "못 만났어요" 를 고른 �
   check('CB17 두 시간이 지나면 잊는다', callToAsk(sec(3 * 3600)) === null)
   holdCall('a', sec(400))
   check('CB17b 적다 만 말이 있으면 그날은 남는다', callToAsk(sec(3 * 3600))?.id === 'a' && callToAsk(sec(30 * 3600)) === null)
+  // 다시 걸어도 적다 만 말이 있던 통화는 바로 물을 수 있다(금방 돌아와도 잊지 않는다)
+  noteCall('a', sec(3600))
+  markLeft(sec(3601))
+  const re = callToAsk(sec(3603))
+  check('CB18 같은 고객께 다시 걸어도 적던 말을 잇는다', re?.id === 'a' && re.held === true && re.at === sec(3600), re)
+  for (const [i, id] of ['c', 'd', 'e', 'f', 'g'].entries()) {
+    noteCall(id, sec(3700 + i * 60))
+    markLeft(sec(3701 + i * 60))
+  }
+  check('CB18b 여러 곳에 더 걸어도 밀려나지 않는다', (JSON.parse(box.get('axmvp.call') ?? '[]') as { id: string }[]).map((x) => x.id).join('') === 'gfeda', box.get('axmvp.call'))
+  check('CB19 오전 급한 전화는 오후 3시 통화를 끝내지 않는다', !dueByCall('2026-09-06', '정기 통화 · 오후 3시', '2026-09-06', 10 * 60))
+  check('CB19b 한 시간 안이면 그 약속 · 지났어도 · 시각이 없어도', dueByCall('2026-09-06', '정기 통화 · 오후 3시', '2026-09-06', 14 * 60 + 5) && dueByCall('2026-09-06', '정기 통화 · 오후 3시', '2026-09-06', 17 * 60) && dueByCall('2026-09-06', '정기 통화', '2026-09-06', 9 * 60) && dueByCall('2026-09-04', '정기 통화 · 오후 3시', '2026-09-06', 9 * 60))
+  check('CB19c 어제 밤 전화가 오늘 통화를 끝내지 않는다', !dueByCall('2026-09-06', '정기 통화', '2026-09-05', 23 * 60))
   Object.defineProperty(globalThis, 'localStorage', { value: had, configurable: true, writable: true })
 }
 

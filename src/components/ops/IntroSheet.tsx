@@ -346,6 +346,12 @@ export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after
                 )}
                 {status === 'loading' && <p className="t-sub text-slate-600">상담 신청 주소를 읽는 중…</p>}
               </fieldset>
+              {/* 걸러 내는 낱말만으로는 다 못 막는다 — 적을 때 늘 보이게 */}
+              {doubts.length === 0 && (
+                <p className="t-sub break-keep text-slate-600" data-testid="intro-rule">
+                  결과를 약속하는 말(승인 · 100% · 최대한 받아 드림)이나, 신청 · 신고를 대신 해 준다는 말은 빼고 적어 주세요.
+                </p>
+              )}
               {doubts.length > 0 && (
                 <p role="status" className="t-sub break-keep text-rose-700 [overflow-wrap:anywhere]" data-testid="intro-doubt">
                   '{doubts[0]}' — 결과를 약속하거나 신청을 대신 해 준다고 읽힐 수 있어요. 보내기 전에 한 번 더 봐 주세요.
@@ -371,6 +377,12 @@ export function IntroSheet({ workspaceId, to, referFrom, link: given = '', after
                 </p>
               )}
               {note && now && (now.track.length > 0 || now.voices.length > 0) && <p role="status" className="t-sub break-keep text-rose-700">{note}</p>}
+              {/* 걸러 내는 낱말만으로는 다 못 막는다 — 적을 때 늘 보이게 */}
+              {doubts.length === 0 && (
+                <p className="t-sub break-keep text-slate-600" data-testid="intro-rule">
+                  결과를 약속하는 말(승인 · 100% · 최대한 받아 드림)이나, 신청 · 신고를 대신 해 준다는 말은 빼고 적어 주세요.
+                </p>
+              )}
               {doubts.length > 0 && (
                 <p role="status" className="t-sub break-keep text-rose-700 [overflow-wrap:anywhere]" data-testid="intro-doubt">
                   '{doubts[0]}' — 결과를 약속하거나 신청을 대신 해 준다고 읽힐 수 있어요.

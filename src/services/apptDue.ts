@@ -18,6 +18,12 @@ export function apptDue(date: string, text: string, today: string, nowMin: numbe
 }
 
 /**
+ * D-1136 그 전화로 끝나는 통화 약속인가 — 전화한 때가 약속 시각 한 시간 전부터 뒤일 때만.
+ * 오전에 급히 건 전화가 오후 3시로 잡아 둔 통화를 끝내지 않는다(그 통화였으면 창에서 켠다).
+ */
+export const dueByCall = (date: string, text: string, callDay: string, callMin: number): boolean => apptDue(date, text, callDay, callMin + 60) !== null
+
+/**
  * D-1063 업체 약속을 줄 세우는 한 규칙 — 오늘(이른 시각부터) → 지난 것(가까운 날부터) → 내일부터(날짜 · 시각순).
  * 날짜로만 세우면 지난 약속 셋이 휴대폰 세 줄을 다 차지해 오늘 11시 방문이 '더 보기' 뒤로 숨었고, 같은 날은 업체 이름순이었다.
  */

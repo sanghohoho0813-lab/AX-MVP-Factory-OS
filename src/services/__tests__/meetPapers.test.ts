@@ -1,6 +1,7 @@
 /* D-1137 만나서 보여 드릴 것 — 있는 종이만 · 금액이 든 것은 표시 · 구독 고객에게 닫힌 종이는 없다 */
 import { normalizeClientOps } from '../clientOpsService'
 import { goalPaperYear, meetReport, paperChoices, reportHasBody } from '../meetPapers'
+import type { SubsidyBook } from '../subsidyIncome'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 let pass = 0
@@ -39,6 +40,11 @@ check('MP9 구독 고객 계정 — 진단서 · 1년 일정은 없다', !/diagn
 check('MP10 구독 고객 계정에서 보여 드릴 것이 없으면 빈 목록', keys(mk(), { customer: true, intro: true }) === '', keys(mk(), { customer: true, intro: true }))
 check('MP11 계약한 분의 지난 제안서(이미 계약한 것)는 내밀지 않는다', !keys(mk({ sales: { ...pre.sales, stage: 'contracted', proposal: { ...offer, status: '계약 완료' } } })).includes('offer'))
 check('MP12 보고서에 적을 것이 있나', reportHasBody(meetReport(mk({ services: venture }), T)) && !reportHasBody(meetReport(mk(), T)))
+
+/* 네 번째 독립 검토 */
+check('MP13 일을 마친 고객 — 소개 · 진단서를 켜 두지 않고 성과 보고서를', keys(mk({ status: 'completed', services: venture }), { customer: false, intro: true }) === 'report+ diagnosis- plan-', keys(mk({ status: 'completed', services: venture }), { customer: false, intro: true }))
+const only = paperChoices(mk(), T, { customer: false, intro: false, subsidy: { unclear: 0, paid: [{ who: 'e1', programName: '청년일자리도약장려금', amount: 3_600_000, date: '2027-01-20' }] satisfies SubsidyBook['paid'] } })
+check('MP14 받은 고용지원금만 있는 고객도 성과 보고서가 있다', only[0]?.key === 'report' && !keys(mk()).includes('report'), only.map((x) => x.key))
 
 console.log(`\ntest:meetpapers — ${pass} pass · ${fail} fail`)
 if (fail) process.exit(1)
