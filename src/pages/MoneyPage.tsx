@@ -360,7 +360,9 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
               <ChevronLeft aria-hidden="true" className="size-5" />
             </button>
             <h2 className="t-section min-w-[8.5rem] text-center text-slate-900" data-testid="money-month-label">
-              {ymLabel(ym)}
+              {/* 휴대폰에서 올해 달은 '12월' 만 — 지난해 · 내년이면 해까지 */}
+              {ym.slice(0, 4) === today.slice(0, 4) && <span className="max-sm:sr-only">{ym.slice(0, 4)}년 </span>}
+              {ym.slice(0, 4) === today.slice(0, 4) ? `${Number(ym.slice(5, 7))}월` : ymLabel(ym)}
             </h2>
             <button type="button" aria-label="다음 달" onClick={() => setParam('m', addMonths(ym, 1))} className="tap flex size-11 items-center justify-center rounded-(--radius-control) border border-slate-200 bg-white text-slate-600 hover:bg-slate-50">
               <ChevronRight aria-hidden="true" className="size-5" />
@@ -495,7 +497,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
               </Section>
 
               {/* D-627 글자 수 한도 — 6달 예상 · 시기 미정은 접은 한 줄(누르면 펼침 · 이 기기에 기억) */}
-              <Section title="앞으로 6달 예상" fold={{ id: 'money.outlook' }}>
+              <Section title="6달 예상" fold={{ id: 'money.outlook' }}>
                 {monthly.amount > 0 && (
                   <p className="t-body break-keep text-slate-900" data-testid="money-monthly">
                     매달 들어오는 돈 <b>{moneyText(monthly.amount, 'KRW')}</b>
