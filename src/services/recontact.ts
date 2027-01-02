@@ -21,11 +21,11 @@ import { customerWho } from './customerWho'
 import { openRequests } from './docRequests'
 import { greetedOn, isGreetKey, isGreetLog } from './greetMark'
 import { missesOf } from './missed'
-import { metOf } from './metDays'
+import { metOf, metThem } from './metDays'
 import { HELLO_NEXT_ACTION, cameByLink, isFirstCall, leftWords } from './leftWords'
 import { offerSent } from './pitchState'
 import { OFFER_CHANGED } from './proposalRecord'
-import { salesStageOf } from './salesPipeline'
+import { freshStop, salesStageOf } from './salesPipeline'
 import { scenarioAnswer, type QuestionKey } from './scenarioAnswers'
 import { stopShort } from './stopWhy'
 
@@ -130,7 +130,9 @@ export function journalTouchDays(entries: readonly JournalEntry[], today: string
     const day = j.completed && j.completedAt ? dayOf(j.completedAt) : dayOf(j.entryDate)
     const read: ContactRead = (j.serviceKey ?? '') === APPT_DONE_KEY ? 'talked' : contactRead(j.content.split('\n')[0], { todo, call: j.entryType === 'call' })
     if (day && day <= today && read && (!cur.first || day < cur.first)) cur.first = day
-    if (!cur.met && metOf(j)) cur.met = true
+    const seen = cur.met ? null : metOf(j)
+    // '세무사 미팅 · 내부 회의 · 신보 방문' 은 이 대표님을 만난 것이 아니고, 앞날로 적은 것은 아직 안 만난 것이다
+    if (seen && seen.on <= today && metThem(seen.name)) cur.met = true
     out.set(j.clientId, cur)
   }
   return out
@@ -236,6 +238,8 @@ function saidOf(record: ClientOpsRecord): { screen: string; plan: string; asked:
 /* 보낼 글                                                               */
 /* ------------------------------------------------------------------ */
 
+/** 신청할 때 고른 때가 있으면 그때로 청한다 */
+const closeAt = (call: string): string => (/^(?:오전|점심때|오후|저녁)$/.test(call) ? CLOSE.replace('편하신 때', `${call}에`) : CLOSE)
 const CLOSE = '편하신 때 10분쯤 통화 괜찮으실까요? 지금이 어려우시면 언제쯤 다시 연락드리면 좋을지만 알려 주세요. 감사합니다.'
 
 /** 신청할 때 '문자 먼저' 를 고른 분께는 통화를 청하지 않는다 */
@@ -267,7 +271,7 @@ export function againText(why: AgainWhy, record: ClientOpsRecord, sender: string
   const { plan, asked } = saidOf(record)
   const tries = o.tries
   const me = sender.trim()
-  return [`안녕하세요, ${customerWho(record)}.${me ? ` ${me}입니다.` : ''}`, `${tries > 0 ? '한 번 더 연락드립니다. ' : ''}${bodyOf(why, record, { plan, asked, ...o })}`, byText(record.sales?.asked?.call ?? '') ? CLOSE_TEXT : CLOSE].join('\n')
+  return [`안녕하세요, ${customerWho(record)}.${me ? ` ${me}입니다.` : ''}`, `${tries > 0 ? '한 번 더 연락드립니다. ' : ''}${bodyOf(why, record, { plan, asked, ...o })}`, byText(record.sales?.asked?.call ?? '') ? CLOSE_TEXT : closeAt(record.sales?.asked?.call ?? '')].join('\n')
 }
 
 /* ------------------------------------------------------------------ */
@@ -282,7 +286,10 @@ const offerName = (record: ClientOpsRecord): string => {
 }
 
 /** D-1118 남겨 둔 까닭 — 내 화면 줄에만(고객에게 보낼 글에는 넣지 않는다) */
-const stopped = (record: ClientOpsRecord): string => (record.sales?.stopWhy?.picks.length ? `(${record.sales.stopWhy.picks.map(stopShort).join(' · ')})` : '')
+const stopped = (record: ClientOpsRecord): string => {
+  const picks = freshStop(record)?.picks ?? []
+  return picks.length ? `(${picks.map(stopShort).join(' · ')})` : ''
+}
 
 function titleOf(why: AgainWhy, days: number, record: ClientOpsRecord, last: string): string {
   switch (why) {

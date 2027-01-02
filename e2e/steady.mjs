@@ -282,13 +282,22 @@ for (const [w, mob] of [[1440, false], [390, true]]) {
   await page.goto(BASE + '/sales/meeting?client=cli_hansol&round=1', { waitUntil: 'networkidle' })
   await page.getByRole('button', { name: /미팅에서 알게 된 회사 사정/ }).click()
   await page.getByLabel('상담 메모').fill('한솔 회사 사정 적던 것')
+  // D-1112 계약한 고객을 고르면 만나기 전 한 장이 먼저 — 회사 사정 칸은 차수 화면에 있다
+  const toRounds = async () => {
+    const b = page.getByTestId('care-rounds')
+    await b.waitFor({ timeout: 6000 }).catch(() => {})
+    if (await b.count()) await b.click()
+    await page.getByTestId('meeting-rounds').waitFor()
+  }
   await page.getByLabel('미팅 준비할 고객').selectOption('cli_daum')
   await page.waitForTimeout(400)
+  await toRounds()
   const prof = page.getByRole('button', { name: /미팅에서 알게 된 회사 사정/ })
   if ((await page.getByLabel('상담 메모').count()) === 0) await prof.click()
   check(`회사 사정: 다른 업체로 바꾸면 적던 글이 따라가지 않는다 ${tag}`, !(await page.getByLabel('상담 메모').inputValue()).includes('한솔'), await page.getByLabel('상담 메모').inputValue())
   await page.getByLabel('미팅 준비할 고객').selectOption('cli_hansol')
   await page.waitForTimeout(400)
+  await toRounds()
   if ((await page.getByLabel('상담 메모').count()) === 0) await page.getByRole('button', { name: /미팅에서 알게 된 회사 사정/ }).click()
   check(`회사 사정: 원래 업체로 오면 적던 글이 남아 있다 ${tag}`, (await page.getByLabel('상담 메모').inputValue()) === '한솔 회사 사정 적던 것', await page.getByLabel('상담 메모').inputValue())
 

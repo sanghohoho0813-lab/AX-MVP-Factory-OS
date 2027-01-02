@@ -28,7 +28,9 @@ import { heardFollow } from './heardNeeds'
 import { lastMetOn, metOf, metThem } from './metDays'
 import { buildMonthNews, NOW_YM } from './monthNews'
 import { wonShortText } from './outbound'
+import { offerFeeText } from './offerSheet'
 import { GRANT_FOLLOW_KEY, OFFER_FOLLOW_KEY, PITCH_FOLLOW_KEY, isReplyTodo } from './pitchState'
+import { leftOptions } from './salesContract'
 import { EMPTY_SUBSIDY, type SubsidyBook } from './subsidyIncome'
 import { waitingUploads } from './uploadWaiting'
 import { yearDocsOf } from './yearDocs'
@@ -59,7 +61,7 @@ export interface CareTalk {
   met: boolean
 }
 
-export type CareAskKind = 'doc' | 'reply' | 'pitch' | 'plan' | 'number' | 'year'
+export type CareAskKind = 'doc' | 'reply' | 'pitch' | 'plan' | 'option' | 'number' | 'year'
 export interface CareAsk {
   id: string
   kind: CareAskKind
@@ -178,6 +180,13 @@ function asksOf(record: ClientOpsRecord, journal: readonly JournalEntry[], today
 
   const heard = heardFollow(record, today)
   heard.asks.forEach((say, i) => out.push({ id: `plan:${i}`, kind: 'plan', say, note: '' }))
+
+  // D-1119 제안서에 '원하시면' 으로 적어 두고 아직 안 하신 일 — 한 달이 지나 만날 때 다시 여쭌다
+  const more = leftOptions(record, today).slice(0, 2)
+  if (more.length) {
+    const names = nameList(more.map((x) => x.name))
+    out.push({ id: 'option', kind: 'option', say: `제안서에 '원하시면' 으로 적어 드린 ${josa(names, '은/는')}, 요즘 생각이 어떠세요?`, note: more.map((x) => `${dueMd(x.at)} 계약 때 제안 · ${offerFeeText(x.fee, x.monthly)}`).join(' / ') })
+  }
 
   const years = yearDocsOf(record, today)
   if (years.length) out.push({ id: 'year', kind: 'year', say: `지난해 서류(${nameList(years.map((d) => d.label), 2)})를 새로 받을 수 있을까요?`, note: years.map((d) => `${d.label} — ${d.of}`).join(' · ') })

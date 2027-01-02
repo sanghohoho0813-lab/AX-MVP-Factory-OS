@@ -12,6 +12,7 @@ import { Button } from '../ui/Button'
 import { DayInput } from '../ui/DayInput'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { STOP_WHY, type StopWhy } from '../../services/stopWhy'
+import { freshStop } from '../../services/salesPipeline'
 import { pitchAddDays } from '../../services/pitchState'
 
 export interface StopChoice {
@@ -19,6 +20,8 @@ export interface StopChoice {
   note: string
   /** 다시 연락할 날(보류만 · 안 정하면 '') */
   again: string
+  /** 적어 둔 까닭을 모두 지우고 저장했다 */
+  clear?: boolean
 }
 
 const md = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`
@@ -45,17 +48,19 @@ export function StopWhySheet({
   onUndo?: () => void
   onClose: (skipped: boolean) => void
 }) {
-  const had = record.sales?.stopWhy
+  // 다시 진행했다가 또 멈춘 곳이면 지난번 까닭을 미리 켜 두지 않는다
+  const had = freshStop(record)
   const [picks, setPicks] = useState<StopWhy[]>(had?.picks ?? [])
   const [note, setNote] = useState(had?.note ?? '')
   const [again, setAgain] = useState('')
   const [busy, setBusy] = useState(false)
   const askAgain = stage === 'hold' && !record.nextAction.trim() && !record.nextActionDueDate
+  const emptied = !!had && picks.length === 0 && !note.trim()
   const save = async () => {
     if (busy) return
     setBusy(true)
     try {
-      if (await onSave({ picks, note: note.trim(), again })) onClose(false)
+      if (await onSave({ picks, note: note.trim(), again, ...(emptied ? { clear: true } : {}) })) onClose(false)
     } finally {
       setBusy(false)
     }
@@ -79,8 +84,8 @@ export function StopWhySheet({
           <Button variant="secondary" disabled={busy} onClick={() => onClose(true)} data-testid="stop-skip">
             건너뛰기
           </Button>
-          <Button variant="primary" disabled={busy || (picks.length === 0 && !note.trim() && !again)} onClick={save} data-testid="stop-save">
-            적어 두기
+          <Button variant="primary" disabled={busy || (picks.length === 0 && !note.trim() && !again && !emptied)} onClick={save} data-testid="stop-save">
+            {emptied && !again ? '까닭 지우기' : '적어 두기'}
           </Button>
         </div>
       }
@@ -102,6 +107,11 @@ export function StopWhySheet({
           <span className="t-sub font-semibold text-slate-700">들은 말(선택)</span>
           <input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} className="t-body min-h-11 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 text-slate-800 focus:border-brand-500 focus:outline-none" data-testid="stop-note" />
         </label>
+        {stage === 'hold' && !askAgain && (
+          <p className="t-sub break-keep text-slate-600" data-testid="stop-next">
+            다음 할 일은 그대로 둬요 — {[record.nextActionDueDate ? md(record.nextActionDueDate) : '', record.nextAction.trim()].filter(Boolean).join(' ')}
+          </p>
+        )}
         {askAgain && (
           <div className="flex flex-col gap-1.5" data-testid="stop-again">
             <span className="t-sub font-semibold text-slate-700">언제 다시 연락할까요?</span>

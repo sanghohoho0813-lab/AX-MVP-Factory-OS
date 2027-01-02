@@ -22,6 +22,7 @@ import {
   OFFER_TERMS_MAX,
   buildOfferDoc,
   cleanOffer,
+  mainLines,
   offerChips,
   offerFeeOf,
   offerFeeText,
@@ -52,6 +53,8 @@ interface DraftLine {
   fee: string
   /** D-1019 매달 받는 비용 */
   monthly?: true
+  /** D-1119 원하시면 더 해 드릴 일 — 합계에 넣지 않는다 */
+  opt?: true
   /** 앞서 내가 쓴 글 · 금액을 이어 채운 줄 — 맞는지 보라고 알린다 */
   past?: boolean
 }
@@ -96,7 +99,7 @@ function writeDraft(id: string, d: Draft | null) {
   }
 }
 
-const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, voices: d.voices, results: d.results, year: d.year, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...(l.monthly ? { monthly: true as const } : {}) })) })
+const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, voices: d.voices, results: d.results, year: d.year, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...(l.monthly ? { monthly: true as const } : {}), ...(l.opt ? { opt: true as const } : {}) })) })
 
 const inputClass = 't-body min-h-10 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:border-brand-500 focus:outline-none'
 
@@ -192,6 +195,22 @@ function OfferDocument({ d, printing }: { d: OfferDoc; printing?: boolean }) {
           )}
           {d.terms && <p className="text-[0.9375rem] break-keep text-slate-700 [overflow-wrap:anywhere]">비용 조건 — {d.terms}</p>}
         </div>
+      )}
+
+      {d.extra.length > 0 && (
+        <>
+          <H>원하시면 더 해 드릴 일</H>
+          <ul className="flex flex-col gap-2" data-testid="offer-doc-extra">
+            {d.extra.map((l) => (
+              <li key={l.name} className="avoid-break flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-[10px] border border-slate-200 bg-white px-3 py-2">
+                <b className="min-w-0 text-[0.9375rem] break-keep text-slate-900 [overflow-wrap:anywhere]">{l.name}</b>
+                <span className="text-[0.9375rem] font-semibold whitespace-nowrap text-slate-900 tabular-nums">{offerFeeText(l.fee, l.monthly)}</span>
+                {l.scope && <span className="w-full text-[0.9375rem] break-keep text-slate-700 [overflow-wrap:anywhere]">{l.scope}</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="avoid-break mt-1 text-[0.875rem] break-keep text-slate-600">위 비용에는 들어 있지 않습니다. 지금 정하지 않으셔도 됩니다.</p>
+        </>
       )}
 
       {d.year.rows.length > 0 && (
@@ -300,7 +319,7 @@ export function OfferSheet({
     const kept = readDraft(record.id)
     const fits = !!kept && (kept.base ?? '') === savedJson
     const fresh: Draft = saved
-      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', voices: saved.voices ?? [], results: saved.results ?? [], year: saved.year ?? [], lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...(l.monthly ? { monthly: true as const } : {}) })) }
+      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', voices: saved.voices ?? [], results: saved.results ?? [], year: saved.year ?? [], lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...(l.monthly ? { monthly: true as const } : {}), ...(l.opt ? { opt: true as const } : {}) })) }
       : { heard: heardBase.said, terms: '', lines: [] }
     return { draft: fits ? kept : fresh, stale: fits ? (kept.older ?? null) : kept }
   })
@@ -357,7 +376,11 @@ export function OfferSheet({
     return { name, scope: was?.scope ?? '', fee: was?.fee ? String(was.fee) : '', ...(was?.monthly ? { monthly: true as const } : {}), ...(was?.fee || was?.scope ? { past: true } : {}) }
   }
   const toggleLine = (name: string) => {
-    if (has(name)) return set({ lines: d.lines.filter((l) => nameKey(l.name) !== nameKey(name)) })
+    if (has(name)) {
+      const left = d.lines.filter((l) => nameKey(l.name) !== nameKey(name))
+      // 꼭 해 드릴 일이 하나도 안 남으면 맨 앞 것을 해 드릴 일로(종이와 화면이 다르지 않게)
+      return set({ lines: left.some((l) => !l.opt) ? left : left.map((l, i) => (i === 0 ? { ...l, opt: undefined } : l)) })
+    }
     if (d.lines.length >= OFFER_LINES_MAX) return toast(`한 장에는 ${OFFER_LINES_MAX}가지까지 담아요`)
     set({ lines: [...d.lines, newLine(name)] })
   }
@@ -383,6 +406,13 @@ export function OfferSheet({
     return true
   }
   const patchLine = (i: number, patch: Partial<DraftLine>) => set({ lines: d.lines.map((l, n) => (n === i ? { ...l, ...patch } : l)) })
+  /** D-1119 원하시면 더 해 드릴 일로 — 꼭 해 드릴 일이 하나는 남아야 한다 */
+  const toggleOpt = (i: number) => {
+    if (!d.lines[i].opt && d.lines.filter((l) => !l.opt).length <= 1) return toast('꼭 해 드릴 일이 하나는 있어야 해요')
+    patchLine(i, { opt: d.lines[i].opt ? undefined : true })
+  }
+  // D-1118 비용 때문에 멈춘 곳이면 작게 다시 내미는 길을 알려 준다
+  const tooMuch = !!record.sales?.stopWhy?.picks.includes('cost') && d.lines.length > 1 && !d.lines.some((l) => l.opt)
   const toggleHeard = (h: string) => {
     if (d.heard.includes(h)) return set({ heard: d.heard.filter((x) => x !== h) })
     if (d.heard.length >= OFFER_HEARD_MAX) return toast(`말씀하신 것은 ${OFFER_HEARD_MAX}가지까지 담아요`)
@@ -418,7 +448,7 @@ export function OfferSheet({
     }
   }
   const handed = async (did: string) => {
-    const note = await onHanded(clean.lines.map((l) => l.name))
+    const note = await onHanded(mainLines(clean.lines).map((l) => l.name))
     toast(`${did}${note}`)
   }
   const copy = async () => {
@@ -562,7 +592,12 @@ export function OfferSheet({
 
           {step === 3 && (
             <>
-              <p className="t-sub break-keep text-slate-600">금액을 비우면 '금액 협의' 로 들어가요.</p>
+              <p className="t-sub break-keep text-slate-600">금액을 비우면 '금액 협의' 로 들어가요.{d.lines.length > 1 ? " '원하시면' 을 켠 일은 합계에서 빼고 따로 적어요." : ''}</p>
+              {tooMuch && (
+                <p className="t-sub break-keep text-slate-800" data-testid="offer-lighter">
+                  지난번에 비용이 부담된다고 하셨어요 — 꼭 할 일만 남기고 나머지는 '원하시면' 을 켜 보세요.
+                </p>
+              )}
               <ul className="flex flex-col gap-2">
                 {d.lines.map((l, i) => (
                   <li key={l.name} className="flex flex-col gap-1.5 rounded-(--radius-control) border border-slate-200 bg-white p-3" data-testid="offer-line">
@@ -587,6 +622,11 @@ export function OfferSheet({
                       <Chip on={!!l.monthly} testId="offer-monthly" onClick={() => patchLine(i, { monthly: l.monthly ? undefined : true })}>
                         매달
                       </Chip>
+                      {d.lines.length > 1 && (
+                        <Chip on={!!l.opt} testId="offer-opt" onClick={() => toggleOpt(i)}>
+                          원하시면
+                        </Chip>
+                      )}
                       {l.past && <span className="t-meta break-keep text-slate-500">{l.fee ? '앞서 쓴 금액이에요' : '앞서 쓴 글이에요'} — 맞는지 보세요</span>}
                     </span>
                   </li>
@@ -609,7 +649,7 @@ export function OfferSheet({
                 <input value={d.terms} maxLength={OFFER_TERMS_MAX} aria-label="비용 조건" placeholder="직접 적어도 돼요" onChange={(e) => set({ terms: e.target.value })} className={inputClass} data-testid="offer-terms" />
               </div>
               <Suspense fallback={null}>
-                <OfferYearPicker record={record} today={today} monthly={d.lines.some((l) => l.monthly)} picked={d.year ?? []} onPicked={(rows) => set({ year: rows })} />
+                <OfferYearPicker record={record} today={today} monthly={d.lines.some((l) => l.monthly && !l.opt)} picked={d.year ?? []} onPicked={(rows) => set({ year: rows })} />
               </Suspense>
               <TrackPicker records={records} client={record} works={d.lines.map((l) => l.name)} picked={d.results ?? []} onPicked={(keys) => set({ results: keys })} />
               <VoicePicker records={records} except={record.id} works={d.lines.map((l) => l.name)} picked={d.voices ?? []} onPicked={(keys) => set({ voices: keys })} />
@@ -621,6 +661,14 @@ export function OfferSheet({
               <p className="t-sub break-keep text-slate-600" data-testid="offer-saved-note">
                 업체 기록에 저장했어요. 인쇄하거나 복사하면 3일 뒤 '영업 제안 반응 확인' 이 할 일에 들어가요.
               </p>
+              {tooMuch && (
+                <p className="t-sub break-keep text-slate-800" data-testid="offer-lighter-go">
+                  지난번에 비용이 부담된다고 하셨어요 —{' '}
+                  <button type="button" onClick={() => setStep(3)} className="tap inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline">
+                    꼭 할 일만 남기기
+                  </button>
+                </p>
+              )}
               {brand.loaded && !brand.profile.phone && (
                 <p className="t-sub break-keep text-slate-600" data-testid="offer-no-phone">
                   연락처가 비어 있어요 —{' '}

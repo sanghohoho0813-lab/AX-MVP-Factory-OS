@@ -27,7 +27,7 @@ import {
 import { withActivity } from './clientOpsActivity'
 import { localDateOf } from '../lib/appClock'
 import { normalizeOfferYear } from './offerYearShape'
-import { cleanStop, stopText, type StopWhy } from './stopWhy'
+import { cleanStop, stopText, type StopNote, type StopWhy } from './stopWhy'
 
 /** 단계 이력은 이만큼만 남긴다 */
 const HISTORY_LIMIT = 60
@@ -72,7 +72,7 @@ function normalizeOfferLines(v: unknown): SalesOfferLine[] {
   if (!Array.isArray(v)) return []
   return v
     .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && str((x as Record<string, unknown>).name).trim() !== '')
-    .map((x) => ({ name: str(x.name).trim(), scope: str(x.scope).trim(), fee: typeof x.fee === 'number' && Number.isFinite(x.fee) && x.fee > 0 ? x.fee : null, ...(x.monthly === true ? { monthly: true as const } : {}) }))
+    .map((x) => ({ name: str(x.name).trim(), scope: str(x.scope).trim(), fee: typeof x.fee === 'number' && Number.isFinite(x.fee) && x.fee > 0 ? x.fee : null, ...(x.monthly === true ? { monthly: true as const } : {}), ...(x.opt === true ? { opt: true as const } : {}) }))
     .slice(0, 12)
 }
 
@@ -216,17 +216,29 @@ export function withClosingRound(record: ClientOpsRecord, n: number, at: string 
   return withActivity({ ...record, sales: { ...base, closingRound: v } }, 'sales', `클로징 차수 — ${v}차`, null, at)
 }
 
+/** D-1118 이번에 멈춘 까닭 — 다시 진행했다가 또 멈췄으면 그 전에 적은 것은 이번 까닭이 아니다('지난번에 멈춘 까닭') */
+export function freshStop(record: Pick<ClientOpsRecord, 'sales'>): StopNote | undefined {
+  const s = record.sales
+  if (!s?.stopWhy) return undefined
+  const off = (x: SalesStage | null) => x === 'hold' || x === 'lost'
+  const last = [...s.history].reverse().find((h) => off(h.to) && !off(h.from))?.at ?? ''
+  return !last || !s.stopWhy.at || s.stopWhy.at >= last ? s.stopWhy : undefined
+}
+
 /**
  * D-1118 왜 멈췄는지 남기기 — 이탈 · 보류로 둔 곳만. 같은 것이면 그대로.
  * 보류에서 '언제 다시' 를 고르면 그날이 '다음 약속' 이 된다(그날 '보낼 안내' 에 다시 연락할 글이 뜬다). 적어 둔 다음 약속은 덮지 않는다.
  */
-export function withStopWhy(record: ClientOpsRecord, input: { picks: readonly StopWhy[]; note: string; again?: string }, at: string = new Date().toISOString()): ClientOpsRecord {
+export function withStopWhy(record: ClientOpsRecord, input: { picks: readonly StopWhy[]; note: string; again?: string; /** 적어 둔 까닭을 모두 지우고 저장했다 */ clear?: boolean }, at: string = new Date().toISOString()): ClientOpsRecord {
   const stage = salesStageOf(record)
   if (!record.sales || (stage !== 'hold' && stage !== 'lost')) return record
   const stop = cleanStop({ picks: input.picks, note: input.note, at })
-  const had = record.sales.stopWhy
+  const had = freshStop(record)
   let next = record
-  if (stop && stopText(stop) !== stopText(had)) next = withActivity({ ...record, sales: { ...record.sales, stopWhy: stop } }, 'sales', `${SALES_STAGE_LABEL[stage]} 까닭 — ${stopText(stop)}`, null, at)
+  if (!stop && input.clear && had) {
+    const { stopWhy: _, ...sales } = record.sales
+    next = withActivity({ ...record, sales }, 'sales', `${SALES_STAGE_LABEL[stage]} 까닭 지움`, null, at)
+  } else if (stop && stopText(stop) !== stopText(had)) next = withActivity({ ...record, sales: { ...record.sales, stopWhy: stop } }, 'sales', `${SALES_STAGE_LABEL[stage]} 까닭 — ${stopText(stop)}`, null, at)
   const due = /^20\d{2}-\d{2}-\d{2}$/.test(input.again ?? '') && stage === 'hold' && !next.nextAction.trim() && !next.nextActionDueDate ? input.again! : ''
   return due ? withActivity({ ...next, nextAction: '다시 연락드리기', nextActionDueDate: due }, 'profile', `다음 할 일 · 다시 연락드리기 · ${due}`, null, at) : next
 }

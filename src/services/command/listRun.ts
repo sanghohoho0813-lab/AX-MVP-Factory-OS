@@ -500,7 +500,8 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
     return { ...res, links: [...res.links, { label: '보낼 안내 판 열기', path: '/?notices=1' }], notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), "오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록이에요(규칙 계산)"] }
   }
   if (ask.key === 'look') {
-    const open = { label: '영업 돌아보기 열기', path: '/sales/board?look=1' }
+    // 답과 같은 기간으로 연다
+    const open = { label: '영업 돌아보기 열기', path: ask.range ? `/sales/board?look=1&from=${ask.range.from}&to=${ask.range.to}&span=${encodeURIComponent(ask.lookLabel ?? '')}` : `/sales/board?look=${ask.look === 'year' || ask.look === 'all' ? ask.look : '1'}` }
     // 만난 곳 · 첫 연락은 업무 일기에서 센다 — 못 읽었으면 지어내지 않는다
     if (!journal) return { kind: 'client-list', ok: false, title: '업무 일기를 읽지 못해 지금은 셀 수 없어요 — 잠시 뒤 다시 물어봐 주세요', heard: [ask.heard], rows: [], links: [open], aiText: '' }
     const l = salesLook(records, journal, ask.look ?? 'q', today, ask.range ? { ...ask.range, label: ask.lookLabel ?? '' } : undefined)
@@ -508,6 +509,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
       ? [
           { label: '새로 옴 → 계약', value: `새로 온 ${l.came}곳 · 만난 ${l.met}곳 · 제안한 ${l.offered}곳 · 계약 ${l.signed}곳`, strong: true },
           ...l.sources.slice(0, 3).map((s) => ({ label: s.name, value: sourceLine(s) })),
+          ...(l.first?.none ? [{ label: '상담 신청', value: `${l.first.n}곳 가운데 연락한 기록이 없는 곳 ${l.first.none}곳` }] : []),
           ...l.stops.filter((s) => s.list.length).map((s) => ({ label: `멈춘 곳 · ${s.label}`, value: `${s.list.length}곳` })),
           ...(l.whys.length ? [{ label: '왜 안 됐나', value: l.whys.slice(0, 3).map((w) => `${w.label} ${w.list.length}곳`).join(' · ') }] : []),
         ]
@@ -519,7 +521,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
       title,
       heard: [ask.heard],
       rows,
-      notes: [...(l.came ? ['그때 새로 온 곳이 지금 어디까지 갔는지 센 것이에요'] : []), ...(l.blank.length ? [`까닭을 안 적은 곳이 ${l.blank.length}곳 있어요 — 돌아보기에서 눌러 둘 수 있어요`] : []), ...(l.skipped ? [`처음부터 계약 고객으로 적은 곳 ${l.skipped}곳은 뺐어요`] : [])],
+      notes: [...(l.came ? ['그때 새로 온 곳이 지금 어디까지 갔는지 센 것이에요'] : []), ...(l.blank.length ? [`까닭을 안 적은 곳이 ${l.blank.length}곳 있어요 — 돌아보기에서 눌러 둘 수 있어요`] : []), ...(l.skipped ? [`처음부터 계약 고객이거나 목록에서 옮겨 온 ${l.skipped}곳은 빼고 셌어요`] : [])],
       links: [open],
       aiText: [`영업 돌아보기(규칙 계산 · 그대로): ${title}`, ...rows.map((r) => `- ${r.label}: ${r.value}`), ...(l.tip ? [`- ${l.tip.text}`] : [])].join('\n'),
     }

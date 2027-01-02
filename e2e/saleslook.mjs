@@ -7,6 +7,7 @@
  *   L4 업체 화면 영업 칸 '안 된 까닭' [고치기] · 단계 고르기로 옮겨도 묻는다 · 다시 진행하면 미팅 준비에 '지난번에 멈춘 까닭'
  *   L5 말 — '왜 계약이 안 됐지' 같은 숫자 → [영업 돌아보기 열기] · '○○ 이탈로 옮겨 줘' → [왜인지 적어 두기]
  *   L6 두 번 건너뛰면 저절로 묻지 않는다 · 저장이 안 되면 고른 것 그대로
+ *   L8 다시 진행했다가 또 멈춘 곳 · 까닭 지우기 · 이미 다음 약속이 있는 곳
  *   L7 390/1440 넘침 0 · 단추 40px · JS 오류 0
  */
 import { mkdirSync } from 'node:fs'
@@ -180,6 +181,19 @@ for (const phone of [true, false]) {
   const r1 = await say('왜 계약이 안 됐지')
   check(`L5 ${t} '왜 계약이 안 됐지' → 화면과 같은 한 장 · 돌아보기로 가는 길`, /석 달 동안 새로 온 6곳 가운데 1곳이 계약했어요/.test(await flat(r1)) && (await r1.getByText('영업 돌아보기 열기').count()) === 1, await flat(r1))
   await shot(page, `6-say-${t}`)
+  const r12 = await say('12월에 왜 계약이 안 됐지')
+  const said12 = await flat(r12)
+  await r12.getByText('영업 돌아보기 열기').click()
+  await look(page).waitFor({ timeout: 8000 }).catch(() => {})
+  await until(async () => (await page.getByTestId('look-steps').count()) === 1)
+  check(`L5 ${t} 달을 짚어 물으면 그 달로 · 화면도 그 달로 열린다`, /^작년 12월에 새로 온 4곳/.test(await flat(page.getByTestId('look-title'))) && said12.includes(await flat(page.getByTestId('look-title'))) && (await flat(page.getByTestId('look-said'))) === '작년 12월' && !/from=|span=/.test(page.url()), [page.url(), await flat(page.getByTestId('look-said')), await flat(page.getByTestId('look-title')), said12.slice(0, 120)])
+  await page.locator('[data-testid="look-tab"][data-tab="stop"]').click()
+  await page.getByTestId('look-period').first().click()
+  check(`L5 ${t} 다른 기간을 누르면 그 기간으로`, /^석 달 동안/.test(await flat(page.getByTestId('look-title'))) && (await page.getByTestId('look-said').count()) === 0, await flat(page.getByTestId('look-title')))
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  await say('왜 안 됐어')
+  check(`L5 ${t} '왜 안 됐어' 만으로는 영업 숫자를 내밀지 않는다`, !/새로 온 \d곳/.test(await flat(page.locator('main'))))
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
   await say('라온산업 보류로 옮겨 줘')
   const r2 = page.getByTestId('home-act')
   await r2.waitFor({ timeout: 6000 }).catch(() => {})
@@ -190,6 +204,59 @@ for (const phone of [true, false]) {
   await page.getByTestId('stop-skip').click()
   await page.goto(`${BASE}/sales/board?look=1`, { waitUntil: 'networkidle' })
   check(`L5 ${t} 돌아보기 주소로 바로`, await until(async () => (await look(page).count()) === 1))
+  await page.close()
+}
+/* L8 다시 진행했다가 또 멈춘 곳 · 까닭 지우기 · 이미 다음 약속이 있는 곳 · 직접 연 창은 건너뛰어도 세지 않는다 */
+for (const phone of [true, false]) {
+  const t = phone ? '390' : '1440'
+  const page = await open(phone)
+  const sheet = page.getByTestId('stop-sheet')
+  const move = async (name, col, to) => { await show(page, name, col); await mover(page, name).selectOption(to); await sheet.waitFor({ timeout: 6000 }).catch(() => {}) }
+  await move('나래식품', /1차 미팅 완료/, 'hold')
+  await page.locator('[data-testid="stop-pick"][data-why="later"]').click()
+  await page.getByTestId('stop-save').click()
+  await sheet.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {})
+  await page.clock.fastForward(60_000)
+  await show(page, '나래식품', /보류/)
+  await mover(page, '나래식품').selectOption('m2')
+  await until(async () => (await one(page, 'k_a')).sales.stage === 'm2')
+  await page.clock.fastForward(60_000)
+  await move('나래식품', /2차 미팅/, 'lost')
+  check(`L8 ${t} 또 멈췄을 때 지난번 까닭을 미리 켜 두지 않는다`, (await page.locator('[data-testid="stop-pick"][aria-pressed="true"]').count()) === 0)
+  await page.getByTestId('stop-skip').click()
+  await sheet.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {})
+  await page.getByTestId('sales-look-open').click()
+  await until(async () => (await page.getByTestId('look-steps').count()) === 1)
+  await page.locator('[data-testid="look-tab"][data-tab="why"]').click()
+  check(`L8 ${t} 돌아보기는 이번 까닭만 센다 — 안 적은 곳에`, !/때가 아님 1곳/.test(await flat(page.getByTestId('sales-look'))) && /나래식품/.test(await flat(page.getByTestId('look-blank'))), await flat(page.getByTestId('sales-look')))
+  await page.getByTestId('look-why-add').first().click()
+  await sheet.waitFor({ timeout: 6000 }).catch(() => {})
+  await page.getByTestId('stop-skip').click()
+  await page.getByTestId('look-why-add').first().click()
+  await sheet.waitFor({ timeout: 6000 }).catch(() => {})
+  await page.getByTestId('stop-skip').click()
+  await sheet.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {})
+  await page.keyboard.press('Escape')
+  await page.goto(`${BASE}/sales/board`, { waitUntil: 'networkidle' })
+  await move('바다물류', /1차 미팅 완료/, 'hold')
+  // 창을 연 사이 다른 창에서 약속을 잡았다
+  await page.evaluate(() => { const k = 'axmvp.v1.operations_clients'; const l = JSON.parse(localStorage.getItem(k)); const c = l.find((x) => x.id === 'k_e'); c.nextAction = '공장 방문'; c.nextActionDueDate = '2027-02-02'; localStorage.setItem(k, JSON.stringify(l)) })
+  await page.locator('[data-testid="stop-pick"][data-why="later"]').click()
+  await sheet.getByRole('button', { name: /석 달 뒤/ }).click()
+  await page.getByTestId('stop-save').click()
+  await sheet.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {})
+  check(`L8 ${t} 다음 약속이 이미 있으면 그대로 두었다고 말한다`, /이미 잡아 둔 다음 약속이 있어 날짜는 그대로/.test(await flat(page.getByTestId('toast-stack'))) && (await one(page, 'k_e')).nextActionDueDate === '2027-02-02', [await flat(page.getByTestId('toast-stack')), (await one(page, 'k_e')).nextActionDueDate])
+  await page.goto(`${BASE}/ops/clients/k_e?stop=1`, { waitUntil: 'networkidle' })
+  await sheet.waitFor({ timeout: 8000 }).catch(() => {})
+  check(`L8 ${t} 다음 할 일이 있는 곳은 그대로 둔다고 보인다`, (await flat(page.getByTestId('stop-next'))) === '다음 할 일은 그대로 둬요 — 2/2 공장 방문', await flat(page.getByTestId('stop-next')))
+  await page.getByTestId('stop-skip').click()
+  /* 까닭 지우기 */
+  await page.goto(`${BASE}/ops/clients/k_e?stop=1`, { waitUntil: 'networkidle' })
+  await sheet.waitFor({ timeout: 8000 }).catch(() => {})
+  await page.locator('[data-testid="stop-pick"][data-why="later"]').click()
+  check(`L8 ${t} 적어 둔 것을 모두 끄면 [까닭 지우기]`, /까닭 지우기/.test(await flat(page.getByTestId('stop-save'))) && !(await page.getByTestId('stop-save').isDisabled()), await flat(page.getByTestId('stop-save')))
+  await page.getByTestId('stop-save').click()
+  check(`L8 ${t} 지우면 기록에서도 사라진다`, await until(async () => !(await one(page, 'k_e')).sales.stopWhy), (await one(page, 'k_e')).sales)
   await page.close()
 }
 /* L6 두 번 건너뛰면 */

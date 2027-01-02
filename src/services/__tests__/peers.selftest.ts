@@ -8,7 +8,7 @@ import { finYearsOf } from '../finYears'
 import { normalizeClientOps } from '../clientOpsService'
 import { factsAsked } from '../ruleFacts'
 import { RULE_WORDS } from '../aiAssist/ruleWords'
-import { PEER_CODES, PEER_SOURCE, peerFactLine, peerFits, peerNote, peerOf, peerPick, peerRow, peerTable } from '../peers'
+import { makesOf, PEER_CODES, PEER_SOURCE, peerFactLine, peerFits, peerNote, peerOf, peerPick, peerRow, peerTable } from '../peers'
 import { KSIC_MAKE } from './ksicMake'
 
 let passed = 0
@@ -121,6 +121,17 @@ for (const [q, want] of ASKS) {
     check(`묻기 ${q} — AI 에 같이 가는 기준 한 줄 · 구독 고객도`, RULE_WORDS.test(q) && f.length === 1 && f[0].line.includes('한국은행') && f[0].line.length <= 300, f)
   }
 }
+
+/* 두 번째 독립 검토 — 앞에 붙은 재료 · 쓰임새 */
+for (const [item, want] of [
+  ['플라스틱 파렛트', 'C22'], ['플라스틱 팔레트', 'C22'], ['철제 파렛트', 'C10-34'], ['철재 팔레트', 'C10-34'], ['목재 파렛트', 'C16'], ['PVC 샷시', 'C22'], ['플라스틱 샷시', 'C22'], ['알루미늄 샷시', 'C25'],
+  ['골판지 원단', 'C10-34'], ['종이 원단', 'C10-34'], ['필름 원단', 'C10-34'], ['비닐 원단', 'C10-34'], ['면 원단', 'C13'], ['종이 가방', 'C10-34'], ['종이 쇼핑 가방', 'C10-34'], ['가죽 가방', 'C15'],
+  ['유리 섬유', 'C10-34'], ['탄소 섬유', 'C10-34'], ['광섬유', 'C10-34'], ['인조 가죽', 'C10-34'], ['합성 가죽', 'C10-34'], ['플라스틱 타일', 'C22'], ['고무 타일', 'C10-34'], ['카페트 타일', 'C10-34'], ['금속 타일', 'C10-34'], ['도자기 타일', 'C23'],
+  ['의료용 침대', 'C10-34'], ['병원 침대', 'C10-34'], ['치과용 가구', 'C10-34'], ['재생 플라스틱', 'C10-34'], ['철도 차량 시트', 'C10-34'], ['섬유 인쇄', 'C10-34'], ['전기 이불', 'C10-34'],
+  ['플라스틱 용기', 'C22'], ['화학섬유', 'C20'], ['유리 제품', 'C23'], ['종이 상자', 'C17'], ['의료기기', 'C27'],
+] as const) check(`재료 '${item}' → ${want}`, makesOf(item) === want, makesOf(item))
+check('AI 물음 — 말한 두 해 모두', (peerFactLine('2025년이랑 2024년 제조업 평균 영업이익률 비교').match(/20\d\d년/g) ?? []).join() === '2025년,2024년', peerFactLine('2025년이랑 2024년 제조업 평균 영업이익률 비교'))
+for (const q of ['편의점 평균 마진율', '의류 쇼핑몰 평균 마진율 얼마야', '음식점 재료비 마진 보통 몇 % 남아', '미용실이랑 식당 평균 이익률 비교']) check(`AI 물음 '${q}' — 붙이지 않는다`, peerFactLine(q) === '', peerFactLine(q))
 
 console.log(`\npeers: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

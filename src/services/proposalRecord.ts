@@ -8,6 +8,12 @@ import { localDateOf } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
 import { salesStageOf } from './salesPipeline'
 
+/** D-1119 비용이 부담돼 멈춘 곳에 작게 다시 내밀 수 있나 — 꼭 해 드릴 일을 둘 넘게 적은 제안서가 있을 때(계약까지 끝난 것은 아니다) */
+export const canLighten = (record: ClientOpsRecord): boolean => {
+  const p = record.sales?.proposal
+  return !!record.sales?.stopWhy?.picks.includes('cost') && !!p && p.status !== '계약 완료' && (p.lines ?? []).filter((l) => !l.opt).length > 1
+}
+
 /** 제안한 것(상품 · 할 일)이 바뀐 저장의 꼬리 — 금액만 고친 것과 가른다(언제부터 답을 기다리는지 recontact 가 읽는다) */
 export const OFFER_CHANGED = '제안 내용 바꿈'
 

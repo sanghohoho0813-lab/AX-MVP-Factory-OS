@@ -66,7 +66,7 @@ function seriesOf(record: PromiseBase): Series[] {
 }
 /** 이 제안의 매달 받는 일로 걸린 돈 — 계약할 때 넣은 묶음이거나 이름이 같은 묶음(그만 받았다 같은 이름으로 다시 받는 것도) */
 function seriesFor(p: SalesProposal, all: readonly Series[]): Series[] {
-  const names = new Set((p.lines ?? []).flatMap((l) => (l.monthly ? [workNameKey(l.name)] : [])))
+  const names = new Set((p.lines ?? []).flatMap((l) => (l.monthly && !l.opt ? [workNameKey(l.name)] : [])))
   return all.filter((s) => p.yearOn?.includes(s.id) || names.has(s.key))
 }
 const until = (list: readonly Series[]): string => list.map((s) => s.lastYm).sort().at(-1) ?? ''
@@ -99,7 +99,7 @@ function promisedFrom(record: PromiseBase, p: SalesProposal, current: boolean): 
     const undone = (s?.history ?? []).some((h) => h.from === 'contracted' && localDateOf(h.at) >= (p.yearFrom ?? ''))
     return undone && moved > p.yearFrom ? moved : p.yearFrom
   }
-  if (!current || p.status === '보류' || !p.lines?.some((l) => l.monthly) || !moved || moved < p.at || (s?.pastProposals ?? []).some((x) => x.status === '계약 완료')) return ''
+  if (!current || p.status === '보류' || !p.lines?.some((l) => l.monthly && !l.opt) || !moved || moved < p.at || (s?.pastProposals ?? []).some((x) => x.status === '계약 완료')) return ''
   return moved
 }
 

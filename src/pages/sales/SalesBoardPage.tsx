@@ -464,22 +464,28 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
     }
   }, [workspaceId, journalTry])
   // D-1118 영업 돌아보기 — ?look=1 로도 연다(말 · 안내 글). 대표가 팀장 화면을 볼 때는 그 일기를 못 읽어 만난 곳을 셀 수 없으니 두지 않는다
-  const [lookOpen, setLookOpen] = useState(false)
+  const [lookOpen, setLookOpen] = useState<{ key?: 'year' | 'all'; span?: { from: string; to: string; label: string } } | null>(null)
   const [againShow, setAgainShow] = useState(0)
   useEffect(() => {
-    const look = searchParams.get('look') === '1'
+    const asked = searchParams.get('look')
+    const look = asked === '1' || asked === 'year' || asked === 'all'
+    const [from, to, label] = ['from', 'to', 'span'].map((k) => searchParams.get(k) ?? '')
+    const span = [from, to].every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) && label ? { from, to, label: label.slice(0, 20) } : undefined
     const again = searchParams.get('again') === '1'
     if (!look && !again) return
-    if (look && lookingAt === null) setLookOpen(true)
+    if (look && lookingAt === null) setLookOpen({ ...(asked === 'year' || asked === 'all' ? { key: asked } : {}), ...(span ? { span } : {}) })
     if (again) setAgainShow((n) => n + 1)
-    setSearchParams((p) => { const n = new URLSearchParams(p); n.delete('look'); n.delete('again'); return n }, { replace: true })
+    setSearchParams((p) => { const n = new URLSearchParams(p); for (const k of ['look', 'again', 'from', 'to', 'span']) n.delete(k); return n }, { replace: true })
   }, [searchParams, setSearchParams, lookingAt])
   const againRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (againShow > 0) againRef.current?.scrollIntoView({ block: 'center' })
   }, [againShow])
+  const subscriber = useCustomerAudience()
   const stop = useStopWhy({
     showToast,
+    // 제안서 한 장은 구독 계정에만 있다
+    onLighter: subscriber ? (r) => navigate(`/ops/clients/${r.id}?offer=1`) : undefined,
     save: async (id, edit) => {
       const saved = await editClient(workspaceId, id, (now) => { const next = edit(now); return next === now ? null : next })
       setRecords((list) => list.map((r) => (r.id === saved.id ? saved : r)))
@@ -786,7 +792,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
           {/* D-627 칩은 셋까지 — 멈춘 곳이 있을 때만 넷째 칩 */}
           {stats.stale > 0 && <SummaryChip testId="sales-kpi-stale" icon={Hourglass} label={`${SALES_STALE_DAYS}일 넘게 멈춤`} value={`${stats.stale}곳`} urgency={stats.stale > 0 ? 'warning' : 'neutral'} hint={`보류·이탈 ${stats.parked}곳은 따로`} />}
           {lookingAt === null && records.length > 0 && (
-            <button type="button" onClick={() => setLookOpen(true)} data-testid="sales-look-open" data-guide="fn-sales-look" className="tap t-sub min-h-10 shrink-0 px-1 font-semibold whitespace-nowrap text-brand-700 hover:underline">
+            <button type="button" onClick={() => setLookOpen({})} data-testid="sales-look-open" data-guide="fn-sales-look" className="tap t-sub min-h-10 shrink-0 px-1 font-semibold whitespace-nowrap text-brand-700 hover:underline">
               돌아보기 ›
             </button>
           )}
@@ -997,10 +1003,12 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
             journal={leadJournal ?? (journalMissed ? 'missed' : null)}
             today={today}
             again={recontacts.length}
-            onOpen={(r) => { setLookOpen(false); open(r) }}
+            span={lookOpen.span}
+            start={lookOpen.key}
+            onOpen={(r) => { setLookOpen(null); open(r) }}
             onWhy={(r) => stop.ask(r, { force: true })}
             onRetry={() => setJournalTry((n) => n + 1)}
-            onClose={() => setLookOpen(false)}
+            onClose={() => setLookOpen(null)}
           />
         </Suspense>
       )}

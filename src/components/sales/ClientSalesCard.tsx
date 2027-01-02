@@ -156,7 +156,7 @@ export function ClientSalesCard({
             </span>
           </div>
 
-          <StopWhyLine record={record} onWhy={onWhy} />
+          <StopWhyLine record={record} onWhy={onWhy} onOffer={onOffer} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label className="block text-[0.875rem] text-slate-500">
               유입 경로

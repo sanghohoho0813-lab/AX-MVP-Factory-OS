@@ -9,6 +9,7 @@ import { LoadFailed } from '../ui/LoadFailed'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import { LOOK_PERIODS, lookTitle, salesLook, sourceLine, type LookKey } from '../../services/salesLook'
+import { freshStop } from '../../services/salesPipeline'
 import { stopText } from '../../services/stopWhy'
 
 type Tab = 'from' | 'stop' | 'why'
@@ -25,7 +26,7 @@ function Names({ list, onOpen }: { list: readonly ClientOpsRecord[]; onOpen: (r:
   return (
     <div className="flex flex-wrap gap-x-3">
       {(all ? list : list.slice(0, 3)).map((r) => (
-        <button key={r.id} type="button" onClick={() => onOpen(r)} title={stopText(r.sales?.stopWhy)} className="tap t-sub min-h-10 max-w-full truncate text-slate-600 hover:underline">
+        <button key={r.id} type="button" onClick={() => onOpen(r)} title={stopText(freshStop(r))} className="tap t-sub min-h-10 max-w-full truncate text-slate-600 hover:underline">
           {r.companyName}
         </button>
       ))}
@@ -43,6 +44,8 @@ export function SalesLook({
   journal,
   today,
   again,
+  span,
+  start = 'q',
   onOpen,
   onWhy,
   onRetry,
@@ -54,25 +57,35 @@ export function SalesLook({
   today: string
   /** 지금 '다시 연락할 곳' 수 — 없으면 그 단추를 그리지 않는다 */
   again: number
+  /** 말로 짚은 기간('12월 · 지난 분기') — 답 한 장과 같은 기간으로 연다 */
+  span?: { from: string; to: string; label: string } | null
+  /** 처음 고른 기간 */
+  start?: LookKey
   onOpen: (r: ClientOpsRecord) => void
   /** 까닭 적기 */
   onWhy: (r: ClientOpsRecord) => void
   onRetry: () => void
   onClose: () => void
 }) {
-  const [key, setKey] = useState<LookKey>('q')
+  const [key, setKey] = useState<LookKey>(start)
+  const [said, setSaid] = useState(span ?? null)
   const [tab, setTab] = useState<Tab | null>(null)
   const [more, setMore] = useState(false)
-  const l = useMemo(() => (journal && journal !== 'missed' ? salesLook(records, journal, key, today) : null), [records, journal, key, today])
-  useEffect(() => setMore(false), [tab, key])
+  const l = useMemo(() => (journal && journal !== 'missed' ? salesLook(records, journal, key, today, said ?? undefined) : null), [records, journal, key, today, said])
+  useEffect(() => setMore(false), [tab, key, said])
   const steps: [string, number][] = l ? [['새로 옴', l.came], ['만남', l.met], ['제안', l.offered], ['계약', l.signed]] : []
   const rest = l ? [l.going ? `이야기 중 ${l.going}곳` : '', l.hold ? `보류 ${l.hold}곳` : '', l.lost ? `안 됨 ${l.lost}곳` : ''].filter(Boolean).join(' · ') : ''
   return (
     <Modal open size="lg" title="영업 돌아보기" onClose={onClose}>
       <div className="flex flex-col gap-4" data-testid="sales-look">
         <div role="group" aria-label="기간" className="flex gap-1 self-start rounded-(--radius-control) bg-slate-100 p-1">
+          {said && (
+            <button type="button" aria-pressed="true" data-testid="look-said" className="tap t-sub min-h-10 rounded-(--radius-control) bg-white px-3 font-semibold text-slate-900 shadow-sm">
+              {said.label}
+            </button>
+          )}
           {LOOK_PERIODS.map((p) => (
-            <button key={p.key} type="button" aria-pressed={key === p.key} onClick={() => setKey(p.key)} data-testid="look-period" className={`tap t-sub min-h-10 rounded-(--radius-control) px-3 font-semibold ${key === p.key ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-300' : 'text-slate-600'}`}>
+            <button key={p.key} type="button" aria-pressed={!said && key === p.key} onClick={() => { setSaid(null); setKey(p.key) }} data-testid="look-period" className={`tap t-sub min-h-10 rounded-(--radius-control) px-3 font-semibold ${!said && key === p.key ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-300' : 'text-slate-600'}`}>
               {p.label}
             </button>
           ))}
@@ -116,7 +129,7 @@ export function SalesLook({
                   <ul className="flex flex-col divide-y divide-slate-100" data-testid="look-from">
                     {(more ? l.sources : l.sources.slice(0, FEW)).map((s) => (
                       <li key={s.name} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 py-2">
-                        <span className="t-body font-semibold text-slate-800">{s.name}</span>
+                        <span className="t-body min-w-0 font-semibold break-keep text-slate-800 [overflow-wrap:anywhere]">{s.name}</span>
                         <span className="t-body text-slate-600 tabular-nums">{sourceLine(s)}</span>
                       </li>
                     ))}
@@ -149,7 +162,7 @@ export function SalesLook({
                     )}
                     {l.first && (
                       <p className="t-sub break-keep text-slate-600" data-testid="look-first">
-                        상담 신청하신 {l.first.n}곳 가운데 {l.first.sameDay}곳에 그날 연락드렸어요{l.first.slow ? ` · 가장 늦은 곳은 ${l.first.slow.days}일 뒤(${l.first.slow.record.companyName})` : ''}.
+                        상담 신청하신 {l.first.n}곳 가운데 {l.first.sameDay}곳에 그날 연락드렸어요{l.first.none ? ` · 연락한 기록이 없는 곳 ${l.first.none}곳` : ''}{l.first.slow ? ` · 가장 늦은 곳은 ${l.first.slow.days}일 뒤(${l.first.slow.record.companyName})` : ''}.
                       </p>
                     )}
                     {l.days !== null && <p className="t-sub text-slate-600">처음 온 날부터 계약까지 보통 {l.days ? `${l.days}일` : '그날'}</p>}
@@ -185,7 +198,7 @@ export function SalesLook({
                         )}
                       </div>
                     ) : (
-                      l.whys.length === 0 && <p className="t-body text-slate-600">이 기간에 온 곳 가운데 멈춘 곳이 없어요.</p>
+                      l.whys.length === 0 && <p className="t-body text-slate-600">{l.hold + l.lost > 0 ? '적어 둔 까닭이 없어요 — 멈춘 곳은 모두 보관해 둔 곳이에요.' : '이 기간에 온 곳 가운데 멈춘 곳이 없어요.'}</p>
                     )}
                   </div>
                 )}

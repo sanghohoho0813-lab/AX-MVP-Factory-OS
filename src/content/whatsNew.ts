@@ -27,6 +27,15 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'offer-opt',
+    date: '2027-01-02',
+    title: '비용이 부담된다고 하시면 작게 다시 제안해요',
+    how: '제안서를 만들 때 급하지 않은 일은 [원하시면] 을 켜세요. 합계에서 빼고 아래에 따로 적어 드려요. 비용 때문에 멈춘 고객은 업체 화면의 [작게 다시 제안하기] 를 누르면 지난 제안서가 그대로 열려요.',
+    path: '/sales/meeting',
+    cta: '미팅 준비 열기',
+    basicOnly: true,
+  },
+  {
     id: 'sales-look',
     date: '2027-01-02',
     title: '왜 안 됐는지 한 번 눌러 두면 모여서 보여요',

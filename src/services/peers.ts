@@ -115,7 +115,7 @@ const MAKES: readonly (readonly [string, RegExp])[] = [
   ['C18', /인쇄(?:물|업)?(?!\s*회로|용|\s*기계|\s*잉크)|제책|제본/],
   ['C20', /화장품|화학\s*섬유|도료|페인트|접착제|세제|비누|치약|비료|농약|합성\s*(?:수지(?!\s*(?:선|제품|용기|성형))|고무|섬유)|재생\s*섬유|잉크|화학\s*(?:제품|물질)|계면\s*활성제/],
   ['C21', /의약품|제약|한약|의약외품|백신/],
-  ['C22', /플라스틱(?!\s*(?:금형|성형기|기계|소재|물질))|(?:^|[^성])고무(?!\s*(?:금형|성형기))|사출\s*(?:성형)?(?!\s*(?:금형|기계|기$|성형기))|압출\s*성형|합성\s*수지\s*(?:제품|용기|성형)|비닐|필름\s*제조|PET\s*용기|발포/i],
+  ['C22', /(?:플라스틱|PVC)(?:\s*(?:용기|포장재|파이프|파렛트|팔레트|창호|샷시|새시|타일|바닥재))?(?!\s*(?:금형|성형기|기계|소재|물질))|(?:^|[^성])고무(?!\s*(?:금형|성형기))|사출\s*(?:성형)?(?!\s*(?:금형|기계|기$|성형기))|압출\s*성형|합성\s*수지\s*(?:제품|용기|성형)|비닐|필름\s*제조|PET\s*용기|발포/i],
   ['C23', /유리(?!\s*섬유\s*강화)|도자기|타일|벽돌|시멘트|레미콘|콘크리트|석재|석제품|아스콘|인조\s*대리석|연마재/],
   ['C24', /제철|제강|압연|주물|주조(?!\s*기계)|제련|강재|강관|비철금속/],
   ['C25', /금속\s*(?:가공|제품|구조물|단조|프레스|열처리|창호|캔)|판금|절곡|절삭\s*가공|CNC\s*가공|선반\s*가공|밀링|도금|열처리|철\s*구조물?|철구\s*조물?|철물|볼트|너트|스프링|수공구|샷시|새시|알루미늄\s*창호|보일러(?!\s*(?:설치|시공))/i],
@@ -128,6 +128,22 @@ const MAKES: readonly (readonly [string, RegExp])[] = [
   ['C32', /가구(?!\s*(?:부품|도매|소매))|침대|매트리스|소파|싱크대/],
   ['C33', /귀금속|장신구|주얼리|악기|완구|장난감|운동\s*기구|운동\s*용품|간판|광고물|현수막|문구|사무\s*용품|가발/],
 ]
+/**
+ * 앞에 붙은 재료 · 쓰임새 — 끝 낱말의 갈래와 다르면 정하지 않는다('플라스틱 파렛트' 는 나무가 아니고 '종이 가방' 은 가죽이 아니고 '의료용 침대' 는 가구가 아니다).
+ * 오른쪽은 그 말이 붙어도 되는 갈래. 비었으면 늘 제조업 전체로.
+ */
+const MADE_OF: readonly (readonly [RegExp, readonly string[]])[] = [
+  [/플라스틱|비닐|필름|PVC|PP|PE(?!T)|합성\s*수지|우레탄|실리콘|고무/i, ['C22', 'C20']],
+  [/종이|골판지|판지|한지/, ['C17']],
+  [/금속|철제|철재|(?:^|\s)철(?:\s|$)|스틸|스테인리스|스텐|알루미늄|구리|황동/i, ['C24', 'C25']],
+  [/유리|광섬유|탄소|세라믹|석고|대리석/, ['C23']],
+  [/섬유|직물|카[펫페]트|패브릭|천(?:\s|$)/, ['C13', 'C20']],
+  [/의료|병원|치과|환자|수술/, ['C21', 'C27']],
+  [/철도|선박|항공/, ['C31']],
+  [/(?:^|\s)전기(?:\s|$)|전동(?!기)|전자(?:\s|$)/, ['C26', 'C27', 'C28']],
+  [/인조|합성(?!\s*(?:수지|고무|섬유))|재생|재활용|모조|중고/, []],
+]
+const madeOf = (part: string, code: string): boolean => MADE_OF.every(([re, ok]) => !re.test(part) || ok.includes(code))
 /** 끝이 기계 · 장비면 무엇을 만드는 기계인지는 꾸미는 말일 뿐이다('식품 가공 기계' 는 식료품이 아니다) */
 const MACHINE = /(?:기계|장비|기기|설비|성형기|로봇)\s*(?:부품)?\s*(?:제조|제작|생산)?\s*업?$/
 const REPAIR = /(?:기계|장비|기기|설비|펌프|모터|전동기|보일러|선박|항공기)\S*\s*(?:및\s*\S+\s*)?(?:수리|정비)/
@@ -149,7 +165,7 @@ export const makesOf = (text: string): string => {
       continue
     }
     const machine = oneMachine || MACHINE.test(part)
-    const got = MAKES.filter(([c, re]) => endsWith(re, part) && (!machine || ['C26', 'C27', 'C28', 'C29'].includes(c))).map(([c]) => c)
+    const got = MAKES.filter(([c, re]) => endsWith(re, part) && (!machine || ['C26', 'C27', 'C28', 'C29'].includes(c)) && (machine || madeOf(part, c))).map(([c]) => c)
     for (const c of got) hit.add(c)
     // 하나라도 못 읽은 것이 있으면 나머지 하나로 정하지 않는다
     if (!got.length) odd = true
@@ -243,7 +259,7 @@ export const peerNote = (t: PeerTable): string =>
 
 /* ── 묻는 말 ── */
 
-const ASK_RATIO = /부채\s*비율|영업\s*이익\s*률|이익률|마진(?:율)?|이자\s*보상|매출\s*(?:증가율|성장률)/
+const ASK_RATIO = /부채\s*비율|영업\s*이익\s*률|이익률|이자\s*보상|매출\s*(?:증가율|성장률)/
 const ASK_PEER = /업종|업계|평균|보통|중소기업/
 /** 이 표로 답할 수 없는 물음 — 대출 · 자격 기준, 다른 이익률, 법인 · 중소기업이 아닌 곳, 줄 세우기, 내 상품의 값 매기기 */
 const ASK_NOT =
@@ -271,9 +287,10 @@ const codesIn = (words: readonly string[]): { codes: string[]; odd: boolean } =>
 export function peerFactLine(question: string): string {
   const q = question.replace(/\s+/g, ' ')
   if (!ASK_RATIO.test(q) || !ASK_PEER.test(q) || ASK_NOT.test(q)) return ''
-  const named = /(20\d\d)\s*년/.exec(q)?.[1]
-  const year = named ? Number(named) : undefined
-  if (year !== undefined && !PEER_YEARS.includes(year as never)) return ''
+  // '2025년이랑 2024년 비교' — 말한 해마다 한 줄. 표에 없는 해가 섞였으면 붙이지 않는다
+  const named = [...new Set([...q.matchAll(/(20\d\d)\s*년/g)].map((m) => Number(m[1])))]
+  if (named.length > 3 || named.some((y) => !PEER_YEARS.includes(y as never))) return ''
+  const years: (number | undefined)[] = named.length ? named : [undefined]
   const words = q
     .replace(ASK_RATIO, ' ')
     .split(/[\s,?.!~]+/)
@@ -289,8 +306,10 @@ export function peerFactLine(question: string): string {
   }
   if (!codes.length && !odd && /중소\s*기업/.test(q)) codes = ['ALL']
   if (!codes.length || codes.length > 2) return ''
+  // 견준 업종 가운데 하나를 못 읽었으면 나머지 하나만 내밀지 않는다('미용실이랑 식당')
+  if (odd && /비교|차이|견주|이랑\s|하고\s|와\s|과\s/.test(q)) return ''
   return codes
-    .map((code) => peerRow(code, year))
+    .flatMap((code) => years.map((year) => peerRow(code, year)))
     .filter((r): r is Peer => !!r)
     .map((r) => {
       const name = r.code === 'ALL' ? '중소기업 전체(업종을 가리지 않음)' : `${r.label} 중소기업`

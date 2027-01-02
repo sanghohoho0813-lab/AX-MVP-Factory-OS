@@ -2,7 +2,8 @@
  * D-1012 제안서 한 장 — 들은 말 · 고를 이름 · 종이 글 · 저장(있던 제안 칸) · 계약 완료 창 · 반응 확인 할 일 · 말로 여는 길 · 구독 계정에만 보이는 안내.
  */
 import { buildOfferDoc, cleanOffer, manText, offerChips, offerFeeOf, offerHeard, offerKakao, offerTotalText, savedOffer, savedOfferLine, toggleTerm, withOfferSheet, OFFER_LINES_MAX } from '../offerSheet'
-import { contractCloseDraft, withContractClose } from '../salesContract'
+import { contractCloseDraft, leftOptions, withContractClose, withOption } from '../salesContract'
+import { halfLines } from '../contractWork'
 import { offerDidOf, offerFollowNames, offerFollowText } from '../pitchState'
 import { withScenarioAnswer } from '../scenarioFit'
 import { newDocRequest, withDocRequest } from '../docRequests'
@@ -131,6 +132,52 @@ const saved = withOfferSheet(heardRec, input, AT)
   const all = contractCloseDraft({ ...byHand, fees: [...byHand.fees, { ...byHand.fees[0], id: 'f2', label: '가지급금' }] }, { today: TODAY })
   check('C8 다 들어 있으면 합계를 한 줄로 또 넣지 않는다', all.lines.length === 1 && all.lines[0].amount === null, all.lines)
   check('C5 상품표로 제안한 업체(대표 · 팀장)는 예전 그대로 — 예상 수임료 한 줄', contractCloseDraft(normalizeClientOps({ ...base, sales: { ...base.sales!, expectedFee: 5_000_000, proposal: { packages: ['정관정비 패키지'], feeManwon: 500, status: '견적 전달', monthly: null, at: TODAY } } } as ClientOpsRecord), { today: TODAY }).lines[0].label === '계약금')
+}
+
+/* D-1119 원하시면 더 해 드릴 일 */
+{
+  const won = (d: { lines: { amount: number | null }[] }) => d.lines.reduce((s, l) => s + (l.amount ?? 0), 0)
+  const opt = { heard: [], terms: '', lines: [{ name: '고용지원금', scope: '', fee: 150 }, { name: '벤처인증', scope: '신청서 점검', fee: 200, opt: true as const }, { name: '월 자문', scope: '', fee: 30, monthly: true as const, opt: true as const }] }
+  const r = withOfferSheet(base, opt, AT)
+  const p = r.sales!.proposal!
+  check('O1 제안 이름 · 합계는 꼭 해 드릴 일만', p.packages.join() === '고용지원금' && p.feeManwon === 150 && p.lines!.length === 3, p)
+  const back = normalizeClientOps(JSON.parse(JSON.stringify(r))).sales!.proposal!
+  check("O2 저장했다 다시 읽어도 '원하시면' 그대로", back.lines!.filter((l) => l.opt).map((l) => l.name).join() === '벤처인증,월 자문', back.lines)
+  const d = buildOfferDoc(r, opt, TODAY, me)
+  const k = offerKakao(d)
+  check('O3 종이 · 카톡 글 — 따로 적고 합계에 안 들어 있다고 알린다', d.lines.length === 1 && d.extra.length === 2 && d.total === 150 && d.monthly === 0 && /원하시면 더 해 드릴 일 \(위 비용에는 들어 있지 않습니다\)\n- 벤처인증 — 신청서 점검 \(200만원\)\n- 월 자문 \(매달 30만원\)/.test(k), k)
+  check('O4 한 줄 — 합계는 꼭 할 일만', savedOfferLine(r) === '고용지원금 · 150만원 · 원하시면 2가지 더 · 12/28 만듦', savedOfferLine(r))
+  check("O5 모두 '원하시면' 이면 그냥 해 드릴 일로", cleanOffer({ ...opt, lines: opt.lines.map((l) => ({ ...l, opt: true as const })) }).lines.every((l) => !l.opt))
+  // 계약 완료 창
+  const c0 = contractCloseDraft(r, { today: TODAY })
+  check('O6 계약 창 — 처음에는 꼭 할 일만 · 원하시면은 꺼진 채', c0.lines.length === 1 && won(c0) === 1_500_000 && c0.options?.map((o) => `${o.name}:${o.on}`).join() === '벤처인증:false,월 자문:false' && !(c0.works ?? []).some((w) => w.name === '벤처인증'), c0)
+  const c1 = withOption(r, c0, '벤처인증')
+  check('O7 켜면 받을 돈 · 시작할 업무에', won(c1) === 3_500_000 && !!c1.works?.some((w) => w.name === '벤처인증' && w.on && w.scope === '신청서 점검'), c1)
+  check('O8 끄면 처음 그대로', JSON.stringify(withOption(r, c1, '벤처인증')) === JSON.stringify(c0), withOption(r, c1, '벤처인증'))
+  const monthly = withOption(r, c0, '월 자문')
+  check('O9 매달 받는 일은 매달 줄로(받는 날은 고르게)', monthly.lines[1].monthly?.day === null && monthly.lines[1].amount === 300_000, monthly.lines)
+  const done = withContractClose(r, c1, AT)
+  const dp = done.sales!.proposal!
+  check("O10 계약하면 켠 일은 계약한 일 · 안 켠 일은 '원하시면' 으로 남는다", dp.packages.join() === '고용지원금,벤처인증' && dp.feeManwon === 350 && dp.lines!.filter((l) => l.opt).map((l) => l.name).join() === '월 자문' && done.fees.map((f) => f.label).join() === '고용지원금,벤처인증' && done.contract.cashAmount === 3_500_000, [dp, done.fees])
+  check('O11 두 번 저장해도 한 번', JSON.stringify(withContractClose(done, c1, AT).fees.length) === '2')
+  // 절반씩
+  const half = withOfferSheet(base, { ...opt, terms: '계약할 때 절반 · 마칠 때 절반' }, AT)
+  const h0 = contractCloseDraft(half, { today: TODAY })
+  const h1 = withOption(half, h0, '벤처인증')
+  check('O12 절반씩 나누는 계약 — 그 일도 절반씩 · 합계는 둘의 합', won(h1) === 3_500_000 && h1.lines.filter((l) => l.onDone).map((l) => l.work).join() === '고용지원금,벤처인증', h1.lines)
+  check('O13 끄면 처음 그대로', JSON.stringify(withOption(half, h1, '벤처인증').lines) === JSON.stringify(h0.lines))
+  const edited = { ...h1, whole: undefined }
+  check('O14 나눈 뒤 줄을 고쳤어도 — 끄면 그 일의 몫만 빠진다', won(withOption(half, edited, '벤처인증')) === 1_500_000, withOption(half, edited, '벤처인증').lines)
+  const late = withOption(half, { ...h0, whole: undefined }, '벤처인증')
+  check('O15 줄을 고친 뒤 켜도 절반씩 두 줄 · 끄면 빠진다', won(late) === 3_500_000 && won(withOption(half, late, '벤처인증')) === 1_500_000, late.lines)
+  check('O15b 절반 나누기는 예전 그대로', halfLines([{ label: 'A', amount: 1_000_000 }]).length === 2)
+  // 한 달 뒤 만날 때 다시 여쭌다
+  const signed = { ...done, status: 'active' } as ClientOpsRecord
+  check('O16 계약 직후에는 다시 여쭙지 않는다', leftOptions(signed, '2027-01-15').length === 0)
+  check('O17 한 달 뒤에는 안 하신 일만', leftOptions(signed, '2027-02-10').map((x) => x.name).join() === '월 자문', leftOptions(signed, '2027-02-10'))
+  check('O18 계약 전 업체에는 없다', leftOptions(r, '2027-02-10').length === 0)
+  const again = withOfferSheet(signed, { heard: [], terms: '', lines: [{ name: '월 자문', scope: '', fee: 30, monthly: true as const }] }, '2027-02-01T03:00:00.000Z')
+  check('O19 이미 다시 제안한 일은 뺀다', leftOptions(again, '2027-02-10').length === 0)
 }
 
 /* 반응 확인 */

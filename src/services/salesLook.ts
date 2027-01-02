@@ -12,10 +12,11 @@ import type { JournalEntry } from '../types/bridge'
 import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
 import { LINK_SOURCE } from './marketing/mkPath'
+import { offerSent } from './pitchState'
 import { MOVED_IN_TEXT } from './clientOpsActivity'
 import { moneyPlanOf } from './feeStatus'
 import { offerOutOn, appliedFirst, journalTouchDays } from './recontact'
-import { salesStageOf, stageReached } from './salesPipeline'
+import { freshStop, salesStageOf, stageReached } from './salesPipeline'
 import { STOP_WHY, type StopWhy } from './stopWhy'
 
 export type LookKey = 'q' | 'year' | 'all'
@@ -58,8 +59,8 @@ export interface SalesLook {
   whys: { key: StopWhy | 'note'; label: string; list: ClientOpsRecord[] }[]
   /** 까닭을 안 적은 보류 · 이탈 — 최근에 멈춘 곳부터 */
   blank: ClientOpsRecord[]
-  /** 상담 신청한 분께 첫 연락까지 — 연락한 기록이 있는 곳만 */
-  first: { n: number; sameDay: number; slow: { record: ClientOpsRecord; days: number } | null } | null
+  /** 상담 신청한 분께 첫 연락까지 — none 은 하루가 지나도록 연락한 기록이 없는 곳 */
+  first: { n: number; sameDay: number; none: number; slow: { record: ClientOpsRecord; days: number } | null } | null
   /** 새로 온 날부터 계약까지(가운데 값) */
   days: number | null
   /** 빼고 센 곳 */
@@ -76,7 +77,12 @@ const GATHERED = / 기록으로 모으고 보관$/
 export function cameOn(r: ClientOpsRecord): string {
   const first = r.sales?.history[0]
   if (r.sales?.imported || r.activity.some((a) => a.text === MOVED_IN_TEXT || GATHERED.test(a.text))) return ''
-  if (!r.sales) return contractStageOf(r.status) === 'pre' ? dayOf(r.createdAt) : ''
+  const signed = contractStageOf(r.status) !== 'pre'
+  // 계약 전으로 등록했다가 계약으로 옮긴 기록이 있으면 새로 온 곳이다
+  const moved = r.activity.some((a) => /^계약 단계 · 계약 전 → /.test(a.text) || a.text.startsWith('수금 계획 '))
+  if (!r.sales) return !signed || moved ? dayOf(r.createdAt) : ''
+  // 영업 단계를 옮긴 기록이 없는 계약 고객 — 언제 처음 왔는지 모른다
+  if (!first && signed && !moved) return ''
   if (first && first.from === null && first.to === 'contracted') return ''
   // 영업 칸이 나중에 생긴 곳(첫 기록이 '계약 완료에서')도 처음부터 계약 고객이다
   if (first?.from === 'contracted') return ''
@@ -94,7 +100,10 @@ export function lookFrom(key: LookKey, today: string): string {
 }
 
 const isSigned = (r: ClientOpsRecord): boolean => contractStageOf(r.status) !== 'pre'
-const offered = (r: ClientOpsRecord): boolean => isSigned(r) || !!offerOutOn(r) || stageReached(r, 'closing')
+/** 제안이 나갔나 — 지금 상태가 '보류' 여도 전에 견적을 드린 기록이 있거나, 2차 미팅(제안 이야기)을 한 기록이 있으면 나간 것이다 */
+const offeredOnce = (r: ClientOpsRecord): boolean =>
+  r.activity.some((a) => a.text.startsWith('제안 저장 — ') && offerSent(a.text.slice('제안 저장 — '.length).split(' · ')[0])) || (r.sales?.meetings ?? []).some((m) => m.round >= 2)
+const offered = (r: ClientOpsRecord): boolean => isSigned(r) || !!offerOutOn(r) || stageReached(r, 'closing') || offeredOnce(r)
 /** 만났나 — 단계 · 미팅 기록 · 업무 일기(방문 · 미팅). 전화로만 계약한 곳도 이야기는 오간 곳이다 */
 const met = (r: ClientOpsRecord, journal: ReadonlyMap<string, { met: boolean }>): boolean => offered(r) || stageReached(r, 'm1done') || !!journal.get(r.id)?.met
 const sourceOf = (r: ClientOpsRecord): string => (r.sales?.source === LINK_SOURCE && r.sales.postCode ? '내 글 · 상담 링크' : r.sales?.source || '모름')
@@ -133,13 +142,13 @@ export function salesLook(records: readonly ClientOpsRecord[], journal: readonly
   }
   const stopAt = (r: ClientOpsRecord): LookStop => (offered(r) ? 'offer' : met(r, touch) ? 'met' : 'before')
   const stops = STOP_AT.map((s) => ({ ...s, list: stopped.filter((r) => stopAt(r) === s.key) }))
-  const whys = STOP_WHY.map((w) => ({ key: w.key, label: w.short, list: stopped.filter((r) => r.sales?.stopWhy?.picks.includes(w.key)) }))
+  const whys = STOP_WHY.map((w) => ({ key: w.key, label: w.short, list: stopped.filter((r) => freshStop(r)?.picks.includes(w.key)) }))
     .filter((w) => w.list.length > 0)
     .sort((a, b) => b.list.length - a.list.length)
 
   // 상담 신청한 분께 첫 연락까지 — 첫 인사를 보냈거나 업무 일기에 적힌 첫 연락
-  const firsts = list
-    .filter(({ r }) => appliedFirst(r))
+  const applied = list.filter(({ r }) => appliedFirst(r))
+  const firsts = applied
     .map(({ r, on }) => {
       const hello = Object.entries(r.notices ?? {})
         .filter(([k]) => k.startsWith('hello:'))
@@ -156,7 +165,9 @@ export function salesLook(records: readonly ClientOpsRecord[], journal: readonly
     }),
   )
   // 고른 까닭 없이 글만 적은 곳도 사라지지 않게
-  const noted = stopped.filter((r) => r.sales?.stopWhy && !r.sales.stopWhy.picks.length)
+  const noted = stopped.filter((r) => freshStop(r)?.picks.length === 0)
+  // 오늘 들어온 신청은 아직 늦은 것이 아니다
+  const none = applied.filter(({ r, on }) => on < today && !firsts.some((f) => f.record.id === r.id)).length
   const out: SalesLook = {
     key,
     say: span ? `${span.label}에` : (LOOK_PERIODS.find((p) => p.key === key)?.say ?? ''),
@@ -172,8 +183,8 @@ export function salesLook(records: readonly ClientOpsRecord[], journal: readonly
     sources: [...bySource.values()].sort((a, b) => b.signed - a.signed || b.came - a.came || a.name.localeCompare(b.name, 'ko')),
     stops,
     whys: noted.length ? [...whys, { key: 'note' as const, label: '그 밖(적어 둔 글)', list: noted }] : whys,
-    blank: stopped.filter((r) => !r.archivedAt && !r.sales?.stopWhy),
-    first: firsts.length ? { n: firsts.length, sameDay: firsts.filter((f) => f.days === 0).length, slow: slow && slow.days >= 2 ? slow : null } : null,
+    blank: stopped.filter((r) => !r.archivedAt && !freshStop(r)),
+    first: firsts.length + none ? { n: firsts.length + none, none, sameDay: firsts.filter((f) => f.days === 0).length, slow: slow && slow.days >= 2 ? slow : null } : null,
     days,
     skipped,
     tip: null,
@@ -185,7 +196,7 @@ export function salesLook(records: readonly ClientOpsRecord[], journal: readonly
 function tipOf(l: SalesLook): SalesLook['tip'] {
   const top = [...l.stops].sort((a, b) => b.list.length - a.list.length)
   if (top[0].list.length < 2 || top[0].list.length === top[1].list.length) return null
-  if (top[0].key === 'before') return { text: '만나기 전에 멈춘 곳이 가장 많아요. 신청이 오면 그날 첫 인사부터 보내 보세요.', to: '/?notices=1', cta: '오늘 보낼 안내' }
+  if (top[0].key === 'before') return { text: '만나기 전에 멈춘 곳이 가장 많아요. 새로 온 분께는 그날 첫 인사부터 보내 보세요.', to: '/?notices=1', cta: '오늘 보낼 안내' }
   if (top[0].key === 'met') return { text: '만난 뒤 제안 전에 멈춘 곳이 가장 많아요. 이야기하고 다음이 비어 있는 곳부터 챙겨 보세요.', to: '/journal/week', cta: '다음이 빈 곳 보기' }
   return { text: '제안한 뒤에 멈춘 곳이 가장 많아요. 제안하고 조용한 곳에 먼저 여쭤 보세요.', to: '/sales/board?again=1', cta: '다시 연락할 곳' }
 }

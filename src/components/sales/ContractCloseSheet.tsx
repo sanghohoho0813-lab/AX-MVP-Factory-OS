@@ -13,12 +13,13 @@ import { WonInput } from '../ui/WonInput'
 import { formatKrw } from '../../lib/format'
 import { forgetDraft, keepDraft, keptDraft } from '../../lib/useSessionDraft'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
-import { yearNote, fundedFrom, isFundedLine, isGrantLine, isSuccessLine, monthlyPlanOf, type ContractCloseDraft } from '../../services/salesContract'
+import { yearNote, fundedFrom, isFundedLine, isGrantLine, isSuccessLine, monthlyPlanOf, withOption, type ContractCloseDraft } from '../../services/salesContract'
 import { dayWord, dueIn, newMonthlyId } from '../../services/monthlyFee'
 import { fundingFactsOf } from '../../services/feeStatus'
 import { todayLocalDate } from '../../lib/appClock'
 import { MonthDaySelect } from '../ops/MonthlyFees'
 import { contractWorks, halfLines, wholeLines, workNameKey } from '../../services/contractWork'
+import { offerFeeText } from '../../services/offerSheet'
 import { ensureWorkItems } from '../../services/customServiceService'
 import { errorText } from '../../lib/errorText'
 import { startableServices } from '../../content/clientOpsCatalog'
@@ -36,7 +37,7 @@ const chip = (on: boolean) =>
  */
 interface KeptClose { base: string; d: ContractCloseDraft; rateText: string }
 const keptKey = (id: string) => `axmvp.draft.close.${id}`
-const baseOf = (d: ContractCloseDraft) => JSON.stringify([d.lines.map((l) => [l.label, l.amount, !!l.monthly]), d.services, (d.works ?? []).map((w) => [w.name, w.on, w.state]), d.kind, d.agentName, d.agentRatePct, d.more ?? false, d.half ?? false])
+const baseOf = (d: ContractCloseDraft) => JSON.stringify([d.lines.map((l) => [l.label, l.amount, !!l.monthly]), d.services, (d.works ?? []).map((w) => [w.name, w.on, w.state]), d.kind, d.agentName, d.agentRatePct, d.more ?? false, (d.options ?? []).map((o) => [o.name, o.fee]), d.half ?? false])
 /** 견주는 것은 사람이 고칠 수 있는 칸 전부 */
 const formOf = (d: ContractCloseDraft, rateText: string) => JSON.stringify([d, rateText])
 
@@ -271,6 +272,28 @@ export function ContractCloseSheet({
               {n}
             </p>
           ))}
+          {/* D-1119 제안서에 '원하시면' 으로 적은 일 — 하기로 하신 것만 켠다 */}
+          {!!d.options?.length && (
+            <div className="mt-1.5 flex flex-col gap-1.5" data-testid="contract-close-options">
+              <span className="t-sub break-keep text-slate-700">'원하시면' 으로 제안한 일 — 하기로 하셨으면 켜세요</span>
+              <div className="flex flex-wrap gap-1.5">
+                {d.options.map((o) => (
+                  <button
+                    key={o.name}
+                    type="button"
+                    aria-pressed={o.on}
+                    onClick={() => {
+                      setErr('')
+                      setD((cur) => withOption(record, cur, o.name))
+                    }}
+                    className={`${chip(o.on)} min-h-10 max-w-full text-left break-keep [overflow-wrap:anywhere]`}
+                  >
+                    {o.on ? '✓ ' : ''}{o.name} · {offerFeeText(o.fee, o.monthly)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {/* D-1013 받는 때 — 계약하고 한 번에 · 계약할 때 절반 · 마칠 때 절반(잔금은 그 일을 끝내면 '받을 때가 됐나요?' 를 묻는다) */}
           {works && (total > 0 || d.half) && (
             <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="contract-close-half">

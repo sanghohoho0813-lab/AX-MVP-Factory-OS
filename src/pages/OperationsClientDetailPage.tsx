@@ -1027,6 +1027,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   // D-1118 이탈 · 보류로 옮기면 왜인지 — 저장은 이 화면의 저장 길로(그 사이 적던 글을 덮지 않게)
   const stopWhy = useStopWhy({
     showToast,
+    onLighter: offerEnabled ? (r) => openOffer(r) : undefined,
     save: async (id, edit) => {
       const now = latestRef.current
       if (!now || now.id !== id) return editClient(workspaceId, id, edit)

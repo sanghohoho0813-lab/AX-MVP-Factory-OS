@@ -890,6 +890,8 @@ export interface SalesOfferLine {
   fee: number | null
   /** D-1019 매달 받는 비용(자문료 · 기장료) — fee 는 한 달 금액 */
   monthly?: true
+  /** D-1119 '원하시면 더 해 드릴 일' — 합계 · 제안 이름에 넣지 않는다. 고객이 하겠다고 하면 계약 완료 창에서 켠다 */
+  opt?: true
 }
 
 /** 미팅 한 번의 기록 — 적은 메모와 규칙 분석 결과 (D-114 2단계) */

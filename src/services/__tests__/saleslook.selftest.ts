@@ -6,7 +6,7 @@ import type { ClientOpsRecord, SalesStage } from '../../types/clientOps'
 import { normalizeClientOps } from '../clientOpsService'
 import { gatheredRecord } from '../clientGather'
 import { recontacts, journalTouch } from '../recontact'
-import { salesStageOf, withSalesStage, withStopWhy } from '../salesPipeline'
+import { freshStop, salesStageOf, withSalesStage, withStopWhy } from '../salesPipeline'
 import { cameOn, lookFrom, lookTitle, salesLook, sourceLine } from '../salesLook'
 import { cleanStop, stopText } from '../stopWhy'
 import { listAsk } from '../command/listCommand'
@@ -69,7 +69,7 @@ const signed = (r: ClientOpsRecord, day: string, amount: number): ClientOpsRecor
   const old = lead('바다물류', '2026-03-01')
   const straight = normalizeClientOps({ id: 'st', companyName: '사라정공', status: 'active', createdAt: at('2026-12-20'), sales: { stage: 'contracted', source: '', history: [{ at: at('2026-12-20'), from: null, to: 'contracted' }], movedAt: at('2026-12-20') } } as never)
   const movedIn = lead('아라테크', '2026-12-21', { activity: [{ id: 'm', at: at('2026-12-21'), kind: 'profile', text: '엑셀 목록에서 옮겨 옴' }] })
-  const noted = withStopWhy(moved(lead('자람유통', '2027-01-04'), ['hold', '2027-01-09']), { picks: [], note: '사모님과 상의' })
+  const noted = withStopWhy(moved(lead('자람유통', '2027-01-04'), ['hold', '2027-01-09']), { picks: [], note: '사모님과 상의' }, at('2027-01-09'))
   const all = [a, b, c, d, e, old, straight, movedIn, noted]
   const journal = [note(b.id, '방문', '2026-12-14'), note(b.id, '방문', '2027-02-02')]
   const l = salesLook(all, journal, 'q', TODAY)
@@ -93,12 +93,47 @@ const signed = (r: ClientOpsRecord, day: string, amount: number): ClientOpsRecor
   check('셈 14 상담 신청한 분께 첫 연락까지 — 그날 한 곳 · 가장 늦은 곳', f?.n === 2 && f.sameDay === 1 && f.slow?.days === 3 && f.slow.record.companyName === '라온산업', f)
   check('셈 15 보관한 곳은 안 된 곳으로 · 계약한 곳은 보관해도 계약', salesLook([{ ...b, archivedAt: at('2027-01-10') }, { ...a, archivedAt: at('2027-01-10') }], journal, 'q', TODAY).lost === 1 && salesStageOf(a) === 'contracted')
 
+  /* ── 독립 검토에서 나온 것 ── */
+  // 연락 안 한 신청이 사라지지 않는다
+  const ask3 = ['가', '나', '다'].map((x) => lead(`신청${x}`, '2027-01-04', {}, { source: '상담 링크' }))
+  const f3 = salesLook([{ ...ask3[0], notices: { 'hello:2027-01-04': at('2027-01-04') } } as ClientOpsRecord, ask3[1], ask3[2], lead('오늘신청', TODAY, {}, { source: '상담 링크' })], [], 'q', TODAY).first
+  check('검토 3 상담 신청 3곳 가운데 1곳만 그날 · 연락한 기록이 없는 곳 2곳(오늘 온 것은 아직)', f3?.n === 3 && f3.sameDay === 1 && f3.none === 2, f3)
+  // 다시 진행했다가 또 멈춘 곳
+  const twice = moved(withStopWhy(moved(lead('두번', '2026-12-01'), ['hold', '2026-12-10']), { picks: ['later'], note: '' }, at('2026-12-10')), ['m2', '2026-12-20'], ['lost', '2027-01-05'])
+  const t2 = salesLook([twice], [], 'q', TODAY)
+  check('검토 4 또 멈춘 곳에 예전 까닭을 이번 까닭으로 세지 않는다', t2.whys.length === 0 && t2.blank.length === 1 && !freshStop(twice), [t2.whys, t2.blank.length])
+  const same2 = withStopWhy(twice, { picks: ['later'], note: '' }, at('2027-01-05'))
+  check('검토 4b 같은 까닭을 다시 골라도 이번 까닭이 된다', freshStop(same2)?.picks.join() === 'later' && salesLook([same2], [], 'q', TODAY).whys.length === 1)
+  check('검토 4c 보류에서 이탈로 이어 옮긴 것은 그 까닭 그대로', !!freshStop(moved(withStopWhy(moved(lead('이어', '2026-12-01'), ['hold', '2026-12-10']), { picks: ['cost'], note: '' }, at('2026-12-10')), ['lost', '2026-12-30'])))
+  // 적어 둔 까닭을 지울 길
+  const wiped = withStopWhy(same2, { picks: [], note: '', clear: true }, at('2027-01-06'))
+  check('검토 6 까닭을 모두 끄고 저장하면 지워진다 · 지우라고 하지 않았으면 그대로', !wiped.sales?.stopWhy && withStopWhy(same2, { picks: [], note: '' }, at('2027-01-06')) === same2)
+  // 제안했던 곳
+  const gave = lead('제안했던곳', '2026-12-01', { activity: [{ id: 'p1', at: at('2026-12-10'), kind: 'sales', text: '제안 저장 — 견적 전달 · 2개 · 300만원' }] }, { proposal: { packages: ['a'], feeManwon: 300, status: '보류', at: '2026-12-15', monthly: null } })
+  check('검토 7 제안 상태를 보류로 고쳐도 제안한 곳이다', salesLook([moved(gave, ['m1done', '2026-12-05'], ['lost', '2026-12-20'])], [], 'q', TODAY).stops.find((s) => s.key === 'offer')?.list.length === 1)
+  const draft = lead('초안만', '2026-12-01', { activity: [{ id: 'p1', at: at('2026-12-10'), kind: 'sales', text: '제안 저장 — 제안서 작성 · 2개 · 300만원' }] })
+  check('검토 7b 초안만 만든 곳은 아니다', salesLook([draft], [], 'q', TODAY).offered === 0)
+  // 만난 사람이 그 대표님인가
+  const say = (content: string, day: string) => ({ ...note('zz', '방문', day), content })
+  const mm = { ...lead('만남셈', '2026-12-01'), id: 'zz' } as ClientOpsRecord
+  check('검토 8 세무사 · 내부 회의 · 신보 방문 · 앞날은 만남이 아니다', [say('세무사 미팅 — 이야기', '2026-12-05'), say('신보 방문 — 상담', '2026-12-06'), say('내부 회의 진행함', '2026-12-07'), say('1차 미팅 함', '2027-02-05')].every((j) => salesLook([mm], [j], 'q', TODAY).met === 0) && salesLook([mm], [say('대표님 미팅 — 이야기 나눔', '2026-12-08')], 'q', TODAY).met === 1)
+  // 처음부터 계약 고객
+  const bare = normalizeClientOps({ id: 'bare', companyName: '계약고객', status: 'active', createdAt: at('2026-12-20'), contract: { signedAt: '2026-12-20' } } as never)
+  const mixed = gatheredRecord(bare, lead('잠재기록', '2026-12-22', {}, { meetings: [{ id: 'm1', at: at('2026-12-23'), round: 1, text: '이야기', reaction: '' }] }), at('2027-01-02'))
+  check('검토 10 계약 고객에 잠재 기록을 모아도 새로 온 곳이 되지 않는다', !cameOn(bare) && !cameOn(mixed), [cameOn(bare), cameOn(mixed), mixed.sales?.history])
+  const plan0 = normalizeClientOps({ id: 'pl', companyName: '단계만', status: 'active', createdAt: at('2026-12-20'), activity: [{ id: 'a', at: at('2026-12-28'), kind: 'profile', text: '계약 단계 · 계약 전 → 계약 완료' }] } as never)
+  check('검토 15 계약 전으로 등록했다가 단계만 옮긴 곳은 새로 온 곳', cameOn(plan0) === '2026-12-20', cameOn(plan0))
+
   /* ── 말로 ── */
   const ctx = { clients: all, today: TODAY } as unknown as PlanContext
   const SAYS: readonly (readonly [string, string | null])[] = [
     ['영업 돌아보기', 'q'], ['영업 성적 알려 줘', 'q'], ['왜 계약이 안 됐지', 'q'], ['계약이 왜 안 됐어', 'q'], ['이탈한 이유 알려 줘', 'q'], ['안 된 까닭 모아 줘', 'q'], ['보류 까닭 뭐야', 'q'],
     ['어디서 온 고객이 계약 많이 했어', 'q'], ['어디서 온 분이 제일 많이 계약했어', 'q'], ['계약률 얼마야', 'q'], ['최근 1년 계약률 알려 줘', 'year'], ['지금까지 계약률 얼마야', 'all'], ['12월 계약률 알려 줘', 'range'], ['올해 계약률 어때', 'range'],
     ['계약률 높이려면 어떻게 해', null], ['고객이 왜 안 살까', null], ['왜 계약을 미루실까', null], ['보류로 옮겨 줘', null], ['계약이 안 된 이유 적어 줘', null], ['이탈한 업체 어디야', null],
+    // 독립 검토에서 나온 것 — 계약 · 영업을 말하지 않은 되물음 · 할 일 · 뜻 묻기 · 못 읽는 때
+    ['왜 안 됐어', null], ['왜 안 했어?', null], ['왜 안 된 거야?', null], ['왜 안 된대', null], ['안 된 이유가 뭐야', null], ['왜 안 했는지 모르겠네', null], ['고객이 왜 안 했지', null],
+    ['왜 안 됐는지 내일 세무사한테 물어봐야 돼', null], ['전환율이 뭐야', null], ['계약률이랑 매출 알려 줘', null], ['이탈 까닭 남기는 법', null], ['재작년 계약률 얼마야', null], ['재작년에 왜 계약이 안 됐지', null], ['재작년 12월 계약률', null], ['올해 3분기 계약률', null],
+    ['이번 달 영업 어땠어', 'range'], ['지난달 영업 돌아봐 줘', 'range'], ['영업 분석해 줘', 'q'], ['계약까지 보통 며칠 걸려', 'q'], ['만난 고객 중 몇 명이 계약했어', 'q'], ['계약이 왜 이렇게 안 돼', 'q'], ['영업이 왜 안 됐지', 'q'], ['작년에 왜 계약이 안 됐지', 'range'],
   ]
   for (const [q, want] of SAYS) {
     const got = listAsk(q, TODAY)
@@ -109,6 +144,8 @@ const signed = (r: ClientOpsRecord, day: string, amount: number): ClientOpsRecor
   check('말 2 길잡이가 그대로 받는다', plan?.kind === 'list' && plan.ask.key === 'look', plan)
   const out = runListAsk({ key: 'look', look: 'q', heard: '영업 돌아보기' }, all, TODAY, () => true, journal)
   check('말 3 화면과 같은 제목 · 숫자 · 화면으로 가는 길', out.title === lookTitle(l) && out.links[0].path === '/sales/board?look=1' && out.rows.some((r) => r.value.includes('새로 온 6곳 · 만난 4곳 · 제안한 2곳 · 계약 1곳')), out)
+  const dec2 = runListAsk({ key: 'look', look: 'q', range: { from: '2026-12-01', to: '2026-12-31' }, lookLabel: '12월', heard: '' }, all, TODAY, () => true, journal)
+  check('말 3b 짚은 기간은 화면도 그 기간으로 · 뺀 곳 글은 화면과 같게', dec2.links[0].path === `/sales/board?look=1&from=2026-12-01&to=2026-12-31&span=${encodeURIComponent('12월')}` && !!out.notes?.some((x) => x.includes('처음부터 계약 고객이거나 목록에서 옮겨 온 2곳은 빼고')), [dec2.links, out.notes])
   check('말 4 AI 로 넘기는 글에 업체 이름 0', all.every((r) => !out.aiText.includes(r.companyName)), out.aiText)
   check('말 5 업무 일기를 못 읽었으면 세지 않는다', runListAsk({ key: 'look', look: 'q', heard: '' }, all, TODAY, () => true, null).ok === false)
 }

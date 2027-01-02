@@ -601,7 +601,8 @@ function He(e) {
 		name: N(e.name).trim(),
 		scope: N(e.scope).trim(),
 		fee: typeof e.fee == "number" && Number.isFinite(e.fee) && e.fee > 0 ? e.fee : null,
-		...e.monthly === !0 ? { monthly: !0 } : {}
+		...e.monthly === !0 ? { monthly: !0 } : {},
+		...e.opt === !0 ? { opt: !0 } : {}
 	})).slice(0, 12) : [];
 }
 function Ue(e) {

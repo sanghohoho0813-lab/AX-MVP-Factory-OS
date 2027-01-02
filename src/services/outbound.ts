@@ -37,6 +37,7 @@ import { customerWho } from './customerWho'
 import { apptSayName, isOthersMeet, publicName, sayName, sayTerms } from './sayName'
 import { HELLO_NEXT_ACTION, leftWords, type LeftWords } from './leftWords'
 import { ASK_UNSURE, byText, callWord, type AskPicks } from '../lib/askPicks'
+import { pickedSay } from './askedTopics'
 import { metLines, readCardTodo } from './cardMet'
 import { twinOf } from './clientTwin'
 import { referIndex, referredBy, thanksNotices, type ReferIndex } from './referral'
@@ -206,11 +207,13 @@ function greet(record: ClientOpsRecord, sender: string): string {
  */
 /** D-1116 신청할 때 눌러 준 것 → 첫 인사 두 줄. 그분이 고른 것만 말한다(되는지 · 금액은 말하지 않는다) */
 function helloLines(asked: AskPicks | undefined, phone: string): string[] {
-  const topics = (asked?.topics ?? []).filter((t) => t !== ASK_UNSURE)
+  // 세금은 남이 볼 수 있는 글에 꺼내지 않는다(다시 연락하는 글과 같게) — 나머지만, 셋이 넘으면 두 가지만 적는다
+  const picked = (asked?.topics ?? []).filter((t) => t !== ASK_UNSURE)
+  const topics = pickedSay(asked)
   // 번호를 안 남긴 분께 '전화드리겠습니다' 라고 하지 않는다
   const call = phone ? (asked?.call ?? '') : ''
   return [
-    topics.length ? `고르신 ${topics.map((t) => `'${t}'`).join(', ')} 이야기를 준비해서 연락드리겠습니다.` : asked?.topics.length ? '무엇이 맞는지부터 함께 살펴보겠습니다.' : '',
+    topics.length ? `고르신 ${topics.slice(0, 2).map((t) => `'${t}'`).join(', ')}${topics.length > 2 ? ' 등의' : ''} 이야기를 준비해서 연락드리겠습니다.` : picked.length ? '고르신 내용을 미리 살펴보고 연락드리겠습니다.' : asked?.topics.length ? '무엇이 맞는지부터 함께 살펴보겠습니다.' : '',
     byText(call)
       ? '문자가 편하다고 하셔서 이렇게 먼저 인사드립니다. 궁금하신 점은 편하게 답장 주세요. 감사합니다.'
       : call

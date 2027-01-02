@@ -17,7 +17,7 @@
 
 import { bareFeeLabel, familyAmount, feeFamily } from './feeParts'
 import { withoutPayer } from './payerNote'
-import type { ClientOpsRecord, ContractKind, ContractStart, FeeItem, InsurancePolicy, SalesPath, ServiceKey } from '../types/clientOps'
+import type { ClientOpsRecord, ContractKind, ContractStart, FeeItem, InsurancePolicy, SalesPath, SalesProposal, ServiceKey } from '../types/clientOps'
 import { contractStageOf, isCustomServiceKey } from '../types/clientOps'
 import { SERVICES, builtinServicesHidden } from '../content/clientOpsCatalog'
 import { localDateOf } from '../lib/appClock'
@@ -48,6 +48,16 @@ export interface ContractCloseLine {
   monthly?: { id: string; day: number | null }
 }
 
+/** D-1119 제안서의 '원하시면 더 해 드릴 일' 하나 */
+export interface ContractOption {
+  name: string
+  scope: string
+  /** 만원 */
+  fee: number | null
+  monthly?: true
+  on: boolean
+}
+
 /** '성공보수' 줄인가 — 이 줄에만 '자금이 들어온 뒤 받아요' 를 고를 수 있다 */
 export const isSuccessLine = (l: Pick<ContractCloseLine, 'label'>): boolean => /성공\s*(?:보수|수수료)/.test(l.label)
 /** 지원사업 · 지원금의 성공보수인가 — 정책자금 실제 입금액으로는 셀 수 없다(그 돈은 공고 신청 건에 적는다) → 사람이 [조건 충족됨] 을 누르는 조건으로 */
@@ -74,10 +84,14 @@ export interface ContractCloseDraft {
   termYears?: number
   /** D-1019 창을 연 때 적혀 있던 끝나는 날 — 기간을 안 고르면 매달 받는 돈을 이 날까지 */
   endsAt?: string
+  /** D-1119 제안서에 '원하시면' 으로 적은 일 — 고객이 하겠다고 한 것만 켠다(켜면 받을 돈 · 시작할 업무에 들어간다) */
+  options?: ContractOption[]
   /** D-1012 제안서에서 채웠을 때 알려 줄 것 — 뺀 항목 · 나눠 받기로 한 조건 · 추가 계약 */
   notes?: string[]
   /** D-1113 제안서에 적은 '앞으로 1년' 가운데 아직 안 지난 날 수 — 안내는 yearNote(매달 줄을 빼면 글이 바뀐다) */
   yearDays?: number
+  /** D-1119 매달 받는 일이 '원하시면' 에만 있다 — 켰을 때만 그 안내를 보인다 */
+  yearIfOpt?: true
   /** D-1012 추가 계약이면 받을 날을 세는 첫날(오늘) — 처음 계약일에서 세면 지난 날이 된다 */
   dueFrom?: string
   /**
@@ -196,7 +210,9 @@ export function contractCloseDraft(
   // D-213: 이미 계약 고객이면 계약한 상품은 빼고(추가 계약만)
   const already = contractStageOf(record.status) !== 'pre' ? contractedNamesOf(record) : new Set<string>()
   // D-1012 제안서 한 장으로 제안한 업체면 그 항목 · 금액 그대로(계약까지 끝난 제안은 지난 것)
-  const offered = opts.products || s?.proposal?.status === '계약 완료' ? [] : (s?.proposal?.lines ?? [])
+  const written = opts.products || s?.proposal?.status === '계약 완료' ? [] : (s?.proposal?.lines ?? [])
+  // D-1119 원하시면 더 하는 일은 고객이 하겠다고 한 것만 — 창에서 켠다
+  const offered = written.filter((l) => !l.opt)
   // 계약을 끝낸 뒤 새로 만든 제안서면 같은 이름이라도 새 계약이다(고객이 받은 종이의 항목 · 합계와 같게). 그런 적이 없으면 이미 받을 돈에 있는 이름은 뺀다
   const again = offered.length > 0 && hasNewOffer(record)
   const taken = (name: string) => !again && already.has(name)
@@ -230,7 +246,8 @@ export function contractCloseDraft(
   const waiting = (works ?? []).filter((w) => w.state === 'done' && w.key).flatMap((w) => record.fees.filter((f) => f.serviceKey === w.key && f.conditionKind === 'project_done' && !f.conditionMetAt && !f.receivedAt))
   const feeWords = (list: readonly Pick<FeeItem, 'label' | 'amount'>[]) => list.map((f) => `${f.label}${f.amount ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`).join(' · ')
   // D-1113 매달 받는 일로 제안한 것만 '챙겨 드립니다' 라고 적혀 나갔다
-  const days = offered.some((l) => l.monthly) ? (s?.proposal?.year ?? []).filter((y) => y.on >= opts.today.slice(0, y.on.length) && /^\d/.test(y.on)).length : 0
+  const days = written.some((l) => l.monthly) ? (s?.proposal?.year ?? []).filter((y) => y.on >= opts.today.slice(0, y.on.length) && /^\d/.test(y.on)).length : 0
+  const options: ContractOption[] = written.filter((l) => l.opt && !taken(l.name)).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee, ...(l.monthly ? { monthly: true as const } : {}), on: false }))
   const notes = offered.length
     ? [
         signedBefore ? `추가 계약이에요 — 계약일은 처음 계약한 날(${signedBefore}) 그대로 두었고, 받을 돈은 있던 것에 더해져요.` : '',
@@ -255,11 +272,74 @@ export function contractCloseDraft(
     ...(!undone && record.contract.endsAt && record.contract.endsAt > opts.today ? { endsAt: record.contract.endsAt } : {}),
     ...(works ? { works } : {}),
     ...(half ? { half: true, whole: lines } : {}),
+    ...(options.length ? { options } : {}),
     ...(skipped.length ? { skipped } : {}),
     ...(notes.length ? { notes } : {}),
-    ...(days ? { yearDays: days } : {}),
+    ...(days ? { yearDays: days, ...(offered.some((l) => l.monthly) ? {} : { yearIfOpt: true as const }) } : {}),
     ...(signedBefore ? { dueFrom: opts.today } : {}),
     ...(pre ? {} : { more: true }),
+  }
+}
+
+/**
+ * D-1119 제안서의 '원하시면' 을 켜고 끈다 — 켜면 받을 돈 한 줄(절반씩 나눠 둔 계약이면 그 일도 절반씩)과 시작할 업무가 같이 들어간다.
+ * 끄면 그 줄만 뺀다(사람이 고친 다른 줄은 그대로).
+ */
+export function withOption(record: Pick<ClientOpsRecord, 'services'>, d: ContractCloseDraft, name: string): ContractCloseDraft {
+  const o = d.options?.find((x) => x.name === name)
+  if (!o) return d
+  const on = !o.on
+  const options = (d.options ?? []).map((x) => (x === o ? { ...x, on } : x))
+  const same = (n: string | undefined) => workNameKey(n ?? '') === workNameKey(name)
+  if (!on) {
+    const mine = (l: ContractCloseLine) => same(l.label) || same(l.work) || same(l.label.replace(/\s+(?:계약금|잔금)$/, ''))
+    const drop = (list: ContractCloseLine[]) => list.filter((l) => !mine(l))
+    const whole = d.half && d.whole ? drop(d.whole) : undefined
+    // 절반씩 나눈 뒤 줄을 고쳤으면 — 한데 모은 계약금에서 이 일의 몫만 뺀다(합계가 말없이 커진 채 남지 않게)
+    const rest = d.lines.find((l) => l.onDone && same(l.work))
+    const share = d.half && rest && !d.lines.some((l) => l.label.trim() === `${o.name} 계약금`) ? Math.max(0, (o.fee ?? 0) * 10_000 - (rest.amount ?? 0)) : 0
+    const left = whole ? halfLines(whole) : drop(d.lines).map((l) => (share && l.label.trim() === '계약금(절반)' && (l.amount ?? 0) >= share ? { ...l, amount: (l.amount ?? 0) - share } : l))
+    return { ...d, options, lines: left.length ? left : [{ label: '계약금', amount: null }], ...(whole ? { whole } : {}), ...(d.works ? { works: d.works.filter((w) => !same(w.name)) } : {}) }
+  }
+  const line: ContractCloseLine = { label: o.name, amount: o.fee ? o.fee * 10_000 : null, ...(o.monthly ? { monthly: { id: newMonthlyId(), day: d.lines.find((l) => l.monthly?.day)?.monthly?.day ?? null } } : {}) }
+  const whole = d.half && d.whole ? [...d.whole, line] : undefined
+  const lines = whole ? halfLines(whole) : [...d.lines, ...(d.half ? halfLines([line]) : [line])]
+  const [work] = contractWorks(record, [{ name: o.name, scope: o.scope }], { again: true })
+  const works = d.works && work ? (d.works.some((w) => same(w.name)) ? d.works.map((w) => (same(w.name) ? { ...w, on: true } : w)) : [...d.works, work]) : d.works
+  return { ...d, options, lines, ...(whole ? { whole } : {}), ...(works ? { works } : {}) }
+}
+
+/** D-1119 계약하고 한 달이 지난 제안서에 '원하시면' 으로 남아 있는 일 — 그 뒤 맡은 일 · 지금 제안 중인 일은 뺀다(만나기 전 한 장이 여쭌다) */
+export function leftOptions(record: ClientOpsRecord, today: string): { name: string; fee: number | null; monthly?: true; at: string }[] {
+  const s = record.sales
+  if (contractStageOf(record.status) !== 'signed') return []
+  const taken = new Set([...contractedNamesOf(record)].map(workNameKey))
+  for (const v of SERVICES) if (!['not_started', 'not_applicable', undefined].includes(record.services[v.key]?.status)) taken.add(workNameKey(v.label))
+  if (s?.proposal && s.proposal.status !== '계약 완료') for (const l of s.proposal.lines ?? []) taken.add(workNameKey(l.name))
+  const out: { name: string; fee: number | null; monthly?: true; at: string }[] = []
+  for (const p of [s?.proposal, ...(s?.pastProposals ?? [])]) {
+    if (!p || p.status !== '계약 완료' || !p.at || addDaysLocal(p.at, 30) > today) continue
+    for (const l of p.lines ?? []) {
+      if (!l.opt || taken.has(workNameKey(l.name))) continue
+      taken.add(workNameKey(l.name))
+      out.push({ name: l.name, fee: l.fee, ...(l.monthly ? { monthly: true as const } : {}), at: p.at })
+    }
+  }
+  return out
+}
+
+/** 계약한 제안 — 켠 '원하시면' 은 이제 계약한 일이다(이름 · 합계에 들어간다). 안 하신 것은 '원하시면' 으로 남아 다음에 다시 여쭐 수 있다 */
+function withTaken(p: SalesProposal, d: ContractCloseDraft): SalesProposal {
+  const took = (d.options ?? []).filter((o) => o.on)
+  if (!took.length || !p.lines?.length) return p
+  const is = (name: string) => took.some((o) => workNameKey(o.name) === workNameKey(name))
+  const fresh = p.lines.filter((l) => l.opt && is(l.name))
+  if (!fresh.length) return p
+  return {
+    ...p,
+    packages: [...new Set([...p.packages, ...fresh.map((l) => l.name)])],
+    feeManwon: p.feeManwon + fresh.reduce((s, l) => s + (l.fee ?? 0), 0),
+    lines: p.lines.map(({ opt, ...l }) => (opt && !is(l.name) ? { ...l, opt } : l)),
   }
 }
 
@@ -273,8 +353,8 @@ export function closeEndsAt(d: Pick<ContractCloseDraft, 'termYears' | 'dueFrom' 
 }
 
 /** D-1113 제안서의 '앞으로 1년' 이 이 계약으로 일정에 들어가나 — 창의 줄을 고칠 때마다 다시 읽는다 */
-export function yearNote(d: Pick<ContractCloseDraft, 'lines' | 'yearDays'>): string {
-  if (!d.yearDays) return ''
+export function yearNote(d: Pick<ContractCloseDraft, 'lines' | 'yearDays' | 'yearIfOpt'>): string {
+  if (!d.yearDays || (d.yearIfOpt && !d.lines.some((l) => l.monthly))) return ''
   return d.lines.some((l) => l.monthly)
     ? `제안서에 적은 '앞으로 1년' ${d.yearDays}개는 저장하면 일정에 들어가요.`
     : `매달 받는 일을 빼서, 제안서에 적은 '앞으로 1년' ${d.yearDays}개는 일정에 넣지 않아요.`
@@ -409,7 +489,7 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
   next = withOrders(next, d.orders)
 
   // 제안 상태
-  if (next.sales?.proposal) next = { ...next, sales: { ...next.sales, proposal: { ...next.sales.proposal, status: '계약 완료', at: localDateOf(at) } } }
+  if (next.sales?.proposal) next = { ...next, sales: { ...next.sales, proposal: { ...withTaken(next.sales.proposal, d), status: '계약 완료', at: localDateOf(at) } } }
   // D-1113 '앞으로 1년' 은 매달 받는 일을 그대로 계약했을 때만 약속이다 · 되돌리거나 끝낸 계약의 약속은 새 계약에서 되살아나지 않는다
   const fresh = contractStageOf(record.status) !== 'signed' || record.sales?.stage === 'lost'
   next = withYearPromise(next, { from: d.more ? localDateOf(at) : signedAt, on: d.lines.flatMap((l) => (l.monthly ? [l.monthly.id] : [])), fresh, current: fresh || record.sales?.proposal?.status !== '계약 완료', was: record.sales?.proposal?.status === '계약 완료' ? record.sales.proposal : undefined })

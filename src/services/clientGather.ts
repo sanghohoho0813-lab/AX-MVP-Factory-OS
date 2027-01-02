@@ -120,7 +120,7 @@ function gatherSales(keep: ClientOpsRecord, from: ClientOpsRecord): SalesInfo | 
   const pre = contractStageOf(keep.status) === 'pre'
   // 계약 고객은 미팅 기록 · 제안이 있을 때만 영업 칸을 만든다(남긴 말은 메모로 간다)
   if (!keep.sales && !pre && !b.meetings?.length && !b.proposal) return null
-  const a = keep.sales ?? { ...emptySales(pre ? b.stage : salesStageOf(keep), b.movedAt), history: pre ? b.history : [], movedAt: b.movedAt }
+  const a = keep.sales ?? { ...emptySales(pre ? b.stage : salesStageOf(keep), b.movedAt), history: pre ? b.history : [{ at: b.movedAt, from: null, to: salesStageOf(keep) }], movedAt: b.movedAt }
   const meetings = union(a.meetings ?? [], b.meetings ?? [], (m) => m.at)
   const flags = { ...(b.flags ?? {}), ...(a.flags ?? {}) }
   return {
