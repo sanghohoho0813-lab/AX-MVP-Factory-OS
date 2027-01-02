@@ -50,7 +50,7 @@ check('제안이 없으면 빈 목록', quoteLines(rec()).length === 0)
 /* 청구서 줄 */
 const owed = rec({ fees: [fee({ id: 'a', dueDate: '2027-01-02' }), fee({ id: 'b', label: '중도금', dueDate: '2027-01-15', amount: 500_000 }), fee({ id: 'c', label: '잔금', dueDate: '2027-04-30' }), fee({ id: 'd', label: '받은 돈', status: 'received', receivedAt: '2027-01-03', dueDate: '2027-01-03' }), fee({ id: 'e', label: '성공보수', amount: null as never })] })
 const b = feeLines(owed, T)
-check('안 받은 돈만 · 지났거나 2주 안인 것만 켠 채', b.map((l) => `${l.id}${l.on ? '+' : '-'}`).join() === 'a+,b+,c-', b)
+check('안 받은 돈만 · 지났거나 2주 안인 것만 켠 채', b.map((l) => `${l.id}${l.on ? '+' : '-'}`).join() === 'a+,b+,c-,e-' && b[3].won === null, b)
 check('며칠 지났는지는 화면에만', b[0].hint?.includes('3일 지남') === true && !billSvg(buildBill(owed, input({ kind: 'bill', lines: b }), me)).includes('지남'))
 
 /* 종이 */
@@ -102,13 +102,34 @@ const mix = (vat: 'excl' | 'incl' | 'none') => buildBill(rec(), input({ kind: 'b
 check('돈마다 부가세가 섞여도 적어 둔 돈은 그대로', mix('excl').sums[0].total === 2_200_000 && mix('incl').sums[0].total === 2_100_000 && !mix('none').split && mix('none').sums[0].total === 2_100_000, [mix('excl').sums, mix('none').sums])
 const paidOne = { ...owed, fees: owed.fees.map((f) => (f.id === 'a' ? { ...f, status: 'received' as const, receivedAt: '2027-01-05' } : f.id === 'b' ? { ...f, amount: 700_000 } : f)) }
 const fr = freshLines(b, paidOne, T)
-check('창을 연 뒤 입금된 돈은 빠지고 바뀐 금액은 새로', fr.gone.join() === '계약금' && fr.changed.join() === '중도금' && fr.lines.map((l) => `${l.id}:${l.won}`).join() === 'b:700000,c:1650000', fr)
+check('창을 연 뒤 입금된 돈은 빠지고 바뀐 금액은 새로', fr.gone.join() === '계약금' && fr.changed.join() === '중도금' && fr.lines.map((l) => `${l.id}:${l.won}`).join() === 'b:700000,c:1650000,e:null', fr)
 check('그대로면 아무것도 안 바꾼다 · 사람이 고친 금액은 지킨다', freshLines(b, owed, T).gone.length === 0 && freshLines(b.map((l) => (l.id === 'b' ? { ...l, won: 100 } : l)), paidOne, T).lines.find((l) => l.id === 'b')?.won === 100)
 const undone = rec({ status: 'waiting', sales: { stage: 'm2', history: [{ at: '2026-12-20T00:00:00Z', from: 'closing', to: 'contracted' }, { at: '2027-01-03T00:00:00Z', from: 'contracted', to: 'm2' }] }, fees: owed.fees })
 check('계약을 되돌린 곳 · 이탈한 고객의 돈은 꺼 둔 채', feeLines(undone, T).every((l) => !l.on && l.hint === '되돌린 계약의 돈') && feeLines(rec({ status: 'paused', sales: { stage: 'lost' }, fees: owed.fees }), T).every((l) => !l.on), feeLines(undone, T))
 const two = rec({ fees: [fee({ id: 'a', dueDate: '2027-01-02' }), fee({ id: 'z', label: '잔금', dueDate: '2027-01-03', amount: 500_000 })] })
 const only = billNotices(two, ['a'], T, '미래성장', '')
 check('청구서에 없는 돈은 안내한 것으로 적지 않는다', only.length === 1 && (() => { const r = withNoticeSent(two, only[0], T, AT).record; return !!r.notices?.['fee:a'] && !r.notices?.['fee:z'] })(), only.map((n) => n.mark))
+
+/* 두 번째 독립 검토에서 나온 것(D-1124) */
+const SAY2: [string, string | null][] = [
+  ['부과세 별도', 'excl'], ['V.A.T 별도', 'excl'], ['세금 별도', 'excl'], ['부가 별도', 'excl'], ['부가세 미포함', 'excl'], ['VAT 불포함', 'excl'], ['부가세 제외', 'excl'], ['300만원 + VAT', 'excl'], ['부가세 포함가', 'incl'], ['부가세 포함 금액입니다', 'incl'], ['[부가세 별도]', 'excl'], ['부가세 별도!', 'excl'],
+  ['성공보수 부가세 별도', null], ['성공보수는 부가세 별도', null], ['착수금 부가세 포함 · 잔금 현금', null], ['착수금 100만원(부가세 별도) 성공보수 3%', null],
+]
+const say2Bad = SAY2.filter(([s, v]) => { const x = readVatTerms(s); return x.vat !== v || (v === null && !x.talk) }).map(([s]) => [s, readVatTerms(s)])
+check('흔히 쓰는 부가세 말은 읽고 · 한 가지 돈만의 이야기는 묻는다', say2Bad.length === 0, say2Bad)
+check('세금계산서 이야기는 부가세 말이 아니다', readVatTerms('세금계산서는 입금 뒤 발행').vat === null && !readVatTerms('세금계산서는 입금 뒤 발행').talk)
+const clash = buildBill(rec(), input({ kind: 'bill', vat: 'incl', terms: '부가세 별도', lines: [line({})] }), me)
+check("조건 글과 반대로 나누면 말없이 지우지 않고 알린다", clash.vatClash === 'excl' && clash.terms === '부가세 별도', [clash.vatClash, clash.terms])
+check('같게 나누면 그 말만 뺀다 · 안 나누면 적은 그대로', buildBill(rec(), input({ vat: 'excl', terms: '부가세 별도', lines: [line({})] }), me).terms === '' && buildBill(rec(), input({ vat: 'none', terms: '부가세 별도', lines: [line({})] }), me).vatClash === null)
+check('금액이 모두 협의면 부가세 말을 남긴다', buildBill(rec(), input({ vat: 'excl', terms: '부가세 별도', lines: [line({ won: null })] }), me).terms === '부가세 별도')
+const moved2 = { ...owed, fees: owed.fees.map((f) => (f.id === 'a' ? { ...f, invoiceVat: 'excl' as const } : f.id === 'b' ? { ...f, dueDate: '2027-02-15', label: '중도금(2차)' } : f)) }
+const fr2 = freshLines(b, moved2, T)
+check('다른 기기에서 부가세 · 이름 · 받을 날을 고쳐도 안다', fr2.changed.length === 2 && fr2.lines[0].vat === 'excl' && fr2.lines[1].due === '2027-02-15' && /2차/.test(fr2.lines[1].name), fr2)
+check('사람이 고쳐 적은 이름은 그대로', freshLines(b.map((l) => (l.id === 'b' ? { ...l, name: '내가 고친 이름' } : l)), moved2, T).lines[1].name === '내가 고친 이름')
+check('이탈한 곳의 제안은 꺼 둔 채', quoteLines(rec({ sales: { stage: 'lost', proposal: { ...doneOffer.proposal, status: '제안 완료' } } })).every((l) => !l.on && /이탈/.test(l.hint ?? '')))
+const scope = '기업부설연구소 설립 신고서 작성 점검과 현장 확인 준비, 연구노트 쓰는 법 안내, 인력 요건 확인, 그리고 세액공제 신고는 포함하지 않으며 세무사와 따로 진행합니다'
+const wide = buildBill(rec(), input({ lines: [line({ note: scope })] }), me)
+check('해 드리는 범위를 적은 글이 끊기지 않는다', wide.rows[0].note === scope && /진행합니다/.test(billSvg(wide)) && !billSvg(wide).includes('…'), wide.rows[0].note)
 
 console.log(`bill: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

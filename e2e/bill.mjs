@@ -208,6 +208,16 @@ check('오류 0', errs.length === 0, errs)
   await p.getByTestId('bill-next').click()
   await p.getByTestId('bill-total').waitFor({ timeout: 8000 })
   check('B6 종이에는 남은 돈만', (await p.getByTestId('bill-total').innerText()).includes('1,650,000'), await p.getByTestId('bill-total').innerText())
+  // 비용 조건 글이 고른 부가세와 반대면 — 말없이 지우지 않고 맞추게
+  await p.getByTestId('bill-back').click()
+  await p.getByTestId('bill-vat-clear').click()
+  await p.getByTestId('bill-vat-incl').click()
+  await p.getByTestId('bill-terms').fill('부가세 별도')
+  const off = await p.getByTestId('bill-next').isDisabled()
+  check('B7 조건 글은 별도인데 포함으로 나누면 막고 알린다', off && (await p.getByTestId('bill-vat-clash').innerText()).includes("'부가세 별도' 라고 적혀 있어요"), await p.getByTestId('bill-next').innerText())
+  await shot(p, 'b7-clash-390')
+  await p.getByTestId('bill-vat-follow').click()
+  check('B7 [적힌 대로 고르기] → 맞춰지고 갈 수 있다', (await p.getByTestId('bill-vat-clash').count()) === 0 && (await p.getByTestId('bill-vat-excl').getAttribute('aria-pressed')) === 'true' && !(await p.getByTestId('bill-next').isDisabled()))
   await p.context().close()
 }
 

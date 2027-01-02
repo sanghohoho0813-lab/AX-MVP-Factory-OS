@@ -60,6 +60,10 @@ const orBlank = (list: BillLine[]): BillLine[] => (list.length ? list : [{ id: g
 /** 사람이 직접 적는 줄(제안 · 받을 돈에서 온 것이 아님) */
 const byHand = (l: BillLine): boolean => !l.feeId && !/^q\d/.test(l.id)
 const blankId = (list: readonly BillLine[]): string => (list.length === 1 && !list[0].name ? list[0].id : '')
+const termsOf = (r: ClientOpsRecord): string => {
+  const p = r.sales?.proposal
+  return (p && p.status !== '계약 완료' ? p.terms : savedRenew(r)?.terms) ?? ''
+}
 /** 종이에 들어가는 내 정보 — 비어 있으면 그 자리에서 적는다 */
 const MINE: readonly { key: BrandKey; label: string; hint: string; bill?: true }[] = [
   { key: 'company', label: '회사 이름', hint: '예: ○○경영컨설팅' },
@@ -99,11 +103,11 @@ export function BillSheet({
   const [lines, setLines] = useState<Record<BillKind, BillLine[]>>(() => ({ quote: orBlank(quoteLines(record)), bill: orBlank(feeLines(record, today)) }))
   const [kind, setKind] = useState<BillKind>(first ?? (lines.bill.some((l) => l.on && l.name) ? 'bill' : 'quote'))
   const [editing, setEditing] = useState(() => blankId(lines[first ?? (lines.bill.some((l) => l.on && l.name) ? 'bill' : 'quote')]))
-  const [terms, setTerms] = useState<Record<BillKind, string>>(() => {
-    const p = record.sales?.proposal
-    return { quote: (p && p.status !== '계약 완료' ? p.terms : savedRenew(record)?.terms) ?? '', bill: '' }
-  })
-  const [until, setUntil] = useState<Record<BillKind, string>>(() => ({ quote: addDaysLocal(today, 30), bill: [...lines.bill].filter((l) => l.on).map((l) => record.fees.find((f) => f.id === l.feeId)?.dueDate ?? '').filter((d) => d >= today).sort()[0] ?? '' }))
+  const [offerWas, setOfferWas] = useState(() => JSON.stringify(quoteLines(record)))
+  const [terms, setTerms] = useState<Record<BillKind, string>>(() => ({ quote: termsOf(record), bill: '' }))
+  const [untils, setUntil] = useState<Partial<Record<BillKind, string>>>({})
+  /** 사람이 고르기 전에는 켠 돈의 받을 날 가운데 가장 이른 앞날 — 줄을 끄고 켜면 같이 바뀐다 */
+  const until: Record<BillKind, string> = { quote: untils.quote ?? addDaysLocal(today, 30), bill: untils.bill ?? lines.bill.flatMap((l) => (l.on && l.due && l.due >= today ? [l.due] : [])).sort()[0] ?? '' }
   const [vat, setVat] = useState<Partial<Record<BillKind, BillVat>>>({})
   const [at] = useState(() => nowIso())
   const [more, setMore] = useState(false)
@@ -115,12 +119,25 @@ export function BillSheet({
   const refresh = (now: ClientOpsRecord): boolean => {
     const f = freshLines(lines.bill, now, today)
     const moved = f.gone.length > 0 || f.changed.length > 0
-    if (moved || f.lines.length !== lines.bill.length) setLines((c) => ({ ...c, bill: orBlank(f.lines) }))
+    if (JSON.stringify(f.lines) !== JSON.stringify(lines.bill)) setLines((c) => ({ ...c, bill: orBlank(f.lines) }))
+    // 견적서 — 그 사이 제안을 고쳤으면 새 제안으로(직접 적은 줄은 그대로)
+    const offer = quoteLines(now)
+    const reoffer = JSON.stringify(offer) !== offerWas
+    if (reoffer) {
+      setOfferWas(JSON.stringify(offer))
+      setLines((c) => ({ ...c, quote: orBlank([...offer, ...c.quote.filter((l) => byHand(l) && l.name.trim())]) }))
+      setTerms((c) => ({ ...c, quote: termsOf(now) }))
+      if (kind === 'quote') {
+        setNote('제안 내용이 그 사이 바뀌어 새로 불러왔어요.')
+        setStep('pick')
+        return true
+      }
+    }
     if (moved) {
-      setNote([f.gone.length ? `${josa(f.gone.join(' · '), '은/는')} 그 사이 입금되어 뺐어요.` : '', f.changed.length ? `${f.changed.join(' · ')} 금액이 바뀌었어요.` : ''].filter(Boolean).join(' '))
+      setNote([f.gone.length ? `${josa(f.gone.join(' · '), '은/는')} 그 사이 입금되어 뺐어요.` : '', f.changed.length ? `${josa(f.changed.join(' · '), '은/는')} 그 사이 고쳐졌어요.` : ''].filter(Boolean).join(' '))
       if (kind === 'bill') setStep('pick')
     }
-    return moved
+    return moved && kind === 'bill'
   }
   if (seen !== record) {
     setSeen(record)
@@ -133,9 +150,9 @@ export function BillSheet({
   const own = on.filter((l) => l.vat)
   const need = on.length === 0 || own.length < on.length
   const same = own.length > 0 && new Set(own.map((l) => l.vat)).size === 1 ? own[0].vat! : null
-  const said = kind === 'quote' ? readVatTerms(terms.quote) : null
+  const said = readVatTerms(terms[kind])
   /** 이 종이의 부가세 — 고른 것 → 돈에 적어 둔 것 → 제안 조건(또렷할 때만 · 이야기는 있는데 모르겠으면 비워 두고 묻는다) → 세금계산서 설정 → 지난번 */
-  const guess: BillVat | null = !need ? same : said?.vat ? said.vat : said?.talk ? null : (settings?.vat ?? lastVat())
+  const guess: BillVat | null = !need ? same : said.vat ? said.vat : said.talk ? null : (settings?.vat ?? lastVat())
   const picked = vat[kind] ?? guess
   // 부가세를 따로 받기로 한 돈이 섞였으면 '안 나눠요' 로는 종이가 맞지 않는다
   const noneOff = own.some((l) => l.vat === 'excl')
@@ -191,16 +208,17 @@ export function BillSheet({
     if (viewing) return showToast(did)
     const saved = await editClient(workspaceId, record.id, (fresh) => withBillMade(fresh, doc, nowIso())).catch(() => null)
     if (saved) onSaved(saved)
-    const tail = kind === 'quote' ? followNote(await ensureQuoteFollow({ workspaceId, userId, clientId: record.id, today, names: on.map((l) => l.name) }), '영업 제안 반응 확인') : kind === 'bill' ? ' — 보낸 뒤 [보냈어요] 를 눌러 주세요' : ''
+    const tail = kind === 'quote' ? followNote(await ensureQuoteFollow({ workspaceId, userId, clientId: record.id, today, names: on.flatMap((l) => (l.id === 'q0' && !record.sales?.proposal?.lines?.length && record.sales?.proposal?.packages?.length && record.sales.proposal.status !== '계약 완료' ? record.sales.proposal.packages : [l.name])) }), '영업 제안 반응 확인') : kind === 'bill' ? ' — 보낸 뒤 [보냈어요] 를 눌러 주세요' : ''
     showToast(`${did}${tail}`)
   }
   /** 종이로 넘어가기 전에 — 다른 기기에서 그 사이 입금 확인한 돈이 청구서에 남지 않게 */
   const look = () =>
     run(async () => {
       setNote('')
-      if (kind === 'bill' && on.some((l) => l.feeId)) {
+      if (on.some((l) => !byHand(l))) {
         const now = await readClientNow(workspaceId, record.id).catch(() => null)
-        if (now && refresh(now)) {
+        if (!now) showToast('그 사이 바뀐 것이 있는지 확인하지 못했어요 — 보내기 전에 한 번 더 봐 주세요')
+        else if (refresh(now)) {
           setSeen(now)
           onSaved(now)
           return
@@ -278,12 +296,14 @@ export function BillSheet({
     </li>
   )
 
-  const ready = on.length > 0 && !noPrice && !doc.dropped && (vatNow !== null || !need)
+  const ready = on.length > 0 && !noPrice && !doc.dropped && !doc.vatClash && (vatNow !== null || !need)
+  /** 지금 받을 돈인데 한 장에 못 켠 것 */
+  const over = kind === 'bill' && list.length > BILL_LINES_MAX && on.length >= BILL_LINES_MAX
   const footer =
     step === 'pick' ? (
       <div className="flex justify-end">
         <Button variant="primary" disabled={!ready || busy} onClick={() => void look()} data-testid="bill-next">
-          {on.length === 0 ? '넣을 것을 고르세요' : noPrice ? '금액을 적어 주세요' : doc.dropped ? `${BILL_LINES_MAX}줄까지만 골라 주세요` : vatNow === null && need ? '부가세를 골라 주세요' : `${word} 보기`}
+          {on.length === 0 ? '넣을 것을 고르세요' : noPrice ? '금액을 적어 주세요' : doc.dropped ? `${BILL_LINES_MAX}줄까지만 골라 주세요` : vatNow === null && need ? '부가세를 골라 주세요' : doc.vatClash ? '부가세 말을 맞춰 주세요' : `${word} 보기`}
         </Button>
       </div>
     ) : (
@@ -359,6 +379,7 @@ export function BillSheet({
                 <button type="button" onClick={add} disabled={on.length >= BILL_LINES_MAX || list.some((l) => !l.name)} className="tap t-sub inline-flex min-h-10 items-center gap-1 font-semibold text-brand-700 hover:underline disabled:text-slate-400" data-testid="bill-add">
                   <Plus aria-hidden="true" className="size-4" /> 직접 적기
                 </button>
+                {over && <span className="t-sub break-keep text-slate-700" data-testid="bill-over">한 장에 {BILL_LINES_MAX}줄까지예요 — 나머지는 다음 장에 만들어 주세요.</span>}
                 {visible.length < list.length && (
                   <button type="button" onClick={() => setMore(true)} className="tap t-sub min-h-10 font-semibold text-slate-700 hover:underline" data-testid="bill-more">
                     {list.length - visible.length}개 더 보기
@@ -387,8 +408,25 @@ export function BillSheet({
                 </p>
               )}
               <p className="t-sub mt-1.5 break-keep text-slate-600" data-testid="bill-sum">
-                {vatNow === null && need ? (said?.talk ? '비용 조건에 부가세 이야기가 있어요 — 맞는 것을 골라 주세요.' : '하나를 골라 주세요.') : doc.sums.length ? `합계 ${total}` : VATS.find(([v]) => v === vatNow)?.[2]}
+                {vatNow === null && need ? (said.talk ? '비용 조건에 부가세 이야기가 있어요 — 맞는 것을 골라 주세요.' : '하나를 골라 주세요.') : doc.sums.length ? `합계 ${total}` : VATS.find(([v]) => v === vatNow)?.[2]}
               </p>
+              {doc.vatClash && (
+                <p role="alert" className="t-sub mt-1 flex flex-wrap items-center gap-x-2 break-keep text-rose-700" data-testid="bill-vat-clash">
+                  비용 조건에는 '{VAT_SAID[doc.vatClash]}' 라고 적혀 있어요 — 고른 것과 달라요.
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = doc.vatClash!
+                      setLines((c) => ({ ...c, [kind]: c[kind].map(({ vat: _own, ...l }) => l) }))
+                      pickVat(v)
+                    }}
+                    className="tap min-h-10 font-semibold text-slate-800 hover:underline"
+                    data-testid="bill-vat-follow"
+                  >
+                    적힌 대로 고르기
+                  </button>
+                </p>
+              )}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">

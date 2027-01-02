@@ -25,7 +25,8 @@ export const BILL_WORD: Record<BillKind, string> = { quote: '견적서', bill: '
 /** 한 장에 들어가는 줄 — 넘으면 말없이 빼지 않고 나눠 만들게 한다 */
 export const BILL_LINES_MAX = 15
 export const BILL_NAME_MAX = 40
-export const BILL_NOTE_MAX = 80
+/** 제안서의 '어디까지 해 드리는지' 와 같은 길이 — 범위를 적은 글이 중간에 끊기지 않게 */
+export const BILL_NOTE_MAX = 120
 export const BILL_TERMS_MAX = 120
 
 export interface BillLine {
@@ -40,8 +41,12 @@ export interface BillLine {
   feeId?: string
   /** 그 돈에 따로 적어 둔 부가세 — 종이 전체에서 고른 것보다 먼저 */
   vat?: BillVat
-  /** 가져올 때의 금액 — 창을 연 뒤 바뀌었는지 본다 */
+  /** 가져올 때의 금액 — 창을 연 뒤 바뀌었는지 본다(0 = 금액을 안 적어 둔 돈) */
   was?: number
+  /** 가져올 때의 이름 · 부가세 · 받을 날 — 다른 기기에서 고쳤는지 본다 */
+  from?: string
+  /** 받을 날 — '언제까지 내시면' 을 켠 줄에서 고른다 */
+  due?: string
   /** 처음부터 켜 둘까 */
   on: boolean
   /** 화면에만 — '받을 날 1/10 · 3일 지남' */
@@ -64,13 +69,15 @@ export function quoteLines(record: ClientOpsRecord): BillLine[] {
       .filter((l) => l.name.trim())
       .map((l, i) => ({ id: `q${i}`, name: feeSayName(l.name).slice(0, BILL_NAME_MAX), note: '', won: l.won, every: l.every, on: true, hint: '재계약 제안' }))
   }
-  // 보류한 제안은 꺼 둔 채 — 다시 드릴 때만 켠다
-  const held = p.status === '보류'
+  // 보류한 제안 · 이탈한 곳의 제안은 꺼 둔 채 — 다시 드릴 때만 켠다
+  const lost = record.sales?.stage === 'lost'
+  const held = p.status === '보류' || lost
+  const heldWord = lost ? '이탈한 곳의 제안' : '보류한 제안'
   const say = (...w: (string | false | undefined)[]) => {
     const hint = w.filter(Boolean).join(' · ')
     return hint ? { hint } : {}
   }
-  if (p.lines?.length) return p.lines.map((l, i) => ({ id: `q${i}`, name: l.name, note: l.scope ?? '', won: l.fee ? Math.round(l.fee * 10_000) : null, every: everyOfLine(l), on: !l.opt && !held, ...say(l.opt && '원하시면 더 해 드릴 일', held && '보류한 제안') }))
+  if (p.lines?.length) return p.lines.map((l, i) => ({ id: `q${i}`, name: l.name, note: l.scope ?? '', won: l.fee ? Math.round(l.fee * 10_000) : null, every: everyOfLine(l), on: !l.opt && !held, ...say(l.opt && '원하시면 더 해 드릴 일', held && heldWord) }))
   const names = (p.packages ?? []).map((n) => n.trim()).filter(Boolean)
   if (!names.length) return []
   // 상품표로 만든 제안은 합계만 안다 — 항목마다 금액을 나눠 지어내지 않고 한 줄로(이름이 길면 나머지는 설명에)
@@ -85,36 +92,45 @@ export function quoteLines(record: ClientOpsRecord): BillLine[] {
       every: 0,
       on: !held,
       // 월 보험료는 보험회사에 내시는 돈이라 우리 견적에 넣지 않는다
-      ...say(held && '보류한 제안', !!p.monthly?.premium && `월 보험료 ${p.monthly.premium.toLocaleString('ko-KR')}만원은 넣지 않았어요`),
+      ...say(held && heldWord, !!p.monthly?.premium && `월 보험료 ${p.monthly.premium.toLocaleString('ko-KR')}만원은 넣지 않았어요`),
     },
   ]
 }
 
 /* ── 비용 조건 글의 부가세 ── */
-const VAT_WORD = '(?:부가(?:가치)?세|VAT)'
+const VAT_WORD = '(?:부가(?:가치)?세|부과세|부가(?=\\s*(?:별도|따로|포함|미포함|불포함))|세금(?=\\s*(?:별도|따로|포함|미포함|불포함))|V\\.?\\s?A\\.?\\s?T\\.?)'
 const VAT_TALK = new RegExp(VAT_WORD, 'i')
+/** 한 가지 돈의 이름 — '성공보수 부가세 별도' 는 종이 전체의 이야기가 아니다 */
+const ONE_MONEY = /계약금|착수금|선금|중도금|잔금|성공\s*보수|수수료|자문료|기장료|컨설팅\s*(?:비|비용)|관리비|월\s*비용|매달/
 /** 부가세 말로만 된 조각 — '부가세 별도' · 'VAT(10%) 포함입니다' · '부가세는 별도예요' */
-const VAT_ONLY = `${VAT_WORD}\\s*(?:\\(?\\s*10\\s*%\\s*\\)?)?\\s*(?:는|은|가|이)?\\s*(별도|따로|포함)\\s*(?:입니다|이에요|예요|임|로\\s*(?:받습니다|받아요|청구합니다|드립니다)|된\\s*금액(?:입니다|이에요)?)?`
+const VAT_ONLY = `${VAT_WORD}\\s*(?:\\(?\\s*10\\s*%\\s*\\)?)?\\s*(?:는|은|가|이)?\\s*(별도|따로|미포함|불포함|제외|포함)\\s*(?:가|(?:된|한)?\\s*(?:금액|가격))?\\s*(?:입니다|이에요|예요|임|이며|로\\s*(?:받습니다|받아요|청구합니다|드립니다))?\\s*[!~]*`
 const VAT_PIECE = new RegExp(`^(.*?)(?:^|\\s)${VAT_ONLY}$`, 'i')
+/** '300만원 + VAT' */
+const VAT_PLUS = new RegExp(`^(.*?)\\s*\\+\\s*${VAT_WORD}\\s*$`, 'i')
 /**
  * 비용 조건 글에서 부가세를 읽고, 그 말만 뺀 글을 돌려준다.
  * 또렷한 꼴만 읽는다 — '부가세 포함하지 않은 금액' 처럼 모르는 말이 이어지면 읽지 않고(vat 없음) 글도 그대로 둔다. talk = 읽지 못한 부가세 말이 남았다.
  */
 export function readVatTerms(terms: string | undefined): { vat: BillVat | null; rest: string; talk: boolean } {
-  const src = (terms ?? '').replace(/\s+/g, ' ').trim()
+  const src = (terms ?? '').replace(/\s+/g, ' ').trim().replace(/\[([^[\]]*)\]/g, (all, inner: string) => (VAT_TALK.test(inner) ? `(${inner})` : all))
   if (!VAT_TALK.test(src)) return { vat: null, rest: src, talk: false }
   const seen = new Set<BillVat>()
   const take = (piece: string): string | null => {
-    const m = VAT_PIECE.exec(piece.trim())
-    if (!m) return null
-    seen.add(m[2] === '포함' ? 'incl' : 'excl')
+    const plus = VAT_PLUS.exec(piece.trim())
+    const m = plus ?? VAT_PIECE.exec(piece.trim())
+    // '성공보수 부가세 별도' 는 그 돈만의 이야기다 — 종이 전체로 읽지 않고 묻는다
+    if (!m || ONE_MONEY.test(m[1])) return null
+    seen.add(!plus && m[2] === '포함' ? 'incl' : 'excl')
     const head = m[1].trim()
     // '총액에 부가세 포함' 처럼 앞말이 이어진 글은 떼면 깨진다 — 읽기만 하고 그대로 둔다
     return /(?:에|은|는|이|가|을|를|와|과|및|의)$/.test(head) ? piece : head
   }
   // 괄호 안
-  let text = src.replace(/\s*\(([^()]*(?:\(\s*10\s*%\s*\)[^()]*)?)\)/g, (all, inner: string) => {
+  let text = src.replace(/\s*\(([^()]*(?:\(\s*10\s*%\s*\)[^()]*)?)\)/g, (all, inner: string, ...at: unknown[]) => {
     if (!VAT_TALK.test(inner)) return all
+    // '착수금 100만원(부가세 별도) 성공보수 3%' — 괄호가 한가운데 있으면 앞의 돈만의 이야기일 수 있다
+    const pos = at[0] as number
+    if (ONE_MONEY.test(src.slice(0, pos)) && ONE_MONEY.test(src.slice(pos + all.length))) return all
     const parts = inner.split(/\s*[,·/]\s*/)
     const left = parts.map((x) => take(x) ?? x).filter(Boolean)
     return left.length ? `${all.startsWith(' ') ? ' ' : ''}(${left.join(', ')})` : ''
@@ -147,7 +163,8 @@ export function feeLines(record: ClientOpsRecord, today: string): BillLine[] {
   return record.fees
     .flatMap((f): { f: FeeItem; state: FeeState; soon: boolean }[] => {
       const state = feeStateOf(f, today, facts)
-      if (state === 'received' || !f.amount || f.amount <= 0) return []
+      if (state === 'received') return []
+      if (!f.amount || f.amount <= 0) return [{ f, state, soon: false }]
       return [{ f, state, soon: state === 'overdue' || state === 'claimable' || (state === 'scheduled' && !!f.dueDate && daysTo(today, f.dueDate) <= 14 && !notDueYet(f, facts, today)) }]
     })
     .sort((a, b) => Number(b.soon) - Number(a.soon) || RANK[a.state] - RANK[b.state] || (a.f.dueDate || '9').localeCompare(b.f.dueDate || '9'))
@@ -156,16 +173,20 @@ export function feeLines(record: ClientOpsRecord, today: string): BillLine[] {
       feeId: f.id,
       name: (feeSayName(f.label) || '컨설팅 비용').slice(0, BILL_NAME_MAX),
       note: '',
-      won: f.amount,
-      was: f.amount!,
+      won: f.amount && f.amount > 0 ? f.amount : null,
+      was: f.amount && f.amount > 0 ? f.amount : 0,
       every: 0 as const,
       ...(f.invoiceVat ? { vat: f.invoiceVat } : {}),
+      from: [f.label, f.invoiceVat ?? '', f.dueDate].join('|'),
+      ...(f.dueDate ? { due: f.dueDate } : {}),
       on: soon && !left && (n += 1) <= BILL_LINES_MAX,
       hint: left ? (left === 'lost' ? '이탈한 고객의 돈' : '되돌린 계약의 돈') : f.dueDate ? `받을 날 ${md(f.dueDate)}${f.dueDate < today ? ` · ${daysTo(f.dueDate, today)}일 지남` : ''}` : state === 'claimable' ? '청구할 때' : state === 'waiting' ? '조건 대기' : '받을 날 미정',
     }))
 }
 
-/** 창을 연 뒤에 바뀐 돈 — 그 사이 받은 돈은 빼고, 금액이 바뀌었으면 새 금액으로(사람이 고쳐 적은 금액은 그대로) */
+/**
+ * 창을 연 뒤에 바뀐 돈 — 그 사이 받은 돈은 빼고, 금액 · 이름 · 부가세 · 받을 날이 바뀌었으면 새것으로(사람이 고쳐 적은 금액 · 이름은 그대로).
+ */
 export function freshLines(lines: readonly BillLine[], record: ClientOpsRecord, today: string): { lines: BillLine[]; gone: string[]; changed: string[] } {
   const now = new Map(feeLines(record, today).map((l) => [l.feeId!, l]))
   const gone: string[] = []
@@ -177,12 +198,19 @@ export function freshLines(lines: readonly BillLine[], record: ClientOpsRecord, 
       if (l.on) gone.push(l.name)
       return []
     }
-    if (f.was === l.was) return [l]
-    if (l.on && l.won === l.was) changed.push(l.name)
-    return [{ ...l, was: f.was, won: l.won === l.was ? f.won : l.won }]
+    if (f.was === l.was && f.from === l.from) return [l]
+    const mine = (l.won ?? 0) !== l.was
+    const [label = '', vat = ''] = (l.from ?? '').split('|')
+    const renamed = l.name !== (feeSayName(label) || '컨설팅 비용').slice(0, BILL_NAME_MAX)
+    if (l.on && (!mine || f.from !== l.from)) changed.push(l.name)
+    const { vat: _v, due: _d, ...rest } = l
+    // '모두 다시 고르기' 로 지운 부가세는 그 돈의 부가세가 바뀌었을 때만 되살린다
+    const keptVat = (f.from ?? '').split('|')[1] === vat ? l.vat : f.vat
+    return [{ ...rest, was: f.was, from: f.from, won: mine ? l.won : f.won, name: renamed ? l.name : f.name, ...(keptVat ? { vat: keptVat } : {}), ...(f.due ? { due: f.due } : {}), ...(f.hint ? { hint: f.hint } : {}) }]
   })
   const had = new Set(lines.map((l) => l.feeId))
-  return { lines: gone.length || changed.length || next.length !== lines.length || [...now.keys()].some((k) => !had.has(k)) ? [...next, ...[...now.values()].filter((l) => !had.has(l.feeId)).map((l) => ({ ...l, on: false }))] : [...next], gone, changed }
+  const fresh = [...now.values()].filter((l) => !had.has(l.feeId)).map((l) => ({ ...l, on: false }))
+  return { lines: [...next, ...fresh], gone, changed }
 }
 
 /* ------------------------------------------------------------------ */
@@ -241,6 +269,8 @@ export interface BillDoc {
   terms: string
   /** 비용 조건에 부가세 이야기가 남아 있다 — 종이와 맞는지 사람이 본다 */
   vatTalk: boolean
+  /** 비용 조건에는 이렇게 적혀 있는데 종이는 다르게 나눈다 — 맞추기 전에는 내보내지 않는다 */
+  vatClash: BillVat | null
   /** 한 장에 못 들어간 줄 수 */
   dropped: number
   me: BillMe
@@ -265,6 +295,9 @@ export function buildBill(record: ClientOpsRecord, input: BillInput, me: BillMe)
     const of = rows.filter((r) => r.every === every && r.total !== null)
     return of.length ? [{ every, supply: of.reduce((n, r) => n + r.supply!, 0), tax: of.reduce((n, r) => n + r.tax!, 0), total: of.reduce((n, r) => n + r.total!, 0) }] : []
   })
+  // 글에는 '별도' 인데 '포함' 으로 나누면 10% 가 달라진다 — 말없이 지우지 않는다
+  const vatClash = split && said.vat && on.some((l) => (l.won ?? 0) > 0 && (l.vat ?? input.vat) !== said.vat) ? said.vat : null
+  const priced = sums.length > 0
   return {
     kind: input.kind,
     title: BILL_WORD[input.kind],
@@ -279,8 +312,10 @@ export function buildBill(record: ClientOpsRecord, input: BillInput, me: BillMe)
     open: rows.some((r) => r.total === null),
     until: input.until,
     // 부가세는 표에서 이미 나눠 적었다 — '부가세 별도' 를 또 적으면 더 내야 하는 것처럼 읽힌다
-    terms: clip(split ? said.rest : input.terms, BILL_TERMS_MAX),
-    vatTalk: split && said.talk,
+    // 금액이 하나도 없으면 표에 부가세가 없다 — 적은 말을 그대로 둔다
+    terms: clip(split && priced && !vatClash ? said.rest : input.terms, BILL_TERMS_MAX),
+    vatTalk: split && priced && said.talk,
+    vatClash,
     dropped: all.length - on.length,
     me,
   }
@@ -466,7 +501,8 @@ export function billSvg(d: BillDoc): string {
   y += 32
   d.rows.forEach((r, i) => {
     const names = wrapText(r.name, 14, nameW - 24, 2)
-    const notes = r.note ? wrapText(r.note, 12, nameW - 24, 2) : []
+    // 몇 줄 안 되면 설명을 끝까지 — 해 드리는 범위가 중간에 끊기지 않게
+    const notes = r.note ? wrapText(r.note, 12, nameW - 24, d.rows.length <= 6 ? 5 : 2) : []
     const h = 18 + names.length * 19 + notes.length * 17
     box(M, y, full, h)
     text(M + 20, y + 25, String(i + 1), { size: 12, fill: SUB, anchor: 'middle' })
