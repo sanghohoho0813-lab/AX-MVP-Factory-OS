@@ -31,7 +31,9 @@ export { businessTypeOf }
 /** "5명(대표 포함)" 같은 글에서 숫자만 (없으면 null) */
 export function employeeCountOf(text: string): number | null {
   // D-216: '1,234명' 은 1,234 — 예전에는 쉼표 앞에서 끊겨 1명이 됐다
-  const m = /(\d{1,3}(?:,\d{3})+|\d+)/.exec(text ?? '')
+  // '2026년 3월 12명' · '12명(2026-03 기준)' — 언제 센 수인지 적은 날은 직원 수가 아니다
+  const t = String(text ?? '').replace(/(?:19|20)\d{2}\s*년(?:\s*\d{1,2}\s*월)?(?:\s*\d{1,2}\s*일)?|(?:19|20)\d{2}[-./]\d{1,2}(?:[-./]\d{1,2})?/g, ' ')
+  const m = /(\d{1,3}(?:,\d{3})+|\d+)/.exec(t)
   if (!m) return null
   const n = Number(m[1].replace(/,/g, ''))
   return Number.isFinite(n) ? n : null

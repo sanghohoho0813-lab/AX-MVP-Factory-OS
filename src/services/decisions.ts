@@ -43,6 +43,7 @@ import { withFee, withService } from './clientOpsService'
 import { isMovedIn, withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
 import { apptPath } from './apptDue'
+import { noNextQuiet } from './nudgeRest'
 import { salesStageOf } from './salesPipeline'
 import { feeFamily, feeSayName, feeToldOn } from './feeParts'
 import { leftAs, leftFeesText, leftWorkOf, withLeftDropped, withoutLeft } from './leftClient'
@@ -762,12 +763,13 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
         rank: 28,
         doneText: `다음 약속을 ${md(date)}로 다시 잡았습니다`,
       })
-    } else if (!text && !record.nextActionDueDate && today >= askNextFrom(record)) {
+    } else if (!text && !record.nextActionDueDate && today >= askNextFrom(record) && !noNextQuiet(record.decided, today)) {
       const suggest = nextSuggestions(record)[0] ?? '진행 상황 확인 통화'
       const what = contracted && suggest === '진행 상황 보고' ? '진행 상황 보고 통화' : suggest
-      const date = weekdayOnOrAfter(addDaysLocal(today, 7))
+      // 여러 곳에 [잡기] 를 이어 눌러도 통화가 한 날에 몰리지 않게 업체마다 이레 ~ 열하루 뒤로
+      const date = weekdayOnOrAfter(addDaysLocal(today, 7 + (parseInt(sig(record.id), 36) % 5)))
       push({
-        // 한 달에 한 번만 묻는다(아니라고 하면 이번 달은 다시 안 묻는다)
+        // 답한 날부터 30일은 묻지 않는다(noNextQuiet) — 열쇠는 예전처럼 달마다
         id: `next:empty:${today.slice(0, 7)}`,
         kind: 'next',
         title: `다음 약속이 없어요 — '${what}' ${friendlyDate(date)}로 잡을까요?`,

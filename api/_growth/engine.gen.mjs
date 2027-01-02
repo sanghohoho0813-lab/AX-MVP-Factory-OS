@@ -3130,10 +3130,10 @@ function Aa(e, t, n) {
 //#region src/tools/shared/clientPrefill.ts
 var ja = (e) => Ta(e);
 function Ma(e) {
-	let t = /(\d{1,3}(?:,\d{3})+|\d+)/.exec(e ?? "");
-	if (!t) return null;
-	let n = Number(t[1].replace(/,/g, ""));
-	return Number.isFinite(n) ? n : null;
+	let t = String(e ?? "").replace(/(?:19|20)\d{2}\s*년(?:\s*\d{1,2}\s*월)?(?:\s*\d{1,2}\s*일)?|(?:19|20)\d{2}[-./]\d{1,2}(?:[-./]\d{1,2})?/g, " "), n = /(\d{1,3}(?:,\d{3})+|\d+)/.exec(t);
+	if (!n) return null;
+	let r = Number(n[1].replace(/,/g, ""));
+	return Number.isFinite(r) ? r : null;
 }
 function Na(e, t) {
 	let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e ?? "");

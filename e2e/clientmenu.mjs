@@ -97,6 +97,7 @@ for (const phone of [true, false]) {
     ['deal', 'renew', dialogHas(/재계약/)],
     ['deal', 'report', dialogHas(/성과 보고서/)],
     ['deal', 'fin', dialogHas(/결산|재무제표/)],
+    ['deal', 'answers', dialogHas(/하던 답/)],
     ['care', 'meeting', urlHas(/\/sales\/meeting\?client=cli_hansol/)],
     ['care', 'talk', dialogHas(/말하기|대본/)],
     ['care', 'kakao', dialogHas(/카톡/)],

@@ -22,7 +22,7 @@ import { InvoiceDay } from '../money/InvoiceDay'
 import { useFold } from '../ui/fold'
 import type { ClientOpsRecord, FeeConditionKind, FeeItem, FeeKind, ServiceKey } from '../../types/clientOps'
 import { FEE_CONDITION_LABEL, FEE_CONDITION_ORDER } from '../../types/clientOps'
-import { FEE_KIND_LABEL, FEE_KIND_ORDER, SERVICES } from '../../content/clientOpsCatalog'
+import { FEE_KIND_LABEL, FEE_KIND_ORDER, SERVICES, serviceMeta } from '../../content/clientOpsCatalog'
 import { withFee, withNewFee, withoutFee } from '../../services/clientOpsService'
 import { agentShares, feeMathOf, feeTotals, marginPct, marginText } from '../../services/feeMath'
 import { FEE_STATE_LABEL, conditionText, doneClaimsOf, feeStateOf, fundingFactsOf, isConditional, moneyPlanOf, type FeeState, type FundingFacts } from '../../services/feeStatus'
@@ -446,6 +446,18 @@ function FeeLine({
               {followed}
             </p>
           )}
+          {/* D-1129 무슨 일의 돈인지 — '무슨 일로 벌었나' 가 이것으로 나눈다 */}
+          <label className="t-sub font-medium text-slate-600">
+            무슨 일의 돈
+            <select aria-label={`${fee.label} 무슨 일의 돈`} value={fee.serviceKey ?? ''} onChange={(e) => void patch({ serviceKey: (e.target.value as ServiceKey) || null })} data-testid="fee-work" className="t-body mt-1 block h-11 max-w-full rounded-(--radius-control) border border-slate-300 bg-white px-3">
+              <option value="">전체 계약 · 안 고름</option>
+              {[...SERVICES, ...(fee.serviceKey && !SERVICES.some((s) => s.key === fee.serviceKey) ? [serviceMeta(fee.serviceKey)] : [])].map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.shortLabel}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="flex flex-col gap-1.5">
             <span className="t-sub font-medium text-slate-600">받는 조건</span>
             <ConditionChips value={fee.conditionKind ?? ''} labelPrefix={fee.label} onChange={(k) => void patch({ conditionKind: k, conditionMetAt: null })} />

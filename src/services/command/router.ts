@@ -556,7 +556,21 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   return plan
 }
 
+/**
+ * D-1128 목표를 말했는데 다 못 알아들은 말이 그 회사의 지금 숫자로 적히지 않게 — '올해 목표 직원 두 명 더 …' 가 직원 수를 2명으로 바꿨다.
+ * 회사 정보를 고치는 말로 읽혔으면 고치지 않고 그 업체의 올해 목표를 연다(적는 것은 사람이).
+ */
 function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
+  const plan = planNamedAll(raw, ctx)
+  if (plan?.kind !== 'client-edit' || plan.cmd.svc || plan.cmd.monthly || plan.cmd.feeWords || !/목표/.test(raw)) return plan
+  const c = ctx.clients.find((x) => x.id === (plan.cmd as { clientId?: string }).clientId)
+  // '목표설계사무소 직원 12명으로' — 이름 속 목표는 목표가 아니다
+  const said = c ? withoutClientWord(raw, c.companyName) : raw
+  if (!/목표/.test(said) || /목표\s*(?:일|날짜)/.test(said)) return plan
+  return c ? { kind: 'open', path: `/ops/clients/${encodeURIComponent(c.id)}?goals=1`, label: '올해 함께 이룰 것', heard: `${c.companyName} 올해 목표`, toast: '올해 목표를 열었어요 — 말씀하신 것을 골라 적어 주세요(회사 정보는 그대로예요)' } : null
+}
+
+function planNamedAll(raw: string, ctx: PlanContext): CommandPlan | null {
   const text = normalizeSpoken(raw)
   if (text.length < 2) return null
   // D-780 말에 업체 이름이 없고 고른 업체가 있으면 — 업체 일을 읽는 길잡이에는 그 이름을 앞에 붙여 준다(scoped)
@@ -693,12 +707,12 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   if (mfix) return { kind: 'money-fix', cmd: mfix }
   // D-1128 '○○ 올해 목표 …' — '올해 목표 매출 15억으로 적어 줘' 가 올해 예상 매출 칸으로 가지 않게 · 아는 낱말로만 된 말일 때만
   //   '올해컴퍼니 · 목표설계' 같은 이름과 헷갈리지 않게 그 낱말은 빼고 업체를 찾는다
-  const goalNamed = /목표|이룰/.test(text) ? findClients(text.replace(/올해|새해|내년|목표/g, ' '), ctx.clients, ctx.aliases ?? {}) : []
+  const goalNamed = /목표|이룰|이루/.test(text) ? findClients(text.replace(/올해|새해|내년|목표/g, ' '), ctx.clients, ctx.aliases ?? {}) : []
   const goalClient = (goalNamed.length === 1 ? ctx.clients.find((c) => c.id === goalNamed[0]) : undefined) ?? (goalNamed.length === 0 && ctx.focusClientId ? ctx.clients.find((c) => c.id === ctx.focusClientId) : undefined)
   const yearGoal = goalClient ? goalWords(goalNamed.length ? withoutClientWord(text, goalClient.companyName) : text, ctx.today) : null
   if (goalClient && yearGoal) {
-    const q = `${yearGoal.kind ? `&gk=${yearGoal.kind}` : ''}${yearGoal.target ? `&gt=${yearGoal.target}` : ''}${yearGoal.cert ? `&gc=${yearGoal.cert}` : ''}`
-    return { kind: 'open', path: `/ops/clients/${encodeURIComponent(goalClient.id)}?goals=${yearGoal.year}${q}`, label: '올해 함께 이룰 것', heard: `${goalClient.companyName} ${yearGoal.year}년 목표`, toast: yearGoal.kind ? '들은 목표를 채워 두었어요 — 보고 [저장] 을 눌러 주세요' : `${goalClient.companyName} ${yearGoal.year}년 목표를 열었어요` }
+    const q = `${yearGoal.kind ? `&gk=${yearGoal.kind}` : ''}${yearGoal.target ? `&gt=${yearGoal.target}` : ''}${yearGoal.more ? `&gm=${yearGoal.more}` : ''}${yearGoal.cert ? `&gc=${yearGoal.cert}` : ''}`
+    return { kind: 'open', path: `/ops/clients/${encodeURIComponent(goalClient.id)}?goals=${yearGoal.year}${q}`, label: '올해 함께 이룰 것', heard: `${goalClient.companyName} ${yearGoal.year}년 목표`, toast: `${goalClient.companyName} ${yearGoal.year}년 목표를 열었어요` }
   }
   // 0′ 메모 · 비용/매출 적기(D-769) — '오늘 주유비 6만 원 비용으로 적어 줘' 가 할 일로 가지 않게 할 일보다 먼저
   const memo = memoCommand(scoped, ctx.clients, ctx.aliases ?? {})

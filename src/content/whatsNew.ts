@@ -107,15 +107,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     cta: '미팅 준비 열기',
     basicOnly: true,
   },
-  {
-    id: 'offer-year',
-    date: '2027-01-02',
-    title: '제안서에 ‘앞으로 1년’ 을 넣어요',
-    how: '제안서를 만들 때 비용을 적는 화면에서 [앞으로 1년 넣기] 를 누르세요. 신고 · 주주총회 · 확인서 만료처럼 그 회사에 돌아오는 날을 골라 넣으면, 매달 비용으로 무엇을 챙겨 드리는지 종이에서 바로 보여요. 계약하면 그 날들이 일정에 들어가요.',
-    path: '/sales/meeting',
-    cta: '미팅 준비 열기',
-    basicOnly: true,
-  },
 ]
 
 /** 이 계정에 보일 것만 — 마케팅 화면이 닫힌 계정에는 마케팅 줄을 빼고, 열 개까지 */

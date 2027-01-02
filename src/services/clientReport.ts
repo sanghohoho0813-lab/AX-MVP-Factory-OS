@@ -19,7 +19,7 @@ import { allDocumentMetas } from './clientOpsDocuments'
 import { daysLeftFrom, documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { localDateOf } from '../lib/appClock'
 import { EMPTY_SUBSIDY, sameSubsidy, subsidyLines, subsidyNote, type SubsidyBook, type SubsidyShort } from './subsidyIncome'
-import { goalsDoneIn } from './yearGoals'
+import { goalTitle, goalsDoneIn, goalsUnsure } from './yearGoals'
 import { customerWho } from './customerWho'
 import { isUsualStep } from './workStepsUsual'
 import { depositsOf } from './grants/deposits'
@@ -97,7 +97,9 @@ export interface ClientReport {
   /** D-1128 그 기간에 이룬 목표 */
   goals: { text: string; date: string; /** 해만 안다 */ yearOnly?: boolean }[]
   /** 우리끼리 하는 말이 섞인 것 같아 뺀 목표(내 화면에만 알린다) */
-  goalsHeld: string[]
+  goalsHeld: { text: string; date: string; yearOnly?: boolean }[]
+  /** 이룬 날을 몰라 이 기간 것인지 모르는 목표(해) — 내 화면에만 */
+  goalsUnsure: { text: string; year: number }[]
   /** own = 내가 적은 다음 할 일(D-1057 화면에서 켜야 종이에 들어간다) — 보통 순서 글 그대로면 없음 */
   inProgress: { key?: string; label: string; status: string; nextStep: string; dueDate: string; own?: true }[]
   tools: { title: string; verdict: string; summary: string; date: string }[]
@@ -263,7 +265,8 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
     subsidyShort,
     done,
     goals: reached.filter((g) => g.say).map((g) => ({ text: g.text, date: g.on, ...(g.yearOnly ? { yearOnly: true } : {}) })),
-    goalsHeld: reached.filter((g) => !g.say).map((g) => g.text),
+    goalsHeld: reached.filter((g) => !g.say).map((g) => ({ text: g.text, date: g.on, ...(g.yearOnly ? { yearOnly: true } : {}) })),
+    goalsUnsure: goalsUnsure(record, from, to, today).map((g) => ({ text: goalTitle(g), year: g.year })),
     inProgress,
     tools,
     next: next.slice(0, 8),

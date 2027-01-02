@@ -10,7 +10,7 @@
  *  - 중간에 끊겨 다시 눌러도 두 벌이 되지 않는다(목록은 id 로 · 메모 · 할 일은 정해진 이름으로)
  * 새 표 · 새 칸 0 · 규칙(AI 아님).
  */
-import { goalIdentity } from './yearGoalShape'
+import { normalizeYearGoals } from './yearGoalShape'
 import { gatheredPlans } from './hirePlan'
 import type { ClientOpsRecord, SalesInfo } from '../types/clientOps'
 import { contractStageOf, emptySales } from '../types/clientOps'
@@ -178,8 +178,9 @@ export function gatheredRecord(keep: ClientOpsRecord, from: ClientOpsRecord, now
   if (handed.length) next.handed = handed
   // D-1128 함께 정한 목표 — 접어 둔 것은 두고, 같은 목표는 한 번만. 한 해에 셋을 넘으면 그대로 두고 창에서 하나를 접게 한다(말없이 버리지 않는다)
   const goals = [...(keep.yearGoals ?? [])]
-  for (const g of from.yearGoals ?? []) if (g.status !== 'off' && !goals.some((k) => k.id === g.id || (k.status !== 'off' && goalIdentity(k) === goalIdentity(g)))) goals.push(g)
-  if (goals.length) next.yearGoals = goals
+  for (const g of from.yearGoals ?? []) if (g.status !== 'off' && !goals.some((k) => k.id === g.id)) goals.push(g)
+  // 같은 목표를 두 기록에 따로 적었으면 한 줄로 — 들은 이야기 · 이룬 것까지 모은다
+  if (goals.length) Object.assign(next, normalizeYearGoals(goals))
   next.sales = gatherSales(keep, from)
   if (!keep.caseConsent && from.caseConsent) next.caseConsent = from.caseConsent
   const note = noteText(keep, from)

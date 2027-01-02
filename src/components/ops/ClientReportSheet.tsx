@@ -227,9 +227,14 @@ export function ClientReportSheet({
               ))}
             </div>
           )}
+          {r.goalsUnsure.length > 0 && (
+            <p className="t-sub break-keep text-slate-600" data-testid="report-goals-unsure">
+              이룬 날을 몰라 뺀 목표 {r.goalsUnsure.length}가지 — ‘{r.goalsUnsure.map((g) => g.text).join('’ · ‘')}’. 올해 목표에서 [이룬 날] 을 적으면 들어가요.
+            </p>
+          )}
           {r.goalsHeld.length > 0 && (
             <p className="t-sub break-keep text-slate-600 [overflow-wrap:anywhere]" data-testid="report-goals-held">
-              이룬 목표 {r.goalsHeld.length}가지는 고객 글에 적기 곤란한 말이 있어 뺐어요 — ‘{r.goalsHeld.join('’ · ‘')}’. 올해 목표에서 이름을 고치면 들어가요.
+              이룬 목표 {r.goalsHeld.length}가지는 고객 글에 적기 곤란한 말이 있어 뺐어요 — ‘{r.goalsHeld.map((g) => g.text).join('’ · ‘')}’. 올해 목표에서 이름을 고치면 들어가요.
             </p>
           )}
           {r.tools.length > 0 && (

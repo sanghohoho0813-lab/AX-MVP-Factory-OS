@@ -121,7 +121,11 @@ export function renewDone(record: ClientOpsRecord, today: string, subsidy?: Subs
     add(`money:${key}`, last.kind === 'executed' ? `${last.name} ${priceText(sum)} 입금 (${ymKo(last.date)}${tail})` : `${last.name} 선정 — ${priceText(sum)} (${ymKo(last.date)})`, sayable(last.name))
   }
   // D-1128 함께 정한 목표를 이룬 것
-  for (const g of r.goals) add(`goal:${g.text}`, `${GOAL_LINE}${g.text} (${g.yearOnly ? `${g.date.slice(0, 4)}년` : ymKo(g.date)})`, true)
+  const goalSay = (g: { text: string; date: string; yearOnly?: boolean }) => `${GOAL_LINE}${g.text} (${g.yearOnly ? `${g.date.slice(0, 4)}년` : ymKo(g.date)})`
+  for (const g of r.goals) add(`goal:${g.text}`, goalSay(g), true)
+  // 부르기 곤란한 말이 든 것 · 이룬 날을 몰라 이번 계약 때 것인지 모르는 것은 꺼 둔 채로 보인다(말없이 빼지 않는다)
+  for (const g of r.goalsHeld) add(`goal:${g.text}`, goalSay(g), false)
+  for (const g of r.goalsUnsure) add(`goal:${g.text}`, `${GOAL_LINE}${g.text} (${g.year}년)`, false)
   for (const d of r.done) add(`done:${d.label}`, `${sayName(d.label)} 마무리${d.date ? ` (${ymKo(d.date)})` : ''}`, sayable(d.label))
   if (r.headline.documentsReady >= 3) add('docs', `회사 서류 ${r.headline.documentsReady}가지를 바로 쓸 수 있게 정리`, true)
   return withSaved(out, savedRenew(record)?.done)

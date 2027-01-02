@@ -16,7 +16,7 @@ import { editClient } from '../../services/clientOpsService'
 import { withActivity } from '../../services/clientOpsActivity'
 import { formatWon } from '../../services/customerFacts'
 import { CERT_LABEL } from '../../services/grants/grantMatch'
-import { GOALS_PER_YEAR, GOAL_CERTS, GOAL_KIND_LABEL, GOAL_NOTE, goalBase, goalDayKnown, goalNow, goalPaper, goalPassed, goalText, goalTitle, goalYear, goalYearEnd, goalsOf, newGoalId, openGoals, pastGoals, withGoal, withGoalBack, withGoalCarried, withGoalCheck, withGoalDone, withGoalOff, withGoalOpen, type GoalPaper } from '../../services/yearGoals'
+import { GOALS_PER_YEAR, GOAL_CERTS, GOAL_KIND_LABEL, GOAL_NOTE, doneWord, goalBase, goalNow, goalPaper, goalPassed, goalSayable, goalText, goalTitle, goalYear, goalsOf, newGoalId, openGoals, pastGoals, withGoal, withGoalBack, withGoalCarried, withGoalCheck, withGoalDone, withGoalOff, withGoalOpen, type GoalPaper } from '../../services/yearGoals'
 import { GOAL_KINDS } from '../../services/yearGoalShape'
 import { generateId } from '../../storage/localStore'
 import { useSenderLine } from '../layout/useCurrentUser'
@@ -52,6 +52,7 @@ interface Kept {
   letter?: { year: number; from: string; text: string }
 }
 const NOTHING: Kept = {}
+const formOf = (g: YearGoal): Form => ({ id: g.id, kind: g.kind, text: g.text, target: g.target ?? null, cert: g.cert ?? '', how: g.how ?? '', base: g.base, baseOf: g.baseOf, was: { text: g.text, target: g.target, cert: g.cert, how: g.how, base: g.base, baseOf: g.baseOf } })
 /** '15' 처럼 억 · 만원을 빠뜨린 금액 */
 const TOO_SMALL = 1_000_000
 const touched = (f: Form): boolean => (f.was ? (f.was.text ?? '') !== f.text || (f.was.target ?? null) !== f.target || (f.was.cert ?? '') !== f.cert || (f.was.how ?? '') !== f.how : !!(f.text.trim() || f.target || f.cert || f.how.trim()))
@@ -70,7 +71,7 @@ function GoalPaperView({ p, sender, today }: { p: GoalPaper; sender: string; tod
           <li key={r.id} className="avoid-break flex gap-4 rounded-(--radius-panel) border border-slate-300 px-5 py-4">
             <span className="text-[1.5rem] leading-tight font-bold text-slate-500 tabular-nums">{i + 1}</span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[1.25rem] font-bold break-keep text-slate-900 [overflow-wrap:anywhere]">{r.title}</span>
+              <span className="block text-[1.2rem] font-bold break-keep text-slate-900 [overflow-wrap:anywhere]">{r.title}</span>
               {r.how && <span className="mt-1 block text-[1rem] break-keep text-slate-700 [overflow-wrap:anywhere]">{r.how}</span>}
               {r.done && <span className="mt-1 block text-[0.9375rem] font-semibold text-slate-800">{r.done}</span>}
             </span>
@@ -86,17 +87,27 @@ function GoalPaperView({ p, sender, today }: { p: GoalPaper; sender: string; tod
   )
 }
 
-export function YearGoalSheet({ record, today, workspaceId, startYear, said: heard, onSaved, onYearPlan, onClose }: { record: ClientOpsRecord; today: string; workspaceId: string | null; /** 여쭌 해(미팅 준비에서) — 없으면 지금 하는 해 */ startYear?: number; /** 말로 들은 목표 — 그 칸을 채운 채 연다(저장은 사람이) */ said?: { kind: string; target: number | null; cert: string }; onSaved: (record: ClientOpsRecord) => void; /** 1년 일정표로(구독 고객에게는 없다) */ onYearPlan?: () => void; onClose: () => void }) {
+export function YearGoalSheet({ record, today, workspaceId, startYear, said: heard, onSaved, onYearPlan, onClose }: { record: ClientOpsRecord; today: string; workspaceId: string | null; /** 여쭌 해(미팅 준비에서) — 없으면 지금 하는 해 */ startYear?: number; /** 말로 들은 목표 — 그 칸을 채운 채 연다(저장은 사람이) */ said?: { kind: string; target: number | null; more?: number; cert: string }; onSaved: (record: ClientOpsRecord) => void; /** 1년 일정표로(구독 고객에게는 없다) */ onYearPlan?: () => void; onClose: () => void }) {
   const { showToast } = useToast()
   const sender = useSenderLine()
   const now = Number(today.slice(0, 4))
   const years = [...new Set([...(record.yearGoals ?? []).filter((g) => g.status !== 'off').map((g) => g.year), now, goalYear(today), ...(startYear ? [startYear] : [])])].sort((a, b) => a - b).slice(-3)
   // 연말에 올해 것이 모두 끝났으면 다음 해부터
   const [year, setYear] = useState(() => startYear ?? (openGoals(record, now).length ? now : goalYear(today)))
-  const [view, setView] = useState<View>(() => {
+  /** 말로 들은 목표로 연 칸 — 같은 종류를 이미 정했으면 새로 더하지 않고 그 목표를 고친다 */
+  const [heardForm] = useState<Form | 'full' | null>(() => {
     const kind = GOAL_KINDS.find((k) => k === heard?.kind)
-    return heard && kind && goalsOf(record, year).length < GOALS_PER_YEAR ? { on: 'form', f: { id: newGoalId(), kind, text: '', target: heard.target, cert: GOAL_CERTS.find((c) => c === heard.cert) ?? '', how: '', ...goalBase(record, kind) } } : { on: 'list' }
+    if (!heard || !kind) return null
+    const list = goalsOf(record, year)
+    const base = goalBase(record, kind)
+    const target = heard.target ?? (heard.more && base.base !== undefined ? base.base + heard.more : null)
+    const cert = GOAL_CERTS.find((c) => c === heard.cert) ?? ''
+    const same = kind === 'cert' ? undefined : list.find((g) => g.kind === kind && g.status === 'open')
+    if (same) return { ...formOf(same), target: target ?? same.target ?? null }
+    if (kind === 'cert' && list.some((g) => g.kind === 'cert' && g.cert === cert)) return null
+    return list.length < GOALS_PER_YEAR ? { id: newGoalId(), kind, text: '', target, cert, how: '', ...base } : 'full'
   })
+  const [view, setView] = useState<View>(() => (heardForm && heardForm !== 'full' ? { on: 'form', f: heardForm } : { on: 'list' }))
   const [kept, setKept] = useSessionDraft<Kept>(`axmvp.draft.goals.${record.id}`, NOTHING)
   const [folded, setFolded] = useState(false)
   const body = useRef<HTMLDivElement>(null)
@@ -162,7 +173,7 @@ export function YearGoalSheet({ record, today, workspaceId, startYear, said: hea
     const was = kept.form
     openForm(was && !was.f.was && was.f.kind === kind && was.year === year ? was.f : { id: newGoalId(), kind, text: '', target: null, cert: '', how: '', ...goalBase(record, kind) })
   }
-  const editForm = (g: YearGoal) => openForm(kept.form?.f.id === g.id ? kept.form.f : { id: g.id, kind: g.kind, text: g.text, target: g.target ?? null, cert: g.cert ?? '', how: g.how ?? '', base: g.base, baseOf: g.baseOf, was: { text: g.text, target: g.target, cert: g.cert, how: g.how, base: g.base, baseOf: g.baseOf } })
+  const editForm = (g: YearGoal) => openForm(kept.form?.f.id === g.id ? kept.form.f : formOf(g))
   const small = (f: Form): boolean => (f.kind === 'sales' || f.kind === 'fund') && !!f.target && f.target < TOO_SMALL
   const ok = (f: Form): boolean => (f.kind === 'etc' ? !!f.text.trim() : f.kind === 'cert' ? !!f.cert : !!f.target && !small(f))
   const saveForm = async (f: Form) => {
@@ -172,9 +183,9 @@ export function YearGoalSheet({ record, today, workspaceId, startYear, said: hea
     setView({ on: 'list' })
   }
   /** 이룬 날 — 누른 날이 이룬 날은 아니다. 지난해 목표는 비워 두고 묻는다 */
-  const askDone = (g: YearGoal) => setView({ on: 'done', g, day: g.year < now ? '' : today })
+  const askDone = (g: YearGoal) => setView({ on: 'done', g, day: g.doneOn ?? (g.status === 'done' || g.year < now ? '' : today) })
   const finish = async (g: YearGoal, day: string) => {
-    const ok = await put((fresh) => withActivity(withGoalDone(fresh, g.id, day || goalYearEnd(g.year)), 'profile', `목표 이룸 — ${goalTitle(g)}`), `이룬 것으로 적었어요 — ${day ? Number(day.slice(0, 4)) : g.year}년 성과 보고서에 들어가요`, true)
+    const ok = await put((fresh) => withActivity(withGoalDone(fresh, g.id, day), 'profile', `목표 이룸 — ${goalTitle(g)}`), goalSayable(g) ? `이룬 것으로 적었어요 — ${day ? Number(day.slice(0, 4)) : g.year}년 성과 보고서에 들어가요` : '이룬 것으로 적었어요 — 이름에 곤란한 말이 있어 보고서에는 저절로 들어가지 않아요', true)
     if (ok) setView({ on: 'list' })
   }
 
@@ -227,6 +238,7 @@ export function YearGoalSheet({ record, today, workspaceId, startYear, said: hea
               <input data-first inputMode="numeric" value={f.target ?? ''} onChange={(e) => set({ target: Number(e.target.value.replace(/\D/g, '').slice(0, 4)) || null })} className={field} placeholder="예: 10" data-testid="goal-count" />
             </label>
           )}
+          {f === heardForm && <p className="t-sub break-keep text-slate-700" data-testid="goal-heard">{f.was ? '이미 정한 목표를 말씀하신 것으로 바꿔 두었어요 — 보고 저장하세요.' : '말씀하신 것을 채워 두었어요 — 보고 저장하세요.'}</p>}
           {small(f) && (
             <p role="alert" className="t-sub break-keep text-warning-800" data-testid="goal-small">
               {Number(f.target).toLocaleString('ko-KR')}원이 맞나요? ‘억’ 이나 ‘만원’ 을 붙여 주세요.
@@ -274,7 +286,7 @@ export function YearGoalSheet({ record, today, workspaceId, startYear, said: hea
           <div className="flex flex-wrap justify-end gap-2">
             {back}
             <Button variant="primary" disabled={busy || day > today} onClick={() => void finish(g, day)} data-testid="goal-done-save">
-              이뤘어요
+              {g.status === 'done' ? '저장' : '이뤘어요'}
             </Button>
           </div>
         }
@@ -464,6 +476,7 @@ export function YearGoalSheet({ record, today, workspaceId, startYear, said: hea
             </button>
           </div>
         )}
+        {heardForm === 'full' && list.length >= GOALS_PER_YEAR && <p className="t-sub break-keep text-slate-700" data-testid="goal-full">{year}년 목표는 이미 세 가지예요 — 하나를 접거나 고쳐서 말씀하신 것을 넣으세요.</p>}
         {list.length > GOALS_PER_YEAR && <p className="t-sub break-keep text-slate-700" data-testid="goal-over">두 곳에서 적은 것이 모여 {list.length}가지예요 — 세 가지만 남기고 접어 주세요.</p>}
         {list.length === 0 && <p className="t-body break-keep text-slate-800">대표님이 {year}년에 꼭 이루고 싶으신 것 — 세 가지까지 정해요.</p>}
         {list.map((g) => {
@@ -474,7 +487,7 @@ export function YearGoalSheet({ record, today, workspaceId, startYear, said: hea
               <p className="t-body font-semibold break-keep text-slate-900 [overflow-wrap:anywhere]">{goalTitle(g)}</p>
               {g.how && <p className="t-sub break-keep text-slate-700 [overflow-wrap:anywhere]">{g.how}</p>}
               <p className={`t-sub break-keep ${done ? 'font-semibold text-slate-800' : 'text-slate-600'}`} data-testid="goal-now">
-                {done ? `이뤘어요${goalDayKnown(g) ? ` · ${md(g.doneOn as string)}` : ''}` : at.reached ? `${at.text} — 이루신 것 같아요` : at.text}
+                {done ? `이뤘어요${g.doneOn ? ` · ${doneWord(g, true)}` : ' · 이룬 날은 몰라요'}` : at.reached ? `${at.text} — 이루신 것 같아요` : at.text}
               </p>
               {!!g.checks?.length && (
                 <p className="t-sub break-keep text-slate-600 [overflow-wrap:anywhere]" data-testid="goal-last">
@@ -483,9 +496,14 @@ export function YearGoalSheet({ record, today, workspaceId, startYear, said: hea
               )}
               <div className="flex flex-wrap gap-x-3">
                 {done ? (
-                  <button type="button" disabled={busy} onClick={() => void put((fresh) => withGoalOpen(fresh, g.id), '다시 하는 중으로 바꿨어요', true)} className={link} data-testid="goal-reopen">
-                    아직이에요
-                  </button>
+                  <>
+                    <button type="button" disabled={busy} onClick={() => askDone(g)} className={link} data-testid="goal-doneday">
+                      이룬 날
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => void put((fresh) => withGoalOpen(fresh, g.id), '다시 하는 중으로 바꿨어요', true)} className={link} data-testid="goal-reopen">
+                      아직이에요
+                    </button>
+                  </>
                 ) : (
                   <>
                     <button type="button" disabled={busy} onClick={() => askDone(g)} className={link} data-testid="goal-done">

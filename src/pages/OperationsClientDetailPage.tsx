@@ -749,17 +749,17 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   }, [hireParam, recordName])
   // D-1128 올해 함께 이룰 것 — 더보기 · 개요 · 미팅 준비 · 말로(?goals=1)가 같은 창
   const [goalsOpen, setGoalsOpen] = useState<true | number | false>(false)
-  const [goalSaid, setGoalSaid] = useState<{ kind: string; target: number | null; cert: string } | undefined>()
+  const [goalSaid, setGoalSaid] = useState<{ kind: string; target: number | null; more?: number; cert: string } | undefined>()
   const goalsAsked = searchParams.get('goals') ?? ''
   const goalsParam = /^(?:1|20\d{2})$/.test(goalsAsked)
   useEffect(() => {
     if (!goalsParam || !recordName) return
     setGoalsOpen(goalsAsked === '1' ? true : Number(goalsAsked))
-    setGoalSaid(searchParams.get('gk') ? { kind: searchParams.get('gk') as string, target: Number(searchParams.get('gt')) || null, cert: searchParams.get('gc') ?? '' } : undefined)
+    setGoalSaid(searchParams.get('gk') ? { kind: searchParams.get('gk') as string, target: Number(searchParams.get('gt')) || null, more: Number(searchParams.get('gm')) || undefined, cert: searchParams.get('gc') ?? '' } : undefined)
     setSearchParams(
       (cur) => {
         const next = new URLSearchParams(cur)
-        for (const k of ['goals', 'gk', 'gt', 'gc']) next.delete(k)
+        for (const k of ['goals', 'gk', 'gt', 'gm', 'gc']) next.delete(k)
         return next
       },
       { replace: true },

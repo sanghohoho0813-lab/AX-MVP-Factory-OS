@@ -10,7 +10,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import type { Income } from '../../services/finance/financeCore'
 import { wonShortText } from '../../services/feeAsk'
 import { pastDaysText } from '../../services/workPast'
-import { MIXED, WORK_PERIODS, nextWorkName, nextWorks, workLook, workSpan, type WorkPeriod } from '../../services/workLook'
+import { BANKED, MIXED, WORK_PERIODS, nextWorkName, nextWorks, spanEnd, unknownWork, workLook, workSpan, type WorkPeriod } from '../../services/workLook'
 import { josa } from '../../lib/josa'
 
 const FEW = 5
@@ -41,8 +41,8 @@ export default function WorkLookSheet({
   const at = workSpan(period, today)
   const from = said?.from ?? at.from
   const to = said?.to ?? at.to
-  const look = useMemo(() => workLook(records, incomes, from, to), [records, incomes, from, to])
-  const next = useMemo(() => nextWorks(records), [records])
+  const look = useMemo(() => workLook(records, incomes, from, spanEnd(to, today)), [records, incomes, from, to, today])
+  const next = useMemo(() => nextWorks(records, today), [records, today])
   const rows = more ? look.rows : look.rows.slice(0, FEW)
   const pick = (p: WorkPeriod) => {
     setSaid(null)
@@ -112,8 +112,9 @@ export default function WorkLookSheet({
                       </button>
                       {open === r.name && (
                         <div className="flex flex-col px-4 pb-3" data-testid="work-clients">
-                          {r.name === MIXED && <p className="t-sub break-keep text-slate-600">무슨 일의 돈인지 적혀 있지 않아요 — 업체 화면 수금 탭에서 그 줄의 업무를 고르면 여기서 나뉘어요.</p>}
-                          {r.clients.length === 0 && r.name !== MIXED && <p className="t-sub break-keep text-slate-600">업체를 적지 않은 매출이에요.</p>}
+                          {r.name === MIXED && <p className="t-sub break-keep text-slate-600">무슨 일의 돈인지 적혀 있지 않아요 — 업체 화면 수금 탭에서 그 줄을 고칠 때(연필) ‘무슨 일의 돈’ 을 고르면 여기서 나뉘어요.</p>}
+                          {r.name === BANKED && <p className="t-sub break-keep text-slate-600">통장 내역에서 적은 매출이라 이름이 보낸 분이에요 — 매출 화면에서 그 줄의 분류나 이름을 고치면(예: 벤처인증) 여기서 나뉘어요.</p>}
+                          {r.clients.length === 0 && !unknownWork(r.name) && <p className="t-sub break-keep text-slate-600">업체를 적지 않았거나 지운 업체의 매출이에요.</p>}
                           {r.clients.map((c) => (
                             <Link key={c.id} to={`/ops/clients/${encodeURIComponent(c.id)}?tab=fees`} className="tap t-sub flex min-h-10 items-center justify-between gap-3 text-slate-700 hover:underline">
                               <span className="min-w-0 truncate">{c.name}</span>

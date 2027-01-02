@@ -849,11 +849,13 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
 
   // 다음 약속 — 없으면 단계에 맞는 약속을 7일 뒤(평일)로 · 지났으면 3일 뒤로 다시
   const empty = ds.find((d) => d.kind === 'next')!
-  check('다음 약속: 비어 있으면 7일 뒤 평일로 제안', !!empty && empty.effect.type === 'next' && empty.effect.date === '2026-10-13', empty)
+  // D-1130 업체마다 7 ~ 11일 뒤로 나눠 내민다(스무 곳이 모두 같은 날로 잡히지 않게) · 주말이면 그다음 평일
+  const on = empty?.effect.type === 'next' ? empty.effect.date : ''
+  check('다음 약속: 비어 있으면 7 ~ 11일 뒤 평일로 제안', on >= '2026-10-13' && on <= '2026-10-19' && ![0, 6].includes(new Date(`${on}T00:00:00Z`).getUTCDay()), empty)
   const nyes = withDecisionAnswer(base, empty, 'yes', [], at)
-  check('다음 약속 [잡기] → 업체 다음 약속 · 날짜가 들어감', nyes.nextAction !== '' && nyes.nextActionDueDate === '2026-10-13' && !buildDecisions(nyes, T, []).some((d) => d.kind === 'next'))
+  check('다음 약속 [잡기] → 업체 다음 약속 · 날짜가 들어감', nyes.nextAction !== '' && nyes.nextActionDueDate === on && !buildDecisions(nyes, T, []).some((d) => d.kind === 'next'))
   const nno = withDecisionAnswer(base, empty, 'no', [], at)
-  check('다음 약속 [안 잡음] → 이번 달은 안 묻고 다음 달에 다시', !buildDecisions(nno, T, []).some((d) => d.kind === 'next') && buildDecisions(nno, '2026-11-03', []).some((d) => d.kind === 'next'))
+  check('다음 약속 [안 잡음] → 달이 바뀌어도 30일은 안 묻고 그 뒤에 다시', !buildDecisions(nno, T, []).some((d) => d.kind === 'next') && !buildDecisions(nno, '2026-11-03', []).some((d) => d.kind === 'next') && buildDecisions(nno, '2026-11-06', []).some((d) => d.kind === 'next'))
   const lateRec = { ...base, nextAction: '2차 미팅', nextActionDueDate: '2026-09-25' }
   const late = buildDecisions(lateRec, T, []).find((d) => d.kind === 'next')!
   check("다음 약속: 일주일 넘게 지난 '2차 미팅' → 3일 뒤(금)로 다시 잡기", late.title.includes('2차 미팅') && late.effect.type === 'next' && late.effect.date === '2026-10-09', late)
@@ -882,7 +884,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   check('한 번에 [모두 맞아요]: 복사(받을 돈 · 다시 연락 · 서류)는 빠진다', !DECISION_BULK_KINDS.includes('money') && !DECISION_BULK_KINDS.includes('followup') && !DECISION_BULK_KINDS.includes('doc') && DECISION_BULK_KINDS.includes('next'))
   let chain = { ...svc, fees: base.fees }
   for (const d of all.filter((x) => x.kind === 'stale' || x.kind === 'next')) chain = withDecisionAnswer(chain, d, 'yes', [], at)
-  check('같은 업체 두 건을 이어서 적어도 둘 다 남음(기한 · 다음 약속)', chain.services.venture.dueDate === '2026-10-20' && chain.nextActionDueDate === '2026-10-13')
+  check('같은 업체 두 건을 이어서 적어도 둘 다 남음(기한 · 다음 약속)', chain.services.venture.dueDate === '2026-10-20' && chain.nextActionDueDate === on)
 }
 
 // D-161: 되돌리기 — 그 답이 바꾼 것만

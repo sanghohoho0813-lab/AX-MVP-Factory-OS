@@ -50,7 +50,7 @@ import { addDaysLocal } from '../clientOpsNextAction'
 import type { ListAsk, ListSeg, ListSpan, SegOp } from './listCommand'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
-import { MIXED, workLook, workSpan } from '../workLook'
+import { spanEnd, unknownWork, workLook, workSpan } from '../workLook'
 import type { Income } from '../finance/financeCore'
 import { wonShortText } from '../feeAsk'
 
@@ -516,18 +516,20 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
     const at = ask.range ? { ...ask.range, say: ask.lookLabel ?? '' } : workSpan(ask.look === 'all' ? 'all' : 'recent', today)
     const open = { label: '무슨 일로 벌었나 열기', path: ask.range ? `/money?look=1&from=${ask.range.from}&to=${ask.range.to}&span=${encodeURIComponent(ask.lookLabel ?? '')}` : `/money?look=${ask.look === 'all' ? 'all' : '1'}` }
     if (!incomes) return { kind: 'client-list', ok: false, title: '매출 기록을 읽지 못해 지금은 셀 수 없어요 — 잠시 뒤 다시 물어봐 주세요', heard: [ask.heard], rows: [], links: [open], aiText: '' }
-    const l = workLook(records, incomes, at.from, at.to)
+    const l = workLook(records, incomes, at.from, spanEnd(at.to, today))
     const when = ask.range ? at.say : ask.look === 'all' ? '지금까지' : '최근 1년 동안'
-    const first = l.rows.find((r) => r.name !== MIXED)
-    const title = !l.rows.length ? `${when} 받은 돈이 없어요` : first ? `${when} ${josa(first.name, '으로/로')} 가장 많이 받았어요 — ${wonShortText(first.amount)}` : `${when} ${wonShortText(l.total)} 받았는데, 무슨 일의 돈인지 적혀 있지 않아요`
-    const rows: CommandRow[] = l.rows.slice(0, 6).map((r, i) => ({ label: r.name, value: `${wonShortText(r.amount)}${r.clients.length ? ` · ${r.clients.length}곳` : ''}`, strong: i === 0 && r.name !== MIXED }))
+    const first = l.rows.find((r) => !unknownWork(r.name) && r.amount > 0)
+    const blur = l.rows.filter((r) => unknownWork(r.name)).reduce((n, r) => n + r.amount, 0)
+    const sorted = [...l.rows].sort((a, b) => b.amount - a.amount)
+    const title = !l.rows.length ? `${when} 받은 돈이 없어요` : l.total <= 0 ? `${when} 받은 돈보다 돌려준 돈이 많아요` : !first ? `${when} ${wonShortText(l.total)} 받았는데, 무슨 일의 돈인지 적혀 있지 않아요` : blur > first.amount ? `${when} ${wonShortText(l.total)} 가운데 ${josa(wonShortText(blur), '은/는')} 무슨 일의 돈인지 안 적혀 있고, 적힌 것 중에는 ${josa(first.name, '이/가')} 가장 많아요 — ${wonShortText(first.amount)}` : `${when} ${josa(first.name, '으로/로')} 가장 많이 받았어요 — ${wonShortText(first.amount)}`
+    const rows: CommandRow[] = sorted.slice(0, 6).map((r) => ({ label: r.name, value: `${wonShortText(r.amount)}${r.clients.length ? ` · ${r.clients.length}곳` : ''}`, strong: r === first }))
     return {
       kind: 'client-list',
       ok: true,
       title,
       heard: [ask.heard],
       rows,
-      notes: l.rows.some((r) => r.name === MIXED) ? ['무슨 일의 돈인지 모르는 줄은 따로 모았어요 — 업체 화면 수금 탭에서 업무를 고르면 나뉘어요'] : [],
+      notes: blur ? ['무슨 일의 돈인지 모르는 줄은 따로 모았어요 — 업체 화면 수금 탭에서 그 줄을 고칠 때 ‘무슨 일의 돈’ 을 고르면 나뉘어요'] : [],
       links: [open],
       aiText: l.rows.length ? [`무슨 일로 벌었나(규칙 계산 · 그대로 · ${when}): 모두 ${wonShortText(l.total)}`, ...rows.map((r) => `- ${r.label}: ${r.value}`)].join('\n') : '',
     }

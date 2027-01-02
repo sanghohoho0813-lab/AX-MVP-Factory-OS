@@ -8,13 +8,15 @@
  * 규칙 셈이다(AI 아님) · 내 화면에만.
  */
 import { contractStageOf, type ClientOpsRecord, type FeeItem, type ServiceKey } from '../types/clientOps'
-import type { Income } from './finance/financeCore'
+import { INCOME_CATEGORY_LABEL, type Income } from './finance/financeCore'
 import { allServiceMetas, isServiceTouched, serviceFullName } from '../content/clientOpsCatalog'
 import { josa } from '../lib/josa'
-import { localDateOf } from '../lib/appClock'
+import { localDateOf, nowIso } from '../lib/appClock'
 import { addDaysLocal } from './clientOpsNextAction'
 import { workNameKey } from './contractWork'
 import { refundsOf } from './feeRefund'
+import { credentialsOf } from './grants/grantProfile'
+import type { CertKey } from './grants/grantMatch'
 import { monthlyName } from './monthlyFee'
 import { pastDays, type Past } from './workPast'
 
@@ -28,26 +30,53 @@ export function workSpan(p: WorkPeriod, today: string): { from: string; to: stri
   return { from: '', to: today, label: '모두', say: '지금까지' }
 }
 
+/** 오늘까지인 기간은 그달 끝까지 — 매출 화면의 '이번 달' 과 같은 셈(받은 날을 며칠 뒤로 적어 둔 돈까지) */
+export const spanEnd = (to: string, today: string): string => (to === today ? `${today.slice(0, 7)}-${String(new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}` : to)
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const dayOf = (v: string | null | undefined): string => (!v ? '' : DAY.test(v) ? v : localDateOf(v))
 
-/** 돈 이름에서 '얼마째 · 어떤 조건' 말을 떼면 남는 것이 일의 이름이다 — '벤처인증 잔금' → '벤처인증' */
-const PAY_WORD = /\((?:절반|반반|\d+\s*차|\d+\s*%|나머지|추가)\)|(?:착수|계약|선|중도|잔)금|(?:성공|성과)\s*보수|(?:^|\s)(?:\d+\s*차|추가|나머지|비용|대금|수수료|입금)(?=\s|$)/g
-export const workOfLabel = (label: string): string => monthlyName(label).replace(PAY_WORD, ' ').replace(/\s+/g, ' ').replace(/^[\s·,/—-]+|[\s·,/—-]+$/g, '').trim()
+/**
+ * 돈 이름에서 '얼마째 · 얼마 · 언제 · 어떤 조건' 말을 떼면 남는 것이 일의 이름이다 — '벤처인증 2차 잔금(전액) 11월분' → '벤처인증'.
+ * 남은 것이 돈을 부르는 말뿐이면('미수금 · 용역비 · 컨설팅비') 일의 이름이 아니다 — ''. '업종 추가' 의 추가 · 'ISO 9001' 의 숫자는 일의 이름이라 남긴다.
+ */
+const PAY_WORD: readonly RegExp[] = [
+  /\((?=[^)]*(?:\d|절반|반반|나머지|추가|전액|일부|분할|분납|완납|선불|후불))[^)]*\)/g,
+  /(?:20\d{2}년(?:도|분)?\s*)?\d{1,2}월(?:분|치)?(?=\s|$)|20\d{2}년(?:도|분)?(?=\s|$)/g,
+  /\d+(?:\.\d+)?\s*(?:%|퍼센트|프로)/g,
+  /\d[\d,.]*\s*(?:억|천만|백만|만)\s*원?|\d[\d,]*\s*원/g,
+  /(?:^|\s)추가\s*(?=(?:착수|계약|선|중도|잔)금|(?:성공|성과)\s*보수|비용|대금|수수료|입금)/g,
+  /(?:착수|계약|선|중도|잔|선급)금|(?:성공|성과)\s*보수|잔액|미수금|(?:^|\s)(?:\d+\s*(?:차|건|회차?)(?:분)?|나머지|비용|대금|수수료|입금|수금|결제|청구|완납|분납|전액|일부|절반)(?=\s|$)/g,
+  /(?:^|\s)\d{1,2}(?=\s*$)/g,
+]
+const PAY_ONLY = /^(?:추가|기타|매출|돈|비용|대금|수수료|입금|자문|컨설팅|용역|용역비|용역비용|용역대금|컨설팅비|컨설팅비용|컨설팅료|서비스비|지급|계산서|세금계산서|총액|합계)$/
+export function workOfLabel(label: string): string {
+  let t = monthlyName(label)
+  for (const re of PAY_WORD) t = t.replace(re, ' ')
+  t = t.replace(/\s+/g, ' ').replace(/^[\s·,/—:-]+|[\s·,/—:-]+$/g, '').trim()
+  return PAY_ONLY.test(t.replace(/\s/g, '')) ? '' : t
+}
 
 /** 이름 → 내 업무 항목(있으면). 끝의 '컨설팅' 은 같은 일로 */
 function metaOf(name: string) {
-  const k = (v: string) => workNameKey(v).replace(/컨설팅$/, '')
-  const want = k(name)
-  return want ? allServiceMetas().find((m) => k(m.label) === want || k(m.shortLabel) === want) : undefined
+  // '벤처확인 · 벤처기업인증 · 벤처기업확인서' 는 모두 벤처인증이다
+  const k = (v: string) => workNameKey(v).replace(/컨설팅$/, '').replace(/^벤처(?:기업)?(?:확인|인증)?서?$/, '벤처인증')
+  const find = (want: string) => (want ? allServiceMetas().find((m) => k(m.label) === want || k(m.shortLabel) === want) : undefined)
+  return find(k(name)) ?? find(k(name.replace(/\s*(?:추가|비용|비|대행)$/, '')))
 }
 
 export const MIXED = '여러 일을 묶은 돈'
+/** 통장 내역에서 적은 매출 — 이름이 보낸 사람이라 무슨 일의 돈인지 모른다 */
+export const BANKED = '통장에서 적은 돈'
+/** 무슨 일의 돈인지 모르는 줄 */
+export const unknownWork = (name: string): boolean => name === MIXED || name === BANKED
 /** 이 돈은 무슨 일의 돈인가 — 모르면 MIXED */
-export function workOfFee(r: Pick<ClientOpsRecord, 'contract' | 'sales'>, f: Pick<FeeItem, 'id' | 'serviceKey' | 'label' | 'monthly'>): string {
+export function workOfFee(r: Pick<ClientOpsRecord, 'contract' | 'sales'>, f: Pick<FeeItem, 'id' | 'serviceKey' | 'label' | 'monthly' | 'conditionKind'>): string {
   if (f.serviceKey) return serviceFullName(f.serviceKey)
   const own = workOfLabel(f.label)
   if (own) return metaOf(own)?.label ?? own
+  // 정책자금이 나오면 받기로 한 돈은 정책자금 일의 돈이다('성공보수')
+  if (f.conditionKind === 'funding_executed') return serviceFullName('policyFund')
   // 이름이 '계약금' 뿐이면 그 계약에서 한 가지 일만 맡았을 때만
   const start = r.contract.start
   if (start && (start.fees.includes(f.id) || (!!f.monthly && start.monthly.includes(f.monthly)))) return start.works.length === 1 ? serviceFullName(start.works[0]) : MIXED
@@ -102,13 +131,17 @@ export function workLook(records: readonly ClientOpsRecord[], incomes: readonly 
     }
   for (const i of incomes) if (i.received && i.amount > 0 && inSpan(i.date)) {
     const own = workOfLabel(i.name)
-    put(own ? (metaOf(own)?.label ?? own) : MIXED, i.clientId, i.amount, false)
+    const known = own ? metaOf(own)?.label : undefined
+    const bank = i.category === 'consulting' || i.category === 'etc' ? BANKED : INCOME_CATEGORY_LABEL[i.category]
+    put(known ?? (/^통장 내역/.test(i.memo ?? '') ? bank : own || MIXED), i.clientId, i.amount, false)
   }
   const list = [...rows.values()]
     .filter((x) => x.amount !== 0)
-    .map((x) => ({ name: x.name, amount: x.amount, clients: [...x.by].filter(([, n]) => n !== 0).map(([id, n]) => ({ id, name: names.get(id) as string, amount: n })).sort((a, b) => b.amount - a.amount), days: x.name === MIXED ? null : pastDays(records, x.name) }))
+    .map((x) => ({ name: x.name, amount: x.amount, clients: [...x.by].filter(([, n]) => n !== 0).map(([id, n]) => ({ id, name: names.get(id) as string, amount: n })).sort((a, b) => b.amount - a.amount), days: unknownWork(x.name) ? null : pastDays(records, x.name) }))
     // 일을 모르는 돈은 많아도 맨 아래 — 알려 주는 것이 없다
-    .sort((a, b) => Number(a.name === MIXED) - Number(b.name === MIXED) || b.amount - a.amount || a.name.localeCompare(b.name))
+    .sort((a, b) => Number(unknownWork(a.name)) - Number(unknownWork(b.name)) || b.amount - a.amount || a.name.localeCompare(b.name))
+  // 받았다가 모두 돌려준 곳은 세지 않는다
+  for (const [id, n] of clients) if (n === 0) clients.delete(id)
   const big = [...clients].sort((a, b) => b[1] - a[1])[0]
   return { total, clients: clients.size, rows: list, regular, top: big && clients.size >= 3 && total > 0 && big[1] / total >= 0.4 ? { id: big[0], name: names.get(big[0]) as string, amount: big[1] } : null }
 }
@@ -127,9 +160,24 @@ export interface NextWork {
   open: { id: string; name: string; on: string }[]
 }
 const MIN_THEN = 2
+/** 마친 지 한 해가 넘어 시작한 일은 이어서 한 일로 세지 않는다 */
+const NEXT_WITHIN = 365
+const gapDays = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000)
+/** 이미 갖고 있는 인증이면 그 일은 여쭤볼 일이 아니다 */
+const HELD: readonly [RegExp, CertKey][] = [
+  [/벤처/, 'venture'],
+  [/이노비즈/, 'innobiz'],
+  [/메인비즈/, 'mainbiz'],
+  [/연구소/, 'lab'],
+  [/여성\s*기업/, 'women'],
+]
+function heldAlready(r: ClientOpsRecord, key: ServiceKey, today: string): boolean {
+  const hit = HELD.find(([re]) => re.test(serviceFullName(key)))
+  return !!hit && credentialsOf(r, today).certs.includes(hit[1])
+}
 
 /** 한 가지를 마친 고객이 이어서 하신 일 — 많이 이어진 차례. 지금 항목에 없는 일(내린 일)은 빼고 */
-export function nextWorks(records: readonly ClientOpsRecord[]): NextWork[] {
+export function nextWorks(records: readonly ClientOpsRecord[], today = localDateOf(nowIso())): NextWork[] {
   const live = new Set(allServiceMetas().map((m) => m.key))
   const did = new Map<ServiceKey, { r: ClientOpsRecord; on: string }[]>()
   for (const r of records)
@@ -143,12 +191,14 @@ export function nextWorks(records: readonly ClientOpsRecord[]): NextWork[] {
     for (const { r, on } of list)
       for (const [k, s] of Object.entries(r.services ?? {}) as [ServiceKey, ClientOpsRecord['services'][ServiceKey]][]) {
         const began = k !== a && live.has(k) && s && (s.status === 'done' || s.status === 'in_progress' || s.status === 'waiting_client') ? dayOf(s.startedAt) : ''
-        if (began && began >= on) thenBy.set(k, (thenBy.get(k) ?? 0) + 1)
+        // 한 계약에서 같이 맡은 두 일은 이어서 하신 것이 아니다
+        const together = [a, k].every((x) => r.contract.start?.works.includes(x))
+        if (began && began > on && gapDays(on, began) <= NEXT_WITHIN && !together) thenBy.set(k, (thenBy.get(k) ?? 0) + 1)
       }
     for (const [b, then] of thenBy) {
       if (then < MIN_THEN) continue
       const open = list
-        .filter(({ r }) => !r.archivedAt && r.sales?.stage !== 'lost' && r.sales?.stage !== 'hold' && contractStageOf(r.status) !== 'pre' && !isServiceTouched(r.services[b]))
+        .filter(({ r }) => !r.archivedAt && r.sales?.stage !== 'lost' && r.sales?.stage !== 'hold' && contractStageOf(r.status) !== 'pre' && !isServiceTouched(r.services[b]) && r.services[b]?.status !== 'not_applicable' && !heldAlready(r, b, today))
         .sort((x, y) => y.on.localeCompare(x.on))
         .map(({ r, on }) => ({ id: r.id, name: r.companyName.trim() || '이름 없는 업체', on }))
       out.push({ a, b, did: list.length, then, open })

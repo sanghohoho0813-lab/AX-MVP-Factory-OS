@@ -16,6 +16,7 @@ import { isPersonalEntry } from './journalKind'
 import { shiftDate, weekStart } from './journalService'
 import { journalTouch, meetingDays } from './recontact'
 import { salesStageOf } from './salesPipeline'
+import { noNextQuiet } from './nudgeRest'
 
 export type ReviewWeek = 'this' | 'last'
 
@@ -60,7 +61,7 @@ export function startWeek(entries: readonly JournalEntry[], today: string): Revi
   return !has(reviewPeriod('this', today)) && has(reviewPeriod('last', today)) ? 'last' : 'this'
 }
 
-/** 확인할 것의 '다음 약속이 없어요' 와 같은 답 칸 — 어느 쪽에서 '안 잡음' 이라고 하든 그 달은 조용하다 */
+/** 확인할 것의 '다음 약속이 없어요' 와 같은 답 칸 — 어느 쪽에서 '안 잡음' 이라고 하든 30일은 조용하다(D-1130) */
 export const noNextKey = (today: string): string => `next:empty:${today.slice(0, 7)}`
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/
@@ -80,7 +81,7 @@ const asks = (record: ClientOpsRecord, today: string): boolean => {
   const stage = salesStageOf(record)
   if (stage === 'hold' || stage === 'lost') return false
   if (contractStageOf(record.status) === 'closed') return false
-  return record.decided?.[noNextKey(today)]?.a !== 'no'
+  return record.decided?.[noNextKey(today)]?.a !== 'no' && !noNextQuiet(record.decided, today)
 }
 
 export function journalReview(entries: readonly JournalEntry[], clients: readonly ClientOpsRecord[], today: string, period: ReviewPeriod): JournalReviewResult {

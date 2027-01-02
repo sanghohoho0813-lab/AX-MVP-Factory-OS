@@ -426,7 +426,8 @@ function docsNotices(record: ClientOpsRecord, today: string, sender: string, ski
   // 다시 요청 글의 첫 줄(인사)만 이 목록의 인사로 — 본문 · 서류 목록 · 끝인사는 서류함 [다시 요청] 과 글자까지 같다
   const lines = body.split('\n')
   lines[0] = greet(record, sender)
-  const waited = Math.max(...list.map((x) => x.p.waitingDays))
+  // 처음 부탁한 날부터 — 다시 부탁할 때마다 '14일째' 로 돌아가면 석 달째 안 온 것을 모른다(D-1130)
+  const waited = Math.max(...list.map((x) => daysBetween(x.first, today)))
   const count = new Set(list.flatMap((x) => x.p.pending.map((v) => v.item.label))).size
   const long = list.some((x) => !!x.req.resentAt && longAsked(DOCS_NUDGE_DAYS, x.first, x.req.resentAt, today))
   return [

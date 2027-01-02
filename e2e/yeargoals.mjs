@@ -195,6 +195,32 @@ for (const phone of [false, true]) {
   await p.getByTestId('goal-won').waitFor({ timeout: 8000 }).catch(() => undefined)
   check(`G6g 말로 들은 목표는 채워 두고 저장은 사람이(${w})`, /^1,500,000,000$/.test(await p.getByTestId('goal-won').inputValue().catch(() => '')) && !(await rec(p)).yearGoals.some((g) => g.year === 2027 && g.kind === 'sales') && !p.url().includes('gk='), p.url())
   await shot(p, `g6g-${w}`)
+  /* ── G7 두 번째 검토 ── */
+  const say = async (t) => {
+    await p.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+    await p.getByTestId('home-ask').getByRole('textbox').first().fill(t)
+    await p.getByTestId('home-ask-send').click()
+    await sheet(p).waitFor({ timeout: 8000 }).catch(() => undefined)
+  }
+  const had = (await rec(p)).employeeCount
+  const nowGoals = (await rec(p)).yearGoals.filter((g) => g.year === 2027 && g.status === 'open')
+  await say('한솔테크 올해 목표 직원 두 명 더 뽑기로 적어 줘')
+  const more = await p.getByTestId('goal-count').inputValue().catch(() => '')
+  check(`G7a '두 명 더' 는 지금 수에 더하고 회사 직원 수는 그대로(${w})`, more === String(Number.parseInt(had, 10) + 2) && (await rec(p)).employeeCount === had, { more, had, nowGoals })
+  check(`G7b 말씀하신 것을 채웠다고 알린다(${w})`, /채워 두었어요|바꿔 두었어요/.test(await p.getByTestId('goal-heard').innerText().catch(() => '')))
+  await shot(p, `g7-${w}`)
+  await p.getByTestId('goal-save').click()
+  await p.getByTestId('goal-row').first().waitFor()
+  const one = (await rec(p)).yearGoals.filter((g) => g.year === 2027 && g.status === 'open' && g.kind === 'staff')
+  await say('한솔테크 올해 직원 목표 15명으로 바꿔 줘')
+  await p.getByTestId('goal-save').click()
+  await p.getByTestId('goal-row').first().waitFor()
+  const two = (await rec(p)).yearGoals.filter((g) => g.year === 2027 && g.status === 'open' && g.kind === 'staff')
+  check(`G7c 같은 종류 목표는 더하지 않고 고친다(${w})`, one.length === 1 && two.length === 1 && two[0].target === 15, [one, two])
+  await p.evaluate((k) => localStorage.setItem(k, JSON.stringify(JSON.parse(localStorage.getItem(k)).map((c) => (c.id === 'cli_hansol' ? { ...c, yearGoals: ['하나', '둘', '셋'].map((t, i) => ({ id: `f${i}`, year: 2027, kind: 'etc', text: `${t} 목표`, status: 'open', at: '', updatedAt: '' })) } : c)))), KEY)
+  await say('한솔테크 올해 목표 매출 15억으로 적어 줘')
+  check(`G7d 이미 세 가지면 그렇다고 알린다(${w})`, /이미 세 가지예요/.test(await p.getByTestId('goal-full').innerText().catch(() => '')) && (await over(p)) <= 0)
+  await shot(p, `g7d-${w}`)
   await p.context().close()
 }
 /* ── G4 더 여쭙지 않기 ── */
