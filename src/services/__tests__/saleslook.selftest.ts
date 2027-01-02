@@ -185,6 +185,15 @@ const signed = (r: ClientOpsRecord, day: string, amount: number): ClientOpsRecor
   check('검토 12 그 뒤 새로 만든 제안서가 있으면 더 권하지 않는다', canLighten({ ...a, sales: { ...a.sales!, proposal: { ...a.sales!.proposal!, at: '2027-01-18' } } } as ClientOpsRecord) === false)
   const sameDay = { ...a, sales: { ...a.sales!, proposal: { ...a.sales!.proposal!, at: '2027-01-15' } }, activity: [{ id: 'z', kind: 'sales', text: '제안 저장 — 제안서 작성 · 작게', serviceKey: null, at: '2027-01-15T09:00:00.000Z' }, ...a.activity] } as unknown as ClientOpsRecord
   check('검토 12b 멈춘 그날 다시 만든 제안서도', canLighten(sameDay) === false && canLighten({ ...sameDay, activity: a.activity } as ClientOpsRecord) === true)
+  // 상태만 '보류' 로 저장한 것 · 까닭 메모를 나중에 고친 것
+  {
+    const act = (text: string, day: string) => ({ id: `s${day}${text.length}`, kind: 'sales', text, serviceKey: null, at: `${day}T09:00:00.000Z` })
+    const made = { ...a, activity: [act('제안 저장 — 견적 전달 · 3개 · 550만원', '2027-01-08'), ...a.activity] } as unknown as ClientOpsRecord
+    const hold = { ...made, sales: { ...made.sales!, proposal: { ...made.sales!.proposal!, status: '보류', at: '2027-01-18' } }, activity: [act('제안 저장 — 보류 · 3개 · 550만원', '2027-01-18'), ...made.activity] } as unknown as ClientOpsRecord
+    check("검토 12c 제안 상태만 '보류' 로 저장한 것은 작게 내민 것이 아니다", canLighten(hold) === true)
+    const less = { ...made, sales: { ...made.sales!, proposal: { ...made.sales!.proposal!, at: '2027-01-18' } }, activity: [act('제안 저장 — 견적 전달 · 1개 · 150만원', '2027-01-18'), ...made.activity] } as unknown as ClientOpsRecord
+    check('검토 12d 작게 내민 뒤 까닭 메모만 고쳐도 다시 권하지 않는다', canLighten(less) === false && canLighten(withStopWhy(less, { picks: ['cost'], note: '예산은 봄에' }, at('2027-01-19'))) === false)
+  }
   const other = withStopWhy(moved(a, ['m2', '2027-01-16'], ['lost', '2027-01-19']), { picks: ['other'], note: '' }, at('2027-01-19'))
   check('검토 13 이번에 다른 까닭으로 멈췄으면 권하지 않는다', canLighten(other) === false, other.sales?.stopWhy)
   // 말 — 업체를 고른 대화

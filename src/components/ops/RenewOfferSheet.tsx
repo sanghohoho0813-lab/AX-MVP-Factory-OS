@@ -22,6 +22,7 @@ import { editClient } from '../../services/clientOpsService'
 import { dayDiff, endAfterYears } from '../../services/contractRenewal'
 import { markNoticeSent } from '../../services/noticeSend'
 import { OFFER_TERMS, toggleTerm } from '../../services/offerSheet'
+import { EVERY_WORD, everyOf } from '../../services/feeEvery'
 import {
   RENEW_LINES_MAX,
   RENEW_ONCE_MAX,
@@ -542,7 +543,7 @@ export function RenewOfferSheet({
               return (
                 <div key={m.id} data-testid="renew-monthly-row">
                   <label className="t-sub font-medium break-keep text-slate-700" htmlFor={`renew-m-${m.id}`}>
-                    {m.name} · 매달
+                    {m.name} · {EVERY_WORD[everyOf(m.id)]}
                   </label>
                   <div className="mt-1 flex items-start gap-2">
                     <div className="min-w-0 flex-1">
@@ -568,7 +569,7 @@ export function RenewOfferSheet({
             {leftOut.map((x) => (
               <div key={x.row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="renew-left-out">
                 <p className="t-sub min-w-0 flex-[1_1_12rem] break-keep text-slate-600">
-                  {x.row.name} 매달 {priceText(x.row.amount)} — {x.stopped ? '계약이 끝나기 전까지만 받기로 해서 뺐어요' : '이 제안에서 뺐어요'}
+                  {x.row.name} {EVERY_WORD[everyOf(x.row.id)]} {priceText(x.row.amount)} — {x.stopped ? '계약이 끝나기 전까지만 받기로 해서 뺐어요' : '이 제안에서 뺐어요'}
                 </p>
                 <Button size="sm" variant="secondary" onClick={() => set({ monthly: [...o.monthly, x.row] })} data-testid="renew-left-in">
                   넣기

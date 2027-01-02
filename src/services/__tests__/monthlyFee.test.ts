@@ -24,6 +24,7 @@ import { buildRenewDoc, careWord, newRenew, priceText, renewNotice, renewSentOn,
 import { careItemFor } from '../clientCare'
 import { mergeClientEdits } from '../clientMerge'
 import { renewCases } from './renewCases'
+import { everyCases } from './everyCases'
 
 let pass = 0
 let fail = 0
@@ -353,6 +354,7 @@ check('옮겨 오기 — 같은 목록을 또 넣어도 한 벌', againP.record.
 }
 
 renewCases(check)
+everyCases(check)
 
 console.log(`monthlyfee: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

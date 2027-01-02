@@ -114,7 +114,7 @@ export interface ClientEditCommand {
   /** D-988 업무 상태 — '○○ 정책자금 업무 시작해 줘 · ○○ 벤처 끝났어' (업무 탭 칸 · 같은 withService) */
   svc?: { key: string; label: string; status: ServiceStatus }
   /** D-1019 매달 받는 돈 — 며칠인지 안 말했으면 day 는 null(넣지 않고 물어본다) */
-  monthly?: { name: string; amount: number; day: number | null; months?: number; from?: number | 'next'; until?: number }
+  monthly?: { name: string; amount: number; day: number | null; months?: number; from?: number | 'next' | 'this'; until?: number; every?: 1 | 3 | 6 | 12 }
   /** D-1080 정책자금 신청 준비 · 접수 — org '' = 기관을 말하지 않음 */
   fund?: { do: 'start' | 'submitted'; org: 'kosme' | 'semas' | '' }
   /** 'N월분' 이라고 말한 달(받기로 한 날 고치기) */

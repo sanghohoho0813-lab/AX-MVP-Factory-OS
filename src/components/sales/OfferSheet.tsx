@@ -35,6 +35,8 @@ import {
   type OfferDoc,
   type OfferInput,
 } from '../../services/offerSheet'
+import { everyMark, everyOfLine } from '../../services/feeEvery'
+import { EverySelect } from '../ops/MonthlyFees'
 import { pickVoices } from '../../services/clientReviews'
 import { VoicePicker } from './VoicePicker'
 import { TrackPicker } from './TrackPicker'
@@ -53,6 +55,7 @@ interface DraftLine {
   fee: string
   /** D-1019 매달 받는 비용 */
   monthly?: true
+  every?: 3 | 6 | 12
   /** D-1119 원하시면 더 해 드릴 일 — 합계에 넣지 않는다 */
   opt?: true
   /** 앞서 내가 쓴 글 · 금액을 이어 채운 줄 — 맞는지 보라고 알린다 */
@@ -99,7 +102,7 @@ function writeDraft(id: string, d: Draft | null) {
   }
 }
 
-const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, voices: d.voices, results: d.results, year: d.year, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...(l.monthly ? { monthly: true as const } : {}), ...(l.opt ? { opt: true as const } : {}) })) })
+const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, voices: d.voices, results: d.results, year: d.year, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...everyMark(everyOfLine(l)), ...(l.opt ? { opt: true as const } : {}) })) })
 
 const inputClass = 't-body min-h-10 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:border-brand-500 focus:outline-none'
 
@@ -179,7 +182,7 @@ function OfferDocument({ d, printing }: { d: OfferDoc; printing?: boolean }) {
             </span>
             <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
               <b className="min-w-0 text-[1rem] break-keep text-slate-900 [overflow-wrap:anywhere]">{l.name}</b>
-              <span className="text-[1rem] font-bold whitespace-nowrap text-slate-900 tabular-nums">{offerFeeText(l.fee, l.monthly)}</span>
+              <span className="text-[1rem] font-bold whitespace-nowrap text-slate-900 tabular-nums">{offerFeeText(l.fee, l)}</span>
               {l.scope && <span className="w-full text-[0.9375rem] break-keep text-slate-700 [overflow-wrap:anywhere]">{l.scope}</span>}
             </span>
           </li>
@@ -204,7 +207,7 @@ function OfferDocument({ d, printing }: { d: OfferDoc; printing?: boolean }) {
             {d.extra.map((l) => (
               <li key={l.name} className="avoid-break flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-[10px] border border-slate-200 bg-white px-3 py-2">
                 <b className="min-w-0 text-[0.9375rem] break-keep text-slate-900 [overflow-wrap:anywhere]">{l.name}</b>
-                <span className="text-[0.9375rem] font-semibold whitespace-nowrap text-slate-900 tabular-nums">{offerFeeText(l.fee, l.monthly)}</span>
+                <span className="text-[0.9375rem] font-semibold whitespace-nowrap text-slate-900 tabular-nums">{offerFeeText(l.fee, l)}</span>
                 {l.scope && <span className="w-full text-[0.9375rem] break-keep text-slate-700 [overflow-wrap:anywhere]">{l.scope}</span>}
               </li>
             ))}
@@ -319,7 +322,7 @@ export function OfferSheet({
     const kept = readDraft(record.id)
     const fits = !!kept && (kept.base ?? '') === savedJson
     const fresh: Draft = saved
-      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', voices: saved.voices ?? [], results: saved.results ?? [], year: saved.year ?? [], lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...(l.monthly ? { monthly: true as const } : {}), ...(l.opt ? { opt: true as const } : {}) })) }
+      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', voices: saved.voices ?? [], results: saved.results ?? [], year: saved.year ?? [], lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...everyMark(everyOfLine(l)), ...(l.opt ? { opt: true as const } : {}) })) }
       : { heard: heardBase.said, terms: '', lines: [] }
     return { draft: fits ? kept : fresh, stale: fits ? (kept.older ?? null) : kept }
   })
@@ -373,7 +376,7 @@ export function OfferSheet({
   const has = (name: string) => d.lines.some((l) => nameKey(l.name) === nameKey(name))
   const newLine = (name: string): DraftLine => {
     const was = chips.find((c) => nameKey(c.name) === nameKey(name))
-    return { name, scope: was?.scope ?? '', fee: was?.fee ? String(was.fee) : '', ...(was?.monthly ? { monthly: true as const } : {}), ...(was?.fee || was?.scope ? { past: true } : {}) }
+    return { name, scope: was?.scope ?? '', fee: was?.fee ? String(was.fee) : '', ...everyMark(everyOfLine(was ?? {})), ...(was?.fee || was?.scope ? { past: true } : {}) }
   }
   const toggleLine = (name: string) => {
     if (has(name)) {
@@ -619,9 +622,10 @@ export function OfferSheet({
                         data-testid="offer-fee"
                       />
                       <span className="t-sub text-slate-600">만원</span>
-                      <Chip on={!!l.monthly} testId="offer-monthly" onClick={() => patchLine(i, { monthly: l.monthly ? undefined : true })}>
+                      <Chip on={!!l.monthly} testId="offer-monthly" onClick={() => patchLine(i, { monthly: l.monthly ? undefined : true, every: undefined })}>
                         매달
                       </Chip>
+                      {l.monthly && <EverySelect value={everyOfLine(l) || 1} label={`${l.name} 얼마마다`} onChange={(e) => patchLine(i, { monthly: undefined, every: undefined, ...everyMark(e) })} />}
                       {d.lines.length > 1 && (
                         <Chip on={!!l.opt} testId="offer-opt" onClick={() => toggleOpt(i)}>
                           원하시면

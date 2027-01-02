@@ -31,7 +31,7 @@ const GAVE = /(?:넘겼|맡겼|맡겨\s*(?:놨|뒀|두었|놓았)|의뢰했|의�
 const SURNAME = /^[김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국은편용][가-힣]{2}$/
 const NOT_NAME = /(?:금|료|비|서|권|법|건|일|원|청구|신고|등기|출원|계약|검토|변경|업무|회사|대표|대표님|이번|지난|하고|해서|공제|감면|설립|사업|을|를|는)$/
 const isName = (w: string): boolean => SURNAME.test(w) && !NOT_NAME.test(w)
-const WHEN = /(?:(?:오늘|어제|그저께|그제|엊그제)\s*(?:아침|점심|오전|오후|저녁|밤|새벽)?|방금|아까|(?:지난|저번)\s*(?:주|달)(?:\s*[월화수목금토일]요일)?|(?:지난|저번)\s*[월화수목금토일]요일|[월화수목금토일]요일|\d{1,2}월\s*\d{1,2}일|(?:\d{1,2}\s*일|\d{1,2}\s*주|일주일|이틀|사흘|나흘|열흘|한\s*달|며칠)\s*전|\d{1,2}일)(?:에|날)?(?=\s|$)/g
+const WHEN = /(?:(?:오늘|어제|그저께|그제|엊그제|엊그저께)\s*(?:아침|점심|오전|오후|저녁|밤|새벽)?|아침|점심때|오전|오후|저녁|방금|아까|(?:지지난|지난|저번|이번)\s*(?:주|달)(?:\s*(?:[월화수목금토일]요일|\d{1,2}일))?|(?:지난|저번)\s*[월화수목금토일]요일|[월화수목금토일]요일|(?:(?:19|20)\d{2}년\s*)?\d{1,2}월(?:\s*\d{1,2}일)?|\d{1,2}\/\d{1,2}|(?:\d{1,2}\s*일|\d{1,2}\s*주|일주일|한\s*주|두\s*주|하루|이틀|사흘|나흘|닷새|열흘|보름|한\s*달|두\s*달|며칠)\s*전|\d{1,2}일|재작년|작년|지난해|올해|연말|연초|지난번|저번|얼마\s*전)(?:에|날)?(?=\s|$)/g
 
 /** 건넨 물건 · 부탁한 한마디 — 일을 맡긴 것이 아니다(적어 둔 할 일을 끝낸 말일 수 있어 하던 대로 둔다) */
 const HANDED_THING = /(?:서류|자료|파일|사본|명함|연락처|증명서?|증명원|등록증|명부|제표|대장|명세서?|계산서|영수증|내역서?|계약서|인감|도장|인증서|비밀\s*번호|비번|잔금|계약금|수수료|견적서?|회의|미팅|상담|통화|전화|답변?|회신|연락|확인)(?:들)?$/
@@ -50,7 +50,10 @@ export interface HandedSaid {
 export function handedSaid(text: string, drop: readonly string[], today: string): HandedSaid | null {
   const t = text.replace(/\s+/g, ' ').trim()
   if (t.length > 60 || /\?/.test(t) || negated(t) || askish(t) || !GAVE.test(t)) return null
-  const who = new RegExp(`(?:(?<![가-힣])([가-힣]{2,4})\\s+)?${WHO}(?:님)?(?:\\s+([가-힣]{2,4}?)(?:님|씨)?)?\\s*(?:한테|에게|께|에다)`).exec(t)
+  // '아직 안 맡겼어 · 못 넘겼어' 는 넘긴 것이 아니다
+  if (/(?:^|\s)(?:안|못)\s*(?:넘|맡|의뢰|부탁)/.test(t)) return null
+  const plain = t.replace(WHEN, ' ').replace(/\s+/g, ' ').trim()
+  const who = new RegExp(`(?:(?<![가-힣])([가-힣]{2,4})\\s+)?${WHO}(?:님)?(?:\\s+([가-힣]{2,4}?)(?:님|씨)?)?\\s*(?:한테|에게|께|에다)`).exec(plain)
   if (!who) return null
   const role = roleIn(who[0])
   if (!role) return null
@@ -58,9 +61,8 @@ export function handedSaid(text: string, drop: readonly string[], today: string)
   // '한솔테크가 · 대표님이 직접 세무사한테 맡겼어' 는 내가 넘긴 일이 아니다
   if (/(?:대표님?|사장님?|고객님?|업체|거기|그쪽|회사)(?:이|가|께서|에서|쪽에서)(?=\s)/.test(t) || drop.some((d) => d.trim().length >= 2 && new RegExp(`${d.replace(/\(주\)|㈜|주식회사/g, '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:이|가|에서|께서)(?=\\s)`).test(t))) return null
   const gone = new Set(drop.flatMap((d) => d.replace(/\(주\)|㈜|주식회사/g, ' ').split(/\s+/)).filter(Boolean))
-  const rest = `${t.slice(0, who.index)} ${who[1] && who[1] !== name ? who[1] : ''} ${t.slice(who.index + who[0].length)}`
+  const rest = `${plain.slice(0, who.index)} ${who[1] && who[1] !== name ? who[1] : ''} ${plain.slice(who.index + who[0].length)}`
     .replace(GAVE, ' ')
-    .replace(WHEN, ' ')
     .split(/\s+/)
     .filter((w) => w && !gone.has(w) && ![...gone].some((g) => g.length >= 2 && w.startsWith(g) && w.length - g.length <= 2))
     .join(' ')

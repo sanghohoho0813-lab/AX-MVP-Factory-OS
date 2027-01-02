@@ -13,6 +13,7 @@ import { handedAsk, handedSaid } from './handedSay'
 import { nearAsk } from './nearSay'
 import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
+import { companyCore } from '../marketing/clientCase'
 import { dateOfTalk, talkAnswers } from '../homeAsk/homeTalk'
 import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
 import { isKakaoTalk } from '../kakaoShape'
@@ -625,10 +626,13 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     return { kind: 'open', path: `/ops/clients/${encodeURIComponent(gaveTo)}?handed=${q}`, label: `${name} · 전문가에게 넘긴 일`, heard: `${name} 전문가에게 넘긴 일${handSaid ? ' 적기' : ''}`, toast: handSaid ? `${name} — 들은 대로 채웠어요. 맞으면 [이미 넘겼어요] 를 눌러 주세요` : `${name} — 전문가에게 넘긴 일을 열었어요` }
   }
   // D-1121 가는 김에 들를 곳 — '내일 청주 가는데 들를 데 있어 · ○○ 가는 김에 들를 곳'
-  const near = named.length <= 1 ? nearAsk(text, ctx.today, named.length ? [ctx.clients.find((c) => c.id === named[0])?.companyName ?? '', ...Object.keys(ctx.aliases ?? {}).filter((a) => ctx.aliases?.[a] === named[0])] : []) : null
-  if (near) {
-    const at = named[0] ?? (near.place || near.day ? '' : (focus?.id ?? ''))
-    return { kind: 'list', ask: { key: 'near', nearPlace: near.place, nearDay: near.day, ...(at ? { nearClient: at } : {}), heard: '가는 김에 들를 곳' } }
+  //   말한 지역 이름이 업체 이름의 앞부분과 겹치면('대전' · 대전메디칼) 지역이다 — 업체는 이름을 다 말했을 때만 앞선다
+  const fullNames = (id: string) => [companyCore(ctx.clients.find((c) => c.id === id)?.companyName ?? ''), ...Object.keys(ctx.aliases ?? {}).filter((a) => ctx.aliases?.[a] === id)].filter((n) => n.length >= 2 && text.includes(n))
+  const near = nearAsk(text, ctx.today, named.flatMap(fullNames))
+  const nearFull = near ? named.filter((id) => fullNames(id).length) : []
+  if (near && nearFull.length <= 1 && (near.area || named.length <= 1)) {
+    const at = nearFull[0] ?? (near.area ? '' : (named[0] ?? (near.day || near.unread ? '' : (focus?.id ?? ''))))
+    return { kind: 'list', ask: { key: 'near', nearDay: near.day, ...(at ? { nearClient: at } : { nearPlace: near.place, ...(near.area ? { nearArea: near.area } : {}), ...(near.cities ? { nearCities: near.cities } : {}), ...(near.unread ? { nearUnread: near.unread } : {}) }), heard: '가는 김에 들를 곳' } }
   }
   // D-1007 약속 결과 — '○○ 방문 취소됐어 · 취소해 줘' 는 그 업체 약속 결과 창으로(창에서 사람이 저장 — 말로 지우지 않는다) · 적어 둔 약속이 없으면 아래 안내 그대로
   //   ('○○ 방문했어 · 미뤄졌어' 는 할 일 끝내기 · 옮기기 자리에서 맞는 할 일이 먼저)

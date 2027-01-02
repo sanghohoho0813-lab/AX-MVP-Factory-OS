@@ -12,6 +12,7 @@
  * 규칙만 본다(글자 모양) — AI 를 부르지 않는다. 화면 · 서버를 끌어오지 않는다(순수 함수).
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { isRegionWord, readArea } from '../regions'
 
 // ---------------------------------------------------------------- 허락 기록
 
@@ -97,6 +98,10 @@ export function regionOf(address: string): string {
     .trim()
     .replace(/^\(\d{5}\)\s*/, '')
     .replace(/^\d{5}\s+/, '')
+  const wide = readArea(head.split(/[\s,]+/))?.area.wide
+  if (wide) return wide
+  // 시 · 도를 안 적은 '광주시 …' 는 경기 광주시일 수 있다
+  if (/^광주(?!광역)/.test(head)) return ''
   for (const [re, name] of REGIONS) if (re.test(head)) return name
   return ''
 }
@@ -128,7 +133,10 @@ export function ageBand(establishedAt: string, today: string): string {
   return '창업 15년 차 이후'
 }
 
-/** 업종 한마디 — 업종 칸 · 없으면 업태 · 종목. 괄호 · 숫자 · 긴 설명은 뺀다 · 그 칸에 같이 적힌 회사 이름 · 사람 이름 · 시군구도 뺀다 */
+/** 업종 칸에 회사 이름만 적혀 있을 때('(주)정밀기계' · '가온카페') 업종으로 말해도 되는 끝 낱말 — 그 낱말만 쓴다 */
+const TRADE_END = /(?:기계|금속|식품|제조|가공|건설|공사|유통|무역|도매|소매|인쇄|물류|운수|전자|화학|섬유|의류|가구|목재|교육|학원|카페|음식점|미용실|병원|의원|약국|농업|축산|수산)$/
+
+/** 업종 한마디 — 업종 칸 · 없으면 업태 · 종목. 괄호 · 숫자 · 긴 설명은 뺀다 · 그 칸에 같이 적힌 회사 이름 · 사람 이름 · 지역도 뺀다 */
 export function industryOf(record: Pick<CaseSource, 'industry' | 'businessCategory' | 'businessItem' | 'companyName' | 'representativeName' | 'contactName'>): string {
   const company = companyCore(record.companyName ?? '')
   const people = [personCore(record.representativeName ?? ''), personCore(record.contactName ?? '')].filter((p) => p.length >= 2)
@@ -136,23 +144,32 @@ export function industryOf(record: Pick<CaseSource, 'industry' | 'businessCatego
     let s = value
       .replace(/\([^)]*\)/g, ' ')
       .split(/[,/·|\n]| 및 | 외 /)[0]
-      .replace(/[0-9]/g, '')
+      // 길 이름 + 번호 · 전화 · 그 밖의 숫자
+      .replace(/[가-힣0-9]+(?:로|길)\s*\d[\d-]*/g, ' ')
+      .replace(/[0-9][0-9-]*/g, '')
       .replace(/\s+/g, ' ')
       .trim()
-    // '한솔테크 정밀기계' — 회사 이름('디자인' 처럼 업종과 같은 흔한 낱말이면 그대로)
-    if (company.length >= 2 && !GENERIC.has(company)) s = s.replace(new RegExp(`(?:${CORP})?\\s*${[...company].map(esc).join('\\s*')}(?:\\s*(?:${CORP}))?`, 'gi'), ' ')
-    // '대표 김한솔 휴대폰 케이스' — 사람 이름과 그 직함
-    for (const p of people) s = s.replace(new RegExp(`(?:(?:${TITLES})\\s*)?(?<![가-힣])${esc(p)}(?:\\s*(?:${TITLES}))?(?![가-힣])`, 'g'), ' ')
-    let words = s.trim().split(/\s+/).filter(Boolean)
-    // '경기도 화성시 동탄 음식점' — 시 · 도로 시작하면 주소를 같이 적은 칸이다: 맨 끝 낱말만
-    if (words.length > 1 && (regionOf(words[0]) || /^[가-힣]{2,3}(?:시|군)$/.test(words[0]))) {
-      const rest = words.slice(1).filter((w) => !/^[가-힣]{1,4}(?:시|군|구|읍|면|동|리)$/.test(w))
-      words = rest.length < words.length - 1 ? rest.slice(-1) : rest
+    // '한솔테크 정밀기계' — 회사 이름('디자인' 처럼 업종과 같은 흔한 낱말이면 그대로 · 짧은 이름은 그 낱말로 서 있을 때만)
+    if (company.length >= 2 && !GENERIC_NAMES.has(company)) {
+      const edge = company.length <= 3 ? ['(?<![가-힣A-Za-z])', '(?![가-힣A-Za-z])'] : ['', '']
+      s = s.replace(new RegExp(`(?:${CORP})?\\s*${edge[0]}${[...company].map(esc).join('\\s*')}${edge[1]}(?:\\s*(?:${CORP}))?`, 'gi'), ' ')
     }
-    return words.join(' ')
+    // '대표 김한솔 휴대폰 케이스' — 사람 이름과 그 직함
+    for (const p of people) s = s.replace(new RegExp(`(?:(?:${PERSON_TITLES})\\s*)?(?<![가-힣])${esc(p)}(?:\\s*(?:${PERSON_TITLES}))?(?![가-힣])`, 'g'), ' ')
+    return withoutPlace(s.trim().split(/\s+/).filter(Boolean)).join(' ')
   }
-  const first = [record.industry, record.businessCategory, record.businessItem].map((v) => clean(String(v ?? ''))).find(Boolean) ?? ''
+  const raw = [record.industry, record.businessCategory, record.businessItem].map((v) => String(v ?? ''))
+  const first = raw.map(clean).find(Boolean) ?? raw.map((v) => TRADE_END.exec(v.trim())?.[0] ?? '').find(Boolean) ?? ''
   return first.length > 14 ? first.slice(0, 14).trim() : first
+}
+
+/** 업종 칸에 같이 적은 지역을 뗀다 — 지역 이름 그대로인 낱말만('대구탕 전문점 · 제주감귤 가공' 은 업종이다) */
+function withoutPlace(words: string[]): string[] {
+  if (words.length < 2) return words
+  const used = readArea(words)?.used ?? (isRegionWord(words[0]) ? 1 : 0)
+  const rest = words.slice(used).filter((w) => !isRegionWord(w))
+  // '경기도 화성시 동탄 음식점 · 청주시 흥덕구 오송읍 정밀기계' — 시 · 군 · 구 뒤의 동네 이름까지
+  return used ? rest.filter((w, i) => !(i < rest.length - 1 && (/^[가-힣]{1,4}(?:읍|면|동|리)$/.test(w) || (used > 1 && isRegionWord(`${w}구`))))) : rest
 }
 
 /** 업체 기록 → 사례 재료. work = 시작했거나 마친 업무 이름(부르는 쪽이 넘긴다 — 이 파일은 업무 목록을 끌어오지 않는다) */
@@ -215,13 +232,14 @@ export interface NameHit {
 }
 
 const CORP = '\\(주\\)|㈜|주식회사|\\(유\\)|유한책임회사|유한회사|\\(합\\)|합자회사|합명회사|\\(사\\)|사단법인|\\(재\\)|재단법인|농업회사법인|영농조합법인|어업회사법인|사회적협동조합|협동조합|의료법인|세무법인|법무법인|회계법인|노무법인|특허법인'
+export const CORP_WORDS = CORP
 const CORP_RE = new RegExp(CORP, 'g')
 /** 회사 이름으로 흔한 낱말 — 이것만으로는 고객 이름으로 보지 않는다((주) 같은 표시가 붙어 있을 때만) */
-const GENERIC = new Set(['컨설팅', '디자인', '마케팅', '솔루션', '테크', '산업', '건설', '상사', '식품', '유통', '물산', '전자', '기획', '개발', '무역', '회사', '고객사', '대표', '본사', '코리아', '서비스', '시스템', '엔지니어링'])
-const TITLES = '대표이사님|대표이사|대표님|대표|사장님|사장|회장님|회장|이사님|이사|원장님|원장|소장님|소장|실장님|실장|팀장님|팀장|부장님|부장|과장님|과장|차장님|차장|대리님|대리|주임님|주임|님|씨'
+export const GENERIC_NAMES: ReadonlySet<string> = new Set(['컨설팅', '디자인', '마케팅', '솔루션', '테크', '산업', '건설', '상사', '식품', '유통', '물산', '전자', '기획', '개발', '무역', '회사', '고객사', '대표', '본사', '코리아', '서비스', '시스템', '엔지니어링'])
+export const PERSON_TITLES = '대표이사님|대표이사|대표님|대표|사장님|사장|회장님|회장|이사님|이사|원장님|원장|소장님|소장|실장님|실장|팀장님|팀장|부장님|부장|과장님|과장|차장님|차장|대리님|대리|주임님|주임|님|씨'
 /** 이름 칸에 흔히 적어 두는 말 — 사람 이름이 아니다 */
-const NOT_A_NAME = new Set(['담당자', '대표자', '실무자', '관리자', '책임자', '경리', '총무', '미정', '없음', '모름', '본인', '사모님', '사장님', '대표님'])
-const TITLE_TAIL = new RegExp(`\\s*(?:${TITLES})$`)
+export const NOT_A_NAME: ReadonlySet<string> = new Set(['담당자', '대표자', '실무자', '관리자', '책임자', '경리', '총무', '미정', '없음', '모름', '본인', '사모님', '사장님', '대표님'])
+const TITLE_TAIL = new RegExp(`\\s*(?:${PERSON_TITLES})$`)
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const digits = (s: string) => String(s ?? '').replace(/\D/g, '')
@@ -271,7 +289,7 @@ function companyRe(core: string): RegExp | null {
   const tail = ascii(core[core.length - 1]) ? '(?![A-Za-z0-9])' : ''
   const mark = `(?:${CORP})`
   // 두 글자 · 흔한 낱말은 (주) 같은 표시가 붙어 있을 때만
-  const needMark = core.length <= 2 || GENERIC.has(core)
+  const needMark = core.length <= 2 || GENERIC_NAMES.has(core)
   const src = needMark ? `${mark}\\s*${head}${body}${tail}|${head}${body}${tail}\\s*${mark}` : `(?:${mark}\\s*)?${head}${body}${tail}(?:\\s*${mark})?`
   return new RegExp(src, 'gi')
 }
@@ -280,7 +298,7 @@ function personRe(core: string): RegExp | null {
   if (!core) return null
   const body = [...core].map(esc).join('')
   // 두 글자 이름은 뒤에 호칭이 붙어 있을 때만('김진 대표')
-  const src = core.length <= 2 ? `(?<![가-힣])${body}\\s*(?:${TITLES})` : `(?<![가-힣])${body}(?:\\s*(?:${TITLES}))?`
+  const src = core.length <= 2 ? `(?<![가-힣])${body}\\s*(?:${PERSON_TITLES})` : `(?<![가-힣])${body}(?:\\s*(?:${PERSON_TITLES}))?`
   return new RegExp(src, 'g')
 }
 

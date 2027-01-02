@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'fee-every',
+    date: '2027-01-02',
+    title: '석 달마다 · 해마다 받는 돈도 한 번만 적어요',
+    how: '업체 화면의 수금에서 [매달 · 해마다 받는 돈] 을 누르고 얼마마다 받는지 고르세요. 분기 자문료 · 해마다 받는 조정료도 때가 되면 받을 돈으로 떠요. 제안서와 계약 완료 창에서도 고를 수 있어요.',
+    path: '/ops/clients',
+    cta: '업체 열기',
+  },
+  {
     id: 'near-stops',
     date: '2027-01-02',
     title: '가는 김에 들를 고객을 찾아 드려요',
@@ -108,14 +116,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '고객 회사 직원 수가 5 · 10 · 30 · 50명을 넘으면 연차 · 수당 · 취업규칙 신고처럼 그때부터 챙기실 것이 오늘 ‘보낼 안내’ 에 한 통으로 떠요. 곧 넘을 회사는 1차 · 2차 미팅 준비에서 미리 여쭤보세요. ‘직원 10명 되면 뭐 챙겨야 돼’ 라고 물어도 바로 답해요.',
     path: '/?notices=1',
     cta: '오늘 보낼 안내 열기',
-  },
-  {
-    id: 'renew-offer',
-    date: '2027-01-02',
-    title: '재계약 제안서 한 장',
-    how: '계약이 끝나기 한 달 전, 오늘 화면의 그 고객 줄에서 [재계약 제안서] 를 누르면 함께한 일 · 앞으로 챙겨 드릴 일이 채워져 있어요. 새 금액을 적어 보내면 [재계약했어요] 때 받을 돈까지 그대로 이어져요.',
-    path: '/ops/clients',
-    cta: '고객 관리 열기',
   },
 ]
 

@@ -13,7 +13,8 @@ import { formatKrwCompact } from '../../lib/format'
 import { undoEdits } from '../../services/clientMerge'
 import { editClient } from '../../services/clientOpsService'
 import { addDay, contractEnd, endAfterYears, renewalDefaultEnd, renewalYears } from '../../services/contractRenewal'
-import { dayWord, renewalMonthly, type RenewalMonthly } from '../../services/monthlyFee'
+import { EVERY_WORD } from '../../services/feeEvery'
+import { dayWord, monthOf, monthlyLabel, renewalMonthly, type RenewalMonthly } from '../../services/monthlyFee'
 import { priceText, savedRenew, withRenewDeal } from '../../services/renewOffer'
 import { Button } from '../ui/Button'
 import { DayInput } from '../ui/DayInput'
@@ -21,7 +22,11 @@ import { BottomSheet } from '../ui/primitives'
 import { useToast } from '../ui/toastContext'
 import { WonInput } from '../ui/WonInput'
 
-const monthKo = (ym: string, prev = false): string => `${((Number(ym.slice(5, 7)) + (prev ? 10 : 11)) % 12) + 1}월분`
+/** 그 달에 받는 줄이 어느 때 치인지 — '1월분 · 1~3월분 · 2027년분' */
+const monthKo = (ym: string, s: RenewalMonthly['series']): string => monthlyLabel('', ym, s.prev, s.every).trim()
+
+/** 새 금액으로 처음 받는 달 — 미리 넣어 둔 줄이 있으면 그 줄부터 */
+const startOf = (m: RenewalMonthly): string => m.series.fees.find((f) => !f.receivedAt && monthOf(f) >= m.from)?.dueDate || m.first
 
 /** '12번 이어 받기' · '9번 더 이어 받기' · '새 계약 끝까지 이미 들어 있어요' */
 function moreText(m: RenewalMonthly): string {
@@ -167,19 +172,19 @@ export function RenewDealSheet({
               <label className="tap flex min-h-11 cursor-pointer items-center gap-2.5">
                 <input type="checkbox" checked={on} onChange={(e) => setFlip((f) => ({ ...f, [id]: e.target.checked }))} className="size-5 shrink-0 accent-brand-600" />
                 <span className="t-sub break-keep text-slate-800">
-                  {m.series.name} 매달 {dayWord(m.series.day)} {priceText(won)} — {moreText(m)}
-                  {m.series.agentFee > 0 && ` · 영업자 ${m.series.agentName ? `${m.series.agentName} ` : ''}몫 달마다 ${formatKrwCompact(m.series.agentFee)}도 같이`}
+                  {m.series.name} {EVERY_WORD[m.series.every]}{m.series.every === 1 ? ` ${dayWord(m.series.day)}` : ''} {priceText(won)} — {moreText(m)}
+                  {m.series.agentFee > 0 && ` · 영업자 ${m.series.agentName ? `${m.series.agentName} ` : ''}몫 ${m.series.every === 1 ? '달마다' : '받을 때마다'} ${formatKrwCompact(m.series.agentFee)}도 같이`}
                 </span>
               </label>
-              {!on && m.stopped && <p className="t-sub pl-7 break-keep text-slate-600">{monthKo(m.series.lastYm, m.series.prev)}까지만 받기로 했던 돈이에요 — 다시 받으려면 켜 주세요.</p>}
+              {!on && m.stopped && <p className="t-sub pl-7 break-keep text-slate-600">{monthKo(m.series.lastYm, m.series)}까지만 받기로 했던 돈이에요 — 다시 받으려면 켜 주세요.</p>}
               {on && (
                 <label className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pl-7">
-                  <span className="t-sub shrink-0 text-slate-600">한 달</span>
-                  <WonInput value={won} onValue={(v) => setPrice((p) => ({ ...p, [id]: v }))} inputMode="text" aria-label={`${m.series.name} 한 달 금액`} className={`${field} max-w-44 flex-1`} data-testid="renew-price" />
+                  <span className="t-sub shrink-0 text-slate-600">{m.series.every === 1 ? '한 달' : '한 번'}</span>
+                  <WonInput value={won} onValue={(v) => setPrice((p) => ({ ...p, [id]: v }))} inputMode="text" aria-label={`${m.series.name} ${m.series.every === 1 ? '한 달' : '한 번'} 금액`} className={`${field} max-w-44 flex-1`} data-testid="renew-price" />
                   {won !== now && (
                     <span className="t-sub break-keep text-slate-600">
                       지금은 {priceText(now)}
-                      {(won ?? 0) > 0 && ` · ${monthKo(m.from, m.series.prev)}부터 바뀌어요`}
+                      {(won ?? 0) > 0 && ` · ${monthKo(startOf(m), m.series)}부터 바뀌어요`}
                     </span>
                   )}
                 </label>

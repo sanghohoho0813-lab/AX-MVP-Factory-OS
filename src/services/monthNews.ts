@@ -28,7 +28,8 @@ import { isCallAppt, isMeetingAppt, isPlainMeet } from './apptKind'
 import { buildClientSchedule } from './clientOpsSchedule'
 import { promisedDays, yearText } from './offerYear'
 import { kindOfEntry } from './journalKind'
-import { addYm, dueIn, LAST_DAY, monthOf, ymOfDay } from './monthlyFee'
+import { everyOf } from './feeEvery'
+import { addYm, dueIn, LAST_DAY, monthOf, termMonths, ymOfDay } from './monthlyFee'
 import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS, wonShortText, type OutboundNotice } from './outbound'
 import { EMPTY_SUBSIDY, subsidyLines, subsidyNote, type SubsidyBook } from './subsidyIncome'
 import { careItemFor } from './clientCare'
@@ -154,9 +155,16 @@ export function feeMonth(f: Pick<FeeItem, 'id' | 'dueDate' | 'label'>): string {
 /** 글에 쓸 돈 이름 — 달은 앞에 따로 적으니 뺀다('기장료 12월분(부가세 별도)' → '기장료(부가세 별도)') */
 const feeName = (label: string): string => label.replace(NAMED_MONTH, '').replace(/\s+/g, ' ').replace(/\s+\(/g, '(').trim() || '자문료'
 
-/** 그 달에 매달 받는 돈이 있나 — 몇 월분인지로 */
+/** 달마다 한 일을 알릴 만한 돈인가 — 매달 · 석 달마다 받는 돈(반년 · 한 해에 한 번 내는 분께는 달마다 보내지 않는다) */
+const steadyFee = (f: Pick<FeeItem, 'monthly'>): boolean => !!f.monthly && everyOf(f.monthly) <= 3
+const covers = (f: FeeItem, ym: string): boolean => {
+  if (everyOf(f.monthly) === 1) return feeMonth(f) === ym
+  const [from, to] = termMonths(f)
+  return from !== '' && from <= ym && ym <= to
+}
+/** 그 달에 매달(석 달마다) 받는 돈이 있나 — 몇 월분인지로 */
 export function monthlyFeesFor(record: Pick<ClientOpsRecord, 'fees'>, ym: string): FeeItem[] {
-  return record.fees.filter((f) => !!f.monthly && feeMonth(f) === ym)
+  return record.fees.filter((f) => steadyFee(f) && covers(f, ym))
 }
 
 /** 오늘 챙길 달 — 25일부터는 이번 달, 10일까지는 지난달, 그 사이는 없음 */
@@ -243,7 +251,7 @@ export function progressDue(records: readonly ClientOpsRecord[], today: string, 
   for (const r of records) {
     if (r.archivedAt || contractStageOf(r.status) !== 'signed') continue
     const open = openWork(r)
-    if (!open.length || r.fees.some((f) => !!f.monthly && !f.receivedAt && (feeMonth(f) >= ymOfDay(today) || (DAY.test(f.dueDate) && f.dueDate >= today)))) continue
+    if (!open.length || r.fees.some((f) => steadyFee(f) && !f.receivedAt && ((everyOf(f.monthly) === 1 ? feeMonth(f) : termMonths(f)[1]) >= ymOfDay(today) || (DAY.test(f.dueDate) && f.dueDate >= today)))) continue
     const skipped = r.decided?.[newsKey(NOW_YM)]
     if (skipped?.a === 'no' && gap(dayOf(skipped.at), today) < PROGRESS_DAYS) continue
     const next = r.nextActionDueDate ?? ''
@@ -488,7 +496,10 @@ export function buildMonthNews(
   const monthRows = live ? [] : [...new Map(monthlyFeesFor(record, ym).flatMap((f) => feeFamily(record.fees, f.id)).map((f) => [f.id, f])).values()]
   for (const f of monthRows) {
     if (f.receivedAt || !(f.amount && f.amount > 0) || !DAY.test(f.dueDate)) continue
-    add(`fee:${f.id}`, 'fee', `${monthWord(ym)}분 ${feeName(feeSayName(f.label))} ${wonShortText(f.amount)} — ${f.dueDate < today ? `${md(f.dueDate)} 예정일이 지나 확인 부탁드립니다` : `${md(f.dueDate)}까지 부탁드립니다`}`, {
+    // 석 달 치는 어느 때 치인지가 줄 이름에 있다 · 받는 날이 한참 남은 것은 아직 부탁하지 않는다
+    const term = everyOf(f.monthly ?? record.fees.find((x) => x.id === f.partOf)?.monthly) > 1
+    if (term && f.dueDate.slice(0, 7) > addYm(ym, 1)) continue
+    add(`fee:${f.id}`, 'fee', `${term ? feeSayName(f.label) : `${monthWord(ym)}분 ${feeName(feeSayName(f.label))}`} ${wonShortText(f.amount)} — ${f.dueDate < today ? `${md(f.dueDate)} 예정일이 지나 확인 부탁드립니다` : `${md(f.dueDate)}까지 부탁드립니다`}`, {
       on: false,
       why: '같은 글로 입금도 부탁드리려면 켜세요',
       told: [`fee:${f.id}`],

@@ -25,6 +25,7 @@ import {
   type SalesStageEvent,
 } from '../types/clientOps'
 import { withActivity } from './clientOpsActivity'
+import { everyMark, everyOfLine } from './feeEvery'
 import { localDateOf } from '../lib/appClock'
 import { normalizeOfferYear } from './offerYearShape'
 import { cleanStop, stopText, type StopNote, type StopWhy } from './stopWhy'
@@ -72,7 +73,7 @@ function normalizeOfferLines(v: unknown): SalesOfferLine[] {
   if (!Array.isArray(v)) return []
   return v
     .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && str((x as Record<string, unknown>).name).trim() !== '')
-    .map((x) => ({ name: str(x.name).trim(), scope: str(x.scope).trim(), fee: typeof x.fee === 'number' && Number.isFinite(x.fee) && x.fee > 0 ? x.fee : null, ...(x.monthly === true ? { monthly: true as const } : {}), ...(x.opt === true ? { opt: true as const } : {}) }))
+    .map((x) => ({ name: str(x.name).trim(), scope: str(x.scope).trim(), fee: typeof x.fee === 'number' && Number.isFinite(x.fee) && x.fee > 0 ? x.fee : null, ...everyMark(everyOfLine({ monthly: x.monthly === true, every: Number(x.every) })), ...(x.opt === true ? { opt: true as const } : {}) }))
     .slice(0, 12)
 }
 
@@ -216,12 +217,17 @@ export function withClosingRound(record: ClientOpsRecord, n: number, at: string 
   return withActivity({ ...record, sales: { ...base, closingRound: v } }, 'sales', `클로징 차수 — ${v}차`, null, at)
 }
 
+/** 이번에 멈춘 때 — 마지막으로 보류 · 이탈로 옮긴 때(기록이 없으면 '') */
+export const stoppedAt = (record: Pick<ClientOpsRecord, 'sales'>): string => {
+  const off = (x: SalesStage | null) => x === 'hold' || x === 'lost'
+  return [...(record.sales?.history ?? [])].reverse().find((h) => off(h.to) && !off(h.from))?.at ?? ''
+}
+
 /** D-1118 이번에 멈춘 까닭 — 다시 진행했다가 또 멈췄으면 그 전에 적은 것은 이번 까닭이 아니다('지난번에 멈춘 까닭') */
 export function freshStop(record: Pick<ClientOpsRecord, 'sales'>): StopNote | undefined {
   const s = record.sales
   if (!s?.stopWhy) return undefined
-  const off = (x: SalesStage | null) => x === 'hold' || x === 'lost'
-  const last = [...s.history].reverse().find((h) => off(h.to) && !off(h.from))?.at ?? ''
+  const last = stoppedAt(record)
   return !last || !s.stopWhy.at || s.stopWhy.at >= last ? s.stopWhy : undefined
 }
 

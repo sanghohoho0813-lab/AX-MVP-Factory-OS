@@ -192,5 +192,17 @@ check('V1 겹친 값 보기 — 짧은 글 그대로 · 빈 글 (비움) · 지�
   check('D9 한쪽만 입금을 더함 → 그대로', w.n === 0 && w.theirs === '12-01 10000 · 12-10 5000', w)
 }
 
+/* ── D-1121 검토: 두 기기에서 끝낸 날이 다를 때 ── */
+{
+  const plan = { id: 'p1', kind: 'youth', count: 1, when: '2027-02', status: 'planned', at: 'a', updatedAt: 'a' }
+  const work = { id: 'h1', role: 'patent', name: '김정훈', what: '특허 출원', on: '2027-01-02', status: 'open', at: 'a', updatedAt: 'a' }
+  const b0 = { ...structuredClone(base), hirePlans: [plan], handed: [work] } as unknown as ClientOpsRecord
+  const end = (key: 'hirePlans' | 'handed', day: string, v: string) => ({ ...structuredClone(b0), [key]: [{ ...(key === 'handed' ? work : plan), status: 'done', doneOn: day, updatedAt: v }], updatedAt: v }) as unknown as ClientOpsRecord
+  const hire = mergeClientEdits(b0, end('hirePlans', '2027-02-03', 'v1'), end('hirePlans', '2027-02-15', 'v2'))
+  check('E1 뽑은 날이 다르면 묻는다(신청 기한을 세는 날 — 말없이 정하지 않는다)', hire.conflicts.length === 1 && hire.conflicts[0].path.endsWith('.doneOn'), hire.conflicts)
+  const given = mergeClientEdits(b0, end('handed', '2027-02-15', 'v1'), end('handed', '2027-02-03', 'v2'))
+  check('E2 넘긴 일의 끝난 날은 먼저 끝낸 날로', given.conflicts.length === 0 && given.merged.handed?.[0].doneOn === '2027-02-03', given)
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

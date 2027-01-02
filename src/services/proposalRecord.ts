@@ -6,22 +6,37 @@ import type { ClientOpsRecord, SalesProposal } from '../types/clientOps'
 import { emptySales } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
-import { freshStop, salesStageOf } from './salesPipeline'
+import { freshStop, salesStageOf, stoppedAt } from './salesPipeline'
 
-/** 멈춘 뒤에 제안을 새로 저장했나 — 같은 날이면 활동 기록의 시각으로 가른다 */
-const lightened = (record: ClientOpsRecord, proposedOn: string, stoppedAt: string): boolean =>
-  !!stoppedAt && (proposedOn > localDateOf(stoppedAt) || (proposedOn === localDateOf(stoppedAt) && record.activity.some((a) => a.text.startsWith('제안 저장 — ') && a.at > stoppedAt)))
+/** 제안한 것(상품 · 할 일)이 바뀐 저장의 꼬리 — 금액만 고친 것과 가른다(언제부터 답을 기다리는지 recontact 가 읽는다) */
+export const OFFER_CHANGED = '제안 내용 바꿈'
+const SAVED = '제안 저장 — '
+
+/**
+ * 멈춘 뒤에 제안의 내용(일의 수 · 금액)을 바꿔 저장했나 — 제안 상태만 '보류' 로 고친 저장은 새로 내민 것이 아니다.
+ * 멈춘 때는 그 칸으로 옮긴 때로 본다(까닭 메모를 나중에 고쳐도 그대로).
+ */
+const lightened = (record: ClientOpsRecord, p: SalesProposal, whyAt: string): boolean => {
+  const from = stoppedAt(record) || whyAt
+  if (!from) return false
+  const saves = record.activity.filter((a) => a.text.startsWith(SAVED)).sort((a, b) => a.at.localeCompare(b.at))
+  const body = (text: string): string => text.slice(SAVED.length).split(' · ').slice(1).filter((x) => x !== OFFER_CHANGED).join(' · ')
+  const after = saves.filter((a) => a.at > from)
+  const before = saves.filter((a) => a.at <= from).at(-1)
+  const last = after.at(-1)
+  if (last && before) return body(last.text) !== body(before.text)
+  // 견줄 지난 저장이 없으면(예전 활동 기록이 밀려났으면) 저장한 날로 — 상태를 보류로만 둔 것은 아니다
+  if (last) return p.status !== '보류'
+  return p.at > localDateOf(from) && p.status !== '보류'
+}
 
 /** D-1119 비용이 부담돼 멈춘 곳에 작게 다시 내밀 수 있나 — 꼭 해 드릴 일을 둘 넘게 적은 제안서가 있을 때(계약까지 끝난 것은 아니다) */
 export const canLighten = (record: ClientOpsRecord): boolean => {
   const p = record.sales?.proposal
   const why = freshStop(record)
   // 멈춘 뒤에 새로 만든 제안서가 있으면 이미 작게 다시 내민 것이다
-  return !!why?.picks.includes('cost') && !!p && p.status !== '계약 완료' && !lightened(record, p.at, why.at) && (p.lines ?? []).filter((l) => !l.opt).length > 1
+  return !!why?.picks.includes('cost') && !!p && p.status !== '계약 완료' && !lightened(record, p, why.at) && (p.lines ?? []).filter((l) => !l.opt).length > 1
 }
-
-/** 제안한 것(상품 · 할 일)이 바뀐 저장의 꼬리 — 금액만 고친 것과 가른다(언제부터 답을 기다리는지 recontact 가 읽는다) */
-export const OFFER_CHANGED = '제안 내용 바꿈'
 
 /**
  * 제안 저장 — 고른 상품 · 합계 · 상태 · 월납. 예상 수임료(원)도 합계로 맞춘다.
@@ -45,5 +60,5 @@ export function withProposal(
   const out = { ...record, sales: { ...base, proposal, expectedFee, ...(pastProposals ? { pastProposals } : {}) } }
   const changed = !!prev?.packages.length && [...prev.packages].sort().join('|') !== [...proposal.packages].sort().join('|')
   const bits = [proposal.status, proposal.packages.length ? `${proposal.packages.length}개 · ${proposal.feeManwon.toLocaleString('ko-KR')}만원` : '', proposal.monthly ? `월납 ${proposal.monthly.premium.toLocaleString('ko-KR')}만원` : '', changed ? OFFER_CHANGED : '']
-  return withActivity(out, 'sales', `제안 저장 — ${bits.filter(Boolean).join(' · ')}`, null, at)
+  return withActivity(out, 'sales', `${SAVED}${bits.filter(Boolean).join(' · ')}`, null, at)
 }

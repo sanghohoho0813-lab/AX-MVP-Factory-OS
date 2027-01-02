@@ -16,6 +16,7 @@ import { sayTerms } from './sayName'
 import { friendlyDate } from './clientOpsNextAction'
 import { openRequests, requestProgress } from './docRequests'
 import { workNameKey } from './contractWork'
+import { EVERY_WORD } from './feeEvery'
 import { dayWord, monthlySeries } from './monthlyFee'
 import { START_KEEP_DAYS, dayGap as days } from './contractStart'
 import { autoMetOn } from './feeStatus'
@@ -117,7 +118,8 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
     ...series.map((s) => {
       const first = s.fees[0]?.dueDate ?? ''
       const [ly, lm] = s.last.split('-').map(Number)
-      return `${s.name} 매달 ${money(s.amount)} · ${first ? `${friendlyDate(first)}부터 ` : ''}매달 ${dayWord(s.day)}${ends && s.fees.length > 1 && ly ? ` (${ly}년 ${lm}월까지)` : ''}`
+      const every = EVERY_WORD[s.every]
+      return `${s.name} ${every} ${money(s.amount)} · ${first ? `${friendlyDate(first)}부터 ` : ''}${s.every === 1 ? `매달 ${dayWord(s.day)}` : every}${ends && s.fees.length > 1 && ly ? ` (${ly}년 ${lm}월까지)` : ''}`
     }),
   ]
   if (!works.length && !costs.length) return null

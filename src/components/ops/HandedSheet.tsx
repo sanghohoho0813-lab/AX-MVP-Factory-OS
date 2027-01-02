@@ -15,7 +15,7 @@ import { copyText } from '../../lib/copyText'
 import { errorText } from '../../lib/errorText'
 import { undoEdits } from '../../services/clientMerge'
 import { editClient, listClients } from '../../services/clientOpsService'
-import { EXPERTS, NO_FEE_LINE, bareExpert, chaseText, docsToGive, expertCall, expertTo, expertsOf, giveText, handedState, heldDocNames, hidden, okText, openHanded, quietDays, roleOfWork, withHanded, withHandedAsked, withHandedNews, withHandedStatus, type Expert, type HandedInput } from '../../services/handed'
+import { EXPERTS, NO_FEE_LINE, answeredDue, bareExpert, chaseText, docsToGive, expertCall, expertTo, expertsOf, giveText, handedState, heldDocNames, hidden, okText, openHanded, quietDays, roleOfWork, withHanded, withHandedAsked, withHandedNews, withHandedStatus, type Expert, type HandedInput } from '../../services/handed'
 import { EXPERT_ROLES } from '../../services/handedShape'
 import { generateId } from '../../storage/localStore'
 import { useSenderLine } from '../layout/useCurrentUser'
@@ -70,6 +70,7 @@ export function HandedSheet({
   const [note, setNote] = useState('')
   const [news, setNews] = useState('')
   const [newDue, setNewDue] = useState('')
+  const [got, setGot] = useState(false)
   const [showEnded, setShowEnded] = useState(false)
   /** 맡을 분을 직접 골랐나 */
   const [picked, setPicked] = useState(false)
@@ -221,13 +222,14 @@ export function HandedSheet({
         </Button>
         <Button
           variant="primary"
-          disabled={busy || (!news.trim() && !newDue)}
+          disabled={busy || (!news.trim() && !newDue && !got)}
           data-testid="handed-news-save"
           onClick={() =>
             void (async () => {
-              if (await save((r) => withHandedNews(r, focused.id, news, today, nowIso(), newDue || undefined), '소식을 적어 두었어요')) {
+              if (await save((r) => withHandedNews(r, focused.id, news, today, nowIso(), newDue || undefined, got), '소식을 적어 두었어요')) {
                 setNews('')
                 setNewDue('')
+                setGot(false)
                 setView({ on: 'list' })
               }
             })()
@@ -277,7 +279,7 @@ export function HandedSheet({
                   {h.news?.[0] && <p className="t-body break-keep text-slate-800 [overflow-wrap:anywhere]">“{h.news[0].text}”</p>}
                   {!h.okOn && <p className="t-sub break-keep text-slate-600">회사 이름은 아직 알리지 않았어요 — 대표님께 여쭤본 뒤 [고치기] 에서 회사 정보를 넣어 보내세요.</p>}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Button size="sm" variant="secondary" onClick={() => { setNews(''); setNewDue(''); setView({ on: 'news', id: h.id }) }} data-testid="handed-news">
+                    <Button size="sm" variant="secondary" onClick={() => { setNews(''); setNewDue(''); setGot(false); setView({ on: 'news', id: h.id }) }} data-testid="handed-news">
                       소식 적기
                     </Button>
                     <Button size="sm" variant="secondary" onClick={() => setView({ on: 'chase', id: h.id })} data-testid="handed-chase">
@@ -458,9 +460,9 @@ export function HandedSheet({
             <pre className="t-body rounded-(--radius-control) border border-slate-200 bg-white p-3 font-sans break-keep whitespace-pre-wrap text-slate-900 [overflow-wrap:anywhere]" data-testid="handed-letter">
               {letter}
             </pre>
-            {!draft.ok && hidden(record, [draft.what, note]) && (
+            {!draft.ok && (
               <p className="t-sub break-keep text-slate-600" data-testid="handed-hid">
-                회사를 알아볼 이름 · 번호는 이 글에서 뺐어요.
+                {hidden(record, [draft.what, note]) ? '회사를 알아볼 이름 · 번호 · 주소는 이 글에서 뺐어요. ' : ''}그래도 알아볼 만한 말이 남아 있는지 보고 보내 주세요.
               </p>
             )}
             {NO_FEE_LINE[draft.role] && (
@@ -480,6 +482,13 @@ export function HandedSheet({
               <span className="t-sub font-semibold text-slate-700">들은 소식</span>
               <textarea value={news} maxLength={300} rows={3} onChange={(e) => setNews(e.target.value)} placeholder="예: 출원서 초안을 다음 주에 보내 주신대요" className="t-body w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 focus:border-brand-500 focus:outline-none" data-testid="handed-news-text" />
             </label>
+            {/* 받기로 한 날 전에 들은 소식은 답이 온 것인지 이야기만 들은 것인지 모른다 — 답일 때만 누르게 */}
+            {focused.due && focused.due > today && !answeredDue(focused) && (
+              <label className="tap t-body flex min-h-10 cursor-pointer items-center gap-2 break-keep text-slate-800">
+                <input type="checkbox" checked={got} onChange={(e) => setGot(e.target.checked)} className="size-5 shrink-0" data-testid="handed-news-got" />
+                {md(focused.due)}까지 받기로 한 답이 왔어요
+              </label>
+            )}
             <div className="flex flex-col gap-1">
               <span className="t-sub font-semibold text-slate-700">다음 답은 언제까지?(선택)</span>
               <DayInput value={newDue} min={today} clearable onDay={setNewDue} className={field} aria-label="다음 답은 언제까지" data-testid="handed-news-due" />

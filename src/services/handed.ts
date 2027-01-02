@@ -21,7 +21,8 @@ import { documentStatus } from './clientOpsAlerts'
 import { withActivity } from './clientOpsActivity'
 import { customerWho } from './customerWho'
 import { cutHanded, HANDED_NEWS_MAX } from './handedShape'
-import { caseParts, companyCore, personCore } from './marketing/clientCase'
+import { blindText, dropCompany } from './blindWords'
+import { caseParts } from './marketing/clientCase'
 import { nudgeRest } from './nudgeRest'
 import { CLOSED_DOC, openDoc } from './openDoc'
 import { publicName, sayName } from './sayName'
@@ -208,14 +209,15 @@ export function withHanded(record: ClientOpsRecord, input: HandedInput, today: s
 }
 
 /** 들은 소식 — 같은 날 같은 글은 한 줄 */
-export function withHandedNews(record: ClientOpsRecord, id: string, text: string, today: string, at: string, due?: string): ClientOpsRecord {
-  const say = scrubSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 300)
+export function withHandedNews(record: ClientOpsRecord, id: string, text: string, today: string, at: string, due?: string, /** 받기로 한 답이 이 소식이다 */ got = false): ClientOpsRecord {
+  const say = scrubSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 300) || (got ? '답을 받았어요' : '')
   return edit(record, id, (h) => {
     const same = (h.news ?? []).some((n) => n.on === today && n.text === say)
+    const done = got && h.due ? h.due : ''
     const moved = due !== undefined && due !== (h.due ?? '') && (due === '' || DAY.test(due))
     if ((!say || same) && !moved) return h
     const next: HandedWork = { ...h, updatedAt: at }
-    if (say && !same) next.news = [{ id: at, on: today, text: say, ...(moved && due ? { due } : {}) }, ...(h.news ?? [])].slice(0, HANDED_NEWS_MAX)
+    if (say && !same) next.news = [{ id: at, on: today, text: say, ...(moved && due ? { due } : {}), ...(done ? { got: done } : {}) }, ...(h.news ?? [])].slice(0, HANDED_NEWS_MAX)
     if (moved) {
       if (due) next.due = due
       else delete next.due
@@ -253,8 +255,8 @@ export const handedFor = (record: Pick<ClientOpsRecord, 'handed'>, key: ServiceK
 export const givenOn = (h: HandedWork): string => (h.okOn && h.okOn > h.on ? h.okOn : h.on)
 /** 마지막으로 이야기가 오간 날 — 넘긴 날 · 여쭌 날 · 들은 날 */
 export const lastTouchOf = (h: HandedWork): string => [givenOn(h), h.asked?.at(-1) ?? '', h.news?.[0]?.on ?? ''].filter(Boolean).sort().at(-1) ?? h.on
-/** 받기로 한 답이 왔나 — 그날(또는 이틀 전부터) 뒤에 들은 소식. 그 날짜를 잡은 소식은 답이 아니다 */
-export const answeredDue = (h: HandedWork): boolean => !!h.due && (h.news ?? []).some((n) => n.due !== h.due && gap(n.on, h.due as string) <= 2)
+/** 받기로 한 답이 왔나 — 그날이나 그 뒤에 들은 소식, 또는 사람이 '받기로 한 답이에요' 라고 적은 것. 그 전에 들은 이야기('내일 주신대요')는 답이 아니다 */
+export const answeredDue = (h: HandedWork): boolean => !!h.due && (h.news ?? []).some((n) => n.got === h.due || (n.due !== h.due && n.on >= (h.due as string)))
 
 /** 지금 여쭤볼 때인가 — 받기로 한 날이 지났거나(그 뒤 소식 없음) · 오래 소식이 없다 */
 export function quietDays(h: HandedWork, today: string): { late: boolean; days: number } | null {
@@ -325,40 +327,20 @@ export function blindLine(record: ClientOpsRecord, today: string): string {
 /** 받아 둔 서류 이름 가운데 밖으로 적어도 되는 것 — 신분증 · 인증서 · 신용자료는 저절로 켜지도 고르게 하지도 않는다 */
 const docName = (label: string): string => label.replace(/\s*\(\d+\)$/, '').trim()
 
-/** 이 회사를 알아볼 글자 — 회사 이름 · 대표 · 담당자 이름 */
-const ownNames = (r: ClientOpsRecord): { company: string; people: string[] } => ({
-  company: companyCore(r.companyName),
-  people: [...new Set([personCore(r.representativeName), personCore(r.contactName)])].filter(Boolean),
-})
-const quote = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const CORP_MARK = '(?:\\(주\\)|㈜|주식회사|유한회사|\\(유\\)|농업회사법인)'
-
 /**
- * 밖으로 나가는 글 한 칸 — 비밀번호 · 주민등록번호는 늘 빼고, 이름을 가린 글이면 회사 · 대표 · 담당자 이름과 번호 · 메일도 뺀다.
+ * 밖으로 나가는 글 한 칸 — 비밀번호 · 주민등록번호는 늘 빼고, 이름을 가린 글이면 회사를 알아볼 것도 뺀다(`blindWords`).
  * 사람이 적은 칸('한솔테크 특허 출원' · '김한솔 010-…')이 가렸다고 말한 글에 그대로 실리지 않게.
  */
 export function outward(record: ClientOpsRecord, text: string, blind: boolean): string {
-  let t = withoutMarks(scrubSecrets(text.replace(/\s+/g, ' ')))
-  const { company, people } = ownNames(record)
-  if (company.length >= 2) {
-    const body = [...company].map(quote).join('\\s*')
-    t = t.replace(new RegExp(`(?:${CORP_MARK}\\s*)?${company.length === 2 ? '(?<![가-힣A-Za-z])' : ''}${body}${company.length === 2 ? '(?![가-힣A-Za-z])' : ''}(?:\\s*${CORP_MARK})?(?:의(?=\\s))?`, 'gi'), ' ')
-  }
-  if (blind) {
-    for (const p of people) t = t.replace(new RegExp(`(?<![가-힣])${quote(p)}${p.length === 2 ? '(?=\\s*(?:대표|사장|이사|실장|부장|과장|팀장|님|씨|$))' : ''}`, 'g'), ' ')
-    t = t
-      .replace(/[^\s@]+@[^\s@]+\.[A-Za-z]{2,}/g, ' ')
-      .replace(/(?<!\d)\d{3}-\d{2}-\d{5}(?!\d)|(?<!\d)\d{6}-\d{7}(?!\d)|(?<!\d)\d{10}(?!\d)/g, ' ')
-      .replace(new RegExp(PHONE.source, 'g'), ' ')
-  }
-  return t
+  const t = withoutMarks(scrubSecrets(text.replace(/\s+/g, ' ')))
+  return (blind ? blindText(t, record) : dropCompany(t, record.companyName))
     .replace(/\s{2,}/g, ' ')
     .replace(/\(\s*\)/g, '')
     .replace(/^[\s,·:—-]+|[\s,·:—-]+$/g, '')
     .trim()
 }
 /** 일 이름 — 내 메모('(영업자 20%)')는 떼고 · 회사 이름이 또 나오지 않게 */
-const workName = (record: ClientOpsRecord, what: string, blind: boolean): string => outward(record, sayName(what), blind)
+const workName = (record: ClientOpsRecord, what: string, blind: boolean): string => outward(record, blind ? sayName(what).replace(/(?<![\d.])\d[\d,.]*\s*(?:천|백)?\s*(?:만|억)\s*원?|(?<![\d.])\d[\d,]{2,}\s*원|\d+\s*(?:%|퍼센트|프로)(?![가-힣])/g, ' ') : sayName(what), blind)
 /** 가린 글에서 뺀 것이 있나 — 창이 알린다 */
 export const hidden = (record: ClientOpsRecord, texts: readonly string[]): boolean => texts.some((t) => outward(record, t, true).replace(/\s/g, '') !== outward(record, t, false).replace(/\s/g, '') || outward(record, t, false).replace(/\s/g, '') !== t.replace(/\s/g, ''))
 

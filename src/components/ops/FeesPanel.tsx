@@ -564,7 +564,7 @@ export function FeesPanel({
   const [monthlyOpen, setMonthlyOpen] = useState(false)
   const monthlyButton = (
     <button type="button" onClick={() => setMonthlyOpen(true)} data-testid="monthly-open" data-guide="fn-monthly" className="tap t-sub inline-flex min-h-10 items-center gap-1.5 self-start font-medium text-slate-600 hover:text-brand-700">
-      <Repeat aria-hidden="true" className="size-4" /> 매달 받는 돈
+      <Repeat aria-hidden="true" className="size-4" /> 매달 · 해마다 받는 돈
     </button>
   )
   const [planOpen, setPlanOpen] = useState(false)

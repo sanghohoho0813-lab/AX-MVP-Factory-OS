@@ -18,6 +18,7 @@ import { STAGE_WORDS } from './clientEdit'
 import { namedSpan } from './moneyCompare'
 import { keepTopic } from './keepWords'
 import type { KeepKind } from '../keepRights'
+import type { Area } from '../regions'
 import type { LookKey } from '../salesLook'
 import { SERVICES } from '../../content/clientOpsCatalog'
 
@@ -64,7 +65,12 @@ export interface ListAsk {
   keepRest?: boolean
   /** key = near — 가는 김에 들를 곳(D-1121): 말한 지역 · 말한 날 · 이름을 말한 업체 */
   nearPlace?: string
+  nearArea?: Area
+  /** 말한 구가 있는 시들('중구') */
+  nearCities?: string[]
   nearDay?: string
+  /** 시 · 군 · 구 이름이 아닌 곳('오창') — 고객 주소에서 찾는다 */
+  nearUnread?: string
   nearClient?: string
   /** key = look — 영업 돌아보기의 기간(D-1118 · 짚은 기간이면 range) */
   look?: LookKey

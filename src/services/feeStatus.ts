@@ -14,6 +14,7 @@
  * 예전 기록(조건 칸이 없음)은 날짜로만 판정한다 — D-139 까지와 결과가 같다(미수금이 새로 생기지 않는다).
  * 정책자금 조건은 **실제 입금(실행)액** 으로만 자동 판정한다. 선정 · 확정만으로는 충족으로 보지 않는다.
  */
+import { termOf } from './feeEvery'
 import { feeRoot } from './feeParts'
 import { refundedOf } from './feeRefund'
 import { liveCash } from './leftClient'
@@ -161,7 +162,7 @@ export function laterOfSameMonthly(fee: Pick<FeeItem, 'id' | 'monthly' | 'dueDat
 export function lateTogether(fee: Pick<FeeItem, 'id' | 'monthly' | 'label' | 'amount' | 'dueDate'>, fees: readonly FeeItem[], today: string): { label: string; amount: number | null; newest: string; /** 묶은 줄 수 */ count: number } {
   const late = fee.monthly ? fees.filter((f) => f.monthly === fee.monthly && !f.receivedAt && f.dueDate !== '' && f.dueDate <= today && !quietMonth(f, today)).sort((a, b) => a.dueDate.localeCompare(b.dueDate)) : []
   if (late.length < 2) return { label: fee.label, amount: fee.amount, newest: fee.dueDate, count: 1 }
-  const month = (l: string) => /\d{1,2}월\s*분$/.exec(l)?.[0] ?? l
+  const month = termOf
   const label = late.length <= 3 ? [late[0].label, ...late.slice(1).map((f) => month(f.label))].join(' · ') : `${late[0].label} ~ ${month(late[late.length - 1].label)} ${late.length}번`
   return { label, amount: late.reduce((s, f) => s + (f.amount ?? 0), 0) || null, newest: late[late.length - 1].dueDate, count: late.length }
 }

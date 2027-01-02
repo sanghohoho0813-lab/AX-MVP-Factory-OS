@@ -17,7 +17,6 @@ import { relativeDay } from '../../services/clientOpsNextAction'
 import { openRequests, requestProgress } from '../../services/docRequests'
 import { calEventOf, calStale, goKindOf, goWhen, googleCalUrl, icsName, icsOf, kakaoMapUrl, lastPlace, looksAddress, naverMapUrl, placeOf } from '../../services/goOut'
 import { PLACE_MAX } from '../../services/apptGo'
-import { areaOf } from '../../services/nearby'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 const linkButton = 'tap t-sub inline-flex min-h-11 items-center justify-center rounded-(--radius-control) border border-slate-300 bg-white px-4 font-semibold text-slate-800 hover:border-brand-400 hover:text-brand-700'
@@ -181,9 +180,9 @@ export function GoOutSheet({
           </p>
         )}
 
-        {/* D-1121 같은 시 · 군 · 구의 고객 가운데 들를 까닭이 있는 곳 — 만나는 곳이 주소가 아니면 회사 주소로 */}
+        {/* D-1121 같은 시 · 군 · 구의 고객 가운데 들를 까닭이 있는 곳 — 만나는 곳을 적었는데 주소로 못 읽으면 어디인지 모르므로 내밀지 않는다 */}
         {kind === 'visit' && !editing && (
-          <NearStops workspaceId={workspaceId} place={areaOf(place.text) ? place.text : record.businessAddress} clientId={record.id} day={record.nextActionDueDate} today={today} readOnly={readOnly} onSaved={onOther} />
+          <NearStops workspaceId={workspaceId} place={place.text} clientId={record.id} day={record.nextActionDueDate} today={today} readOnly={readOnly} onSaved={onOther} />
         )}
 
         {event && (

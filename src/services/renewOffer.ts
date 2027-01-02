@@ -15,6 +15,7 @@ import { buildClientReport } from './clientReport'
 import { addDay, contractEnd, endAfterYears, renewalDefaultEnd, renewalYears, termStart, withRenewal } from './contractRenewal'
 import { customerWho } from './customerWho'
 import { formatWon } from './customerFacts'
+import { EVERY, EVERY_WORD, everyOf } from './feeEvery'
 import { monthlySeries, renewalMonthly, withCash, withMonthlyAmount, withMonthlyMore } from './monthlyFee'
 import type { OutboundNotice } from './outbound'
 import { publicName, sayName, sayTerms } from './sayName'
@@ -212,7 +213,7 @@ export function buildRenewDoc(record: ClientOpsRecord, o: RenewOffer, today: str
     done: o.done.slice(0, RENEW_LINES_MAX),
     next: o.next.slice(0, RENEW_LINES_MAX),
     prices: [
-      ...o.monthly.map((m): [string, string] => [m.name, m.amount > 0 ? `매달 ${priceText(m.amount)}` : '금액 협의']),
+      ...o.monthly.map((m): [string, string] => [m.name, m.amount > 0 ? `${EVERY_WORD[everyOf(m.id)]} ${priceText(m.amount)}` : '금액 협의']),
       ...o.once.filter((x) => x.name.trim()).map((x): [string, string] => [x.name.trim(), priceText(x.amount)]),
     ],
     terms: o.terms.trim(),
@@ -238,9 +239,9 @@ export function renewText(d: RenewDoc): string {
 
 /** '1년 · 매달 40만원 + 500만원' — 화면의 짧은 줄 */
 export function renewShort(o: RenewOffer): string {
-  const month = o.monthly.reduce((n, m) => n + m.amount, 0)
+  const each = EVERY.map((e) => [e, o.monthly.reduce((n, m) => n + (everyOf(m.id) === e ? m.amount : 0), 0)] as const).filter(([, n]) => n > 0)
   const once = o.once.reduce((n, x) => n + (x.amount ?? 0), 0)
-  return [termWord(o.from, o.end) || `${o.end}까지`, [month > 0 ? `매달 ${priceText(month)}` : '', once > 0 ? priceText(once) : ''].filter(Boolean).join(' + ') || '금액 협의'].join(' · ')
+  return [termWord(o.from, o.end) || `${o.end}까지`, [...each.map(([e, n]) => `${EVERY_WORD[e]} ${priceText(n)}`), once > 0 ? priceText(once) : ''].filter(Boolean).join(' + ') || '금액 협의'].join(' · ')
 }
 
 /* ------------------------------------------------------------------ */

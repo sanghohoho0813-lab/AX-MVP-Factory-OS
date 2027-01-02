@@ -17,7 +17,7 @@
 
 import { bareFeeLabel, familyAmount, feeFamily } from './feeParts'
 import { withoutPayer } from './payerNote'
-import type { ClientOpsRecord, ContractKind, ContractStart, FeeItem, InsurancePolicy, SalesPath, SalesProposal, ServiceKey } from '../types/clientOps'
+import type { ClientOpsRecord, ContractKind, ContractStart, FeeItem, InsurancePolicy, SalesOfferLine, SalesPath, SalesProposal, ServiceKey } from '../types/clientOps'
 import { contractStageOf, isCustomServiceKey } from '../types/clientOps'
 import { SERVICES, builtinServicesHidden } from '../content/clientOpsCatalog'
 import { localDateOf } from '../lib/appClock'
@@ -32,7 +32,8 @@ import { contractWorks, halfLines, isHalfTerm, workNameKey, type ContractWork } 
 import { PITCH_START_NEXT } from './pitchState'
 import { withOrders, type WorkOrder } from './workSteps'
 import { withYearPromise } from './offerYear'
-import { DEFAULT_MONTHS, MAX_MONTHS, countUntil, monthlyName, monthlySeries, newMonthlyId, nextFirst, withMonthly, type MonthlyDraft } from './monthlyFee'
+import { EVERY_WORD, everyMark, everyOf, everyOfLine } from './feeEvery'
+import { countUntil, defaultCount, maxCount, monthlyName, monthlySeries, newMonthlyId, nextFirst, withMonthly, type MonthlyDraft } from './monthlyFee'
 
 export interface ContractCloseLine {
   label: string
@@ -57,7 +58,14 @@ export interface ContractOption {
   /** 만원 */
   fee: number | null
   monthly?: true
+  every?: 3 | 6 | 12
   on: boolean
+}
+
+/** 때마다 받는 줄 — 간격은 묶음 열쇠에 적힌다 */
+const everyLine = (l: Pick<SalesOfferLine, 'monthly' | 'every'>, day: number | null): Pick<ContractCloseLine, 'monthly'> => {
+  const every = everyOfLine(l)
+  return every ? { monthly: { id: newMonthlyId(every), day } } : {}
 }
 
 /** '성공보수' 줄인가 — 이 줄에만 '자금이 들어온 뒤 받아요' 를 고를 수 있다 */
@@ -120,7 +128,8 @@ export const fundedFrom = (d: Pick<ContractCloseDraft, 'signedAt' | 'more'>, sig
 export interface ContractCloseProduct {
   name: string
   fee: number
-  monthly?: boolean
+  monthly?: true
+  every?: 3 | 6 | 12
 }
 
 const baseLabel = (v: string) => bareFeeLabel(v).replace(/\s*\(\d+\)$/, '').trim()
@@ -218,12 +227,12 @@ export function contractCloseDraft(
   // 계약을 끝낸 뒤 새로 만든 제안서면 같은 이름이라도 새 계약이다(고객이 받은 종이의 항목 · 합계와 같게). 그런 적이 없으면 이미 받을 돈에 있는 이름은 뺀다
   const again = offered.length > 0 && hasNewOffer(record)
   const taken = (name: string) => !again && already.has(name)
-  const picked = opts.products ?? offered.map((l) => ({ name: l.name, fee: l.fee ?? 0, ...(l.monthly ? { monthly: true } : {}) }))
+  const picked = opts.products ?? offered.map((l) => ({ name: l.name, fee: l.fee ?? 0, ...everyMark(everyOfLine(l)) }))
   const products = picked.filter((p) => !taken(p.name))
   const skipped = picked.filter((p) => taken(p.name)).map((p) => p.name)
   const lines: ContractCloseLine[] =
     picked.length > 0 && (opts.products || products.length > 0)
-      ? products.map((p) => ({ label: p.name, amount: p.fee > 0 ? p.fee * 10_000 : null, ...(p.monthly ? { monthly: { id: newMonthlyId(), day: null } } : {}) }))
+      ? products.map((p) => ({ label: p.name, amount: p.fee > 0 ? p.fee * 10_000 : null, ...everyLine(p, null) }))
       : s?.expectedFee && offered.length === 0
         ? [{ label: '계약금', amount: s.expectedFee }]
         : [{ label: '계약금', amount: null }]
@@ -243,13 +252,13 @@ export function contractCloseDraft(
   const signedBefore = offered.length && !pre && record.contract.signedAt && record.contract.signedAt < opts.today ? record.contract.signedAt : ''
   // 계약을 되돌린 업체 — 그때 넣은 받을 돈은 남아 있다(이름 · 금액이 같은 것만 저절로 건너뛴다)
   const leftMonthly = pre ? monthlySeries(record, opts.today).filter((s) => s.next) : []
-  const left = pre ? [...record.fees.filter((f) => withoutPayer(f.note) === '계약 완료에서'), ...leftMonthly.map((s) => ({ label: `${s.name} 매달`, amount: s.amount }))] : []
+  const left = pre ? [...record.fees.filter((f) => withoutPayer(f.note) === '계약 완료에서'), ...leftMonthly.map((s) => ({ label: `${s.name} ${EVERY_WORD[s.every]}`, amount: s.amount }))] : []
   // D-1013 다시 시작할 일에 지난번 잔금이 걸려 있으면 — 다시 시작하는 순간 '받을 때가 됐나요?' 가 새 일이 끝날 때까지 안 뜬다
   const waiting = (works ?? []).filter((w) => w.state === 'done' && w.key).flatMap((w) => record.fees.filter((f) => f.serviceKey === w.key && f.conditionKind === 'project_done' && !f.conditionMetAt && !f.receivedAt))
   const feeWords = (list: readonly Pick<FeeItem, 'label' | 'amount'>[]) => list.map((f) => `${f.label}${f.amount ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`).join(' · ')
   // D-1113 매달 받는 일로 제안한 것만 '챙겨 드립니다' 라고 적혀 나갔다
   const days = written.some((l) => l.monthly) ? (s?.proposal?.year ?? []).filter((y) => y.on >= opts.today.slice(0, y.on.length) && /^\d/.test(y.on)).length : 0
-  const options: ContractOption[] = written.filter((l) => l.opt && !taken(l.name)).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee, ...(l.monthly ? { monthly: true as const } : {}), on: false }))
+  const options: ContractOption[] = written.filter((l) => l.opt && !taken(l.name)).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee, ...everyMark(everyOfLine(l)), on: false }))
   const notes = offered.length
     ? [
         signedBefore ? `추가 계약이에요 — 계약일은 처음 계약한 날(${signedBefore}) 그대로 두었고, 받을 돈은 있던 것에 더해져요.` : '',
@@ -288,7 +297,7 @@ const worksWithout = (works: NonNullable<ContractCloseDraft['works']>, off: read
   works.flatMap((w) => {
     if (!w.opt || !off.includes(w.opt)) return [w]
     const heir = options.find((o) => o.on && !off.includes(o.name) && workNameKey(o.name) === workNameKey(w.name))
-    return heir ? [{ ...w, opt: heir.name }] : []
+    return heir ? [{ ...w, scope: (heir.scope ?? '').trim(), opt: heir.name }] : []
   })
 
 /**
@@ -313,7 +322,7 @@ export function withOption(record: Pick<ClientOpsRecord, 'services'>, d: Contrac
       ...(d.works ? { works: worksWithout(d.works, [name], options) } : {}),
     }
   }
-  const line: ContractCloseLine = { label: o.name, amount: o.fee ? o.fee * 10_000 : null, opt: name, ...(o.monthly ? { monthly: { id: newMonthlyId(), day: d.lines.find((l) => l.monthly?.day)?.monthly?.day ?? null } } : {}) }
+  const line: ContractCloseLine = { label: o.name, amount: o.fee ? o.fee * 10_000 : null, opt: name, ...everyLine(o, d.lines.find((l) => l.monthly?.day)?.monthly?.day ?? null) }
   // 아직 아무것도 안 적은 빈 '계약금' 줄은 남기지 않는다
   const blank = (l: ContractCloseLine) => !l.opt && !l.monthly && !l.onDone && l.amount === null && ['', '계약금'].includes(l.label.trim())
   const had = d.lines.every(blank) ? [] : d.lines
@@ -334,20 +343,21 @@ export function dropLostOptions(d: ContractCloseDraft): ContractCloseDraft {
 export const optionNoKey = (at: string, name: string): string => `option:${at}:${name}`
 /** 계약하고 반년이 지나면 더 여쭙지 않는다 — 거절하신 일을 만날 때마다 다시 꺼내지 않게 */
 const OPTION_ASK_DAYS = 183
+type LeftOption = Pick<SalesOfferLine, 'name' | 'fee' | 'monthly' | 'every'> & { at: string }
 /** D-1119 계약하고 한 달이 지난 제안서에 '원하시면' 으로 남아 있는 일 — 그 뒤 맡은 일 · 지금 제안 중인 일은 뺀다(만나기 전 한 장이 여쭌다) */
-export function leftOptions(record: ClientOpsRecord, today: string): { name: string; fee: number | null; monthly?: true; at: string }[] {
+export function leftOptions(record: ClientOpsRecord, today: string): LeftOption[] {
   const s = record.sales
   if (contractStageOf(record.status) !== 'signed') return []
   const taken = new Set([...contractedNamesOf(record)].map(workNameKey))
   for (const v of SERVICES) if (!['not_started', 'not_applicable', undefined].includes(record.services[v.key]?.status)) taken.add(workNameKey(v.label))
   if (s?.proposal && s.proposal.status !== '계약 완료') for (const l of s.proposal.lines ?? []) taken.add(workNameKey(l.name))
-  const out: { name: string; fee: number | null; monthly?: true; at: string }[] = []
+  const out: LeftOption[] = []
   for (const p of [s?.proposal, ...(s?.pastProposals ?? [])]) {
     if (!p || p.status !== '계약 완료' || !p.at || addDaysLocal(p.at, 30) > today || addDaysLocal(p.at, OPTION_ASK_DAYS) < today) continue
     for (const l of p.lines ?? []) {
       if (!l.opt || taken.has(workNameKey(l.name)) || record.decided?.[optionNoKey(p.at, l.name)]) continue
       taken.add(workNameKey(l.name))
-      out.push({ name: l.name, fee: l.fee, ...(l.monthly ? { monthly: true as const } : {}), at: p.at })
+      out.push({ name: l.name, fee: l.fee, ...everyMark(everyOfLine(l)), at: p.at })
     }
   }
   return out
@@ -392,7 +402,8 @@ export function monthlyPlanOf(d: Pick<ContractCloseDraft, 'termYears' | 'dueFrom
   const first = nextFirst(from > today ? from : today, l.monthly.day)
   const end = closeEndsAt(d, d.endsAt)
   // 끝나는 날을 아는데 그 전에 받는 날이 없으면 0 — 계약 뒤의 달을 지어내지 않는다(모를 때만 1년 치)
-  const count = Math.min(end && end >= today ? countUntil(first, l.monthly.day, end) : DEFAULT_MONTHS, MAX_MONTHS)
+  const every = everyOf(l.monthly.id)
+  const count = Math.min(end && end >= today ? countUntil(first, l.monthly.day, end, false, every) : defaultCount(every), maxCount(every))
   return { id: l.monthly.id, name: l.label, amount: l.amount, day: l.monthly.day, first, count }
 }
 

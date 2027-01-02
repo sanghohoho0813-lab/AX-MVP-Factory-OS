@@ -33,10 +33,10 @@ export function normalizeHanded(value: unknown): { handed?: HandedWork[] } {
     const asked = Array.isArray(v.asked) ? [...new Set(v.asked.filter(day))].sort().slice(-HANDED_NEWS_MAX) : []
     const news = (Array.isArray(v.news) ? v.news : [])
       .map((n, i) => {
-        const x = (n && typeof n === 'object' ? n : {}) as { id?: unknown; on?: unknown; text?: unknown; due?: unknown }
-        return { id: typeof x.id === 'string' && x.id ? x.id.slice(0, 80) : `n${i}`, on: x.on, text: line(x.text, 300), ...(day(x.due) ? { due: x.due } : {}) }
+        const x = (n && typeof n === 'object' ? n : {}) as { id?: unknown; on?: unknown; text?: unknown; due?: unknown; got?: unknown }
+        return { id: typeof x.id === 'string' && x.id ? x.id.slice(0, 80) : `n${i}`, on: x.on, text: line(x.text, 300), ...(day(x.due) ? { due: x.due } : {}), ...(day(x.got) ? { got: x.got } : {}) }
       })
-      .filter((n): n is { id: string; on: string; text: string; due?: string } => day(n.on) && !!n.text)
+      .filter((n): n is { id: string; on: string; text: string; due?: string; got?: string } => day(n.on) && !!n.text)
       .sort((a, b) => b.on.localeCompare(a.on))
       .slice(0, HANDED_NEWS_MAX)
     const phone = line(v.phone, 30)

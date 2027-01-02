@@ -57,7 +57,7 @@ const input = { heard: ['청년 채용 계획', ' 청년 채용  계획 '], term
   const req = newDocRequest(heardRec, { id: 'r1', title: '상담 자료', text: '1. 사업자등록증\n2. 재무제표', today: TODAY, nowIso: AT, dueOn: '2027-01-08' })
   const d = buildOfferDoc(req ? withDocRequest(heardRec, req) : heardRec, input, TODAY, me)
   check('D7 요청해 둔 서류는 보내 주실 자료로 · 주시기로 한 날도', d.asks.length === 2 && d.asks.every((a) => a.by === '1/8'), d.asks)
-  check('D3 합계 · 금액 협의 따로', d.total === 150 && d.open === 1 && offerTotalText(d) === '150만원 · 금액 협의 1건 별도' && offerTotalText({ total: 0, open: 2 }) === '금액 협의')
+  check('D3 합계 · 금액 협의 따로', d.total === 150 && d.open === 1 && offerTotalText(d) === '150만원 · 금액 협의 1건 별도' && offerTotalText({ total: 0, open: 2, each: [] }) === '금액 협의')
   const k = offerKakao(d)
   check('D4 카톡 글 — 항목 · 금액 · 조건 · 보낸 사람 · 약속하지 않는 한 줄', k.startsWith('[한솔테크(주)] 제안서') && k.includes('1. 고용지원금 — 대상 확인 · 신청 대행 (150만원)') && k.includes('2. 가지급금 (금액 협의)') && k.includes('비용 조건: 부가세 별도') && k.includes('미리 약속드리지 않습니다') && k.endsWith('한빛컨설팅 박지원\n010-1234-5678'), k)
   check('D5 고객에게 가는 글에 우리 말 0(모듈 · 판정 · 예상 · 가능성)', !/모듈|판정|예상|가능성|수수료|메모/.test(k), k)
@@ -145,7 +145,7 @@ const saved = withOfferSheet(heardRec, input, AT)
   check("O2 저장했다 다시 읽어도 '원하시면' 그대로", back.lines!.filter((l) => l.opt).map((l) => l.name).join() === '벤처인증,월 자문', back.lines)
   const d = buildOfferDoc(r, opt, TODAY, me)
   const k = offerKakao(d)
-  check('O3 종이 · 카톡 글 — 따로 적고 합계에 안 들어 있다고 알린다', d.lines.length === 1 && d.extra.length === 2 && d.total === 150 && d.monthly === 0 && /원하시면 더 해 드릴 일 \(위 비용에는 들어 있지 않습니다\)\n- 벤처인증 — 신청서 점검 \(200만원\)\n- 월 자문 \(매달 30만원\)/.test(k), k)
+  check('O3 종이 · 카톡 글 — 따로 적고 합계에 안 들어 있다고 알린다', d.lines.length === 1 && d.extra.length === 2 && d.total === 150 && d.each.length === 0 && /원하시면 더 해 드릴 일 \(위 비용에는 들어 있지 않습니다\)\n- 벤처인증 — 신청서 점검 \(200만원\)\n- 월 자문 \(매달 30만원\)/.test(k), k)
   check('O4 한 줄 — 합계는 꼭 할 일만', savedOfferLine(r) === '고용지원금 · 150만원 · 원하시면 2가지 더 · 12/28 만듦', savedOfferLine(r))
   check("O5 모두 '원하시면' 이면 그냥 해 드릴 일로", cleanOffer({ ...opt, lines: opt.lines.map((l) => ({ ...l, opt: true as const })) }).lines.every((l) => !l.opt))
   // 계약 완료 창
@@ -170,6 +170,17 @@ const saved = withOfferSheet(heardRec, input, AT)
   check('O14 나눈 뒤 줄을 고쳤어도 — 끄면 그 일의 몫만 빠진다', won(withOption(half, edited, '벤처인증')) === 1_500_000, withOption(half, edited, '벤처인증').lines)
   const late = withOption(half, { ...h0, whole: undefined }, '벤처인증')
   check('O15 줄을 고친 뒤 켜도 절반씩 두 줄 · 끄면 빠진다', won(late) === 3_500_000 && won(withOption(half, late, '벤처인증')) === 1_500_000, late.lines)
+  // 같은 이름의 '원하시면' 이 둘 — 하나를 끄면 남은 것의 하는 일로(끈 일의 하는 일이 업무에 남지 않게)
+  {
+    const two = withOfferSheet(base, { heard: [], terms: '', lines: [{ name: '고용지원금', scope: '', fee: 100 }, { name: '벤처 인증', scope: '신청서 점검까지', fee: 200, opt: true as const }, { name: '벤처인증', scope: '현장 실사 동행까지', fee: 300, opt: true as const }] }, AT)
+    const t0 = contractCloseDraft(two, { today: TODAY })
+    const names = t0.options?.map((o) => o.name) ?? []
+    if (names.length === 2) {
+      const both = withOption(two, withOption(two, t0, names[0]), names[1])
+      const left = withOption(two, both, names[0])
+      check('O19 하나를 끄면 업무의 하는 일도 남은 것으로', left.works?.find((w) => w.opt)?.scope === '현장 실사 동행까지', left.works)
+    }
+  }
   // 독립 검토가 찾은 것 — 이름이 비슷해도 · 켠 뒤 줄을 어떻게 고쳤어도 끄면 그 일의 돈만 빠진다
   for (const [main, more] of [['벤처인증', '벤처인증 패키지'], ['SNS 운영', 'sns운영']] as const) {
     const near = withOfferSheet(base, { heard: [], terms: '', lines: [{ name: main, scope: '', fee: 300 }, { name: more, scope: '', fee: 100, opt: true as const }] }, AT)

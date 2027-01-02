@@ -10,7 +10,8 @@ import { withActivity } from '../clientOpsActivity'
 import { withFee, withService } from '../clientOpsService'
 import { SERVICE_STATUS_LABEL } from '../../content/clientOpsCatalog'
 import { doneClaimText, newDoneClaims } from '../feeStatus'
-import { DEFAULT_MONTHS, addYm, askableFees, countUntil, dayWord, monthlyDues, monthlySeries, nextFirst, undoMonthly, withMonthly, ymOfDay } from '../monthlyFee'
+import { EVERY_WORD } from '../feeEvery'
+import { addYm, askableFees, countUntil, dayWord, defaultCount, monthlyDues, monthlySeries, nextFirst, undoMonthly, withMonthly, ymOfDay } from '../monthlyFee'
 import { contractEnd } from '../contractRenewal'
 import { todayLocalDate } from '../../lib/appClock'
 import { FEE_WORDS, monthSaid } from './feeCommand'
@@ -37,12 +38,12 @@ export const APPLY_ACTION = 'apply:go'
 export function askBeforeWrite(out: Extract<ActOutcome, { type: 'write' }>, name: string): CommandResult {
   const stage = out.result.kind === 'stage'
   const svc = out.undoLabel.endsWith('업무 상태 바꾸기')
-  const add = out.undoLabel.endsWith('매달 받는 돈 넣기')
+  const add = /(매달|(?:석 달|반년|해)마다) 받는 돈 넣기$/.exec(out.undoLabel)?.[1] ?? ''
   return {
     ...out.result,
     // '지금' 줄은 아직 그 값이 아니다 — '바꾼 뒤' 로
     rows: out.result.rows.map((r) => (r.label === '지금' ? { ...r, label: '바꾼 뒤' } : r)),
-    title: stage ? `${name} — 영업 단계를 이렇게 옮길까요?` : svc ? `${name} — 업무 상태를 이렇게 바꿀까요?` : add ? `${name} — 매달 받는 돈으로 넣을까요?` : `${name} — 이렇게 바꿀까요?`,
+    title: stage ? `${name} — 영업 단계를 이렇게 옮길까요?` : svc ? `${name} — 업무 상태를 이렇게 바꿀까요?` : add ? `${name} — ${add} 받는 돈으로 넣을까요?` : `${name} — 이렇게 바꿀까요?`,
     notes: ['맞으면 아래 단추를 누르세요 — 누르기 전에는 바뀌지 않아요'],
     actions: [{ id: APPLY_ACTION, label: stage ? '이렇게 옮기기' : add ? '넣기' : '이렇게 바꾸기', primary: true }],
   }
@@ -203,12 +204,16 @@ function monthlyOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOut
   const today = todayLocalDate()
   const day = (d: string) => `${d.slice(0, 4) === today.slice(0, 4) ? '' : `${d.slice(0, 4)}년 `}${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`
   if (!m) return { type: 'info', result: { ...base, ok: false, title: `${name} — 다시 말해 주세요`, rows: [], links: [link] } }
+  const every = m.every ?? 1
+  const word = EVERY_WORD[every]
+  /** '매달 25일 30만원' · '석 달마다 90만원(25일)' */
+  const plan = (d: number, amount: number, e = every): string => (e === 1 ? `매달 ${dayWord(d)} ${won(amount)}` : `${EVERY_WORD[e]} ${won(amount)} · 받는 달 ${dayWord(d)}`)
   if (m.day === null) {
-    return { type: 'info', result: { ...base, ok: false, title: `${name} ${m.name} — 매달 며칠에 받나요?`, rows: [{ label: '한 달', value: won(m.amount) }], notes: [`예: "${name} ${m.name} 매달 25일 ${won(m.amount)} 받기로 했어"`], links: [link] } }
+    return { type: 'info', result: { ...base, ok: false, title: `${name} ${m.name} — ${every === 1 ? '매달 며칠에' : '몇 월 며칠에'} 받나요?`, rows: [{ label: every === 1 ? '한 달' : word, value: won(m.amount) }], notes: [`예: "${name} ${m.name} ${every === 1 ? '매달 25일' : every === 12 ? '매년 3월 31일에' : `3월 25일부터 ${word}`} ${won(m.amount)} 받기로 했어"`], links: [link] } }
   }
   const same = monthlySeries(record, today).find((s) => s.name === m.name && s.next)
   if (same) {
-    return { type: 'info', result: { ...base, ok: true, title: `${name} — ${same.name}는 이미 매달 받고 있어요`, rows: [{ label: '지금', value: `매달 ${dayWord(same.day)} ${won(same.amount)}`, strong: true }], notes: ['금액 · 끝나는 달은 돈 탭의 그 칸 [고치기] 에서 바꿔요'], links: [link] } }
+    return { type: 'info', result: { ...base, ok: true, title: `${name} — ${same.name}는 이미 ${EVERY_WORD[same.every]} 받고 있어요`, rows: [{ label: '지금', value: plan(same.day, same.amount, same.every), strong: true }], notes: ['금액 · 끝나는 달은 돈 탭의 그 칸 [고치기] 에서 바꿔요'], links: [link] } }
   }
   // '3월부터' 는 앞으로 올 3월 · '다음 달부터' 는 다음 달(말하지 않았으면 다음에 오는 받는 날)
   const auto = nextFirst(today, m.day)
@@ -217,16 +222,16 @@ function monthlyOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOut
     if (ym < after) ym = addYm(ym, 12)
     return ym
   }
-  const first = m.from === 'next' ? addYm(ymOfDay(today), 1) : m.from ? comingYm(m.from, auto) : auto
+  const first = m.from === 'next' ? addYm(ymOfDay(today), 1) : m.from === 'this' ? ymOfDay(today) : m.from ? comingYm(m.from, auto) : auto
   const end = contractEnd(record.contract)
-  const untilEnd = countUntil(first, m.day, end)
+  const untilEnd = countUntil(first, m.day, end, false, every)
   const until = m.until ? comingYm(m.until, first) : ''
-  const count = until ? (Number(until.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(until.slice(5, 7)) - Number(first.slice(5, 7)) + 1 : (m.months ?? (untilEnd || (end >= today ? 0 : DEFAULT_MONTHS)))
+  const count = until ? (Number(until.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(until.slice(5, 7)) - Number(first.slice(5, 7)) + 1 : (m.months ?? (untilEnd || (end >= today ? 0 : defaultCount(every))))
   if (count <= 0) {
-    return { type: 'info', result: { ...base, ok: false, title: `${name} — 계약이 ${day(end)}에 끝나서 그 전에 받는 날이 없어요`, rows: [{ label: '말한 것', value: `매달 ${dayWord(m.day)} ${won(m.amount)}` }], notes: [`몇 번 받는지 같이 말해 주세요 — "${name} ${m.name} 매달 ${dayWord(m.day)} ${won(m.amount)} 6번 받기로 했어"`], links: [link] } }
+    return { type: 'info', result: { ...base, ok: false, title: `${name} — 계약이 ${day(end)}에 끝나서 그 전에 받는 날이 없어요`, rows: [{ label: '말한 것', value: plan(m.day, m.amount) }], notes: [every > 1 ? '몇 번 받을지는 돈 탭의 [매달 · 해마다 받는 돈] 에서 고를 수 있어요' : `몇 번 받는지 같이 말해 주세요 — "${name} ${m.name} 매달 ${dayWord(m.day)} ${won(m.amount)} 6번 받기로 했어"`], links: [link] } }
   }
   // 같은 말이 두 번 저장돼도 한 벌 — 무엇을 · 언제부터로 정해지는 열쇠. 예전에 그만 받은 같은 묶음이 있으면 새 묶음으로
-  const key = `m_say_${first}_${m.day}_${m.amount}_${encodeURIComponent(m.name).replace(/%/g, '')}`
+  const key = `m${every > 1 ? every : ''}_say_${first}_${m.day}_${m.amount}_${encodeURIComponent(m.name).replace(/%/g, '')}`
   let id = key
   for (let n = 2; record.fees.some((f) => f.monthly === id); n++) id = `${key}_${n}`
   const draft = { id, name: m.name, amount: m.amount, day: m.day, first, count }
@@ -236,13 +241,13 @@ function monthlyOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOut
     type: 'write',
     next,
     revert: (latest) => undoMonthly(latest, record, next, id),
-    undoLabel: `${name} 매달 받는 돈 넣기`,
+    undoLabel: `${name} ${word} 받는 돈 넣기`,
     result: {
       ...base,
       ok: true,
-      title: `${name} ${m.name}를 매달 받는 돈으로 넣었어요`,
+      title: `${name} ${m.name}를 ${word} 받는 돈으로 넣었어요`,
       rows: [
-        { label: '매달', value: `${dayWord(m.day)} ${won(m.amount)}`, strong: true },
+        { label: word, value: every === 1 ? `${dayWord(m.day)} ${won(m.amount)}` : won(m.amount), strong: true },
         { label: '언제부터', value: `${day(dues[0])} ~ ${day(dues[dues.length - 1])} · ${dues.length}번` },
       ],
       notes: ['달 · 금액은 돈 탭의 그 칸 [고치기] 에서 바꿔요'],

@@ -13,7 +13,7 @@ import { businessTypeOf } from './clientOrder'
 import { workNameKey } from './contractWork'
 import { usableFactValue } from './customerFacts'
 import { settleMonthOf } from './fiscalMonth'
-import { monthlyName } from './monthlyFee'
+import { monthlyName, termMonths } from './monthlyFee'
 import { isRhythm, sortYear } from './offerYearShape'
 import { lastWorkday, workdayFrom } from './workday'
 import { filingDate, legalDay, yearDatesOf } from './yearDates'
@@ -57,7 +57,9 @@ function seriesOf(record: PromiseBase): Series[] {
   const by = new Map<string, Series>()
   for (const f of record.fees) {
     if (!f.monthly || !DAY.test(f.dueDate)) continue
-    const ym = f.dueDate.slice(0, 7)
+    // 석 달 · 한 해 치를 먼저 받았으면 그 치가 끝나는 달까지가 약속이다
+    const end = termMonths(f)[1]
+    const ym = end > f.dueDate.slice(0, 7) ? end : f.dueDate.slice(0, 7)
     const had = by.get(f.monthly)
     if (!had) by.set(f.monthly, { id: f.monthly, key: workNameKey(monthlyName(f.label)), lastYm: ym })
     else if (ym > had.lastYm) had.lastYm = ym

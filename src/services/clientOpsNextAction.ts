@@ -105,8 +105,12 @@ export const NEXT_TIME_OPTIONS: string[] = (() => {
 
 const TIME_SUFFIX = /\s*·\s*((?:오전|오후|아침|저녁|낮|밤|새벽)\s*)?(\d{1,2})\s*시(?:\s*(반|\d{1,2}\s*분))?\s*$/
 
+/** D-1121 답을 듣고 시각을 정할 약속에 붙이는 표시 — 나만 본다. 약속 이름을 읽는 곳은 모두 splitNextTime 을 지나므로 고객에게 가는 글에는 나가지 않는다 */
+export const TIME_LATER = ' · 시간 확인 중'
+
 /** '2차 미팅 · 오후 2시' → { base: '2차 미팅', time: '오후 2시' } · 시각이 없으면 time '' */
 export function splitNextTime(text: string): { base: string; time: string } {
+  if (text.endsWith(TIME_LATER)) return { base: text.slice(0, -TIME_LATER.length).trimEnd(), time: '' }
   const m = TIME_SUFFIX.exec(text)
   if (!m) return { base: text, time: '' }
   const time = `${m[1] ? `${m[1].trim()} ` : ''}${m[2]}시${m[3] ? ` ${m[3].replace(/\s/g, '')}` : ''}`

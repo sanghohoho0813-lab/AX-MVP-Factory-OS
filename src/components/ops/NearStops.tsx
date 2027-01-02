@@ -72,7 +72,7 @@ export function NearStops({ workspaceId, place, clientId, day, today, readOnly =
       let before: ClientOpsRecord | null = null
       const saved = await editClient(workspaceId, stop.record.id, (fresh) => {
         before = null
-        if (!nearSlotFree(fresh, today)) return null
+        if (!nearSlotFree(fresh)) return null
         before = fresh
         return withNextAction(fresh, NEAR_NEXT, day, { at: nowIso() })
       })
@@ -108,7 +108,7 @@ export function NearStops({ workspaceId, place, clientId, day, today, readOnly =
     const r = s.record
     const on = picked === r.id
     const text = nearText(s, area, day, today, sender)
-    const free = nearSlotFree(r, today)
+    const free = nearSlotFree(r)
     return (
       <li key={r.id} className="flex flex-col gap-1 py-3 first:pt-1" data-testid="near-row" data-level={s.level}>
         <p className="t-card break-keep text-slate-900 [overflow-wrap:anywhere]">
@@ -169,7 +169,7 @@ export function NearStops({ workspaceId, place, clientId, day, today, readOnly =
             <>
               {list.here.length > 0 && !around ? (
                 <button type="button" onClick={() => setAround(true)} className={more} data-testid="near-around">
-                  {area.city} 다른 곳 {list.around.length}곳 더 보기
+                  {areaLabel({ ...area, gu: '' })} 다른 곳 {list.around.length}곳 더 보기
                 </button>
               ) : (
                 <ul className="flex flex-col divide-y divide-slate-100">{list.around.map(row)}</ul>
@@ -178,7 +178,7 @@ export function NearStops({ workspaceId, place, clientId, day, today, readOnly =
           )}
           <p className="t-meta break-keep text-slate-600">
             {read === 'noJournal' ? '업무 일기를 못 읽어 안부 · 다시 연락할 곳은 빼고 봤어요. ' : ''}
-            {list.blind > 0 ? `주소가 없어 보지 못한 곳이 ${list.blind}곳 있어요.` : '업체 기록의 주소로 찾았어요.'}
+            {list.blind > 0 ? `주소에서 시 · 군 · 구를 못 읽어 보지 못한 곳이 ${list.blind}곳 있어요.` : '업체 기록의 주소로 찾았어요.'}
           </p>
         </div>
       )}

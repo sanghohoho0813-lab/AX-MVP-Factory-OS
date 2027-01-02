@@ -145,8 +145,8 @@ function mergeObject(base: Obj, mine: Obj, theirs: Obj, path: string, out: Merge
   }
   // D-1107 두 기기에서 같은 답 · 같은 채용 계획을 적었으면 적은 때만 다르다 — 고르게 하지 않고 나중 것으로
   if (path.startsWith('decided.') || path.startsWith('hirePlans[') || path.startsWith('handed[')) {
-    // 둘 다 '끝났어요' 를 다른 날 눌렀으면 먼저 끝낸 날로(아래에서 나중 것을 고르므로 여기서 뺀다)
-    const ended = mine.status === 'done' && theirs.status === 'done' ? out.findIndex((c) => c.path === `${path}.doneOn`) : -1
+    // 전문가에게 넘긴 일 — 둘 다 '끝났어요' 를 다른 날 눌렀으면 먼저 끝낸 날로. 채용 계획의 뽑은 날은 신청 기한을 세는 날이라 고르게 한다(말없이 정하지 않는다)
+    const ended = path.startsWith('handed[') && mine.status === 'done' && theirs.status === 'done' ? out.findIndex((c) => c.path === `${path}.doneOn`) : -1
     if (ended >= 0) {
       out.splice(ended, 1)
       res.doneOn = [mine.doneOn, theirs.doneOn].map(String).sort()[0]

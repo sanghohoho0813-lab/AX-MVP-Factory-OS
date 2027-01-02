@@ -190,7 +190,7 @@ function asksOf(record: ClientOpsRecord, journal: readonly JournalEntry[], today
   const more = leftOptions(record, today).slice(0, 2)
   if (more.length) {
     const names = nameList(more.map((x) => x.name))
-    out.push({ id: 'option', kind: 'option', say: `제안서에 '원하시면' 으로 적어 드린 ${josa(names, '은/는')}, 요즘 생각이 어떠세요?`, note: more.map((x) => `${dueMd(x.at)} 계약 때 제안 · ${offerFeeText(x.fee, x.monthly)}`).join(' / '), off: more.map((x) => optionNoKey(x.at, x.name)) })
+    out.push({ id: 'option', kind: 'option', say: `제안서에 '원하시면' 으로 적어 드린 ${josa(names, '은/는')}, 요즘 생각이 어떠세요?`, note: more.map((x) => `${dueMd(x.at)} 계약 때 제안 · ${offerFeeText(x.fee, x)}`).join(' / '), off: more.map((x) => optionNoKey(x.at, x.name)) })
   }
 
   const years = yearDocsOf(record, today)

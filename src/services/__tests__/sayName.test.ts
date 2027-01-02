@@ -15,6 +15,7 @@ import { applyNews, grantDocRequestMessage } from '../grants/grantApply'
 import { josa } from '../../lib/josa'
 import { customerLine } from '../customerLine'
 import { companyWho } from '../customerWho'
+import { nearForDay, nearText } from '../nearby'
 import { buildClientReport, reportKakao, reportPeriods, reportPeriodWord } from '../clientReport'
 import { careMessage } from '../clientCare'
 import { answerFor } from '../clientAdvisor'
@@ -199,6 +200,17 @@ check('회사 이름과 함께', companyWho(rec()) === '한솔테크(주) 대표
   letters.push(['keep', outboundNotices([rights], '2027-01-05', '이민수').find((n) => n.kind === 'keep')?.text ?? ''])
   letters.push(['agm', agmRows([base], agmSeason('2027-02-10'), '2027-02-10', '이민수')[0]?.text ?? ''])
   for (const [k, t] of letters) check(`새로 생긴 안내 · ${k}`, t.length > 60 && t.includes('김한솔 대표님') && !NO.test(t) && !LEAK.test(t.replace(/세무사|\d+%/g, '')) && !t.includes('깎아'), [t.match(NO)?.[0], t.replace(/세무사|\d+%/g, '').match(LEAK)?.[0], t])
+}
+
+/* 가는 김에 들러도 될지 여쭤볼 글(D-1121) — 서류 이름의 메모 · 다른 고객 이름 · 내부 까닭이 새지 않게 */
+{
+  const near = [
+    rec({ id: 'n1', companyName: '가온정밀', businessAddress: '충북 청주시 흥덕구 1', nextAction: '2차 미팅 · 오후 2시', nextActionDueDate: '2027-01-20' }),
+    rec({ id: 'n2', companyName: '나래푸드', representativeName: '남나래', businessAddress: '충북 청주시 흥덕구 2', docRequests: [{ id: 'r1', sentAt: '2027-01-05', items: [{ label: '주주명부 (차명 2명 정리 전)', keys: [] }, { label: '재무제표(최근 3년)', keys: [] }] }] }),
+  ]
+  const day = nearForDay(near, '2027-01-20', '2027-01-18', [])[0]
+  const t = day?.list.here[0] ? nearText(day.list.here[0], day.area, '2027-01-20', '2027-01-18', '이민수') : ''
+  check('들러도 될지 여쭤볼 글 — 서류 이름만 · 다른 고객 이름 0', t.includes('남나래 대표님') && t.includes('재무제표(최근 3년)') && !t.includes('차명') && !t.includes('가온정밀') && !LEAK.test(t.replace(/\?/g, '')), t)
 }
 
 console.log(`고객 글 이름: ${pass} 통과 · ${fail} 실패`)

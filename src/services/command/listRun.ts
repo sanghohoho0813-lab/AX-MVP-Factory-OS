@@ -7,7 +7,7 @@
  */
 import { placeOf } from '../goOut'
 import { goKindOf } from '../apptKind'
-import { areaLabel, areaOf, nearLevel, nearStops, type Area } from '../nearby'
+import { areaLabel, areaOf, nearForDay, nearLevel, nearStops, visitArea, type Area, type NearList } from '../nearby'
 import { expertCall, handedList, handedState } from '../handed'
 import type { ClientOpsRecord, FundingApplication, HirePlan, SalesStage } from '../../types/clientOps'
 import { openPlans, planEnd, planStart, planTitle } from '../hirePlan'
@@ -42,7 +42,7 @@ import { journalTouch, recontacts } from '../recontact'
 import { lookTitle, salesLook, sourceLine } from '../salesLook'
 import { journalReview, reviewPeriod } from '../journalReview'
 import type { JournalEntry } from '../../types/bridge'
-import { josa } from '../../lib/josa'
+import { josa, particle } from '../../lib/josa'
 import { isKeepDoc, keepDues, keepUnknown, type KeepKind } from '../keepRights'
 import { addDaysLocal } from '../clientOpsNextAction'
 import type { ListAsk, ListSeg, ListSpan, SegOp } from './listCommand'
@@ -670,36 +670,50 @@ function docQueryResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: s
 function nearResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string, journal: readonly JournalEntry[] | null): CommandResult {
   const none = (title: string, notes: string[] = []): CommandResult => ({ kind: 'client-list', ok: false, title, heard: [ask.heard], rows: [], notes, links: [{ label: '고객 관리 열기', path: '/ops/clients' }], aiText: '' })
   const visits = live.filter((r) => !r.archivedAt && goKindOf(r.nextAction) === 'visit' && r.nextActionDueDate >= today && (!ask.nearDay || r.nextActionDueDate === ask.nearDay)).sort((a, b) => a.nextActionDueDate.localeCompare(b.nextActionDueDate))
-  const placeOfVisit = (r: ClientOpsRecord): Area | null => areaOf(placeOf(r).text) ?? areaOf(r.businessAddress)
-  let area: Area | null = null
+  const pickDay = (area: Area): string => ask.nearDay || (visits.find((v) => nearLevel(area, visitArea(v)) > 0)?.nextActionDueDate ?? today)
+  let blocks: { area: Area; list: NearList }[] = []
   let day = ask.nearDay || ''
-  let skip: string[] = []
-  const said = (ask.nearPlace ?? '').trim()
   if (ask.nearClient) {
     const r = live.find((c) => c.id === ask.nearClient)
     if (!r) return none('그 업체를 찾지 못했어요')
     const v = visits.find((x) => x.id === r.id)
-    area = v ? placeOfVisit(v) : areaOf(r.businessAddress)
+    const area = v ? visitArea(v) : areaOf(r.businessAddress)
+    if (!area) return none(`${r.companyName} — ${v && placeOf(v).from === 'typed' ? '만나는 곳이 어느 시 · 군 · 구인지' : '주소에서 시 · 군 · 구를'} 못 읽어 근처를 찾지 못했어요`, ['주소를 시 · 군 · 구부터 적어 두거나, 지역을 넣어 물어봐 주세요'])
     day = day || v?.nextActionDueDate || today
-    skip = [r.id]
-    if (!area) return none(`${r.companyName} 주소에 시 · 군 · 구가 없어 근처를 찾지 못했어요`, ['업체 화면 › 회사 정보에 주소를 적어 두면 찾을 수 있어요'])
-  } else if (said) {
-    const [city, gu] = said.split(' ')
-    // 말한 이름과 같은 시 · 군 · 구에 있는 고객의 주소로 — '흥덕구' 처럼 구만 말해도
-    const hit = live.map((r) => areaOf(r.businessAddress)).find((a): a is Area => !!a && (a.city === city || a.gu === city || a.gu === `${city}구`) && (!gu || a.gu === gu))
-    if (!hit) return none(`${said} 쪽에 주소가 적힌 고객이 없어요`, ['업체 기록의 주소로만 찾아요'])
-    area = hit.city === city ? { wide: '', city: hit.city, gu: gu ?? '' } : hit
-    day = day || visits.find((v) => nearLevel(area, placeOfVisit(v)) > 0)?.nextActionDueDate || today
+    blocks = [{ area, list: nearStops(live, area, day, today, journal, [r.id]) }]
+  } else if (ask.nearUnread) {
+    // 읍 · 면 · 동 · 신도시 이름 — 고객 주소에 그 이름이 한 도시로만 나오면 그곳
+    const word = ask.nearUnread
+    const spots = new Map<string, Area>()
+    for (const r of live) {
+      const a = !r.archivedAt && r.businessAddress.includes(word) ? areaOf(r.businessAddress) : null
+      if (a) spots.set(areaLabel(a), a)
+    }
+    if (spots.size !== 1) return none(`'${word}'${particle(word, '이/가')} 어느 시 · 군 · 구인지 몰라요`, ["'청주 흥덕구 가는 김에 들를 곳' 처럼 시 · 군 · 구로 말씀해 주세요"])
+    const area = [...spots.values()][0]
+    day = pickDay(area)
+    blocks = [{ area, list: nearStops(live, area, day, today, journal, []) }]
+  } else if (ask.nearArea) {
+    const homes = live.filter((r) => !r.archivedAt).map((r) => areaOf(r.businessAddress)).filter((a): a is Area => !!a)
+    const said = ask.nearPlace || areaLabel(ask.nearArea)
+    const found = pinArea(ask.nearArea, ask.nearCities ?? [], [...visits.map(visitArea).filter((a): a is Area => !!a), ...homes])
+    if (found === 'many') return none(`${said}${particle(said, '은/는')} 여러 곳에 있어 어디인지 몰라요`, [`'${ask.nearCities?.length ? `${ask.nearCities[0]} ${said}` : `${said === '고성' ? '경남' : '경기'} ${said}`} 가는 김에 들를 곳' 처럼 앞에 시 · 도를 붙여 말씀해 주세요`])
+    if (!found || !homes.some((a) => nearLevel(found, a) > 0)) return none(`${said} 쪽에 주소가 적힌 고객이 없어요`, ['업체 기록의 주소로만 찾아요'])
+    day = pickDay(found)
+    blocks = [{ area: found, list: nearStops(live, found, day, today, journal, []) }]
   } else {
-    const v = visits.find((x) => placeOfVisit(x))
-    if (!v) return none(`${ask.nearDay ? '그날' : '앞으로'} 찾아가는 약속이 없어요`, ["'청주 가는 김에 들를 곳' 처럼 지역을 넣어 물어보셔도 돼요"])
-    area = placeOfVisit(v)
+    const v = visits.find((x) => visitArea(x))
+    if (!v)
+      return visits.length
+        ? none('찾아가는 곳이 어느 시 · 군 · 구인지 못 읽었어요', ["'청주 가는 김에 들를 곳' 처럼 지역을 넣어 물어보셔도 돼요"])
+        : none(`${ask.nearDay ? '그날' : '앞으로'} 찾아가는 약속이 없어요`, ["'청주 가는 김에 들를 곳' 처럼 지역을 넣어 물어보셔도 돼요"])
     day = v.nextActionDueDate
-    skip = visits.filter((x) => x.nextActionDueDate === day).map((x) => x.id)
+    blocks = nearForDay(live, day, today, journal)
   }
-  const list = nearStops(live, area, day, today, journal, skip)
-  const all = [...list.here, ...list.around]
-  const where = areaLabel(area as Area)
+  const seen = new Set<string>()
+  const all = [...blocks.flatMap((b) => b.list.here), ...blocks.flatMap((b) => b.list.around)].filter((s) => !seen.has(s.record.id) && !!seen.add(s.record.id))
+  const where = blocks.map((b) => areaLabel(b.area)).join(' · ')
+  const blind = blocks[0]?.list.blind ?? 0
   return {
     kind: 'client-list',
     ok: true,
@@ -710,11 +724,24 @@ function nearResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: strin
       ...(all.length > MAX ? [`그 밖에 ${all.length - MAX}곳이 더 있어요`] : []),
       '안 온 서류 · 반응 확인 · 안부 · 다시 연락할 때가 된 곳만 골랐어요',
       ...(journal ? [] : ['업무 일기를 못 읽어 안부 · 다시 연락할 곳은 빼고 봤어요']),
-      ...(list.blind ? [`주소가 없어 보지 못한 곳이 ${list.blind}곳 있어요`] : []),
+      ...(blind ? [`주소에서 시 · 군 · 구를 못 읽어 보지 못한 곳이 ${blind}곳 있어요`] : []),
     ],
     links: all.length ? all.slice(0, 2).map((s) => ({ label: `${s.record.companyName} 열기`, path: `/ops/clients/${encodeURIComponent(s.record.id)}` })) : [{ label: '고객 관리 열기', path: '/ops/clients' }],
     aiText: '',
   }
+}
+
+/** 말한 지역을 한 곳으로 — '중구 · 광주 · 고성' 처럼 여러 곳에 있는 이름은 가는 약속 · 고객이 있는 쪽이 하나뿐일 때만 그곳으로 */
+function pinArea(said: Area, cities: readonly string[], known: readonly Area[]): Area | 'many' | null {
+  if (cities.length) {
+    const hit = [...new Map(known.filter((a) => a.gu === said.gu && cities.includes(a.city)).map((a) => [a.city, a])).values()]
+    return hit.length === 1 ? hit[0] : 'many'
+  }
+  if (said.city && !said.wide) {
+    const wides = [...new Set(known.filter((a) => a.city === said.city).map((a) => a.wide))]
+    return wides.length === 1 && wides[0] ? { ...said, wide: wides[0] } : 'many'
+  }
+  return said
 }
 
 function handedResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {

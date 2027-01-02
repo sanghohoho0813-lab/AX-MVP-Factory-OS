@@ -7,13 +7,14 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, Pencil } from 'lucide-react'
 import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
+import { EVERY, EVERY_WORD, withEvery, type Every } from '../../services/feeEvery'
 import {
-  DEFAULT_MONTHS,
   LAST_DAY,
-  MAX_MONTHS,
   addYm,
   countUntil,
   dayWord,
+  defaultCount,
+  maxCount,
   monthlyDues,
   monthlyEnding,
   monthlyLabel,
@@ -62,6 +63,19 @@ export function MonthDaySelect({ value, onChange, label = '받는 날' }: { valu
   )
 }
 
+/** 몇 달에 한 번 받나 — 제안서 · 계약 완료 창의 한 줄에서 고른다 */
+export function EverySelect({ value, label, onChange }: { value: Every; label: string; onChange: (every: Every) => void }) {
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(Number(e.target.value) as Every)} className={field} data-testid="every-select">
+      {EVERY.map((e) => (
+        <option key={e} value={e}>
+          {EVERY_WORD[e]}
+        </option>
+      ))}
+    </select>
+  )
+}
+
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -71,23 +85,31 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-const NAMES = ['자문료', '기장료', '관리 수수료']
+const NAMES: Record<Every, readonly string[]> = { 1: ['자문료', '기장료', '관리 수수료'], 3: ['자문료', '관리 수수료'], 6: ['자문료', '사후관리비'], 12: ['조정료', '자문료', '사후관리비'] }
+/** 몇 번 받을지 고르는 칩 */
+const SPANS: Record<Every, readonly number[]> = { 1: [6, 12, 24], 3: [4, 8, 12], 6: [2, 4, 6], 12: [1, 3, 5] }
+/** 무엇의 값을 받나 — [그때 치, 지난 치] */
+const FOR_TERM: Record<Every, readonly [string, string]> = { 1: ['그달 치를 받아요', '지난달 치를 받아요'], 3: ['앞으로 석 달 치를 받아요', '지난 석 달 치를 받아요'], 6: ['앞으로 반년 치를 받아요', '지난 반년 치를 받아요'], 12: ['그해 치를 받아요', '지난해 치를 받아요'] }
+const oneWord = (every: Every): string => (every === 1 ? '한 달' : '한 번')
 
-/** 넣는 창 — 이름 · 한 달 금액 · 매달 며칠 · 언제부터 언제까지 */
+/** 넣는 창 — 몇 달에 한 번 · 이름 · 금액 · 며칠 · 언제부터 언제까지 */
 export function MonthlyFeeSheet({ record, today, onSave, onClose }: { record: ClientOpsRecord; today: string; onSave: Save; onClose: () => void }) {
   // 창을 열 때 한 번 — 저장을 두 번 눌러도 · 답을 못 받고 다시 눌러도 한 벌
-  const [id] = useState(newMonthlyId)
+  const [key] = useState(() => newMonthlyId())
+  const [every, setEvery] = useState<Every>(1)
+  // 간격은 묶음 열쇠에 적힌다
+  const id = withEvery(key, every)
   const [name, setName] = useState('자문료')
   const [amount, setAmount] = useState(0)
   const [day, setDay] = useState<number | null>(null)
   const [firstPick, setFirst] = useState('')
   const [prev, setPrev] = useState(false)
   const end = contractEnd(record.contract)
-  const [span, setSpan] = useState<number | 'end'>(end > today ? 'end' : DEFAULT_MONTHS)
+  const [span, setSpan] = useState<number | 'end'>(end > today ? 'end' : defaultCount(1))
   const [busy, setBusy] = useState(false)
   const auto = nextFirst(today, day ?? 1)
   const first = firstPick || auto
-  const untilEnd = day ? countUntil(first, day, end, prev) : 0
+  const untilEnd = day ? countUntil(first, day, end, prev, every) : 0
   const count = span === 'end' ? untilEnd : span
   const draft: MonthlyDraft = { id, name, amount, day: day ?? 1, first, count, prev }
   const dues = day ? monthlyDues(draft) : []
@@ -104,50 +126,71 @@ export function MonthlyFeeSheet({ record, today, onSave, onClose }: { record: Cl
 
   return (
     <BottomSheet
-      title="매달 받는 돈"
+      title={`${EVERY_WORD[every]} 받는 돈`}
       onClose={onClose}
       footer={
         <div className="flex flex-col gap-2">
           {ready && (
             <p className="t-sub break-keep text-slate-700" data-testid="monthly-preview">
-              <b className="text-slate-900">{monthlyLabel(name.trim(), dues[0], prev)}</b> {dText(dues[0], today)} → <b className="text-slate-900">{monthlyLabel('', dues[dues.length - 1], prev).trim()}</b> {dText(dues[dues.length - 1], today)} · {dues.length}번 · 모두 {money(amount * dues.length)}
+              <b className="text-slate-900">{monthlyLabel(name.trim(), dues[0], prev, every)}</b> {dText(dues[0], today)} → <b className="text-slate-900">{monthlyLabel('', dues[dues.length - 1], prev, every).trim()}</b> {dText(dues[dues.length - 1], today)} · {dues.length}번 · 모두 {money(amount * dues.length)}
             </p>
           )}
           <Button variant="primary" className="w-full" onClick={() => void save()} disabled={!ready || busy} data-testid="monthly-save">
-            {busy ? '저장 중…' : ready ? '넣기' : amount > 0 ? '매달 며칠에 받는지 고르세요' : '한 달 금액을 적으세요'}
+            {busy ? '저장 중…' : ready ? '넣기' : amount > 0 ? '며칠에 받는지 고르세요' : `${oneWord(every)} 금액을 적으세요`}
           </Button>
         </div>
       }
     >
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4" data-testid="monthly-sheet">
+        <Row label="얼마마다 받나요">
+          <div className="flex flex-wrap gap-1.5" data-testid="monthly-every">
+            {EVERY.map((e) => (
+              <button
+                key={e}
+                type="button"
+                aria-pressed={every === e}
+                onClick={() => {
+                  setEvery(e)
+                  setSpan(end > today && countUntil(first, day ?? 1, end, prev, e) > 0 ? 'end' : defaultCount(e))
+                  if (Object.values(NAMES).flat().includes(name.trim())) setName(NAMES[e][0])
+                }}
+                className={chip(every === e)}
+              >
+                {EVERY_WORD[e]}
+              </button>
+            ))}
+          </div>
+        </Row>
         <Row label="무엇을 받나요">
           <div className="flex flex-wrap gap-1.5">
-            {NAMES.map((n) => (
+            {NAMES[every].map((n) => (
               <button key={n} type="button" aria-pressed={name.trim() === n} onClick={() => setName(n)} className={chip(name.trim() === n)}>
                 {n}
               </button>
             ))}
           </div>
           <input value={name} maxLength={30} aria-label="이름" onChange={(e) => setName(e.target.value)} className={field} />
-          {same && <span className="t-sub break-keep text-warning-800">이미 '{same.name}' 매달 {money(same.amount)}이 있어요 — 금액이 바뀐 것이면 그 칸의 [고치기] 에서 바꾸세요.</span>}
+          {same && <span className="t-sub break-keep text-warning-800">이미 '{same.name}' {EVERY_WORD[same.every]} {money(same.amount)}이 있어요 — 금액이 바뀐 것이면 그 칸의 [고치기] 에서 바꾸세요.</span>}
         </Row>
-        <AmountField id="monthly-amount" label="한 달 금액(원)" value={amount} onChange={setAmount} />
+        <AmountField id="monthly-amount" label={`${oneWord(every)} 금액(원)`} value={amount} onChange={setAmount} />
         <Row label="언제 받나요">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="t-body text-slate-700">매달</span>
-            <MonthDaySelect value={day} onChange={setDay} />
+            {every === 1 && <span className="t-body text-slate-700">매달</span>}
+            {every === 1 && <MonthDaySelect value={day} onChange={setDay} />}
             <select aria-label="처음 받는 달" value={first} onChange={(e) => setFirst(e.target.value === auto ? '' : e.target.value)} className={field} data-testid="monthly-first">
               {Array.from({ length: 19 }, (_, i) => addYm(ymOfDay(today), i - 6)).map((ym) => (
                 <option key={ym} value={ym}>
-                  {ymText(ym, today)}부터
+                  {ymText(ym, today)}{every === 1 ? '부터' : ''}
                 </option>
               ))}
             </select>
+            {every !== 1 && <MonthDaySelect value={day} onChange={setDay} />}
+            {every !== 1 && <span className="t-body break-keep text-slate-700">부터 {EVERY_WORD[every]}</span>}
           </div>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="어느 달 치">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="어느 때 치">
             {[false, true].map((p) => (
               <button key={String(p)} type="button" aria-pressed={prev === p} onClick={() => setPrev(p)} className={chip(prev === p)}>
-                {p ? '지난달 치를 받아요' : '그달 치를 받아요'}
+                {FOR_TERM[every][p ? 1 : 0]}
               </button>
             ))}
           </div>
@@ -159,13 +202,13 @@ export function MonthlyFeeSheet({ record, today, onSave, onClose }: { record: Cl
                 계약 끝({dText(end, today)})까지
               </button>
             )}
-            {[6, 12, 24].map((n) => (
+            {SPANS[every].map((n) => (
               <button key={n} type="button" aria-pressed={span === n} onClick={() => setSpan(n)} className={chip(span === n)}>
                 {n}번
               </button>
             ))}
           </div>
-          {span !== 'end' && <span className="t-meta break-keep text-slate-500">마지막 달이 다가오면 이어 받을지 물어봐요.</span>}
+          {span !== 'end' && <span className="t-meta break-keep text-slate-500">마지막 {every === 1 ? '달' : '때'}이 다가오면 이어 받을지 물어봐요.</span>}
           {span === 'end' && !!day && untilEnd === 0 && <span className="t-sub break-keep text-warning-800">계약이 끝나기 전에 받는 날이 없어요 — 몇 번 받을지 고르세요.</span>}
         </Row>
       </fieldset>
@@ -192,7 +235,7 @@ export function MonthlyEditSheet({ record, id, today, onSave, onClose }: { recor
   const [day, setDay] = useState<number | null>(s?.day ?? null)
   const [dayFrom, setDayFrom] = useState(later ? monthOf(later) : '')
   const [stopFrom, setStopFrom] = useState(later ? monthOf(later) : '')
-  const [more, setMore] = useState(() => (s ? Math.min(moreCount(s, contractEnd(record.contract)) || DEFAULT_MONTHS, MAX_MONTHS) : DEFAULT_MONTHS))
+  const [more, setMore] = useState(() => (s ? Math.min(moreCount(s, contractEnd(record.contract)) || defaultCount(s.every), maxCount(s.every)) : defaultCount(1)))
   const [busy, setBusy] = useState(false)
   if (!s) return null
   const run = async (next: ClientOpsRecord) => {
@@ -216,14 +259,14 @@ export function MonthlyEditSheet({ record, id, today, onSave, onClose }: { recor
   const redated = day ? withMonthlyDay(record, id, dayFrom, day) : record
   const stopCount = open.filter((f) => monthOf(f) >= stopFrom).length
   return (
-    <BottomSheet title={`${s.name} · 매달 ${money(s.amount)}`} onClose={onClose}>
+    <BottomSheet title={`${s.name} · ${EVERY_WORD[s.every]} ${money(s.amount)}`} onClose={onClose}>
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5" data-testid="monthly-edit">
         <p className="t-sub break-keep text-slate-600">
-          매달 {dayWord(s.day)} · {s.fees.length}번 중 {s.got}번 받음 · 마지막 {dText(s.last, today)}
+          {s.every === 1 ? '매달' : `${EVERY_WORD[s.every]} 받는 달`} {dayWord(s.day)} · {s.fees.length}번 중 {s.got}번 받음 · 마지막 {dText(s.last, today)}
         </p>
         {open.length > 0 && (
           <section className="flex flex-col gap-2">
-            <h3 className="t-card text-slate-900">한 달 금액 바꾸기</h3>
+            <h3 className="t-card text-slate-900">{oneWord(s.every)} 금액 바꾸기</h3>
             <AmountField id="monthly-edit-amount" label="새 금액(원)" value={amount} onChange={setAmount} />
             <div className="flex flex-wrap items-center gap-2">
               {months(from, setFrom, '어느 달부터', 'monthly-amount-from')}
@@ -238,7 +281,7 @@ export function MonthlyEditSheet({ record, id, today, onSave, onClose }: { recor
             <h3 className="t-card text-slate-900">받는 날 바꾸기</h3>
             <div className="flex flex-wrap items-center gap-2">
               {months(dayFrom, setDayFrom, '어느 달부터 받는 날', 'monthly-day-from')}
-              <span className="t-body text-slate-700">매달</span>
+              <span className="t-body text-slate-700">{s.every === 1 ? '매달' : '받는 달'}</span>
               <MonthDaySelect value={day} onChange={setDay} />
               <Button disabled={busy || redated === record} onClick={() => void run(redated)} data-testid="monthly-day-save">
                 바꾸기
@@ -250,14 +293,14 @@ export function MonthlyEditSheet({ record, id, today, onSave, onClose }: { recor
           <h3 className="t-card text-slate-900">이어 넣기</h3>
           <div className="flex flex-wrap items-center gap-2">
             <select aria-label="몇 번 더" value={more} onChange={(e) => setMore(Number(e.target.value))} className={field} data-testid="monthly-more-count">
-              {[...new Set([more, 3, 6, 12, 24])].sort((a, b) => a - b).map((n) => (
+              {[...new Set([more, ...(s.every === 1 ? [3, 6, 12, 24] : SPANS[s.every])])].sort((a, b) => a - b).map((n) => (
                 <option key={n} value={n}>
                   {n}번 더
                 </option>
               ))}
             </select>
             <Button disabled={busy} onClick={() => void run(withMonthlyMore(record, id, more, today))} data-testid="monthly-more-save">
-              {ymText(addYm(s.lastYm, 1), today)}부터 이어 넣기
+              {ymText(addYm(s.lastYm, s.every), today)}부터 이어 넣기
             </Button>
           </div>
           {s.agentFee > 0 && <AgentLine s={s} />}
@@ -298,18 +341,18 @@ export function MonthlyBlock({
   const ending = monthlyEnding(record, today).some((x) => x.id === s.id)
   const more = moreCount(s, contractEnd(record.contract))
   const shown = all ? s.fees : s.due
-  const facts = [`매달 ${dayWord(s.day)}`, `${s.fees.length}번 중 ${s.got}번 받음`, s.due.length === 0 ? (s.next ? `다음 ${dText(s.next.dueDate, today)}` : '모두 받음') : '']
+  const facts = [s.every === 1 ? `매달 ${dayWord(s.day)}` : `받는 달 ${dayWord(s.day)}`, `${s.fees.length}번 중 ${s.got}번 받음`, s.due.length === 0 ? (s.next ? `다음 ${dText(s.next.dueDate, today)}` : '모두 받음') : '']
   return (
-    <section aria-label={`${s.name} 매달 받는 돈`} className="overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="monthly-block" data-series={s.id}>
+    <section aria-label={`${s.name} ${EVERY_WORD[s.every]} 받는 돈`} className="overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="monthly-block" data-series={s.id}>
       <div className="flex items-start gap-2 px-4 py-3.5 sm:px-5">
         <div className="min-w-0 flex-1">
           <p className="flex items-baseline justify-between gap-3">
             <span className="t-body min-w-0 font-bold break-keep text-slate-900 [overflow-wrap:anywhere]">{s.name}</span>
-            <span className="t-body shrink-0 font-bold text-slate-900 tabular-nums">매달 {money(s.amount)}</span>
+            <span className="t-body shrink-0 font-bold text-slate-900 tabular-nums">{EVERY_WORD[s.every]} {money(s.amount)}</span>
           </p>
           <p className="t-sub break-keep text-slate-600">{facts.filter(Boolean).join(' · ')}</p>
         </div>
-        <button type="button" aria-label={`${s.name} 매달 받는 돈 고치기`} title="고치기" onClick={() => setEdit(true)} className="tap -mt-1 flex size-10 shrink-0 items-center justify-center rounded-(--radius-control) text-slate-500 hover:bg-slate-100" data-testid="monthly-edit-open">
+        <button type="button" aria-label={`${s.name} ${EVERY_WORD[s.every]} 받는 돈 고치기`} title="고치기" onClick={() => setEdit(true)} className="tap -mt-1 flex size-10 shrink-0 items-center justify-center rounded-(--radius-control) text-slate-500 hover:bg-slate-100" data-testid="monthly-edit-open">
           <Pencil aria-hidden="true" className="size-4" />
         </button>
       </div>
@@ -332,7 +375,7 @@ export function MonthlyBlock({
         </div>
       )}
       <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className="tap t-sub flex w-full items-center justify-center gap-1 border-t border-slate-100 py-2.5 font-semibold text-slate-600 hover:bg-slate-50" data-testid="monthly-all">
-        {all ? '받을 달만' : '달마다 보기'} <ChevronDown aria-hidden="true" className={`size-4 ${all ? 'rotate-180' : ''}`} />
+        {s.every === 1 ? (all ? '받을 달만' : '달마다 보기') : all ? '받을 것만' : '모두 보기'} <ChevronDown aria-hidden="true" className={`size-4 ${all ? 'rotate-180' : ''}`} />
       </button>
       {edit && <MonthlyEditSheet record={record} id={s.id} today={today} onSave={onSave} onClose={() => setEdit(false)} />}
     </section>

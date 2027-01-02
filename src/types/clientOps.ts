@@ -890,6 +890,8 @@ export interface SalesOfferLine {
   fee: number | null
   /** D-1019 매달 받는 비용(자문료 · 기장료) — fee 는 한 달 금액 */
   monthly?: true
+  /** D-1122 매달이 아니라 석 달 · 반년 · 한 해에 한 번 받으면 그 간격(달) — monthly 와 같이 적힌다 · fee 는 한 번에 받는 금액 */
+  every?: 3 | 6 | 12
   /** D-1119 '원하시면 더 해 드릴 일' — 합계 · 제안 이름에 넣지 않는다. 고객이 하겠다고 하면 계약 완료 창에서 켠다 */
   opt?: true
 }
@@ -1034,7 +1036,7 @@ export interface HandedWork {
   /** 어디까지 됐는지 여쭌 날들(최근 것이 뒤) */
   asked?: string[]
   /** 들은 소식(최근 것이 앞) — 내 화면에만 */
-  news?: { id: string; on: string; text: string; /** 이 소식에서 답 받는 날을 새로 정했을 때 그 날 — 답이 온 것이 아니라 날을 잡은 소식 */ due?: string }[]
+  news?: { id: string; on: string; text: string; /** 이 소식에서 답 받는 날을 새로 정했을 때 그 날 — 답이 온 것이 아니라 날을 잡은 소식 */ due?: string; /** 받기로 한 날 전에 온 답 — 어느 날의 답인지(사람이 눌렀을 때만) */ got?: string }[]
   status: 'open' | 'done' | 'off'
   doneOn?: string
   at: string

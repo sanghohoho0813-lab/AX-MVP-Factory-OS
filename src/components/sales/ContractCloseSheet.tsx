@@ -17,7 +17,8 @@ import { yearNote, fundedFrom, isFundedLine, isGrantLine, isSuccessLine, monthly
 import { dayWord, dueIn, newMonthlyId } from '../../services/monthlyFee'
 import { fundingFactsOf } from '../../services/feeStatus'
 import { todayLocalDate } from '../../lib/appClock'
-import { MonthDaySelect } from '../ops/MonthlyFees'
+import { EverySelect, MonthDaySelect } from '../ops/MonthlyFees'
+import { EVERY, EVERY_WORD, everyOf, withEvery } from '../../services/feeEvery'
 import { contractWorks, halfLines, wholeLines, workNameKey } from '../../services/contractWork'
 import { offerFeeText } from '../../services/offerSheet'
 import { ensureWorkItems } from '../../services/customServiceService'
@@ -37,17 +38,18 @@ const chip = (on: boolean) =>
  */
 interface KeptClose { base: string; d: ContractCloseDraft; rateText: string }
 const keptKey = (id: string) => `axmvp.draft.close.${id}`
-const baseOf = (d: ContractCloseDraft) => JSON.stringify([d.lines.map((l) => [l.label, l.amount, !!l.monthly]), d.services, (d.works ?? []).map((w) => [w.name, w.on, w.state]), d.kind, d.agentName, d.agentRatePct, d.more ?? false, (d.options ?? []).map((o) => [o.name, o.fee, !!o.monthly, o.scope]), d.half ?? false])
+const baseOf = (d: ContractCloseDraft) => JSON.stringify([d.lines.map((l) => [l.label, l.amount, l.monthly ? everyOf(l.monthly.id) : 0]), d.services, (d.works ?? []).map((w) => [w.name, w.on, w.state]), d.kind, d.agentName, d.agentRatePct, d.more ?? false, (d.options ?? []).map((o) => [o.name, o.fee, !!o.monthly, o.scope]), d.half ?? false])
 /** 견주는 것은 사람이 고칠 수 있는 칸 전부 */
 const formOf = (d: ContractCloseDraft, rateText: string) => JSON.stringify([d, rateText])
 
 /** 매달 줄 아래 한 줄 — 언제부터 몇 번인지(계약 기간을 고르면 그 끝까지) */
 function monthlyLineText(d: ContractCloseDraft, l: ContractCloseDraft['lines'][number], today: string): string {
   const p = monthlyPlanOf(d, l, today)
-  if (!p) return l.monthly?.day ? '한 달 금액을 적으세요' : '며칠에 받는지 고르세요'
+  const every = everyOf(l.monthly?.id)
+  if (!p) return l.monthly?.day ? `${every === 1 ? '한 달' : '한 번'} 금액을 적으세요` : '며칠에 받는지 고르세요'
   if (p.count === 0) return '계약이 끝나기 전에 받는 날이 없어요 — 계약 기간을 고르세요'
   const first = dueIn(p.first, p.day)
-  return `${Number(first.slice(5, 7))}월 ${Number(first.slice(8, 10))}일부터 매달 ${dayWord(p.day)} · ${p.count}번 · 모두 ${formatKrw(p.amount * p.count)}`
+  return `${Number(first.slice(5, 7))}월 ${Number(first.slice(8, 10))}일부터 ${every === 1 ? `매달 ${dayWord(p.day)}` : EVERY_WORD[every]} · ${p.count}번 · 모두 ${formatKrw(p.amount * p.count)}`
 }
 
 export function ContractCloseSheet({
@@ -85,7 +87,7 @@ export function ContractCloseSheet({
   const today = todayLocalDate()
   // D-1019 매달 받는 돈은 따로 센다 — '합계 500만원 + 매달 30만원'
   const total = d.lines.reduce((s, l) => s + (l.monthly ? 0 : (l.amount ?? 0)), 0)
-  const monthly = d.lines.reduce((s, l) => s + (l.monthly ? (l.amount ?? 0) : 0), 0)
+  const each = EVERY.map((e) => [e, d.lines.reduce((s, l) => s + (l.monthly && everyOf(l.monthly.id) === e ? (l.amount ?? 0) : 0), 0)] as const).filter(([, n]) => n > 0)
   const monthlyAll = d.lines.reduce((s, l) => { const p = monthlyPlanOf(d, l, today); return s + (p ? p.amount * p.count : 0) }, 0)
   const wantsIns = d.kind === 'insurance' || d.kind === 'mixed'
   const agentTotal = d.agentRatePct ? Math.round(((total + monthlyAll) * d.agentRatePct) / 100) : 0
@@ -129,11 +131,12 @@ export function ContractCloseSheet({
     // D-1019 매달 받는 돈은 금액 · 받는 날을 골라야 달마다 줄이 생긴다 — 말없이 빠뜨리지 않는다
     const half = d.lines.find((l) => l.monthly && !monthlyPlanOf(d, l, today))
     if (half) {
-      setErr(`매달 받는 돈${half.label.trim() ? `(${half.label.trim()})` : ''}의 ${half.amount ? '받는 날' : '한 달 금액'}을 정해 주세요.`)
+      setErr(`${EVERY_WORD[everyOf(half.monthly?.id)]} 받는 돈${half.label.trim() ? `(${half.label.trim()})` : ''}의 ${half.amount ? '받는 날' : everyOf(half.monthly?.id) === 1 ? '한 달 금액' : '한 번 금액'}을 정해 주세요.`)
       return false
     }
-    if (d.lines.some((l) => monthlyPlanOf(d, l, today)?.count === 0)) {
-      setErr('매달 받는 돈 — 적혀 있는 계약 끝보다 뒤에 첫 받는 날이 와요. 계약 기간을 고르거나 받는 날을 바꿔 주세요.')
+    const none = d.lines.find((l) => monthlyPlanOf(d, l, today)?.count === 0)
+    if (none) {
+      setErr(`${EVERY_WORD[everyOf(none.monthly?.id)]} 받는 돈 — 적혀 있는 계약 끝보다 뒤에 첫 받는 날이 와요. 계약 기간을 고르거나 받는 날을 바꿔 주세요.`)
       return false
     }
     let next = customer ? { ...d, agentName: '', agentRatePct: null } : d
@@ -288,7 +291,7 @@ export function ContractCloseSheet({
                     }}
                     className={`${chip(o.on)} min-h-10 max-w-full text-left break-keep [overflow-wrap:anywhere]`}
                   >
-                    {o.on ? '✓ ' : ''}{o.name} · {offerFeeText(o.fee, o.monthly)}
+                    {o.on ? '✓ ' : ''}{o.name} · {offerFeeText(o.fee, o)}
                   </button>
                 ))}
               </div>
@@ -311,7 +314,7 @@ export function ContractCloseSheet({
                 <input value={l.label} aria-label={`수금 항목 ${i + 1} 이름`} onChange={(e) => setLine(i, { label: e.target.value })} className={inputCls} />
               </label>
               <label className="t-meta w-36 text-slate-500">
-                {l.monthly ? '한 달 금액(원)' : '금액(원)'}
+                {!l.monthly ? '금액(원)' : everyOf(l.monthly.id) === 1 ? '한 달 금액(원)' : '한 번 금액(원)'}
                 <WonInput
                   value={l.amount}
                   showRead
@@ -345,10 +348,11 @@ export function ContractCloseSheet({
               {!l.onDone && !isFundedLine(l) && (
                 <div className="flex w-full flex-wrap items-center gap-2" data-testid="contract-close-monthly">
                   <button type="button" aria-pressed={!!l.monthly} onClick={() => setLine(i, { monthly: l.monthly ? undefined : { id: newMonthlyId(), day: null } })} className={`${chip(!!l.monthly)} min-h-10`}>
-                    매달 받아요
+                    {EVERY_WORD[everyOf(l.monthly?.id)]} 받아요
                   </button>
                   {l.monthly && (
                     <>
+                      <EverySelect value={everyOf(l.monthly.id)} label={`수금 항목 ${i + 1} 얼마마다`} onChange={(e) => setLine(i, { monthly: { id: withEvery(l.monthly?.id ?? newMonthlyId(), e), day: l.monthly?.day ?? null } })} />
                       <MonthDaySelect label={`수금 항목 ${i + 1} 매달 받는 날`} value={l.monthly.day} onChange={(day) => setLine(i, { monthly: { id: l.monthly?.id ?? newMonthlyId(), day } })} />
                       <span className="t-meta break-keep text-slate-600" data-testid="contract-close-monthly-plan">
                         {monthlyLineText(d, l, today)}
@@ -372,7 +376,7 @@ export function ContractCloseSheet({
             <button type="button" onClick={() => setLines((lines) => [...lines, { label: '', amount: null }])} className="tap t-sub inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline">
               <Plus aria-hidden="true" className="size-4" /> 항목 더하기
             </button>
-            <span className="t-sub font-semibold text-slate-800 tabular-nums">합계 {[total > 0 || monthly === 0 ? formatKrw(total) : '', monthly > 0 ? `매달 ${formatKrw(monthly)}` : ''].filter(Boolean).join(' + ')}</span>
+            <span className="t-sub font-semibold text-slate-800 tabular-nums">합계 {[total > 0 || each.length === 0 ? formatKrw(total) : '', ...each.map(([e, n]) => `${EVERY_WORD[e]} ${formatKrw(n)}`)].filter(Boolean).join(' + ')}</span>
           </div>
         </fieldset>
 
