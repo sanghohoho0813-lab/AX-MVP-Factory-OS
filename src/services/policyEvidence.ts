@@ -23,7 +23,7 @@ import { allDocumentMetas } from './clientOpsDocuments'
 import { documentStatus } from './clientOpsAlerts'
 import { CUSTOM_FACT_PREFIX, customFactEntries, customFactValue, usableFactValue } from './customerFacts'
 import { josa } from '../lib/josa'
-import { ARREARS_LABEL, saidArrears } from './saidArrears'
+import { ARREARS_LABEL, saidArrears, saidArrearsOn } from './saidArrears'
 import { yearOverYear } from './withholdingReport'
 import { vatYearOverYear, vatYoyText } from './vatReturnDoc'
 import { trendShort, vatTrendOf } from './vatDoc'
@@ -100,10 +100,23 @@ export function policyEvidence(record: ClientOpsRecord, facts: Pick<ClientFacts,
     want.push('4대보험 완납증명서')
   }
   // D-1123 대표님께 여쭤 들은 것 — 있다고 하신 말씀은 판정에(서류로 '없음' 이 확인됐으면 서류가 먼저) · 없다는 말씀은 적어만 두고 서류로 확인한다
-  const said = saidArrears(customFactValue(record, ARREARS_LABEL))?.kind
+  const saidText = customFactValue(record, ARREARS_LABEL)
+  const said = saidArrears(saidText)?.kind
+  const saidOn = saidArrearsOn(saidText, today)
+  // 증명서를 뗀 뒤에 밀렸다고 하셨으면 '체납 없음' 이라고 하지 않는다 — 그렇다고 있다고 단정하지도 않고 다시 확인한다
+  const after = [
+    (said === 'tax' || said === 'both') && input.taxArrears === '없음' && saidOn > [f.national!.day, f.local!.day].sort()[0] ? '세금' : '',
+    (said === 'insurance' || said === 'both') && input.insuranceArrears === '없음' && saidOn > f.insurance!.day ? '4대보험료' : '',
+  ].filter(Boolean)
+  if (after.length) {
+    if (after.includes('세금')) delete input.taxArrears
+    if (after.includes('4대보험료')) delete input.insuranceArrears
+    for (let i = notes.length - 1; i >= 0; i -= 1) if ((after.includes('세금') && notes[i].startsWith('세금 체납 없음')) || (after.includes('4대보험료') && notes[i].startsWith('4대보험 체납 없음'))) notes.splice(i, 1)
+    notes.unshift(`증명서를 뗀 뒤에 밀린 ${josa(after.join(' · '), '이/가')} 있다고 하셨어요(${md(saidOn)}) — 지금은 어떤지부터`)
+  }
   const owes = [
-    (said === 'tax' || said === 'both') && input.taxArrears !== '없음' ? '세금' : '',
-    (said === 'insurance' || said === 'both') && input.insuranceArrears !== '없음' ? '4대보험료' : '',
+    (said === 'tax' || said === 'both') && input.taxArrears !== '없음' && !after.includes('세금') ? '세금' : '',
+    (said === 'insurance' || said === 'both') && input.insuranceArrears !== '없음' && !after.includes('4대보험료') ? '4대보험료' : '',
   ].filter(Boolean)
   if (owes.includes('세금')) input.taxArrears = '있음'
   if (owes.includes('4대보험료')) input.insuranceArrears = '있음'

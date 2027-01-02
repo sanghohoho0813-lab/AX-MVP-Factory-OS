@@ -136,6 +136,8 @@ export function prefillPolicyInput(base0: DiagnosisInput, facts0: ClientFacts, o
         filled.push(label)
       }
     }
+    // 사람이 고르지 않은 '있음' 은 예전 말씀으로 채운 것 — 그 뒤에 없다고 하셨거나 근거가 사라졌으면 비운다
+    for (const k of ['taxArrears', 'insuranceArrears'] as const) if (isUntouched(k) && next[k] === '있음' && ev.input[k] !== '있음') next[k] = '미확인'
     put('taxArrears', ev.input.taxArrears === '있음' ? '밀린 세금 있음(대표님 말씀)' : '세금 체납 없음(납세증명서)')
     put('insuranceArrears', ev.input.insuranceArrears === '있음' ? '밀린 4대보험료 있음(대표님 말씀)' : '4대보험 체납 없음(완납증명서)')
     put('debtRatioStatus', '부채비율 높음(자본잠식)')

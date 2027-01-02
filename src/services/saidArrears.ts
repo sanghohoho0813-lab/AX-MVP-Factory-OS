@@ -9,8 +9,22 @@ export function saidArrears(text: string): { kind: 'none' | 'tax' | 'insurance' 
   const t = text.trim()
   if (/^없다고/.test(t)) return { kind: 'none' }
   if (!/^있다고/.test(t)) return null
-  const said = t.replace(/^있다고 하심(?:\([^)]*\))?/, '')
+  // '부가세만 밀렸고 4대보험은 잘 내고 있어요' — 잘 내고 있다는 마디의 낱말은 밀린 것이 아니다
+  const said = t
+    .replace(/^있다고 하심(?:\([^)]*\))?/, '')
+    .split(/(?:고요?|는데요?|지만|[,./·])\s+/)
+    .filter((s) => !/없|안\s*밀|밀리지\s*않|잘\s*내|다\s*(?:냈|내)|완납|정상/.test(s) || /못\s*(?:냈|내)/.test(s))
+    .join(' ')
   const tax = /세금|국세|지방세|부가세|소득세|법인세|종소세|원천세|재산세|세무서/.test(said)
   const ins = /보험|국민연금|건강|고용|산재|공단/.test(said)
   return { kind: tax && ins ? 'both' : tax ? 'tax' : ins ? 'insurance' : 'unknown' }
+}
+
+/** 그렇게 말씀하신 날 — '(1/5)' 에는 해가 없어 오늘에서 가장 가까운 지난 그날로 */
+export function saidArrearsOn(text: string, today: string): string {
+  const m = /하심\((\d{1,2})\/(\d{1,2})\)/.exec(text)
+  if (!m) return ''
+  const tail = `-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`
+  const here = `${today.slice(0, 4)}${tail}`
+  return here <= today ? here : `${Number(today.slice(0, 4)) - 1}${tail}`
 }

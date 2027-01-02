@@ -14,7 +14,9 @@ import { nowIso } from '../../lib/appClock'
 import { copyText } from '../../lib/copyText'
 import { errorText } from '../../lib/errorText'
 import { useSessionDraft } from '../../lib/useSessionDraft'
-import { ASK_MAX, askFactsText, blankAsks, factHeld, factsMemo, factsNotice, lastFactsAsked, leftAsks, readFactAnswer, readFactsReply, type FactAskKey, type FactPick, type FactsReply } from '../../services/askFacts'
+import { editClient } from '../../services/clientOpsService'
+import { ASK_MAX, askFactsText, blankAsks, factsNotice, lastFactsAsked, leftAsks, type FactAskKey } from '../../services/askFacts'
+import { factHeld, factsMemo, readFactAnswer, readFactsReply, type FactPick, type FactsReply } from '../../services/askFactsRead'
 import { saveFactsReply } from '../../services/askFactsSave'
 import { askedTopics } from '../../services/askedTopics'
 import { buildInsights } from '../../services/clientInsights'
@@ -62,7 +64,8 @@ export function AskFactsSheet({
   const { ent } = useEntitlements()
   const [busy, setBusy] = useState(false)
   const asked = useMemo(() => lastFactsAsked(record), [record])
-  const waiting = !!asked && !asked.got && leftAsks(record, asked, today).length > 0
+  const leftNow = asked ? leftAsks(record, asked, today).length : 0
+  const waiting = !!asked && !asked.got && leftNow > 0
   const [view, setView] = useState<'ask' | 'reply' | 'done'>(waiting ? 'reply' : 'ask')
   const asks = useMemo(() => blankAsks(record, today, { basic: customer, topics: askedTopics(record) }), [record, today, customer])
   const [flip, setFlip] = useState<Partial<Record<FactAskKey, boolean>>>({})
@@ -75,12 +78,12 @@ export function AskFactsSheet({
   const text = askFactsText(record, on, { sender, today })
 
   const [reply, setReply, forgetReply] = useSessionDraft(`axmvp.draft.facts.${record.id}`, '')
-  const [split, setSplit] = useState<FactsReply | null>(null)
-  const [rows, setRows] = useState<Row[]>([])
+  /** 직접 적은 답 — 창을 닫았다 열어도 남는다(어느 답장을 나눈 뒤에 적었는지 같이) */
+  const [hand, setHand, forgetHand] = useSessionDraft(`axmvp.draft.facts-hand.${record.id}`, '')
   const draftId = useRef(generateId())
-  const [done, setDone] = useState<{ count: number; opened: { label: string; headline: string }[]; left: ReturnType<typeof leftAsks>; next: string[] } | null>(null)
-  /** 답장의 번호 차례 — 보낸 그때의 것(아직 [보냈어요] 를 안 눌렀으면 지금 켠 것) */
-  const order = asked && !asked.got ? asked.keys : on.map((a) => a.key)
+  const [done, setDone] = useState<{ count: number; kept: number; opened: { label: string; headline: string }[]; left: ReturnType<typeof leftAsks>; next: string[] } | null>(null)
+  /** 답장의 번호 차례 — 보낸 그때의 것. 이 창에서 새 글을 복사했거나 여쭌 것이 다 찼으면 지금 켠 것 */
+  const order = asked && !took && (!asked.got || leftNow > 0) ? asked.keys : on.map((a) => a.key)
   const labelOf = (key: FactAskKey) => blankAsks({ companyName: '(주)빈칸', customFields: [], shareholderRegister: [] } as unknown as ClientOpsRecord, today).find((a) => a.key === key)?.label ?? key
 
   const copy = async (t: string) => {
@@ -115,31 +118,69 @@ export function AskFactsSheet({
     }
   }
 
+  const [againTook, setAgainTook] = useState(false)
+  /** 남은 것을 다시 여쭸다 — 같은 번호로 다시 기다린다 */
+  const sentAgain = async () => {
+    if (busy || !asked || !done) return
+    setBusy(true)
+    try {
+      await markNoticeSent(factsNotice(record, asked.keys, askFactsText(record, done.left, { sender, today, again: true }), today, asked), { workspaceId, logOwner: userId ?? 'local', today, known: [record] })
+      onSaved(await editClient(workspaceId, record.id, (fresh) => ({ ...fresh, decided: { ...(fresh.decided ?? {}), [`got:${asked.id}`]: { a: 'no' as const, at: nowIso() } } })))
+      showToast('보낸 것으로 적었어요 — 답장이 오면 이 창에 그대로 붙여 넣으세요')
+      onClose()
+    } catch (cause) {
+      showToast(errorText(cause, '저장하지 못했어요 — 다시 눌러 주세요'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const rowOf = (p: FactPick): Row => {
     const held = factHeld(record, p.key)
     return { ...p, held: held?.text ?? '', firm: !!held?.firm, came: !!p.said, on: p.sure && !!p.value && !held }
   }
-  const divide = () => {
-    const r = readFactsReply(reply, { keys: order }, record, today)
-    setSplit(r)
-    // 답이 없는 번호도 빈 줄로 — 전화로 들은 것을 여기에 바로 적을 수 있게
-    setRows(
-      order.map((key, i) => {
-        const hit = r.picks.find((p) => p.key === key)
-        return hit ? rowOf(hit) : { key, no: i + 1, label: labelOf(key), said: '', value: '', show: '', sure: false, note: '', on: false, held: factHeld(record, key)?.text ?? '', firm: !!factHeld(record, key)?.firm, came: false }
-      }),
-    )
+  const handOf = (): { reply: string; said: Partial<Record<FactAskKey, string>> } => {
+    try {
+      const v = JSON.parse(hand || '{}') as { reply?: string; said?: Partial<Record<FactAskKey, string>> }
+      return { reply: v.reply ?? '', said: v.said ?? {} }
+    } catch {
+      return { reply: '', said: {} }
+    }
   }
-  const type = (key: FactAskKey, said: string) =>
+  const divided = (): { split: FactsReply; rows: Row[] } => {
+    const r = readFactsReply(reply, { keys: order }, record, today)
+    const mine = handOf()
+    // 답이 없는 번호도 빈 줄로 — 전화로 들은 것을 여기에 바로 적을 수 있게
+    const rows = order.map((key, i): Row => {
+      const hit = r.picks.find((p) => p.key === key)
+      const typed = mine.said[key]
+      if (typed !== undefined && (!hit || mine.reply === reply)) return { ...rowOf({ key, no: i + 1, label: labelOf(key), ...readFactAnswer(key, typed, today), said: typed }), came: !!hit }
+      return rowOf(hit ?? { key, no: i + 1, label: labelOf(key), said: '', value: '', show: '', sure: false, note: '' })
+    })
+    return { split: r, rows }
+  }
+  // 직접 적던 것이 있으면 그 자리로 연다
+  const [first0] = useState(() => (waiting && Object.values(handOf().said).some((v) => v?.trim()) ? divided() : null))
+  const [split, setSplit] = useState<FactsReply | null>(first0?.split ?? null)
+  const [rows, setRows] = useState<Row[]>(first0?.rows ?? [])
+  const divide = () => {
+    const r = divided()
+    setSplit(r.split)
+    setRows(r.rows)
+  }
+  const type = (key: FactAskKey, said: string) => {
+    const mine = handOf()
+    setHand(JSON.stringify({ reply, said: { ...(mine.reply === reply ? mine.said : {}), [key]: said } }))
     setRows((cur) =>
       cur.map((r) => {
         if (r.key !== key) return r
-        const read = readFactAnswer(key, said, record, today)
-        return { ...r, ...read, said, on: !!read.value && !r.firm }
+        const read = readFactAnswer(key, said, today)
+        return { ...r, ...read, said, on: read.sure && !!read.value && !r.firm && !r.held }
       }),
     )
+  }
   const chosen = rows.filter((r) => r.on && r.value)
-  const answered = rows.filter((r) => r.said)
+  const answered = rows.filter((r) => r.said.trim())
   const came = rows.filter((r) => r.came)
   const empty = rows.filter((r) => !r.came)
   const [openEmpty, setOpenEmpty] = useState(false)
@@ -152,10 +193,11 @@ export function AskFactsSheet({
       const memo = factsMemo({ ...split, none: split.none && !answered.length, picks: answered }, reply)
       const r = await saveFactsReply({ workspaceId, userId, clientId: record.id, picks: chosen, memo, ...(asked && !asked.got ? { askedId: asked.id } : {}), today, at: nowIso(), draftId: draftId.current })
       onSaved(r.record)
+      forgetHand()
       const usable = (key: string) => key !== 'grants' && featureUsable(ent, key)
       const was = new Map(customer ? [] : buildInsights(r.before, today, [], usable).map((i) => [i.key, `${i.tone}|${i.headline}`]))
       const opened = customer ? [] : buildInsights(r.record, today, [], usable).filter((i) => !i.quiet && i.tone !== 'need' && !/(?:알면|넣으면)/.test(i.headline) && was.get(i.key) !== `${i.tone}|${i.headline}`)
-      setDone({ count: chosen.length, opened: opened.slice(0, 4).map((i) => ({ label: i.label, headline: i.headline })), left: asked && !asked.got ? leftAsks(r.record, asked, today) : [], next: blankAsks(r.record, today, { basic: customer, topics: askedTopics(r.record) }).filter((a) => a.on && !order.includes(a.key)).map((a) => a.label) })
+      setDone({ count: chosen.length - r.kept, kept: r.kept, opened: opened.slice(0, 4).map((i) => ({ label: i.label, headline: i.headline })), left: asked && !asked.got ? leftAsks(r.record, asked, today) : [], next: blankAsks(r.record, today, { basic: customer, topics: askedTopics(r.record) }).filter((a) => a.on && !order.includes(a.key)).map((a) => a.label) })
       forgetReply()
       draftId.current = generateId()
       setView('done')
@@ -245,7 +287,7 @@ export function AskFactsSheet({
           새로 여쭙기
         </Button>
         {split ? (
-          <Button variant="primary" onClick={() => void save()} disabled={busy || (!answered.length && !split.none)} data-testid="facts-save">
+          <Button variant="primary" onClick={() => void save()} disabled={busy || (!answered.length && !(split.none && reply.trim()))} data-testid="facts-save">
             {busy ? '넣는 중…' : chosen.length ? `회사 정보에 ${chosen.length}가지 넣기` : '메모로만 남기기'}
           </Button>
         ) : (
@@ -312,7 +354,8 @@ export function AskFactsSheet({
       )}
       {view === 'reply' && (
         <div className="flex flex-col gap-3" data-testid="facts-reply-view">
-          <p className="t-sub break-keep text-slate-600">{asked && !asked.got ? `${md(asked.last)}에 여쭌 ${asked.keys.length}가지의 답장을 그대로 붙여 넣으세요.` : '답장을 그대로 붙여 넣으세요 — 번호마다 나눠 담아요.'}</p>
+          <p className="t-sub break-keep text-slate-600">{asked && order === asked.keys ? `${md(asked.last)}에 여쭌 ${asked.keys.length}가지의 답장을 그대로 붙여 넣으세요.` : '답장을 그대로 붙여 넣으세요 — 번호마다 나눠 담아요.'}</p>
+          {!split && order.length > 0 && <p className="t-sub break-keep text-slate-600" data-testid="facts-order">{order.map((k, i) => `${i + 1} ${labelOf(k)}`).join(' · ')}</p>}
           <textarea
             value={reply}
             onChange={(e) => {
@@ -340,6 +383,7 @@ export function AskFactsSheet({
             <>
               {split.none && reply.trim() !== '' && <p className="t-sub break-keep text-slate-700">번호마다 나누지 못했어요 — 아래 칸에 옮겨 적어 주세요. 답장은 메모에 그대로 남아요.</p>}
               {split.unsure && !split.none && <p className="t-sub break-keep text-slate-700">번호가 또렷하지 않아 모두 꺼 두었어요 — 맞는 것만 켜 주세요.</p>}
+              {split.after && <p className="t-sub break-keep text-slate-700 [overflow-wrap:anywhere]" data-testid="facts-after">뒤에 덧붙이신 말이 있어 모두 꺼 두었어요 — ‘{split.after.slice(0, 120)}’</p>}
               {came.length > 0 && <ul data-testid="facts-rows">{came.map(inputRow)}</ul>}
               {empty.length > 0 && (
                 <div>
@@ -356,6 +400,7 @@ export function AskFactsSheet({
       {view === 'done' && done && (
         <div className="flex flex-col gap-3" data-testid="facts-done">
           <p className="t-body break-keep text-slate-900">{done.count ? `${done.count}가지를 회사 정보에 넣었어요.` : '답장을 업무 일기에 남겼어요.'}</p>
+          {done.kept > 0 && <p className="t-sub break-keep text-slate-700">{done.kept}가지는 그 사이 먼저 적힌 값이 있어 그대로 두었어요.</p>}
           {done.opened.length > 0 && (
             <div>
               <h3 className="t-card font-semibold text-slate-900">이제 볼 수 있는 것</h3>
@@ -389,9 +434,14 @@ export function AskFactsSheet({
           {done.left.length > 0 && (
             <div className="flex flex-wrap items-center gap-x-3">
               <p className="t-sub break-keep text-slate-700">아직 모르는 것 {done.left.length}가지 — {done.left.slice(0, 3).map((l) => l.label).join(' · ')}</p>
-              <button type="button" onClick={() => void copyText(askFactsText(record, done.left, { sender, today, again: true })).then((ok) => showToast(ok ? '다시 여쭤볼 글을 복사했어요' : '복사하지 못했어요'))} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline" data-testid="facts-left-copy">
+              <button type="button" onClick={() => void copyText(askFactsText(record, done.left, { sender, today, again: true })).then((ok) => (ok && setAgainTook(true), showToast(ok ? '다시 여쭤볼 글을 복사했어요 — 번호는 처음 그대로예요' : '복사하지 못했어요')))} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline" data-testid="facts-left-copy">
                 다시 여쭤볼 글 복사
               </button>
+              {againTook && (
+                <button type="button" disabled={busy} onClick={() => void sentAgain()} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline" data-testid="facts-left-sent">
+                  보냈어요
+                </button>
+              )}
             </div>
           )}
         </div>

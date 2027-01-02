@@ -3,7 +3,7 @@
  * 일기를 못 적었으면 업체 기록도 건드리지 않는다 — '넣었어요' 는 둘 다 된 뒤에만.
  */
 import type { ClientOpsRecord } from '../types/clientOps'
-import { withFactPicks, type FactPick } from './askFacts'
+import { canPut, withFactPicks, type PickToSave } from './askFactsRead'
 import { undoEdits } from './clientMerge'
 import { editClient } from './clientOpsService'
 import { answerLost } from './insertOnce'
@@ -14,14 +14,19 @@ export const FACTS_MEMO = 'facts:reply'
 export interface FactsSaved {
   before: ClientOpsRecord
   record: ClientOpsRecord
+  /** 창을 연 뒤에 다른 기기에서 먼저 적어 그대로 둔 것의 수 */
+  kept: number
   undo: () => Promise<{ record: ClientOpsRecord; left: boolean }>
 }
+
+/** 답만 못 받고 다시 눌렀을 때 — 처음 본 기록으로 되돌릴 수 있게 */
+const firstSeen = new Map<string, ClientOpsRecord>()
 
 export async function saveFactsReply(a: {
   workspaceId: string | null
   userId: string | null
   clientId: string
-  picks: readonly Pick<FactPick, 'key' | 'value' | 'said'>[]
+  picks: readonly PickToSave[]
   memo: string
   askedId?: string
   today: string
@@ -32,9 +37,12 @@ export async function saveFactsReply(a: {
   const entry = await createJournalEntry(a.workspaceId, a.userId, { draftId: a.draftId, content: a.memo, entryType: 'note', entryDate: a.today, clientId: a.clientId, serviceKey: FACTS_MEMO })
   let before: ClientOpsRecord | null = null
   let record: ClientOpsRecord
+  let kept = 0
   try {
     record = await editClient(a.workspaceId, a.clientId, (fresh) => {
-      before = fresh
+      before = firstSeen.get(a.draftId) ?? fresh
+      firstSeen.set(a.draftId, before)
+      kept = before === fresh ? a.picks.filter((p) => !canPut(fresh, p)).length : kept
       return withFactPicks(fresh, a.picks, { today: a.today, at: a.at, askedId: a.askedId })
     })
   } catch (cause) {
@@ -43,9 +51,11 @@ export async function saveFactsReply(a: {
     throw cause
   }
   const was = before as unknown as ClientOpsRecord
+  firstSeen.delete(a.draftId)
   return {
     before: was,
     record,
+    kept,
     undo: async () => {
       const back = await editClient(a.workspaceId, a.clientId, (now) => undoEdits(was, record, now))
       let left = false

@@ -1,7 +1,8 @@
 /** D-1123 빈 칸 한 통으로 여쭙기 — 무엇을 묻나 · 고객 글 · 번호 기억 · 답장 읽기(틀리게 읽느니 비워 둔다) · 저장 · 밀린 세금 말씀 */
 import { normalizeClientOps } from '../clientOpsService'
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { askFactsText, blankAsks, factHeld, factsMemo, factsNotice, factsWaiting, lastFactsAsked, leftAsks, readFactAnswer, readFactsReply, withFactPicks, type FactAskKey } from '../askFacts'
+import { askFactsText, blankAsks, factsNotice, factsWaiting, lastFactsAsked, leftAsks, type FactAskKey } from '../askFacts'
+import { factHeld, factsMemo, readFactAnswer, readFactsReply, withFactPicks } from '../askFactsRead'
 import { customFactValue, readFact } from '../customerFacts'
 import { buildDecisions, withDecisionAnswer } from '../decisions'
 import { withNoticeSent } from '../outbound'
@@ -10,6 +11,7 @@ import { policyEvidence } from '../policyEvidence'
 import { saidArrears } from '../saidArrears'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { FACT_REPLIES, FACT_SAYS } from './askFactsCases'
+import { FACT_HELD_OUT } from './askFactsHeldOut'
 
 let passed = 0
 let failed = 0
@@ -69,7 +71,7 @@ check('답장을 넣었으면 더 묻지 않는다', !factsWaiting(got, '2027-01
 const wrong: string[] = []
 const missed: string[] = []
 for (const [key, said, want] of FACT_SAYS) {
-  const r = readFactAnswer(key, said, rec(), T)
+  const r = readFactAnswer(key, said, T)
   const mine = r.value ? `${r.sure ? '' : '?'}${r.value}` : '-'
   if (mine === want || (want.startsWith('?') && mine === '-' ) || (want === '?' && mine.startsWith('?'))) continue
   if (r.sure && r.value) wrong.push(`${key} '${said}' → ${mine} (뜻 ${want})`)
@@ -77,6 +79,19 @@ for (const [key, said, want] of FACT_SAYS) {
 }
 check(`답 ${FACT_SAYS.length}가지 — 틀리게 읽고 켠 것 0`, wrong.length === 0, wrong)
 check(`답 ${FACT_SAYS.length}가지 — 놓친 것 0`, missed.length === 0, missed)
+
+/* 독립 검토가 일부러 헷갈리게 쓴 답 */
+{
+  const bad: string[] = []
+  const miss: string[] = []
+  for (const [key, said, want] of FACT_HELD_OUT) {
+    const r = readFactAnswer(key, said, T)
+    if (r.sure && r.value && r.value !== want) bad.push(`${key} '${said}' → ${r.value} (뜻 ${want})`)
+    if (!want.startsWith('?') && !(r.sure && r.value === want)) miss.push(`${key} '${said}' → ${r.value || '-'} (뜻 ${want})`)
+  }
+  check(`헷갈리는 답 ${FACT_HELD_OUT.length}가지 — 켜진 채 틀린 것 0`, bad.length === 0, bad)
+  check(`헷갈리는 답 — 켜도 되는데 꺼 두거나 비운 것 ${miss.length}(서른 안)`, miss.length <= 30, miss)
+}
 
 /* 답장 통째로 */
 for (const c of FACT_REPLIES) {
@@ -100,15 +115,46 @@ check('같은 칸을 두 벌 만들지 않는다', twice.customFields.filter((f)
 const hired = withFactPicks(rec(), [{ key: 'hire', value: 'heard', said: '3월에 청년 2명' }], { today: T, at: AT })
 check('채용 계획은 때 · 사람 수까지', !!hired.hirePlans?.length && hired.hirePlans[0].count === 2, hired.hirePlans)
 
+const held = rec({ certifications: '벤처기업' } as never)
+const withCert = withFactPicks(held, [{ key: 'rights', value: 'c:벤처기업, 이노비즈', said: '' }], { today: T, at: AT })
+check('있던 인증을 지우지 않고 보탠다', readFact(withCert, 'certifications')?.value.includes('벤처기업') === true && readFact(withCert, 'certifications')?.value.includes('이노비즈') === true, readFact(withCert, 'certifications'))
+const other = rec({ employeeCount: '15명' })
+check('창을 연 뒤에 다른 기기에서 적은 값은 그대로', withFactPicks(other, [{ key: 'staff', value: '12명', said: '', held: '' }], { today: T, at: AT }).employeeCount === '15명' && withFactPicks(other, [{ key: 'staff', value: '12명', said: '', held: factHeld(other, 'staff')!.text }], { today: T, at: AT }).employeeCount === '12명')
+
+/* 같은 날 두 번 여쭘 · 답을 넣은 뒤 남은 것 */
+{
+  const one = withNoticeSent(rec(), factsNotice(rec(), ['staff', 'tax', 'loan'], 'x', T), T, AT).record
+  const two = withNoticeSent(one, factsNotice(one, ['tax', 'loan'], 'x', T), T, AT).record
+  const back = normalizeClientOps(JSON.parse(JSON.stringify(two)) as never) as ClientOpsRecord
+  check('같은 날 다시 여쭈면 나중 글의 번호로 읽는다', lastFactsAsked(back)?.keys.join() === 'tax,loan', back.notices)
+  check('같은 것을 또 보내면 같은 줄', Object.keys(withNoticeSent(back, factsNotice(back, ['tax', 'loan'], 'x', T), T, AT).record.notices ?? {}).length === 2)
+  const done = withFactPicks(back, [{ key: 'tax', value: '없다고 하심(1/5)', said: '' }], { today: T, at: AT, askedId: lastFactsAsked(back)!.id })
+  const wait = { ...done, decided: { ...done.decided, [`got:${lastFactsAsked(back)!.id}`]: { a: 'no' as const, at: AT } } }
+  check('남은 것을 다시 여쭸으면 다시 기다린다', lastFactsAsked(done)?.got === true && !factsWaiting(done, '2027-01-08') && factsWaiting(wait, '2027-01-08')?.left.map((l) => l.no).join() === '2')
+}
+
+/* 고객 글 — 만나는 약속 · 사업자등록증 */
+check('글 — 전화 · 혼자 하는 일은 "뵙기 전에" 가 아니다', !askFactsText(rec({ nextAction: '제안서 보내기', nextActionDueDate: '2027-01-08' }), asks, { today: T }).includes('뵙기 전에'))
+check('글 — 사업자등록증을 받아 둔 곳에는 또 부탁하지 않는다', !askFactsText(rec({ documents: { businessRegistration: { received: true, fileName: 'a.pdf', updatedAt: AT } } } as never), asks, { today: T }).includes('사업자등록증 사진'))
+
 /* 밀린 세금 말씀 → 정책자금 근거 */
 const ev = (v: string) => {
-  const r = withFactPicks(rec(), [{ key: 'tax', value: readFactAnswer('tax', v, rec(), T).value, said: v }], { today: T, at: AT })
+  const r = withFactPicks(rec(), [{ key: 'tax', value: readFactAnswer('tax', v, T).value, said: v }], { today: T, at: AT })
   return policyEvidence(r, clientFacts(r, new Date(`${T}T09:00:00`)), T)
 }
 check('부가세가 밀렸다 → 세금 있음', ev('네 부가세 300만원 나눠 내고 있어요').input.taxArrears === '있음' && ev('네 부가세 300만원 나눠 내고 있어요').input.insuranceArrears === undefined)
 check('건강보험료만 → 4대보험만', ev('국민연금만 두 달 밀렸어요').input.insuranceArrears === '있음' && ev('국민연금만 두 달 밀렸어요').input.taxArrears === undefined)
 check('무엇인지 안 적었으면 막지 않고 알린다', ev('네 조금 있어요').input.taxArrears === undefined && ev('네 조금 있어요').notes[0]?.includes('세금인지 보험료인지부터'), ev('네 조금 있어요').notes)
 check('없다는 말씀만으로 없음이라고 하지 않는다', ev('없습니다').input.taxArrears === undefined && ev('없습니다').notes.some((n) => n.includes('서류로 확인 전')) && ev('없습니다').want.length > 0)
+check('한쪽만 밀렸다 — 잘 내고 계신 쪽은 막지 않는다', saidArrears('있다고 하심(1/5) — 부가세만 조금 밀렸고 4대보험은 잘 내고 있어요')?.kind === 'tax' && saidArrears('있다고 하심(1/5) — 세금은 없고 보험료가 조금 있어요')?.kind === 'insurance')
+{
+  const cert = (issued: string) => ({ received: true, fileName: 'a.pdf', issuedAt: issued, updatedAt: AT })
+  const base = rec({ customDocuments: [{ key: 'c-n', label: '국세 납세증명서' }, { key: 'c-l', label: '지방세 납세증명서' }] as never, documents: { 'c-n': cert('2026-12-10'), 'c-l': cert('2026-12-10') } as never })
+  const clean = policyEvidence(base, clientFacts(base, new Date(`${T}T09:00:00`)), T)
+  const told = withFactPicks(base, [{ key: 'tax', value: '있다고 하심(1/5) — 부가세 두 달 밀렸어요', said: '' }], { today: T, at: AT })
+  const now = policyEvidence(told, clientFacts(told, new Date(`${T}T09:00:00`)), T)
+  check('증명서를 뗀 뒤에 밀렸다고 하시면 체납 없음이라고 하지 않는다', clean.input.taxArrears === '없음' && now.input.taxArrears === undefined && now.notes[0].includes('증명서를 뗀 뒤에') && !now.notes.some((n) => n.startsWith('세금 체납 없음')), { a: clean.input.taxArrears, b: now.input.taxArrears, n: now.notes })
+}
 check('칸 글 읽기', saidArrears('없다고 하심(1/5)')?.kind === 'none' && saidArrears('있다고 하심(1/5) — 부가세랑 건강보험')?.kind === 'both' && saidArrears('') === null)
 
 console.log(`askfacts: ${passed} passed, ${failed} failed`)

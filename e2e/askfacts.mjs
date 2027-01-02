@@ -162,12 +162,22 @@ for (const phone of [false, true]) {
   await row(page, 'rights').getByTestId('facts-said').fill('벤처 있고 비밀번호는 abcd1234!')
   check(`F4a 전화로 들은 답을 적으면 그 자리에서 읽어 켜짐(${w})`, (await row(page, 'staff').getAttribute('data-value')) === '4명' && (await row(page, 'staff').getAttribute('data-on')) === '1')
   await shot(page, `f4-hand-${w}`)
+  await page.keyboard.press('Escape')
+  await openMore(page)
+  check(`F4d 창을 닫았다 열어도 직접 적은 답이 그대로(${w})`, (await row(page, 'staff').getByTestId('facts-said').inputValue()) === '4명' && (await row(page, 'staff').getAttribute('data-on')) === '1')
   await page.getByTestId('facts-save').click()
   await page.getByTestId('facts-done').waitFor()
   const by = (await notes(page)).find((n) => JSON.stringify(n).includes('facts:reply'))
   check(`F4b 비밀번호는 일기에도 남지 않음(${w})`, !!by && !/abcd1234/.test(by.content) && !/abcd1234/.test(JSON.stringify(await rec(page))), by)
   check(`F4c 아직 모르는 것은 처음 번호 그대로 다시 여쭐 글로(${w})`, await (async () => { await page.getByTestId('facts-left-copy').click(); await page.waitForTimeout(200); const t = await clip(page); return /\n1\. 사업자등록번호/.test(t) && /\n6\. /.test(t) && !/\n5\. /.test(t) && /지난번에 여쭌/.test(t) })(), await clip(page))
-  await page.getByTestId('facts-close').click()
+  // 남은 것을 다시 여쭤 보냈다 → 그 답장의 번호는 처음 그대로 읽힌다
+  await page.getByTestId('facts-left-sent').click()
+  await until(page, `(r.decided ?? {})['got:facts:2027-01-05@biz+start+where+what+staff+sales+rights']?.a === 'no'`)
+  await openMore(page)
+  await page.getByTestId('facts-reply').fill('2. 2019.3.2\n4. 금속가공\n내일 전화 주세요')
+  await page.getByTestId('facts-split').click()
+  check(`F4e 다시 여쭌 답장도 처음 번호대로 · 맺음말은 답에 안 붙음(${w})`, (await row(page, 'start').getAttribute('data-value')) === '2019-03-02' && (await row(page, 'what').getAttribute('data-value')) === '금속가공' && (await row(page, 'what').getAttribute('data-on')) === '1', await page.getByTestId('facts-rows').innerText())
+  await shot(page, `f4-again-${w}`)
   await page.context().close()
 
   /* 서류로 확인된 값 · 여는 곳 */
